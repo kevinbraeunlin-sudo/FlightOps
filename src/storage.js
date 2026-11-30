@@ -1,0 +1,44 @@
+import {VERSION,createState,transition,gameTime,validTime,MAX_LOG} from "./clock.js";
+const DB_NAME="flightops-local",STORE="saves",KEY="primary",SCHEMA=1,MAX_HISTORY=5;
+let connection;
+function openDB(){
+ if(!connection)connection=new Promise((resolve,reject)=>{
+  const req=indexedDB.open(DB_NAME,SCHEMA);
+  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE);};
+  req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();connection=null;};resolve(db);};
+  req.onerror=()=>{connection=null;reject(req.error);};
+  req.onblocked=()=>{connection=null;reject(Error("Close other FlightOps tabs and retry."));};
+ });
+ return connection;
+}
+export function validateState(s){
+ if(!s||s.version!==VERSION||!Number.isSafeInteger(s.revision)||s.revision<0||!["real","developer"].includes(s.mode)||typeof s.paused!=="boolean"||(s.mode==="real"&&s.paused)||!validTime(s.anchorReal)||!validTime(s.anchorGame))throw Error("Invalid or unsupported save.");
+ if(typeof s.airlineName!=="string"||!s.airlineName.trim()||s.airlineName.length>80||typeof s.airportZone!=="string"||s.airportZone.length>80)throw Error("Invalid settings.");
+ new Intl.DateTimeFormat("en",{timeZone:s.airportZone}).format(s.anchorGame);
+ if(!Array.isArray(s.logs)||s.logs.length>MAX_LOG||s.logs.some(l=>!l||!validTime(l.at)||!validTime(l.gameAt)||typeof l.type!=="string"||l.type.length>40||typeof l.detail!=="string"||l.detail.length>200))throw Error("Invalid event log.");
+ return {version:s.version,revision:s.revision,mode:s.mode,paused:s.paused,anchorReal:s.anchorReal,anchorGame:s.anchorGame,airlineName:s.airlineName.trim(),airportZone:s.airportZone,logs:s.logs.map(({at,gameAt,type,detail})=>({at,gameAt,type,detail}))};
+}
+export function makeExport(s,now){return {format:"flightops-save",schema:SCHEMA,exportedAt:now,state:validateState(s)};}
+export function readExport(b,now,revision){
+ if(!b||b.format!=="flightops-save"||b.schema!==SCHEMA)throw Error("Unsupported FlightOps backup format.");
+ const s=validateState(b.state);
+ const restored={...s,revision:revision+1};
+ restored.logs=[{at:now,gameAt:gameTime(restored,now),type:"restore",detail:"Local backup"},...s.logs].slice(0,MAX_LOG);
+ return validateState(restored);
+}
+async function transaction(fn){
+ const db=await openDB();
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE),req=store.get(KEY);
+  let result, failure;
+  req.onsuccess=()=>{try{const current=req.result||{schema:SCHEMA,state:createState(Date.now()),history:[]};if(current.schema!==SCHEMA)throw Error("Unsupported save schema.");const next=fn(current);result=next.state;if(next!==current||!req.result)store.put(next,KEY);}catch(e){failure=e;tx.abort();}};
+  tx.oncomplete=()=>resolve(result);tx.onabort=()=>reject(failure||tx.error||Error("Local save failed."));tx.onerror=()=>{};
+ });
+}
+function replace(current,next){return {schema:SCHEMA,state:validateState(next),history:[current.state,...current.history].slice(0,MAX_HISTORY)};}
+function checkRevision(current,revision){if(current.state.revision!==revision)throw Error("Save changed in another tab. Reload and retry.");}
+export const loadState=()=>transaction(current=>{validateState(current.state);return current;});
+export const applyAction=(action,revision)=>transaction(current=>{checkRevision(current,revision);return replace(current,transition(current.state,action,Date.now()));});
+export const exportSave=async()=>makeExport(await loadState(),Date.now());
+export const restoreSave=(b,revision)=>transaction(current=>{checkRevision(current,revision);return replace(current,readExport(b,Date.now(),revision));});
+export const recoverPrevious=revision=>transaction(current=>{checkRevision(current,revision);if(!current.history.length)throw Error("No earlier snapshot available.");return replace(current,readExport(makeExport(current.history[0],Date.now()),Date.now(),revision));});

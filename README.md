@@ -1,24 +1,19 @@
-# FlightOps v0.0.1 — Technical Foundation
-
-Mobile-first browser game foundation. No Replit or local bridge. This release intentionally does not implement aircraft, schedules or flight tracking yet.
-
-## Deployment (Cloudflare Workers)
-1. Open Cloudflare dashboard > Workers & Pages > Create application > Import a Git repository.
-2. Connect GitHub, select the private FlightOps repository and branch main.
-3. Worker name must be flightops. Set build command to `npm test && npm run build` and deploy command to `npx wrangler deploy`. Root directory is repository root.
-4. The Wrangler configuration requests automatic provisioning of a D1 database named flightops-db. If provisioning fails, create a D1 database in the dashboard and set its database_id in the configuration.
-5. Open the actual workers.dev URL from the deployment dashboard. Future commits can automatically trigger builds.
-
-## Acceptance checks
-- Open Overview on iPhone, verify backend and database online, UTC clock and local airport time.
-- Settings: change airline name and timezone; reload page and verify settings remain.
-- Developer: enable test mode; clock pauses. Advance one hour/day; resume and pause; return to real time.
-- Settings: download backup, change settings, restore backup, verify clock/settings.
-- Developer: inspect event log.
-- Close and reopen browser; confirm server state persists for the same browser session.
-- Check portrait and landscape, including safe area.
-
-## Notes
-State lives in D1, isolated by an opaque browser session cookie; there is no account login or cross-device sync yet. A private GitHub repo does not make the deployed URL private. Do not enter sensitive personal information; access controls and session lifecycle management are required before public launch. Backups contain clock and settings, not event log. Developer clock changes do not affect real-time mode. No offline operation. No periodic simulation events yet, only a server-anchored clock. 
-
-Local development: npm install; npm test; npm run dev. The deployment build runs the tests before uploading. The next release is airline and airport data.
+# FlightOps v0.0.1 — Local First
+Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
+ 
+## GitHub Pages
+For a free GitHub account the repository must be public to enable Pages. Do not change visibility without owner consent. Settings > Pages > Build and deployment > Source: GitHub Actions. Run the FlightOps Pages workflow from Actions, then use the deployment URL shown by GitHub. All game data stays on device; the source and page are publicly accessible if the repo is public. Do not commit save files or secrets.
+ 
+## Acceptance checks on iPhone
+1. Overview: verify local storage ready and UTC / airport time.
+2. Settings: rename airline and change timezone; reload and check persistence.
+3. Developer: pause, advance one hour/day, resume, return to real time.
+4. Close and reopen: a running clock advances with elapsed device time; a paused clock stays frozen.
+5. Export backup to Files/iCloud, change settings, import; verify previous settings and logs.
+6. Recover previous local snapshot; check event log. Invalid backups must be rejected.
+7. Offline: after first online load and service worker installation, close all tabs, reopen once online, enable airplane mode and reload. App should load and save locally. Updates take effect once old tabs are closed and the new worker activates.
+8. Test portrait, landscape and optional Add to Home Screen; export before switching because storage may be separate.
+ 
+No background execution while closed; clock catch-up only in v0.0.1. Flight event simulation comes later. Device clock changes affect simulation time. Browser storage can be evicted; external backups are essential. No login, sync, live API, or aircraft yet. 
+ 
+Development: npm install; npm test; npm run build; npm run preview.

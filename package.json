@@ -6,8 +6,8 @@
   "scripts": {
     "build": "vite build",
     "test": "node --test",
-    "deploy": "npm test && npm run build && wrangler deploy",
-    "dev": "npm run build && wrangler dev"
+    "dev": "vite",
+    "preview": "vite preview"
   },
   "dependencies": {
     "react": "^19.0.0",
@@ -15,7 +15,6 @@
   },
   "devDependencies": {
     "vite": "^7.0.0",
-    "typescript": "^5.8.0",
-    "wrangler": "^4.50.0"
+    "typescript": "^5.8.0"
   }
 }
