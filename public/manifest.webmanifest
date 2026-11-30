@@ -1,0 +1,17 @@
+{
+  "name": "FlightOps Airline Management Simulator",
+  "short_name": "FlightOps",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101b2c",
+  "theme_color": "#101b2c",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
