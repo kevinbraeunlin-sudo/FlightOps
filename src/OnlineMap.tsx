@@ -1,33 +1,52 @@
-import React,{useEffect,useRef,useState} from "react";
+import React,{useEffect,useRef} from "react";
 import "maplibre-gl/dist/maplibre-gl.css";
-import {OSM_STYLE,DEFAULT_OSM_VIEW,normalizeOSMView,airportTestView,TEST_AIRPORTS,airportPaint} from "./osmMap.js";
+import "leaflet/dist/leaflet.css";
+import {MAP_STYLES,RASTER_TILES,normalizeOSMView,DEFAULT_OSM_VIEW,airportPaint,applyAirportLayers,mapIsUsable} from "./osmMap.js";
 export type OSMView={lng:number;lat:number;zoom:number};
-export default function OnlineMap({view,onFallback}:{view:React.MutableRefObject<OSMView>;onFallback:(reason:string)=>void}){
- const host=useRef<HTMLDivElement>(null),mapRef=useRef<any>(null),fallback=useRef(onFallback),[ready,setReady]=useState(false),[warning,setWarning]=useState(""),[zoom,setZoom]=useState(view.current.zoom),[jump,setJump]=useState("");
- fallback.current=onFallback;
+export type MapPrefs={mode:"vector"|"raster"|"offline";style:"dark"|"light";runways:boolean;taxiways:boolean};
+export type Controls={zoom:(n:number)=>void;reset:()=>void};
+type Props={view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void};
+export default function OnlineMap(props:Props){
+ const {view,prefs,controls}=props,host=useRef<HTMLDivElement>(null),latest=useRef(props),vector=useRef<any>(null);
+ latest.current=props;
+ useEffect(()=>{if(vector.current){try{applyAirportLayers(vector.current,prefs);}catch(e){console.warn("Airport layers",e);}}},[prefs.runways,prefs.taxiways]);
  useEffect(()=>{
-  let disposed=false,loaded=false,map:any,ro:ResizeObserver|null=null;
-  const fail=(reason:string)=>{if(!disposed)fallback.current(reason);};
+  let disposed=false,ready=false,engine:any,ro:ResizeObserver|null=null,cleanup=()=>{},timer:ReturnType<typeof setTimeout>;
+  const fail=(reason:string)=>{if(!disposed)latest.current.onFail(reason);};
+  const markReady=()=>{if(disposed||ready)return;ready=true;clearTimeout(timer);latest.current.onReady();};
   const offline=()=>fail("No internet connection");
-  const save=()=>{if(map){const c=map.getCenter();view.current=normalizeOSMView({lng:c.lng,lat:c.lat,zoom:map.getZoom()});}};
+  const save=(lng:number,lat:number,zoom:number)=>{if(disposed)return;view.current=normalizeOSMView({lng,lat,zoom});latest.current.onZoom(zoom);};
   window.addEventListener("offline",offline);
-  const timer=setTimeout(()=>{if(!loaded)fail("Online map could not load");},18000);
+  timer=setTimeout(()=>fail(prefs.mode==="vector"?"Vector map did not render":"Raster map did not load"),15000);
   (async()=>{try{
-   const {default:ml}=await import("maplibre-gl");
-   if(disposed||!host.current)return;
-   const v=normalizeOSMView(view.current);
-   map=new ml.Map({container:host.current,style:OSM_STYLE,center:[v.lng,v.lat],zoom:v.zoom,minZoom:0,maxZoom:20,pitch:0,maxPitch:0,dragRotate:false,touchPitch:false,attributionControl:{compact:false},renderWorldCopies:true});
-   mapRef.current=map;map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();
-   map.on("load",()=>{if(disposed)return;loaded=true;clearTimeout(timer);try{airportPaint(map);}catch(e){console.warn("Airport styling unavailable",e);}setReady(true);setWarning("");});
-   map.on("moveend",()=>{if(!disposed){save();setZoom(map.getZoom());}});
-   map.on("error",(e:any)=>{if(disposed)return;console.warn("Map data error",e.error);if(loaded)setWarning("Some online map data could not load. Use offline map if needed.");});
-   map.on("webglcontextlost",()=>fail("Graphics context unavailable"));
-   if(typeof ResizeObserver!=="undefined"){ro=new ResizeObserver(()=>{if(!disposed)map.resize();});ro.observe(host.current);}
-  }catch(e){console.warn("Online map unavailable",e);fail("Online map or WebGL unavailable");}})();
-  return()=>{disposed=true;clearTimeout(timer);window.removeEventListener("offline",offline);ro?.disconnect();if(map){try{save();map.remove();}catch(e){console.warn("Map cleanup",e);}}mapRef.current=null;};
- },[view]);
- function reset(){const v=DEFAULT_OSM_VIEW;mapRef.current?.jumpTo({center:[v.lng,v.lat],zoom:v.zoom,bearing:0,pitch:0});setJump("");}
- function select(icao:string){setJump(icao);const v=airportTestView(icao);if(v)mapRef.current?.jumpTo({center:[v.lng,v.lat],zoom:v.zoom,bearing:0,pitch:0});}
- return <div className="osm-frame"><div ref={host} className="osm-canvas" aria-label="Interactive OpenStreetMap world map"/><div className="map-live"><span className="map-dot"/>{ready?"OSM · OPERATIONS MAP":"LOADING ONLINE MAP"}</div><div className="map-controls"><button aria-label="Zoom in" disabled={!ready||zoom>=20} onClick={()=>mapRef.current?.zoomIn()}>+</button><button aria-label="Zoom out" disabled={!ready||zoom<=0} onClick={()=>mapRef.current?.zoomOut()}>−</button><button aria-label="Reset world view" disabled={!ready} onClick={reset}>◎</button><small>z{zoom.toFixed(1)}</small></div>
- <div className="osm-tools"><select aria-label="Test airport" value={jump} disabled={!ready} onChange={e=>select(e.target.value)}><option value="">Test airport…</option>{TEST_AIRPORTS.map(a=><option key={a.icao} value={a.icao}>{a.icao} · {a.name}</option>)}</select><button onClick={()=>onFallback("Offline map selected")}>Offline map</button></div>{warning&&<div role="status" className="osm-warning">{warning}</div>}<div className="osm-legend"><span>0 Airborne · 0 Taxiing · 0 Parked</span><small>Runways: grey · Taxiways: gold (where mapped)</small></div></div>;
+   if(prefs.mode==="vector"){
+    const {default:ml}=await import("maplibre-gl");
+    if(disposed||!host.current)return;
+    const v=normalizeOSMView(view.current);
+    const m=new ml.Map({container:host.current,style:MAP_STYLES[prefs.style],center:[v.lng,v.lat],zoom:v.zoom,minZoom:0,maxZoom:20,pitch:0,maxPitch:0,dragRotate:false,touchPitch:false,attributionControl:{compact:false},renderWorldCopies:true});
+    engine=m;vector.current=m;m.touchZoomRotate.disableRotation();m.keyboard.disableRotation();
+    const check=()=>{if(disposed||ready||!host.current||!m.isStyleLoaded())return;try{const box=host.current.getBoundingClientRect(),canvas=m.getCanvas();const features=m.queryRenderedFeatures().filter((f:any)=>f.source&&f.sourceLayer);if(mapIsUsable(box.width,box.height,canvas.width,canvas.height,features.length))markReady();}catch{}};
+    m.on("load",()=>{if(disposed)return;try{airportPaint(m);applyAirportLayers(m,latest.current.prefs);}catch(e){console.warn("Airport styling",e);}m.resize();check();});
+    m.on("render",check);m.on("idle",check);
+    m.on("moveend",()=>{const c=m.getCenter();save(c.lng,c.lat,m.getZoom());});
+    m.on("error",(e:any)=>{console.warn("Vector map error",e.error);if(ready)latest.current.onWarning("Some vector map details could not load.");});
+    m.on("webglcontextlost",()=>fail("WebGL context lost"));
+    controls.current={zoom:n=>n>0?m.zoomIn():m.zoomOut(),reset:()=>m.jumpTo({center:[DEFAULT_OSM_VIEW.lng,DEFAULT_OSM_VIEW.lat],zoom:DEFAULT_OSM_VIEW.zoom})};
+    const resize=()=>{if(!disposed){m.resize();check();}};if(typeof ResizeObserver!=="undefined"){ro=new ResizeObserver(resize);ro.observe(host.current);}window.addEventListener("resize",resize);cleanup=()=>window.removeEventListener("resize",resize);requestAnimationFrame(resize);
+   }else{
+    const mod=await import("leaflet"),L=mod.default||mod;
+    if(disposed||!host.current)return;
+    const v=normalizeOSMView(view.current);
+    const m=L.map(host.current,{zoomControl:false,attributionControl:true,worldCopyJump:true,minZoom:0,maxZoom:19,zoomSnap:1}).setView([v.lat,v.lng],Math.min(19,Math.round(v.zoom)));
+    engine=m;m.attributionControl.setPrefix(false);
+    const layer=L.tileLayer(RASTER_TILES,{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',referrerPolicy:"strict-origin-when-cross-origin",keepBuffer:0,updateWhenIdle:true});
+    layer.on("tileload",(e:any)=>{if(e.tile?.naturalWidth>0)markReady();});layer.on("tileerror",()=>{if(ready)latest.current.onWarning("Some raster tiles could not load.");});layer.addTo(m);
+    m.on("moveend zoomend",()=>{const c=m.getCenter();save(c.lng,c.lat,m.getZoom());});
+    controls.current={zoom:n=>m.setZoom(m.getZoom()+n),reset:()=>m.setView([DEFAULT_OSM_VIEW.lat,DEFAULT_OSM_VIEW.lng],0)};
+    const resize=()=>{if(!disposed)m.invalidateSize({pan:false});};if(typeof ResizeObserver!=="undefined"){ro=new ResizeObserver(resize);ro.observe(host.current);}window.addEventListener("resize",resize);cleanup=()=>window.removeEventListener("resize",resize);requestAnimationFrame(resize);
+   }
+  }catch(e){console.warn("Map startup failed",e);fail(prefs.mode==="vector"?"Vector map / WebGL unavailable":"Raster map unavailable");}})();
+  return()=>{disposed=true;clearTimeout(timer);window.removeEventListener("offline",offline);cleanup();ro?.disconnect();vector.current=null;controls.current=null;if(engine)try{engine.remove();}catch{}};
+ },[view,controls,prefs.mode,prefs.style]);
+ return <div ref={host} className="osm-canvas flightops-map-host" aria-label="Interactive OpenStreetMap"/>;
 }

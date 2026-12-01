@@ -1,4 +1,4 @@
-# FlightOps v0.0.2c.1 — OpenStreetMap Integration
+# FlightOps v0.0.2c.2 — Fullscreen Map Overhaul
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -36,3 +36,6 @@ After founding or reloading a founded airline, Map is the main screen. World Atl
 
 ## OpenStreetMap v0.0.2c.1
 Online MapLibre GL JS 4.7.1 + OpenFreeMap dark style, OSM/OpenMapTiles attribution automatic. Contrasting runway/taxiway style layers where available. Zoom 0–20, 2D; test jump points EDDF, EDDM, MMMX. Online camera retained between pages. Manual offline switch, fallback on offline event, startup timeout, WebGL failure/context loss. Natural Earth bundled fallback with separate camera. No bulk tile downloads or persistent online tile caching. Detailed airport view requires internet. Raw OSM data, Overpass, offline airport layouts, taxi routing and aircraft overlays not implemented. Existing save format unchanged.
+
+## Fullscreen map v0.0.2c.2
+Map fills available viewport with floating status, side buttons and bottom dock. Management opens independent pages with back-to-map. Search has three test airports, not a worldwide database. Dark/light OpenFreeMap vector, explicit container height and readiness check using rendered source features; fallback to Leaflet standard OSM raster (online, no bulk downloads or service-worker tile cache, attribution shown) then bundled Natural Earth. During startup Natural Earth remains visible. Layer toggles affect separate runway/taxiway style layers only; other layers and satellite are future work. Map preferences and camera live in session memory, game saves unchanged. OSM tile service is best effort, for small prototype traffic only; comply with https://operations.osmfoundation.org/policies/tiles/ and replace provider if scaling. Actual iPhone rendering and deployment need testing.
