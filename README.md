@@ -1,4 +1,4 @@
-# FlightOps v0.0.2c.2 — Fullscreen Map Overhaul
+# FlightOps v0.0.2c.3 — Persistent Map & Seamless Switch
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -39,3 +39,6 @@ Online MapLibre GL JS 4.7.1 + OpenFreeMap dark style, OSM/OpenMapTiles attributi
 
 ## Fullscreen map v0.0.2c.2
 Map fills available viewport with floating status, side buttons and bottom dock. Management opens independent pages with back-to-map. Search has three test airports, not a worldwide database. Dark/light OpenFreeMap vector, explicit container height and readiness check using rendered source features; fallback to Leaflet standard OSM raster (online, no bulk downloads or service-worker tile cache, attribution shown) then bundled Natural Earth. During startup Natural Earth remains visible. Layer toggles affect separate runway/taxiway style layers only; other layers and satellite are future work. Map preferences and camera live in session memory, game saves unchanged. OSM tile service is best effort, for small prototype traffic only; comply with https://operations.osmfoundation.org/policies/tiles/ and replace provider if scaling. Actual iPhone rendering and deployment need testing.
+
+## Persistent map v0.0.2c.3
+User passed 15/15 practical checks for v0.0.2c.2; reported brief offline flash on navigation and style changes. The map now stays mounted at full viewport size behind management pages. Online replacement uses at most two map engines transiently; previous active engine remains visible while replacement loads, and movement is temporarily locked during switching. Failed replacement retains working previous map; actual online failure still uses raster/offline fallback. Test airport search explicitly commands mounted maps. Offline mode and initial cold start may still show Natural Earth. Save schema unchanged. Actual iPhone performance needs testing.

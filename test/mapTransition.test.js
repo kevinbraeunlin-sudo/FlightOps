@@ -1,0 +1,13 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mapTransition,mapKey,sameMap} from "../src/osmMap.js";
+const dark={id:1,mode:"vector",style:"dark"},light={id:2,mode:"vector",style:"light"},raster={id:3,mode:"raster",style:"dark"},offline={id:4,mode:"offline",style:"dark"};
+const request=(s,slot)=>mapTransition(s,{type:"request",slot});
+const ready=(s,id)=>mapTransition(s,{type:"ready",id});
+const failed=(s,id)=>mapTransition(s,{type:"failed",id});
+test("initial online map is pending until rendered",()=>{let s=request({active:null,pending:null},dark);assert.equal(s.active,null);assert.equal(s.pending,dark);s=ready(s,1);assert.equal(s.active,dark);assert.equal(s.pending,null);});
+test("style switch retains active map until replacement is ready",()=>{let s=request({active:dark,pending:null},light);assert.equal(s.active,dark);assert.equal(s.pending,light);s=ready(s,2);assert.equal(s.active,light);assert.equal(s.pending,null);});
+test("failed replacement keeps existing map and ignores stale readiness",()=>{let s=request({active:dark,pending:null},light);s=failed(s,2);assert.equal(s.active,dark);assert.equal(s.pending,null);assert.equal(ready(s,2),s);});
+test("rapid changes cancel outdated pending map without reloading active",()=>{let s=request({active:dark,pending:null},light);s=request(s,raster);assert.equal(ready(s,2),s);assert.equal(s.active,dark);assert.equal(s.pending,raster);s=request(s,dark);assert.equal(s.active,dark);assert.equal(s.pending,null);assert.equal(request(s,{...dark,id:10}),s);});
+test("actual active failure and explicit offline are handled",()=>{let s=request({active:dark,pending:null},raster);s=failed(s,1);assert.equal(s.active,null);assert.equal(s.pending,raster);s=ready(s,3);assert.equal(s.active,raster);s=request(s,offline);assert.equal(s.active,null);assert.equal(s.pending,null);});
+test("raster style changes do not create a replacement",()=>{const s={active:raster,pending:null};assert.equal(request(s,{...raster,id:5,style:"light"}),s);assert.equal(sameMap(raster,"raster","light"),true);assert.equal(mapKey("vector","dark"),"vector:dark");});

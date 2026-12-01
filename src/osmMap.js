@@ -11,3 +11,25 @@ export const RASTER_TILES="https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 export function fallbackMode(mode,connected){return !connected?"offline":mode==="vector"?"raster":"offline";}
 export function mapIsUsable(width,height,canvasWidth,canvasHeight,featureCount){return width>1&&height>1&&canvasWidth>1&&canvasHeight>1&&featureCount>0;}
 export function applyAirportLayers(map,prefs){const changed=[];for(const layer of map.getStyle()?.layers||[]){const id=layer.id;if(!id.startsWith("aeroway"))continue;const key=id.includes("runway")?"runways":id.includes("taxiway")?"taxiways":null;if(key){map.setLayoutProperty(id,"visibility",prefs[key]?"visible":"none");changed.push(id);}}return changed;}
+
+// Keep the active engine until a matching replacement has rendered.
+export const mapKey=(mode,style)=>mode==="vector"?"vector:"+style:mode;
+export const sameMap=(slot,mode,style)=>!!slot&&mapKey(slot.mode,slot.style)===mapKey(mode,style);
+export function mapTransition(state,event){
+ const {active,pending}=state;
+ switch(event.type){
+  case "request":{
+   const slot=event.slot;
+   if(slot.mode==="offline")return {active:null,pending:null};
+   if(sameMap(active,slot.mode,slot.style))return pending?{active,pending:null}:state;
+   if(sameMap(pending,slot.mode,slot.style))return state;
+   return {active,pending:slot};
+  }
+  case "ready":return pending?.id===event.id?{active:pending,pending:null}:state;
+  case "failed":
+   if(pending?.id===event.id)return {active,pending:null};
+   if(active?.id===event.id)return {active:null,pending};
+   return state;
+  default:return state;
+ }
+}
