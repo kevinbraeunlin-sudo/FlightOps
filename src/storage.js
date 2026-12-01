@@ -1,3 +1,4 @@
+import {validateZone} from "./timezone.js";
 import {VERSION,createState,transition,gameTime,validTime,MAX_LOG} from "./clock.js";
 const DB_NAME="flightops-local",STORE="saves",KEY="primary",SCHEMA=1,MAX_HISTORY=5;
 let connection;
@@ -14,7 +15,7 @@ function openDB(){
 export function validateState(s){
  if(!s||s.version!==VERSION||!Number.isSafeInteger(s.revision)||s.revision<0||!["real","developer"].includes(s.mode)||typeof s.paused!=="boolean"||(s.mode==="real"&&s.paused)||!validTime(s.anchorReal)||!validTime(s.anchorGame))throw Error("Invalid or unsupported save.");
  if(typeof s.airlineName!=="string"||!s.airlineName.trim()||s.airlineName.length>80||typeof s.airportZone!=="string"||s.airportZone.length>80)throw Error("Invalid settings.");
- new Intl.DateTimeFormat("en",{timeZone:s.airportZone}).format(s.anchorGame);
+ validateZone(s.airportZone);
  if(!Array.isArray(s.logs)||s.logs.length>MAX_LOG||s.logs.some(l=>!l||!validTime(l.at)||!validTime(l.gameAt)||typeof l.type!=="string"||l.type.length>40||typeof l.detail!=="string"||l.detail.length>200))throw Error("Invalid event log.");
  return {version:s.version,revision:s.revision,mode:s.mode,paused:s.paused,anchorReal:s.anchorReal,anchorGame:s.anchorGame,airlineName:s.airlineName.trim(),airportZone:s.airportZone,logs:s.logs.map(({at,gameAt,type,detail})=>({at,gameAt,type,detail}))};
 }

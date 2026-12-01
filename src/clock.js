@@ -1,3 +1,4 @@
+import {validateZone} from "./timezone.js";
 export const VERSION = "0.0.1";
 export const MAX_LOG = 50;
 export const validTime = n => Number.isSafeInteger(n) && n >= Date.UTC(2000,0,1) && n <= Date.UTC(2100,0,1);
@@ -21,12 +22,12 @@ export function transition(s, action, now) {
     case "settings":
       if(typeof action.airlineName!=="string"||!action.airlineName.trim()||action.airlineName.length>80)throw Error("Invalid airline name");
       if(typeof action.airportZone!=="string"||action.airportZone.length>80)throw Error("Invalid time zone");
-      new Intl.DateTimeFormat("en",{timeZone:action.airportZone}).format(now);
+      validateZone(action.airportZone);
       n.airlineName=action.airlineName.trim();n.airportZone=action.airportZone;break;
     case "restore":
       {const b=action.backup;if(!b||b.version!==VERSION||!validTime(b.gameTime)||!["real","developer"].includes(b.mode)||typeof b.paused!=="boolean")throw Error("Invalid backup");
       if(typeof b.airlineName!=="string"||!b.airlineName.trim()||b.airlineName.length>80||typeof b.airportZone!=="string"||b.airportZone.length>80)throw Error("Invalid backup settings");
-      new Intl.DateTimeFormat("en",{timeZone:b.airportZone}).format(now);
+      validateZone(b.airportZone);
       n={...n,mode:b.mode,paused:b.mode==="developer"&&b.paused,anchorGame:b.mode==="real"?now:b.gameTime,anchorReal:now,airlineName:b.airlineName.trim(),airportZone:b.airportZone};break;}
     default: throw Error("Unknown action");
   }

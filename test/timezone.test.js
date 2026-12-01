@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {FIXED_ZONES,fixedMinutes,formatZone,zoneOffset,validateZone} from "../src/timezone.js";
+import {createState,transition} from "../src/clock.js";
+import {makeExport,readExport} from "../src/storage.js";
+const t=Date.UTC(2026,11,1,9,41,54);
+test("all whole hour offsets from -12 through +14 exist",()=>{for(let h=-12;h<=14;h++)assert.ok(FIXED_ZONES.some(z=>fixedMinutes(z)===h*60));});
+test("fractional offsets and date rollover",()=>{assert.equal(formatZone(t,"UTC+05:45","time"),"15:26:54");assert.equal(formatZone(t,"UTC-09:30","time"),"00:11:54");assert.equal(formatZone(t,"UTC-12:00","date"),"30 Nov 2026");assert.equal(formatZone(Date.UTC(2026,11,1,15),"UTC+14:00","date"),"2 Dec 2026");assert.ok(FIXED_ZONES.includes("UTC+13:45"));});
+test("legacy IANA zones preserve automatic DST",()=>{assert.equal(zoneOffset(t,"Europe/Berlin"),"UTC+01:00");assert.equal(zoneOffset(Date.UTC(2026,6,1),"Europe/Berlin"),"UTC+02:00");assert.equal(zoneOffset(t,"America/Mexico_City"),"UTC-06:00");});
+test("fixed UTC zone survives backup and restore",()=>{const s=transition(createState(t),{type:"settings",airlineName:"Test",airportZone:"UTC+05:45"},t);assert.equal(readExport(makeExport(s,t),t,5).airportZone,"UTC+05:45");assert.throws(()=>validateZone("UTC+15:00"));assert.throws(()=>validateZone("UTC+01:13"));});
