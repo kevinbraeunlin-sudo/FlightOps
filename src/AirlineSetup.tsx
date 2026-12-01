@@ -1,4 +1,4 @@
-import React,{useState} from "react";
+import React,{useState,useEffect} from "react";
 import {AIRLINES,getAirline,searchAirlines,flagFor} from "./airlines.js";
 import {DIFFICULTIES,OPTIONS,getDifficulty,currency} from "./gameConfig.js";
 export type Draft={airlineIcao:string;step:string;difficulty?:string;settings?:Record<string,boolean>;reputation?:number};
@@ -15,7 +15,8 @@ function Summary({data}:{data:Draft|Profile}){const a=getAirline(data.airlineIca
 export default function AirlineSetup({draft,profile,busy,act,onOverview}:{draft:Draft|null;profile:Profile|null;busy:boolean;act:(a:any)=>void;onOverview:()=>void}){
  const [query,setQuery]=useState(""),[selected,setSelected]=useState(draft?.airlineIcao||"");const airline=getAirline(selected),results=searchAirlines(query);
  const step=profile?4:draft?["difficulty","settings","review"].indexOf(draft.step)+1:0;
- if(profile)return <section><p className="eyebrow">AIRLINE FOUNDED</p><h2>Your airline is ready</h2><Summary data={profile}/><p>Initial configuration saved. Fleet, airport and map features arrive in later builds.</p><button className="primary" onClick={onOverview}>Open overview →</button></section>;
+ useEffect(()=>{window.scrollTo(0,0);},[step]);
+ if(profile)return <section><p className="eyebrow">AIRLINE FOUNDED</p><h2>Your airline is ready</h2><Summary data={profile}/><p>Initial configuration saved. Fleet, airport and map features arrive in later builds.</p><div className="wizard-buttons"><button disabled={busy} onClick={()=>{if(window.confirm("Start a new game? Your current airline and its starting configuration will be replaced. Export a backup first if you want to keep it. The previous local snapshot can be recovered in Settings.")){setSelected("");setQuery("");act({type:"newGame",confirmed:true});}}}>← Back to airline selection</button><button className="primary" onClick={onOverview}>Open overview →</button></div><p className="hint">Starting a new game replaces the current airline. Clock and time-zone settings are kept.</p></section>;
  return <div className="setup"><div className="steps" aria-label="Setup progress">{["Airline","Difficulty","Settings","Review"].map((label,i)=><div className={i===step?"current":i<step?"complete":""} key={label}><span>{i<step?"✓":i+1}</span><small>{label}</small></div>)}</div>
  {step===0?<><section><p className="eyebrow">STEP 1 OF 4</p><h2>Select your airline</h2><p>Choose a real airline from our starter catalog of Infinite Flight liveries.</p><label>Search by airline, code or country<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Aeroméxico, AMX, Mexico…" autoComplete="off"/></label><small aria-live="polite">{results.length} of {AIRLINES.length} airlines</small></section>
  {airline&&<section className="selection-summary"><small>Selected airline</small><h3>{flagFor(airline.countryCode)} {airline.name} · {airline.icao}</h3></section>}

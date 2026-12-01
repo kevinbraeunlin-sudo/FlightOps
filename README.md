@@ -1,4 +1,4 @@
-# FlightOps v0.0.2b — Game Configuration
+# FlightOps v0.0.2b.1 — Game Configuration
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -28,3 +28,5 @@ Offline starter catalog: 51 airlines based on the official Infinite Flight 737-8
 
 ## Game configuration v0.0.2b
 User accepted v0.0.2a with 13/13 iPhone checks. Complete four-step setup: airline, difficulty, customize eight planned rules, review and found. Drafts persist on Continue/Review. Founding assigns preset USD capital and reputation once. Sandbox balance null means unlimited. Profile fixed; recover previous snapshot to undo founding for tests. Homebase and map deferred. Rules are stored but simulation effects not active. Backups and previous selections compatible via additive schema-1 fields; do not downgrade founded saves to older builds.
+
+Hotfix v0.0.2b.1: confirmed new game from founded airline page returns to selection; prior save is kept in bounded snapshot history, export for durable recovery. Clock/time-zone settings remain. Page/step changes scroll to top.
