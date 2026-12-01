@@ -1,3 +1,4 @@
+import {validateDraft} from "./airlines.js";
 import {validateZone} from "./timezone.js";
 import {VERSION,createState,transition,gameTime,validTime,MAX_LOG} from "./clock.js";
 const DB_NAME="flightops-local",STORE="saves",KEY="primary",SCHEMA=1,MAX_HISTORY=5;
@@ -17,7 +18,7 @@ export function validateState(s){
  if(typeof s.airlineName!=="string"||!s.airlineName.trim()||s.airlineName.length>80||typeof s.airportZone!=="string"||s.airportZone.length>80)throw Error("Invalid settings.");
  validateZone(s.airportZone);
  if(!Array.isArray(s.logs)||s.logs.length>MAX_LOG||s.logs.some(l=>!l||!validTime(l.at)||!validTime(l.gameAt)||typeof l.type!=="string"||l.type.length>40||typeof l.detail!=="string"||l.detail.length>200))throw Error("Invalid event log.");
- return {version:s.version,revision:s.revision,mode:s.mode,paused:s.paused,anchorReal:s.anchorReal,anchorGame:s.anchorGame,airlineName:s.airlineName.trim(),airportZone:s.airportZone,logs:s.logs.map(({at,gameAt,type,detail})=>({at,gameAt,type,detail}))};
+ return {version:s.version,revision:s.revision,mode:s.mode,paused:s.paused,anchorReal:s.anchorReal,anchorGame:s.anchorGame,airlineName:s.airlineName.trim(),airportZone:s.airportZone,airlineDraft:validateDraft(s.airlineDraft),logs:s.logs.map(({at,gameAt,type,detail})=>({at,gameAt,type,detail}))};
 }
 export function makeExport(s,now){return {format:"flightops-save",schema:SCHEMA,exportedAt:now,state:validateState(s)};}
 export function readExport(b,now,revision){
@@ -38,7 +39,7 @@ async function transaction(fn){
 }
 function replace(current,next){return {schema:SCHEMA,state:validateState(next),history:[current.state,...current.history].slice(0,MAX_HISTORY)};}
 function checkRevision(current,revision){if(current.state.revision!==revision)throw Error("Save changed in another tab. Reload and retry.");}
-export const loadState=()=>transaction(current=>{validateState(current.state);return current;});
+export const loadState=()=>transaction(current=>{const state=validateState(current.state);return Object.prototype.hasOwnProperty.call(current.state,"airlineDraft")?current:{...current,state};});
 export const applyAction=(action,revision)=>transaction(current=>{checkRevision(current,revision);return replace(current,transition(current.state,action,Date.now()));});
 export const exportSave=async()=>makeExport(await loadState(),Date.now());
 export const restoreSave=(b,revision)=>transaction(current=>{checkRevision(current,revision);return replace(current,readExport(b,Date.now(),revision));});

@@ -1,4 +1,4 @@
-# FlightOps v0.0.1b — Local First
+# FlightOps v0.0.2a — Airline Selection
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -22,3 +22,6 @@ No background execution while closed; clock catch-up only in v0.0.1. Flight even
 Development: npm install; npm test; npm run build; npm run preview.
 
 Hotfix: explicit clock formatting, startup diagnostics, and network-first navigation with offline fallback. Existing IndexedDB data remains unchanged.
+
+## Airline selection v0.0.2a
+Offline starter catalog: 51 airlines based on the official Infinite Flight 737-800, A380-800 and A320-200 fleet pages. Not a complete or live catalog. Each record includes a source page. Step 1 saves a draft only; difficulty, founding, homebase and the map are future builds. Existing saves gain an optional airlineDraft field without resetting settings. Test search by name, code, country, empty results, selection, continue, reload, change, backup/restore, offline. v0.0.1b accepted by user: 11/11 iPhone checks.

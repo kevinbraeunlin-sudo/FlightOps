@@ -1,0 +1,11 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {AIRLINES,getAirline,searchAirlines,validateDraft} from "../src/airlines.js";
+import {createState,transition} from "../src/clock.js";
+import {validateState,makeExport,readExport} from "../src/storage.js";
+const t=Date.UTC(2026,11,1);
+test("catalog contains unique ICAO identifiers and official livery sources",()=>{assert.equal(new Set(AIRLINES.map(a=>a.icao)).size,AIRLINES.length);assert.equal(AIRLINES.length,51);assert.ok(AIRLINES.every(a=>a.source.startsWith("https://infiniteflight.com/fleet/")));});
+test("search is case and accent insensitive",()=>{assert.equal(searchAirlines("aeromexico")[0].icao,"AMX");assert.ok(searchAirlines("DLH").some(a=>a.name==="Lufthansa"));assert.ok(searchAirlines("mexico AMX").some(a=>a.icao==="AMX"));assert.equal(searchAirlines("no-such-airline").length,0);assert.equal(searchAirlines("").length,AIRLINES.length);});
+test("selection persists without founding the airline or changing settings",()=>{const s=transition(createState(t),{type:"selectAirline",airlineIcao:"AMX"},t);assert.equal(s.airlineDraft.airlineIcao,"AMX");assert.equal(s.airlineName,"My Airline");assert.equal(s.airlineDraft.step,"difficulty");assert.equal(s.revision,1);const r=readExport(makeExport(s,t),t,5);assert.equal(r.airlineDraft.airlineIcao,"AMX");});
+test("change selection and reject invalid airline",()=>{let s=transition(createState(t),{type:"selectAirline",airlineIcao:"AMX"},t);s=transition(s,{type:"clearAirline"},t);assert.equal(s.airlineDraft,null);s=transition(s,{type:"selectAirline",airlineIcao:"DLH"},t);assert.equal(s.airlineDraft.airlineIcao,"DLH");assert.throws(()=>transition(s,{type:"selectAirline",airlineIcao:"ZZZ"},t));assert.throws(()=>validateDraft({airlineIcao:"AMX",step:"review"}));});
+test("old local saves and backups remain compatible",()=>{const s=createState(t);delete s.airlineDraft;s.airlineName="Existing profile";assert.equal(validateState(s).airlineDraft,null);assert.equal(readExport({format:"flightops-save",schema:1,state:s},t,4).airlineName,"Existing profile");});

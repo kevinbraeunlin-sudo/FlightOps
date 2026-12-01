@@ -1,3 +1,4 @@
+import {getAirline} from "./airlines.js";
 import {validateZone} from "./timezone.js";
 export const VERSION = "0.0.1";
 export const MAX_LOG = 50;
@@ -19,6 +20,8 @@ export function transition(s, action, now) {
       if(action.type==="setTime"){if(!validTime(action.time))throw Error("Invalid UTC date");n.anchorGame=action.time;detail=new Date(action.time).toISOString();}
       if(!validTime(n.anchorGame))throw Error("Time outside supported range");
       break;
+    case "selectAirline": {const airline=getAirline(action.airlineIcao);if(!airline)throw Error("Unknown airline");n.airlineDraft={airlineIcao:airline.icao,step:"difficulty"};detail=airline.icao;break;}
+    case "clearAirline": n.airlineDraft=null;break;
     case "settings":
       if(typeof action.airlineName!=="string"||!action.airlineName.trim()||action.airlineName.length>80)throw Error("Invalid airline name");
       if(typeof action.airportZone!=="string"||action.airportZone.length>80)throw Error("Invalid time zone");
