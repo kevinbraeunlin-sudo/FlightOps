@@ -1,0 +1,17 @@
+import React from "react";
+export const MANAGEMENT=[
+ {id:"Fleet",icon:"✈",description:"Aircraft, leasing and the aircraft market.",version:"0.0.3"},
+ {id:"Schedule",icon:"▦",description:"Weekly flight schedules and rotations.",version:"0.0.4"},
+ {id:"Operations",icon:"◉",description:"Dispatcher, departures, arrivals and aircraft assignment.",version:"0.0.5"},
+ {id:"Fly",icon:"▶",description:"Reserve personal flights in Infinite Flight.",version:"0.0.16"},
+ {id:"Network",icon:"◎",description:"Routes, airports and passenger demand.",version:"0.0.8"},
+ {id:"Crew",icon:"♟",description:"Crew, duty limits, locations and rotations.",version:"0.0.11"},
+ {id:"Maintenance",icon:"⚒",description:"Aircraft condition and technical operations.",version:"0.0.14"},
+ {id:"Finance",icon:"$",description:"Financial results, cash and operating costs.",version:"0.0.9"},
+ {id:"Service",icon:"☆",description:"Cabin service and airline reputation.",version:"0.0.9"},
+ {id:"Statistics",icon:"▥",description:"Airline performance and operating statistics.",version:"Later"}
+];
+export const SHORTCUTS=[{id:"Map",icon:"◉"},{id:"Fleet",icon:"✈"},{id:"Schedule",icon:"▦"},{id:"Operations",icon:"⌁"},{id:"More",icon:"☰"}];
+export const EXTRA=[{id:"Airline",icon:"✈",description:"Airline profile and new game."},{id:"Overview",icon:"▤",description:"Simulation clock and financial overview."},{id:"Developer",icon:"⌘",description:"Simulation clock and event log."},{id:"Settings",icon:"⚙",description:"Time zone, backups and storage."}];
+export function MorePage({go}:{go:(id:string)=>void}){return <div className="management-grid">{[...MANAGEMENT,...EXTRA].map(p=><button className="management-link" key={p.id} onClick={()=>go(p.id)}><span className="management-icon">{p.icon}</span><span><strong>{p.id}</strong><small>{p.description}</small></span><span aria-hidden="true">›</span></button>)}</div>;}
+export function ModulePage({id,go}:{id:string;go:(id:string)=>void}){const p=MANAGEMENT.find(m=>m.id===id);if(!p)return null;return <section><p className="eyebrow">MODULE PREVIEW</p><h2>{p.id}</h2><p>{p.description}</p><p>Not implemented yet · {p.version==="Later"?"Future release":"Planned v"+p.version}</p><button className="primary" onClick={()=>go("Map")}>← Back to map</button></section>;}

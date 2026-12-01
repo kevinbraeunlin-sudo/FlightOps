@@ -1,4 +1,4 @@
-# FlightOps v0.0.2b.1 — Game Configuration
+# FlightOps v0.0.2c — World Map & Navigation
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -30,3 +30,6 @@ Offline starter catalog: 51 airlines based on the official Infinite Flight 737-8
 User accepted v0.0.2a with 13/13 iPhone checks. Complete four-step setup: airline, difficulty, customize eight planned rules, review and found. Drafts persist on Continue/Review. Founding assigns preset USD capital and reputation once. Sandbox balance null means unlimited. Profile fixed; recover previous snapshot to undo founding for tests. Homebase and map deferred. Rules are stored but simulation effects not active. Backups and previous selections compatible via additive schema-1 fields; do not downgrade founded saves to older builds.
 
 Hotfix v0.0.2b.1: confirmed new game from founded airline page returns to selection; prior save is kept in bounded snapshot history, export for durable recovery. Clock/time-zone settings remain. Page/step changes scroll to top.
+
+## World Map & Navigation v0.0.2c
+After founding or reloading a founded airline, Map is the main screen. World Atlas 2.0.2 (Natural Earth 1:110m, public-domain source geography; ISC package), d3-geo and topojson-client are bundled at build time, no tile or API request at runtime. Drag, pinch, wheel, buttons and keyboard supported. Camera retained when switching pages during the session; reload resets world view. Mobile bottom navigation and desktop side navigation; More opens separate module pages. Unimplemented modules explicitly marked; zero aircraft, no airport markers or simulated flights. Existing save schema unchanged. Test actual production build, portrait/landscape, offline, camera retention, reset, nav, setup and backup.
