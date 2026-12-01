@@ -20,7 +20,7 @@ function App(){
  async function undoSave(){if(!s||pending.current||!confirm("Restore the previous local snapshot?"))return;pending.current=true;setBusy(true);try{const n=await recoverPrevious(s.revision);adopt(n);setName(n.airlineName);setZone(n.airportZone);setNotice("Previous snapshot restored");setError("");}catch(e){setError(String(e));}finally{pending.current=false;setBusy(false);}}
  async function saveBackup(){try{const b=await exportSave();const blob=new Blob([JSON.stringify(b,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="flightops-save-v0.0.1.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);setNotice("Backup requested");}catch(e){setError(String(e));}}
  const now=s?gameTime(s,wall):wall;
- return <><header><div className="brand"><span className="mark">✈</span><div><strong>FLIGHTOPS</strong><small>Airline Management Simulator</small></div></div><span className="version">v0.0.1a</span></header>
+ return <><header><div className="brand"><span className="mark">✈</span><div><strong>FLIGHTOPS</strong><small>Airline Management Simulator</small></div></div><span className="version">v0.0.1b</span></header>
  <main><div className="top"><div><p className="eyebrow">TECHNICAL FOUNDATION</p><h1>{tab}</h1></div><span className={"status "+(health==="Local storage ready"?"good":"")}>{health}</span></div>
  {error&&<div role="alert" className="error">{error} <button onClick={()=>{refresh(true);}}>Retry</button></div>}
  {notice&&<p role="status" className="success">{notice}</p>}
@@ -33,5 +33,15 @@ function App(){
  <p className="footer">Development build · No real flight operations yet</p></main>
  <nav aria-label="Main navigation">{["Overview","Developer","Settings"].map(t=><button key={t} aria-current={tab===t?"page":undefined} onClick={()=>setTab(t)}><span>{t==="Overview"?"▦":t==="Developer"?"⌘":"⚙"}</span>{t}</button>)}</nav></>;
 }
-createRoot(document.getElementById("root")!).render(<App/>);
-if(import.meta.env.PROD && "serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("./sw.js").catch(e=>console.warn("Offline setup failed",e));});}
+class ErrorBoundary extends React.Component<React.PropsWithChildren,{message:string}> {
+ state={message:""};
+ static getDerivedStateFromError(e:unknown){return {message:e instanceof Error?e.message:String(e)};}
+ render(){if(this.state.message)return <main><section><h2>FlightOps could not load</h2><p>Your local save has not been deleted.</p><p role="alert">{this.state.message}</p><button onClick={()=>location.reload()}>Reload app</button></section></main>;return this.props.children;}
+}
+createRoot(document.getElementById("root")!).render(<ErrorBoundary><App/></ErrorBoundary>);
+if(import.meta.env.PROD && "serviceWorker" in navigator){
+ const hadController=!!navigator.serviceWorker.controller;let reloading=false;
+ navigator.serviceWorker.addEventListener("controllerchange",()=>{if(hadController&&!reloading){reloading=true;location.reload();}});
+ const register=()=>navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).then(r=>r.update()).catch(e=>console.warn("Offline setup failed",e));
+ if(document.readyState==="complete")register();else window.addEventListener("load",register,{once:true});
+}

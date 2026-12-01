@@ -1,4 +1,4 @@
-# FlightOps v0.0.1a — Local First
+# FlightOps v0.0.1b — Local First
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -20,3 +20,5 @@ Fixed UTC offsets from UTC-12:00 to UTC+14:00, including currently used fraction
 No background execution while closed; clock catch-up only in v0.0.1. Flight event simulation comes later. Device clock changes affect simulation time. Browser storage can be evicted; external backups are essential. No login, sync, live API, or aircraft yet. 
  
 Development: npm install; npm test; npm run build; npm run preview.
+
+Hotfix: explicit clock formatting, startup diagnostics, and network-first navigation with offline fallback. Existing IndexedDB data remains unchanged.
