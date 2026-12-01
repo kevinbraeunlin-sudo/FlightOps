@@ -1,4 +1,4 @@
-# FlightOps v0.0.2c.3 — Persistent Map & Seamless Switch
+# FlightOps v0.0.2d.1
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -42,3 +42,6 @@ Map fills available viewport with floating status, side buttons and bottom dock.
 
 ## Persistent map v0.0.2c.3
 User passed 15/15 practical checks for v0.0.2c.2; reported brief offline flash on navigation and style changes. The map now stays mounted at full viewport size behind management pages. Online replacement uses at most two map engines transiently; previous active engine remains visible while replacement loads, and movement is temporarily locked during switching. Failed replacement retains working previous map; actual online failure still uses raster/offline fallback. Test airport search explicitly commands mounted maps. Offline mode and initial cold start may still show Natural Earth. Save schema unchanged. Actual iPhone performance needs testing.
+
+## v0.0.2d.1
+User passed 7/7 practical map transition tests. From now on version titles use FlightOps + version only. The build downloads the public-domain OurAirports CSV and validates/compacts active large, medium and small land airports worldwide, preserving stable numeric ID, ident, ICAO/IATA/GPS/local codes, name, city, region, country, coordinates, elevation, scheduled-service flag and keywords. Closed airports, heliports, seaplane bases and other types are excluded. Build fails on download or incomplete dataset rather than publishing an empty catalog. Generated JSON is bundled as a lazy chunk and included in service worker precache; no runtime source requests, after successful installation offline search works. Search prioritizes exact codes, supports accent-insensitive name/city/country and filters by size and scheduled service. Results capped to 250 per query. Search jumps to any airport on existing map engine. No new map markers, runways database, timezone assignments or homebase yet. No save schema changes. Snapshot count/date determined at build, not preverified. OurAirports: https://ourairports.com/data/ (public domain, no warranty, not for navigation).
