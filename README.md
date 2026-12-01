@@ -1,4 +1,4 @@
-# FlightOps v0.0.2c — World Map & Navigation
+# FlightOps v0.0.2c.1 — OpenStreetMap Integration
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -33,3 +33,6 @@ Hotfix v0.0.2b.1: confirmed new game from founded airline page returns to select
 
 ## World Map & Navigation v0.0.2c
 After founding or reloading a founded airline, Map is the main screen. World Atlas 2.0.2 (Natural Earth 1:110m, public-domain source geography; ISC package), d3-geo and topojson-client are bundled at build time, no tile or API request at runtime. Drag, pinch, wheel, buttons and keyboard supported. Camera retained when switching pages during the session; reload resets world view. Mobile bottom navigation and desktop side navigation; More opens separate module pages. Unimplemented modules explicitly marked; zero aircraft, no airport markers or simulated flights. Existing save schema unchanged. Test actual production build, portrait/landscape, offline, camera retention, reset, nav, setup and backup.
+
+## OpenStreetMap v0.0.2c.1
+Online MapLibre GL JS 4.7.1 + OpenFreeMap dark style, OSM/OpenMapTiles attribution automatic. Contrasting runway/taxiway style layers where available. Zoom 0–20, 2D; test jump points EDDF, EDDM, MMMX. Online camera retained between pages. Manual offline switch, fallback on offline event, startup timeout, WebGL failure/context loss. Natural Earth bundled fallback with separate camera. No bulk tile downloads or persistent online tile caching. Detailed airport view requires internet. Raw OSM data, Overpass, offline airport layouts, taxi routing and aircraft overlays not implemented. Existing save format unchanged.
