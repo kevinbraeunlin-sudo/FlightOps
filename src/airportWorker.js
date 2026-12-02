@@ -1,9 +1,11 @@
 import catalog from "./generated/airports.json";
 import {makeAirportIndex,airportSearch} from "./airportData.js";
-let index=null;
+import {createMarkerIndex,visibleAirports} from "./airportMarkers.js";
+let index=null,markers=null;
 self.onmessage=({data:m})=>{try{
- if(m.type==="init"){if(!index)index=makeAirportIndex(catalog);self.postMessage({id:m.id,ok:true,value:{count:index.entries.length,generatedAt:index.generatedAt,initial:airportSearch(index)}});}
+ if(m.type==="init"){if(!index){index=makeAirportIndex(catalog);markers=createMarkerIndex(index);}self.postMessage({id:m.id,ok:true,value:{count:index.entries.length,generatedAt:index.generatedAt,initial:airportSearch(index)}});}
  else if(m.type==="search"){if(!index)throw Error("Airport catalog not initialized");self.postMessage({id:m.id,ok:true,value:airportSearch(index,m.query,m.filters,m.limit)});}
+ else if(m.type==="markers"){if(!markers)throw Error("Airport catalog not initialized");self.postMessage({id:m.id,ok:true,value:visibleAirports(markers,m.view)});}
  else throw Error("Unknown airport request");
  }catch(e){self.postMessage({id:m.id,ok:false,error:String(e)});}
 };

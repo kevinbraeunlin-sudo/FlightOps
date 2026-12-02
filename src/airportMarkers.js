@@ -1,0 +1,27 @@
+// Viewport selection runs inside the existing airport worker. Coordinates are WGS84.
+export const MAX_MARKERS=120;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const wrap=v=>((v+180)%360+360)%360-180;
+const mercator=lat=>{const r=clamp(lat,-85.051129,85.051129)*Math.PI/180;return (1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2;};
+export function markerTier(z){return z<3?"major":z<6?"large":z<9?"regional":z<11?"scheduled": "all";}
+export function airportPriority(a){return (a.type==="large_airport"?400:a.type==="medium_airport"?200:0)+(a.scheduled?100:0);}
+export function createMarkerIndex(index){return index.entries.map(e=>e.a).sort((a,b)=>airportPriority(b)-airportPriority(a)||a.id-b.id);}
+export function visibleAirports(airports,view){
+ const {west,east,south,north,zoom,worldPixels,projection="mercator",selectedId}=view;
+ if(![west,east,south,north,zoom,worldPixels].every(Number.isFinite)||worldPixels<=0||north<south)return [];
+ let span=east-west;if(span<0)span=((span%360)+360)%360;span=Math.min(360,span);
+ const tier=markerTier(zoom),cells=new Set(),out=[],cell=zoom<3?48:zoom<6?42:36;
+ const offset=lng=>((wrap(lng)-wrap(west))%360+360)%360;
+ const y=lat=>projection==="linear"?(90-lat)/360:mercator(lat);
+ const selected=selectedId==null?null:airports.find(a=>a.id===selectedId);
+ const add=(a,forced=false)=>{const x=projection==="linear"?a.lng-west:offset(a.lng);if(a.lat<south||a.lat>north||x<0||x>(projection==="linear"?east-west:span)+1e-8)return;
+  if(!forced&&((tier==="major"&&!(a.type==="large_airport"&&a.scheduled))||(tier==="large"&&a.type!=="large_airport")||(tier==="regional"&&a.type==="small_airport")||(tier==="scheduled"&&a.type==="small_airport"&&!a.scheduled)))return;
+  const key=Math.floor(x/360*worldPixels/cell)+":"+Math.floor((y(a.lat)-y(north))*worldPixels/cell);
+  if(cells.has(key))return;cells.add(key);out.push(a);};
+ if(selected)add(selected,true);
+ for(const a of airports){if(out.length>=MAX_MARKERS)break;if(a.id!==selectedId)add(a);}
+ return out;
+}
+export function offlineMarkerView(c,v,w,h,selectedId){
+ return {west:(c.x-v.width/2)/1000*360-180,east:(c.x+v.width/2)/1000*360-180,south:90-(c.y+v.height/2)/500*180,north:90-(c.y-v.height/2)/500*180,zoom:Math.log2(Math.max(1,w/v.width*1000)/256)+1,worldPixels:Math.max(1,w/v.width*1000),projection:"linear",selectedId};
+}

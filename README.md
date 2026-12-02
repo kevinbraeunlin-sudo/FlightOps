@@ -1,4 +1,4 @@
-# FlightOps v0.0.2d.1d
+# FlightOps v0.0.2d.2
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -57,3 +57,6 @@ Use the exact original user-selected artwork (full wordmark and white background
 
 ## v0.0.2d.1d
 Use the previously approved transparent full FlightOps emblem with wordmark (256px WebP, 7854 bytes) in the initial HTML splash, React splash, all management/setup headers and map airline pill. No separate brand text, white tile or old placeholder. Direct img references and new static CSS/asset filenames avoid old cached generated branding CSS. The generated branding prebuild is no longer needed. Favicon and manifest reference the same image; OS installation icon support is not tested. No save or simulation changes. GitHub asset hash verified; browser and production deployment checks remain pending.
+
+## v0.0.2d.2
+User accepted transparent branding. Airport markers query the existing preloaded worker after viewport changes, with zoom tiers, geographic bounds, priority, screen-space decluttering and a 120 marker cap per map. Vector and raster maps use native marker positioning; offline map uses equirectangular positions. Airport layer toggle, code labels at higher zoom, tap popup with basic airport data, zoom to airport, search selection. Airport records and saves unchanged; no homebase, timezone or runway database yet. Production build and device checks pending.

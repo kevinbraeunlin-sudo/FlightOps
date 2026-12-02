@@ -14,3 +14,5 @@ function send(type,extra={}){
 export function preloadAirports(){if(!ready){ready=send("init").then(info=>{cache.set(searchKey(),info.initial);return info;}).catch(e=>{ready=null;throw e;});}return ready;}
 export function cachedAirportSearch(query="",filters={},limit=60){return cache.get(searchKey(query,filters,limit))||null;}
 export async function searchAirportsAsync(query="",filters={},limit=60){await preloadAirports();const k=searchKey(query,filters,limit);if(cache.has(k))return cache.get(k);const result=await send("search",{query,filters,limit});cache.set(k,result);if(cache.size>40){const first=[...cache.keys()].find(x=>x!==searchKey());if(first)cache.delete(first);}return result;}
+
+export async function visibleAirportsAsync(view){await preloadAirports();return send("markers",{view});}

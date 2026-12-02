@@ -1,0 +1,10 @@
+import test from "node:test";import assert from "node:assert/strict";import {visibleAirports,createMarkerIndex,MAX_MARKERS,markerTier,offlineMarkerView} from "../src/airportMarkers.js";
+const a=(id,lng,lat,type="large_airport",scheduled=true)=>({id,lng,lat,type,scheduled});
+const view={west:-180,east:180,south:-85,north:85,zoom:2,worldPixels:2048};
+test("world view selects scheduled major airports",()=>{const r=visibleAirports([a(1,0,0),a(2,30,30,"medium_airport"),a(3,60,0,"large_airport",false)],view);assert.equal(r.length,1);assert.equal(r[0].id,1);});
+test("detail zoom includes small airports and respects bounds",()=>{const r=visibleAirports([a(1,0,0,"small_airport",false),a(2,25,0)],{...view,west:-1,east:1,south:-1,north:1,zoom:12,worldPixels:1048576});assert.equal(r.length,1);assert.equal(r[0].id,1);});
+test("antimeridian viewport accepts airports on both sides",()=>{const r=visibleAirports([a(1,179,0),a(2,-179,0),a(3,0,0)],{...view,west:170,east:-170,zoom:8,worldPixels:131072});assert.equal(r.length,2);});
+test("selected airport wins decluttering and bypasses size threshold",()=>{const r=visibleAirports([a(1,0,0),a(2,0,0,"small_airport",false)],{...view,selectedId:2});assert.equal(r.length,1);assert.equal(r[0].id,2);});
+test("marker cap and spatial decluttering bound rendering",()=>{const r=visibleAirports(Array.from({length:500},(_,i)=>a(i,-179+i%100*3,Math.floor(i/100)*10)),{...view,zoom:12,worldPixels:1048576});assert.equal(r.length,MAX_MARKERS);assert.equal(visibleAirports([a(1,0,0),a(2,0,0)],view).length,1);});
+test("priority index favors larger scheduled airports",()=>{const r=createMarkerIndex({entries:[{a:a(1,0,0,"small_airport")},{a:a(2,0,0)}]});assert.equal(r[0].id,2);assert.equal(markerTier(11),"all");});
+test("offline view allows wide portrait bounds without wrap errors",()=>{const v=offlineMarkerView({x:500,y:250},{width:1000,height:1800},400,720,null);const r=visibleAirports([a(1,-100,0),a(2,100,0)],v);assert.equal(r.length,2);});
