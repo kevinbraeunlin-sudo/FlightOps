@@ -1,4 +1,4 @@
-# FlightOps v0.0.2d.4a
+# FlightOps v0.0.2d.4b
  
 ## GitHub Pages
 For a free GitHub account the repository must be public to enable Pages. Do not change visibility without owner consent. Settings > Pages > Build and deployment > Source: GitHub Actions. Run the FlightOps Pages workflow from Actions, then use the deployment URL shown by GitHub. All game data stays on device; the source and page are publicly accessible if the repo is public. Do not commit save files or secrets.
@@ -73,3 +73,6 @@ User accepted 16/16 practical homebase checks. Airport information > Airport inf
 
 ## v0.0.2d.4a
 User reported HTTP 502 at EDDM. Prefer Private.coffee Overpass, with one sequential fallback to overpass-api.de on 502/503/504 or network error, after 3.5 seconds; no retry on timeout, 429/406 or Retry-After. Cooldown after failures; 85s worker deadline. Replace around queries with bounded rectangles, split at antimeridian. Existing cache stays readable; no save or startup changes. Show provider/progress and preserve cache on failures. 14 fixture tests passed in JS harness, live endpoint/CORS/build and device verification pending. Provider terms: https://overpass.private.coffee/ ; OSM attribution retained.
+
+## v0.0.2d.4b
+Exact aeroway tag selectors, 60s server budget, 90s per-provider client deadline, 195s outer deadline; runtime timeout pauses rather than immediately retries. Automatic foreground queue checks the homebase after catalog initialization, downloads only missing infrastructure, deduplicates IDs, protects network airports from ordinary 12-airport cache eviction, exposes per-airport status and manual retry. Existing routes are not implemented yet; future route editor must call syncNetworkInfrastructure(homebase, routes) with originAirportId/destinationAirportId and enabled flags. Queue checks on online/visibility changes, no continuous background service, no startup blocking. Failed requests wait for explicit retry or a new session. Storage quota and provider availability remain limitations. Fixture tests only; production and live iPhone checks pending.

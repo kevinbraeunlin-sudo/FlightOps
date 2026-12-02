@@ -14,3 +14,6 @@ test("cache retains only most recent other airports",()=>{const records=Array.fr
 test("projection handles antimeridian and metric distances",()=>{assert.ok(Math.abs(projectedPoint(p(0,-179.9),{lat:0,lng:179.9})[0]-22264)<1);assert.ok(distanceMeters(p(0,0),p(0,.01))>1100);});
 
 test("bounding boxes split at the antimeridian",()=>{const boxes=infrastructureBounds({...a,lng:179.99});assert.equal(boxes.length,2);assert.equal(boxes[0][3],180);assert.equal(boxes[1][1],-180);});
+
+test("network airports are protected from the ordinary cache eviction limit",()=>{const records=Array.from({length:20},(_,i)=>({airportId:i+1,fetchedAt:i}));const removed=evictionKeys(records,20,[1,2,3]);assert.ok(!removed.includes(1)&&!removed.includes(2)&&!removed.includes(3));assert.equal(removed.length,5);});
+test("exact tag selectors replace regex scan and allow longer server processing",()=>{const q=infrastructureQuery(a);assert.ok(q.includes('[timeout:60]'));assert.ok(q.includes('way["aeroway"="taxiway"]'));assert.ok(!q.includes('~'));});

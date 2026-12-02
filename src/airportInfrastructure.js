@@ -19,9 +19,10 @@ export function infrastructureBounds(a){
  return [[south,west,north,east]];
 }
 export function infrastructureQuery(a){
- const boxes=infrastructureBounds(a),filter='["aeroway"~"^('+INFRA_TYPES.join("|")+')$"]';
- const statements=boxes.map(b=>{const box="("+b.map(n=>n.toFixed(6)).join(",")+")";return "node"+filter+box+";way"+filter+box+";";}).join("");
- return "[out:json][timeout:25][maxsize:67108864];("+statements+");out body geom;";
+ const boxes=infrastructureBounds(a);
+ // Exact tag values permit indexed selection rather than scanning regex matches.
+ const statements=boxes.flatMap(b=>{const box="("+b.map(n=>n.toFixed(6)).join(",")+")";return INFRA_TYPES.flatMap(k=>["node","way"].map(type=>type+'["aeroway"="'+k+'"]'+box+";"));}).join("");
+ return "[out:json][timeout:60][maxsize:67108864];("+statements+");out body geom;";
 }
 const textTag=s=>typeof s==="string"?s.slice(0,160):"";
 export function distanceMeters(a,b){const r=Math.PI/180,dLat=(b.lat-a.lat)*r,dLon=(b.lon-a.lon)*r;const h=Math.sin(dLat/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLon/2)**2;return 6371000*2*Math.asin(Math.sqrt(Math.max(0,Math.min(1,h))));}
@@ -65,5 +66,9 @@ export function buildGroundGraph(features){
 }
 export function cacheMatches(d,a){return !!d&&d.schema===INFRA_SCHEMA&&d.airportId===a.id&&d.lat===a.lat&&d.lng===a.lng&&Number.isFinite(d.fetchedAt)&&Array.isArray(d.features)&&!!d.graph&&!!d.counts;}
 export function cacheStatus(d,a,now){return !cacheMatches(d,a)?"missing":now-d.fetchedAt>CACHE_AGE?"stale":"fresh";}
-export function evictionKeys(records,keepId){return records.filter(x=>x.airportId!==keepId).sort((a,b)=>b.fetchedAt-a.fetchedAt).slice(MAX_CACHE-1).map(x=>x.airportId);}
+export function evictionKeys(records,keepId,protectedIds=[]){
+ const pinned=new Set(protectedIds);
+ const unpinned=records.filter(x=>x.airportId!==keepId&&!pinned.has(x.airportId)).sort((a,b)=>b.fetchedAt-a.fetchedAt);
+ return unpinned.slice(pinned.has(keepId)?MAX_CACHE:MAX_CACHE-1).map(x=>x.airportId);
+}
 export function projectedPoint(p,a){const dLon=((p.lon-a.lng+180)%360+360)%360-180;return [dLon*111320*Math.max(.01,Math.cos(a.lat*Math.PI/180)),(a.lat-p.lat)*111320];}
