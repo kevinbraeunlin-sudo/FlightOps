@@ -4,12 +4,14 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/regional-airports.yml'
+  schedule:
+    - cron: '25 3 * * *'
   workflow_dispatch:
     inputs:
       region:
-        description: Exact region ID from Geofabrik index-v1.json (e.g. belgium)
+        description: auto or exact region ID from Geofabrik index-v1.json
         type: string
-        default: belgium
+        default: auto
       limit:
         description: Maximum unpublished airports per batch (1-200)
         type: number
@@ -43,23 +45,31 @@ jobs:
           git fetch origin airport-data
           git worktree add -B airport-data "$RUNNER_TEMP/flightops-data" FETCH_HEAD
           mkdir -p "$RUNNER_TEMP/flightops-data/packs" "$RUNNER_TEMP/regional-packs"
-      - name: Extract regional aeroways once
+      - name: Select next region and audit worldwide coverage
         env:
-          REGION: ${{ inputs.region || 'belgium' }}
+          REQUESTED: ${{ inputs.region || (github.event_name == 'push' && 'belgium') || 'auto' }}
+        run: |
+          "$RUNNER_TEMP/osm-env/bin/python" scripts/plan-regional-infrastructure.py --region "$REQUESTED" --index "$RUNNER_TEMP/geofabrik-index.json" --airports "$RUNNER_TEMP/flightops-airports.csv" --data "$RUNNER_TEMP/flightops-data" --output "$RUNNER_TEMP/selected-region"
+      - name: Extract, validate and publish one regional batch
+        env:
           LIMIT: ${{ inputs.limit || 200 }}
         run: |
-          "$RUNNER_TEMP/osm-env/bin/python" scripts/prepare-regional-infrastructure.py --region "$REGION" --index "$RUNNER_TEMP/geofabrik-index.json" --airports "$RUNNER_TEMP/flightops-airports.csv" --existing "$RUNNER_TEMP/flightops-data/packs" --out "$RUNNER_TEMP/regional-packs" --limit "$LIMIT"
-      - name: Verify and publish regional airport packages
-        env:
-          REGION: ${{ inputs.region || 'belgium' }}
-        run: |
+          set -eu
           data="$RUNNER_TEMP/flightops-data"
+          region="$(cat "$RUNNER_TEMP/selected-region")"
           status=0
-          node scripts/verify-regional-infrastructure.mjs "$RUNNER_TEMP/flightops-airports.csv" "$RUNNER_TEMP/regional-packs" "$data/packs" || status=$?
+          before="$(find "$data/packs" -name '*.json' | wc -l)"
+          if [ -n "$region" ]; then
+            "$RUNNER_TEMP/osm-env/bin/python" scripts/prepare-regional-infrastructure.py --region "$region" --index "$RUNNER_TEMP/geofabrik-index.json" --airports "$RUNNER_TEMP/flightops-airports.csv" --existing "$data/packs" --out "$RUNNER_TEMP/regional-packs" --limit "$LIMIT" || status=$?
+            node scripts/verify-regional-infrastructure.mjs "$RUNNER_TEMP/flightops-airports.csv" "$RUNNER_TEMP/regional-packs" "$data/packs" || status=$?
+          fi
+          after="$(find "$data/packs" -name '*.json' | wc -l)"
+          python3 scripts/record-region-attempt.py "$data" "$region" "$status" "$((after-before))"
           python3 scripts/index-infrastructure.py "$data"
-          git -C "$data" add index.json packs/
+          "$RUNNER_TEMP/osm-env/bin/python" scripts/plan-regional-infrastructure.py --region auto --index "$RUNNER_TEMP/geofabrik-index.json" --airports "$RUNNER_TEMP/flightops-airports.csv" --data "$data" --output "$RUNNER_TEMP/next-region"
+          git -C "$data" add index.json coverage.json region-attempts.json packs/
           if ! git -C "$data" diff --cached --quiet; then
-            git -C "$data" commit -m "Regional airport data: $REGION"
+            git -C "$data" commit -m "Regional airport data: ${region:-coverage audit}"
             git -C "$data" push origin HEAD:refs/heads/airport-data
           fi
           exit "$status"

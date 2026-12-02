@@ -66,3 +66,5 @@ export async function fetchStaticPack(a,baseURL,{fetcher=fetch,progress=()=>{}}=
  const raw=await boundedJSON(DATA_ROOT+"packs/"+key+".json",fetcher);
  progress("Processing prepared airport geometry…");return normalizeStaticPack(raw,a,Date.now());
 }
+
+export async function publishedCoverage({fetcher=fetch}={}){return boundedJSON(DATA_ROOT+"coverage.json",fetcher,12000);}
