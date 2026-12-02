@@ -3,7 +3,7 @@ import {AIRLINES,getAirline,searchAirlines,flagFor} from "./airlines.js";
 import {DIFFICULTIES,OPTIONS,getDifficulty,currency} from "./gameConfig.js";
 export type Draft={airlineIcao:string;step:string;difficulty?:string;settings?:Record<string,boolean>;reputation?:number};
 export type Homebase={id:number;ident:string;name:string;icao:string;iata:string;lat:number;lng:number;zone:string|null};
-export type FleetAircraft={cabin?:Record<string,{count:number;style:string}>|null;id:number;modelId:string;registration:string;liveryId:string|null;location:Homebase;status:"parked";ownership:"owned";acquiredAt:number;pricePaid:number};
+export type FleetAircraft={cabinVersion?:number;cabin?:Record<string,{count:number;style:string}>|null;id:number;modelId:string;registration:string;liveryId:string|null;location:Homebase;status:"parked";ownership:"owned";acquiredAt:number;pricePaid:number};
 export type Profile={fleet?:FleetAircraft[];homebase?:Homebase|null;airlineIcao:string;difficulty:string;settings:Record<string,boolean>;reputation:number;createdAt:number;startingCapital:number|null;balance:number|null};
 function Difficulty({draft,busy,act}:{draft:Draft;busy:boolean;act:(a:any)=>void}){
  const [id,setId]=useState(draft.difficulty||"normal");const d=getDifficulty(id)!;

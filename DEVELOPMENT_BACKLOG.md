@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-02 · v0.0.3a (implementation; owner acceptance pending)
+Last reviewed: 2026-12-02 · v0.0.3b (implementation; owner acceptance pending)
 Owner-approved practical acceptance: v0.0.2e, all 15 checklist items passed.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -95,7 +95,9 @@ These are not new features to implement out of sequence. Check the dependencies 
 
 | ID | Status | Origin | Target | Requirement and acceptance criteria |
 |---|---|---|---|---|
-| CB-01 | OPEN | 0.0.3a | Before operational capacity/demand | Replace approximate economy-equivalent space budgets with verified model/variant cabin limits and layout constraints; validate physical seat rows, aisles, exits, pitch/width, galleys, lavatories and deck allocations. Current seat styles and footprints are gameplay assumptions, not actual LOPA. |
+| CB-01 | OPEN | 0.0.3a | Before operational capacity/demand | Replace approximate economy-equivalent space budgets with verified model/variant cabin limits and layout constraints; validate physical seat rows, aisles, exits, pitch/width, galleys, lavatories and deck allocations. All current passenger market caps now match official public Infinite Flight fleet-page passenger counts; actual in-sim loading verification and physical seat footprints/LOPA remain open. |
 | CB-02 | OPEN | 0.0.3a | 0.0.8–0.0.12 | Connect saved class capacities and comfort to demand, class fares, service/reputation, crew staffing, aircraft swaps and payload; support cargo configuration. |
 | CB-03 | OPEN | 0.0.3a | 0.0.9 / maintenance | Add seat installation/refit costs, downtime and restrictions. Currently free immediate parked-aircraft refit. |
-| CB-04 | VERIFY | 0.0.3a | Next release review | Verify mixed layouts, overcapacity rejection, freighters, old aircraft migration, save/reload and backups on device. |
+| CB-04 | VERIFY | 0.0.3a | Next release review | Verify new sliders, automatic economy refill, full-IF all-economy limits, rounding, saved version-2 cabins and legacy migration, freighters and backups on device. |
+
+- v0.0.3b: User confirmed cabin editor present in 0.0.3a, requested sliders and automatic Economy fill; not a full acceptance of all 0.0.3a tests. Passenger limits sourced for all 37 currently purchasable passenger types; other aircraft catalog completeness remains AC-01. Actual Infinite Flight loading-screen maxima still require in-app cross-check if discrepancies reported. Legacy cabin migration replaces economy comfort with standard, preserves upgraded seats where feasible and trims only if needed; no financial changes.

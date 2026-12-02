@@ -1,4 +1,4 @@
-# FlightOps v0.0.3a
+# FlightOps v0.0.3b
  
 ## GitHub Pages
 For a free GitHub account the repository must be public to enable Pages. Do not change visibility without owner consent. Settings > Pages > Build and deployment > Source: GitHub Actions. Run the FlightOps Pages workflow from Actions, then use the deployment URL shown by GitHub. All game data stays on device; the source and page are publicly accessible if the repo is public. Do not commit save files or secrets.
@@ -103,3 +103,6 @@ Owner accepted all 15 v0.0.2e practical checks. Reviewed DEVELOPMENT_BACKLOG.md.
 
 ## v0.0.3a
 Owner passed all 16 v0.0.3 practical tests. Cabin editor at purchase and for parked fleet aircraft: economy, premium economy, business, first; integer seat counts and seat style/comfort options, approximate economy-equivalent space budget, fill remaining economy and reset, explicit overcapacity validation at action/save boundary. Reference max seats used when available; other model budgets are provisional game assumptions. Freighters zero passenger seats. Existing aircraft have null cabin until configured; new purchases default to valid economy layout. Refits free and immediate; price/balance, registration/location unchanged. Actual LOPA, seat fitting costs/downtime, class demand/fares, payload and crew effects deferred. Backlog updated. Production and iPhone checks pending.
+
+## v0.0.3b
+All current passenger market aircraft (37) use official Infinite Flight fleet-page passenger reference counts (2026-12-02; per-model source URLs, not direct live app payload verification); three freighters zero. No estimated passenger budget. Standard economy footprint is 1 unit, premium 1.5/1.9, business 2.2/3.5, first 5.5/7.5. Native integer sliders, each premium slider clamps to free space with other premium classes unchanged; economy fills remainder automatically, less than one seat may remain due to rounding. Economy slider to the right replaces premium, then business, then first; moving left requires increasing premium sliders. Legacy cabins normalize to new version-2 representation, preserving upgraded seat counts where feasible; old economy comfort replaced by standard. Purchase and parked refit strict validation. Existing finance unchanged. Full physical cabin geometry, fitting costs, actual in-sim load cross-check remain backlog. CI/device tests pending.
