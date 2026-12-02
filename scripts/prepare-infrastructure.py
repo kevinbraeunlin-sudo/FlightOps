@@ -42,7 +42,13 @@ def main():
     with tempfile.TemporaryDirectory() as d:
         src=Path(d)/"region.osm.pbf"; clipped=Path(d)/"airport.osm.pbf"; filtered=Path(d)/"airport.osm"
         print("Downloading regional PBF:",cfg["source"],flush=True)
-        subprocess.run(["curl","--fail","--location","--show-error","--connect-timeout","20","--max-time","300","--retry","2","--retry-delay","4","--retry-max-time","360","--output",str(src),cfg["source"]],check=True)
+        # The regional file is ~249 MiB. At the observed 352 KiB/s,
+        # the initial transfer alone needs approximately 12 minutes.
+        # Avoid restarting a slow but progressing download after five minutes.
+        subprocess.run(["curl","--fail","--location","--show-error","--progress-bar",
+                        "--connect-timeout","30","--max-time","1800",
+                        "--speed-limit","1024","--speed-time","120",
+                        "--output",str(src),cfg["source"]],check=True)
         print("Downloaded",src.stat().st_size,"bytes; extracting airport bounds",flush=True)
         ts=subprocess.run(["osmium","fileinfo","-g","header.option.osmosis_replication_timestamp",str(src)],capture_output=True,text=True)
         timestamp=ts.stdout.strip() if ts.returncode==0 else ""

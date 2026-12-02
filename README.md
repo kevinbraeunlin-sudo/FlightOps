@@ -1,4 +1,4 @@
-# FlightOps v0.0.2d.4d
+# FlightOps v0.0.2d.4e
  
 ## GitHub Pages
 For a free GitHub account the repository must be public to enable Pages. Do not change visibility without owner consent. Settings > Pages > Build and deployment > Source: GitHub Actions. Run the FlightOps Pages workflow from Actions, then use the deployment URL shown by GitHub. All game data stays on device; the source and page are publicly accessible if the repo is public. Do not commit save files or secrets.
@@ -82,3 +82,6 @@ Repeated live Overpass timeouts reported. Pilot EDDM static infrastructure pack 
 
 ## v0.0.2d.4d
 User reported EDDM HTTP 404. Use canonical Geofabrik download URL linked by the Oberbayern download page (nested region directory), add bounded download retries and clear extraction logging, invalidate old build cache. Remove continue-on-error and require nonempty EDDM pack before build; verify dist/infrastructure/EDDM.json against the generated airport catalog using the actual client normalizer and coverage sanity checks before Pages upload. Existing deployed game stays available if the build fails. No change to saved games or network queue. Historical failing job log not accessible in this session; missing package confirmed by user screenshot, exact original generation failure not proven. Production extraction/deployment unverified.
+
+## v0.0.2d.4e
+The user supplied actual GitHub build logs: curl exit 28 after 300 seconds, 102.7 MiB of 249 MiB downloaded (~351.6 KiB/s). Observed throughput implies ~12 minutes total transfer. Increase the regional download deadline to 1800 seconds, connection deadline to 30 seconds, stop only on sustained transfer below 1024 bytes/s for 120 seconds or total deadline/error; remove automatic full-download retries. Allow 40 minutes for the generation step. Retain the existing validated airport-pack cache and mandatory dist verification before Pages upload. No app data/save behavior changes. Seven static configuration checks passed; the actual extraction and deployment remain unverified. EDDM pilot only.

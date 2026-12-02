@@ -27,7 +27,7 @@ jobs:
           path: public/infrastructure
           key: flightops-osm-eddm-v2
       - name: Build EDDM infrastructure from Geofabrik
-        timeout-minutes: 15
+        timeout-minutes: 40
         run: |
           if [ ! -s public/infrastructure/EDDM.json ]; then
             sudo apt-get update -qq
