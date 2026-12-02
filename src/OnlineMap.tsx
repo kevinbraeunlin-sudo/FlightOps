@@ -23,14 +23,16 @@ export default function OnlineMap(props:Props){
   const save=(lng:number,lat:number,zoom:number)=>{if(disposed)return;view.current=normalizeOSMView({lng,lat,zoom});latest.current.onZoom(zoom);latest.current.onView?.(view.current);};
   function installMarkers(m:any,lib:any,kind:"vector"|"raster"){
    const markers=new Map<number,{marker:any;el:HTMLButtonElement;airport:Airport}>();
-   const clear=()=>{for(const entry of markers.values())entry.marker.remove();markers.clear();};
+   let previousZoom:number|undefined;
+   const clear=()=>{previousZoom=undefined;for(const entry of markers.values())entry.marker.remove();markers.clear();};
    const update=()=>{clearTimeout(markerTimer);const generation=++markerGeneration;if(disposed)return;if(!latest.current.airportsVisible){clear();return;}
-    markerTimer=setTimeout(async()=>{try{const b=m.getBounds(),z=m.getZoom();const result:Airport[]=await visibleAirportsAsync({west:b.getWest(),east:b.getEast(),south:b.getSouth(),north:b.getNorth(),zoom:z,worldPixels:(kind==="vector"?512:256)*Math.pow(2,z),selectedId:latest.current.selectedId});
+    markerTimer=setTimeout(async()=>{try{const b=m.getBounds(),z=m.getZoom();const result:Airport[]=await visibleAirportsAsync({west:b.getWest(),east:b.getEast(),south:b.getSouth(),north:b.getNorth(),zoom:z,worldPixels:(kind==="vector"?512:256)*Math.pow(2,z),selectedId:latest.current.selectedId,previousIds:[...markers.keys()],previousZoom});
      if(disposed||generation!==markerGeneration)return;
+     previousZoom=z;
      const keep=new Set(result.map(a=>a.id));for(const [id,entry] of markers)if(!keep.has(id)){entry.marker.remove();markers.delete(id);}
      for(const a of result){let entry=markers.get(a.id);if(!entry){const el=document.createElement("button");el.type="button";el.className="airport-map-pin";el.setAttribute("aria-label",a.name+" "+(a.icao||a.ident));el.title=a.name;el.addEventListener("pointerdown",e=>e.stopPropagation());el.addEventListener("dblclick",e=>e.stopPropagation());el.addEventListener("click",e=>{e.stopPropagation();latest.current.onAirport(a);});const dot=document.createElement("span");dot.className="airport-pin-dot";const label=document.createElement("span");label.className="airport-pin-label";label.textContent=a.iata||a.icao||a.ident;el.append(dot,label);
        const marker=kind==="vector"?new lib.Marker({element:el,anchor:"center"}).setLngLat([a.lng,a.lat]).addTo(m):lib.marker([a.lat,a.lng],{icon:lib.divIcon({className:"airport-leaflet-pin",html:el,iconSize:[24,24],iconAnchor:[12,12]}),keyboard:false,bubblingMouseEvents:false}).addTo(m);entry={marker,el,airport:a};markers.set(a.id,entry);}
-      entry.el.classList.toggle("selected",latest.current.selectedId===a.id);entry.el.classList.toggle("with-label",z>=5||latest.current.selectedId===a.id);entry.el.classList.toggle("major",a.type==="large_airport");
+      entry.el.classList.toggle("selected",latest.current.selectedId===a.id);entry.el.classList.add("with-label");entry.el.classList.toggle("major",a.type==="large_airport");
      }latest.current.onMarkerError("");
     }catch(e){if(!disposed&&generation===markerGeneration)latest.current.onMarkerError("Airport markers unavailable. Try toggling the airport layer.");}},90);
    };

@@ -1,4 +1,4 @@
-# FlightOps v0.0.2d.2
+# FlightOps v0.0.2d.2a
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -60,3 +60,6 @@ Use the previously approved transparent full FlightOps emblem with wordmark (256
 
 ## v0.0.2d.2
 User accepted transparent branding. Airport markers query the existing preloaded worker after viewport changes, with zoom tiers, geographic bounds, priority, screen-space decluttering and a 120 marker cap per map. Vector and raster maps use native marker positioning; offline map uses equirectangular positions. Airport layer toggle, code labels at higher zoom, tap popup with basic airport data, zoom to airport, search selection. Airport records and saves unchanged; no homebase, timezone or runway database yet. Production build and device checks pending.
+
+## v0.0.2d.2a
+User passed 15/16 practical checks on v0.0.2d.2. Latest instruction: every visible marker carries a code, including world view; use fewer markers instead (up to 40 at z<3, 120 otherwise). During zoom-in and same-scale panning preserve previously displayed airports still in bounds before filling additional slots; zoom-out recalculates eligible markers. Existing markers may overlap rather than disappear in a changed grid. Worker and offline/online map support unchanged. IATA code preferred, then ICAO or dataset ident. No save changes. Production and iPhone check pending.
