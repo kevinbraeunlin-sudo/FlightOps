@@ -1,6 +1,6 @@
 import {preset,configuration,getDifficulty} from "./gameConfig.js";
 import {getAirline,validateDraft,validateProfile} from "./airlines.js";
-import {purchaseAircraft,changeAircraftLivery} from "./fleet.js";
+import {purchaseAircraft,changeAircraftLivery,changeAircraftCabin} from "./fleet.js";
 import {validateHomebase} from "./homebase.js";
 import {validateZone} from "./timezone.js";
 export const VERSION = "0.0.1";
@@ -33,6 +33,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     case "setHomebase": {if(!s.airlineProfile)throw Error("Found an airline first");const homebase=validateHomebase(action.homebase);if(!homebase)throw Error("Select an airport");n.airlineProfile=validateProfile({...s.airlineProfile,homebase});detail=homebase.ident;break;}
     case "purchaseAircraft": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(purchaseAircraft(s.airlineProfile,action,t));const a=n.airlineProfile.fleet.at(-1);detail=a.registration+" / "+a.modelId+" / USD "+a.pricePaid;break;}
     case "changeAircraftLivery": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftLivery(s.airlineProfile,action));detail=String(action.id);break;}
+    case "changeAircraftCabin": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftCabin(s.airlineProfile,action));detail=String(action.id);break;}
     case "settings":
       if(typeof action.airlineName!=="string"||!action.airlineName.trim()||action.airlineName.length>80)throw Error("Invalid airline name");
       if(typeof action.airportZone!=="string"||action.airportZone.length>80)throw Error("Invalid time zone");

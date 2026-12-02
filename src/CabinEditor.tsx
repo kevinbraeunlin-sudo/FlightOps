@@ -1,0 +1,15 @@
+import React from "react";
+import {CABIN_CLASSES,cabinStats,fillCabinEconomy,defaultCabin,cabinBudget} from "./cabin.js";
+export type Cabin=Record<string,{count:number;style:string}>;
+export default function CabinEditor({model,value,onChange,disabled=false}:{model:any;value:Cabin;onChange:(c:Cabin)=>void;disabled?:boolean}){
+ const budget=cabinBudget(model),stats=cabinStats(model,value);
+ if(model.role==="cargo")return <div className="cabin-editor"><h3>Cargo configuration</h3><p>Freighter — no passenger seats. Cargo loading configuration follows later.</p></div>;
+ const change=(id:string,v:Partial<Cabin[string]>)=>onChange({...value,[id]:{...value[id],...v}});
+ const colors:Record<string,string>={economy:"#59b9da",premium:"#66d5b3",business:"#d8b15e",first:"#b298ee"};
+ return <div className="cabin-editor"><h3>Cabin configuration</h3><p className="hint">{budget.source==="reference"?"Space budget derived from the published reference maximum seat count.":"Provisional game-only space budget; aircraft seat capacity not yet verified."} This is an approximate simulation model, not an actual floor plan.</p>
+ <div className="split"><div><small>Total passenger seats</small><strong>{stats.total}</strong></div><div><small>Cabin space used</small><strong>{Math.round(stats.used/stats.capacity*100)}%</strong></div><div><small>Remaining economy-equivalent space</small><strong>{(stats.remaining/10).toFixed(1)}</strong></div><div><small>Compact economy reference budget</small><strong>{budget.seats}</strong></div></div>
+ <div className="cabin-space-bar" aria-label="Cabin space usage">{CABIN_CLASSES.map(c=>{const units=c.options.find(o=>o.id===value[c.id].style)!.units;return <span key={c.id} style={{width:(value[c.id].count*units/Math.max(stats.capacity,stats.used)*100)+"%",background:colors[c.id]}}/>;})}</div>
+ {CABIN_CLASSES.map(c=><div className="cabin-class" key={c.id}><strong><span style={{color:colors[c.id]}}>■ </span>{c.label}</strong><div className="cabin-controls"><label>Seats<input type="number" inputMode="numeric" min={0} max={budget.seats} step={1} value={value[c.id].count} disabled={disabled} onChange={e=>{const n=Number(e.target.value);if(Number.isInteger(n)&&n>=0&&n<=budget.seats)change(c.id,{count:n});}}/></label><label>Seat type / comfort<select value={value[c.id].style} disabled={disabled} onChange={e=>change(c.id,{style:e.target.value})}>{c.options.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}</select></label></div></div>)}
+ {!stats.valid&&<p role="alert" className="error">{stats.used>stats.capacity?"Cabin over capacity. Reduce seats or choose a more compact seat type.":"Configure at least one passenger seat."}</p>}
+ <div className="wizard-buttons"><button disabled={disabled} onClick={()=>onChange(fillCabinEconomy(model,value))}>Fill remaining economy</button><button disabled={disabled} onClick={()=>onChange(defaultCabin(model))}>Reset cabin</button></div><p className="hint">Seat choices do not change purchase price yet. Class demand, comfort effects, fitting costs and refit time follow later.</p></div>;
+}

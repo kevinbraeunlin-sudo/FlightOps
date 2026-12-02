@@ -1,4 +1,4 @@
-# FlightOps v0.0.3
+# FlightOps v0.0.3a
  
 ## GitHub Pages
 For a free GitHub account the repository must be public to enable Pages. Do not change visibility without owner consent. Settings > Pages > Build and deployment > Source: GitHub Actions. Run the FlightOps Pages workflow from Actions, then use the deployment URL shown by GitHub. All game data stays on device; the source and page are publicly accessible if the repo is public. Do not commit save files or secrets.
@@ -100,3 +100,6 @@ See [DEVELOPMENT_BACKLOG.md](DEVELOPMENT_BACKLOG.md) for the persistent deferred
 
 ## v0.0.3
 Owner accepted all 15 v0.0.2e practical checks. Reviewed DEVELOPMENT_BACKLOG.md. Market purchase flow, explicit review/confirm, canonical game-price charging, unique normalized registration, optional indexed own-airline/generic livery, immediately delivered parked at selected homebase. All 40 provisional market types can be owned, incomplete data clearly flagged, no dispatch readiness implied. Save fleet inside profile, migrate old saves to empty fleet, reconcile finite balance against acquisition cost; sandbox unlimited. Existing IndexedDB transaction/revision protection, full export/import and new game semantics retained. Fleet page lists and searches owned aircraft, details, location, livery changes. Homebase changes do not teleport aircraft. Purchase only; lease, sale, delivery lead times, crew, performance data, registration registry checks, and operational modules remain open; see backlog. Maximum 500 aircraft for prototype. Airport index checked: 49 entries; regional data workflow remains independent. CI and device tests pending.
+
+## v0.0.3a
+Owner passed all 16 v0.0.3 practical tests. Cabin editor at purchase and for parked fleet aircraft: economy, premium economy, business, first; integer seat counts and seat style/comfort options, approximate economy-equivalent space budget, fill remaining economy and reset, explicit overcapacity validation at action/save boundary. Reference max seats used when available; other model budgets are provisional game assumptions. Freighters zero passenger seats. Existing aircraft have null cabin until configured; new purchases default to valid economy layout. Refits free and immediate; price/balance, registration/location unchanged. Actual LOPA, seat fitting costs/downtime, class demand/fares, payload and crew effects deferred. Backlog updated. Production and iPhone checks pending.

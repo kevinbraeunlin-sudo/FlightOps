@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-02 · v0.0.3 (implementation; owner acceptance pending)
+Last reviewed: 2026-12-02 · v0.0.3a (implementation; owner acceptance pending)
 Owner-approved practical acceptance: v0.0.2e, all 15 checklist items passed.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -74,6 +74,7 @@ These are not new features to implement out of sequence. Check the dependencies 
 
 ## Closed / superseded notes
 
+- Accepted: v0.0.3 16/16 practical checklist, according to owner.
 - Accepted: v0.0.2e 15/15 practical checklist, according to owner.
 - Accepted: v0.0.2d.4f 8/8 practical checklist, with worldwide publication explicitly not complete.
 - Accepted: v0.0.2d.3 16/16 homebase and airport information checks; v0.0.2d.2a 6/6 marker correction checks.
@@ -89,3 +90,12 @@ These are not new features to implement out of sequence. Check the dependencies 
 | FL-02 | OPEN | 0.0.3 | Before dispatcher / crew modules | Verify full operational aircraft data (AC-03), actual cabin and cargo configuration, aircraft condition, crew recruiting/assignment and compatible airport operation. Provisional ownership does not imply dispatch readiness. |
 | FL-03 | VERIFY | 0.0.3 | Next release review | Verify purchase, duplicate prevention, cross-tab revision protection, sandbox, livery edits, offline reload and backup on iPhone; 500-aircraft prototype cap and immutable parked locations pending later simulation. Registration validation is in-game only, not a real-world registry lookup. |
 | FL-04 | OPEN | 0.0.3 | Fleet expansion | Stable livery identities across future catalog refreshes (currently indexed IDs); migration policy for corrected/retired models and liveries. Support airline/country-specific registration formats and optional automatic suggestions. |
+
+## v0.0.3a cabin follow-up
+
+| ID | Status | Origin | Target | Requirement and acceptance criteria |
+|---|---|---|---|---|
+| CB-01 | OPEN | 0.0.3a | Before operational capacity/demand | Replace approximate economy-equivalent space budgets with verified model/variant cabin limits and layout constraints; validate physical seat rows, aisles, exits, pitch/width, galleys, lavatories and deck allocations. Current seat styles and footprints are gameplay assumptions, not actual LOPA. |
+| CB-02 | OPEN | 0.0.3a | 0.0.8–0.0.12 | Connect saved class capacities and comfort to demand, class fares, service/reputation, crew staffing, aircraft swaps and payload; support cargo configuration. |
+| CB-03 | OPEN | 0.0.3a | 0.0.9 / maintenance | Add seat installation/refit costs, downtime and restrictions. Currently free immediate parked-aircraft refit. |
+| CB-04 | VERIFY | 0.0.3a | Next release review | Verify mixed layouts, overcapacity rejection, freighters, old aircraft migration, save/reload and backups on device. |

@@ -1,3 +1,4 @@
+import {defaultCabin,validateCabin} from "./cabin.js";
 import {getAircraft} from "./aircraft.js";
 import {validateHomebase} from "./homebase.js";
 export const MAX_FLEET=500;
@@ -25,7 +26,7 @@ export function validateFleet(value,airline){
   const location=validateHomebase(a.location);
   if(!location||a.status!=="parked"||a.ownership!=="owned")throw Error("Invalid aircraft location or status");
   ids.add(a.id);regs.add(key);
-  return {id:a.id,modelId:model.id,registration,liveryId:a.liveryId,location,status:"parked",ownership:"owned",acquiredAt:a.acquiredAt,pricePaid:a.pricePaid};
+  return {id:a.id,modelId:model.id,registration,liveryId:a.liveryId,location,status:"parked",ownership:"owned",acquiredAt:a.acquiredAt,pricePaid:a.pricePaid,cabin:a.cabin==null?null:validateCabin(model,a.cabin)};
  });
 }
 export function fleetInvestment(fleet){
@@ -51,7 +52,7 @@ export function purchaseAircraft(profile,action,now){
  if(balance!==null&&balance<model.gamePriceUsd)throw Error("Insufficient funds");
  if(!validTime(now))throw Error("Invalid purchase date");
  const id=Math.max(0,...fleet.map(a=>a.id))+1;
- const record={id,modelId:model.id,registration,liveryId:action.liveryId,location:validateHomebase(profile.homebase),status:"parked",ownership:"owned",acquiredAt:now,pricePaid:model.gamePriceUsd};
+ const record={id,modelId:model.id,registration,liveryId:action.liveryId,location:validateHomebase(profile.homebase),status:"parked",ownership:"owned",acquiredAt:now,pricePaid:model.gamePriceUsd,cabin:validateCabin(model,action.cabin===undefined?defaultCabin(model):action.cabin)};
  return {...profile,fleet:[...fleet,record],balance:balance===null?null:balance-model.gamePriceUsd};
 }
 export function changeAircraftLivery(profile,action){
@@ -60,4 +61,11 @@ export function changeAircraftLivery(profile,action){
  if(!a)throw Error("Aircraft not found");
  if(action.liveryId!==null&&!purchaseLiveries(getAircraft(a.modelId),profile.airlineIcao).some(l=>l.id===action.liveryId))throw Error("Invalid aircraft livery");
  return {...profile,fleet:fleet.map(x=>x.id===a.id?{...x,liveryId:action.liveryId}:x)};
+}
+
+export function changeAircraftCabin(profile,action){
+ const fleet=validateFleet(profile.fleet,profile.airlineIcao),a=fleet.find(x=>x.id===action.id);
+ if(!a||a.status!=="parked")throw Error("Aircraft must be parked to configure cabin");
+ const cabin=validateCabin(getAircraft(a.modelId),action.cabin);
+ return {...profile,fleet:fleet.map(x=>x.id===a.id?{...x,cabin}:x)};
 }
