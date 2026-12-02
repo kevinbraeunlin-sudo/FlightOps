@@ -15,8 +15,8 @@ export async function fetchStaticPack(a,baseURL,{fetcher=fetch,progress=()=>{}}=
  progress("Downloading prepared "+code+" airport data…");
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
  try{
-  const response=await fetcher(new URL("infrastructure/"+code+".json",baseURL).href,{signal:controller.signal});
-  if(!response.ok)throw Error("Static "+code+" data pack is not available (HTTP "+response.status+"). Check the latest GitHub build.");
+  const response=await fetcher(new URL("infrastructure/"+code+".json",baseURL).href,{signal:controller.signal,cache:"no-cache"});
+  if(!response.ok)throw Error("Static "+code+" data pack is not available (HTTP "+response.status+"). The airport package was not published. Check the deployment.");
   if(Number(response.headers.get("content-length"))>MAX_RESPONSE)throw Error("Static data pack too large");
   const text=await response.text();if(text.length>MAX_RESPONSE)throw Error("Static data pack too large");
   progress("Processing prepared airport geometry…");return normalizeStaticPack(JSON.parse(text),a,Date.now());

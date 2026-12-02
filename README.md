@@ -1,4 +1,4 @@
-# FlightOps v0.0.2d.4c
+# FlightOps v0.0.2d.4d
  
 ## GitHub Pages
 For a free GitHub account the repository must be public to enable Pages. Do not change visibility without owner consent. Settings > Pages > Build and deployment > Source: GitHub Actions. Run the FlightOps Pages workflow from Actions, then use the deployment URL shown by GitHub. All game data stays on device; the source and page are publicly accessible if the repo is public. Do not commit save files or secrets.
@@ -79,3 +79,6 @@ Exact aeroway tag selectors, 60s server budget, 90s per-provider client deadline
 
 ## v0.0.2d.4c
 Repeated live Overpass timeouts reported. Pilot EDDM static infrastructure pack generated at GitHub build from Geofabrik Oberbayern PBF (https://download.geofabrik.de/europe/germany/bayern/oberbayern.html), clipped via osmium complete_ways and filtered to aeroway nodes/ways. Cache build output, retain actual OSM node IDs, ODbL attribution and source. Pack fetched only on demand (excluded from SW precache); existing IndexedDB and automatic homebase queue unchanged. EDDM does not fall back to Overpass if static pack is missing. Other airports still use live Overpass; static pack coverage must expand later. Build extraction step is nonfatal, so deployment can succeed even if EDDM data generation fails; check workflow logs. 3/3 JS fixture tests passed; actual extract/build/iPhone unverified. No new paid service.
+
+## v0.0.2d.4d
+User reported EDDM HTTP 404. Use canonical Geofabrik download URL linked by the Oberbayern download page (nested region directory), add bounded download retries and clear extraction logging, invalidate old build cache. Remove continue-on-error and require nonempty EDDM pack before build; verify dist/infrastructure/EDDM.json against the generated airport catalog using the actual client normalizer and coverage sanity checks before Pages upload. Existing deployed game stays available if the build fails. No change to saved games or network queue. Historical failing job log not accessible in this session; missing package confirmed by user screenshot, exact original generation failure not proven. Production extraction/deployment unverified.

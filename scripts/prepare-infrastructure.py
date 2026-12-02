@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
 TYPES = {"runway","taxiway","taxilane","apron","gate","parking_position","terminal","hangar"}
-CONFIG = {"EDDM": {"source":"https://download.geofabrik.de/europe/germany/bayern/oberbayern-latest.osm.pbf",
+CONFIG = {"EDDM": {"source":"https://download.geofabrik.de/europe/germany/bayern/oberbayern/oberbayern-latest.osm.pbf",
                    "bounds":[48.29,11.68,48.42,11.90]}}
 def convert(path):
     nodes, elements, ways = {}, [], []
@@ -41,12 +41,16 @@ def main():
     s,w,n,e=cfg["bounds"]
     with tempfile.TemporaryDirectory() as d:
         src=Path(d)/"region.osm.pbf"; clipped=Path(d)/"airport.osm.pbf"; filtered=Path(d)/"airport.osm"
-        subprocess.run(["curl","--fail","--location","--max-time","240","--output",str(src),cfg["source"]],check=True)
+        print("Downloading regional PBF:",cfg["source"],flush=True)
+        subprocess.run(["curl","--fail","--location","--show-error","--connect-timeout","20","--max-time","300","--retry","2","--retry-delay","4","--retry-max-time","360","--output",str(src),cfg["source"]],check=True)
+        print("Downloaded",src.stat().st_size,"bytes; extracting airport bounds",flush=True)
         ts=subprocess.run(["osmium","fileinfo","-g","header.option.osmosis_replication_timestamp",str(src)],capture_output=True,text=True)
         timestamp=ts.stdout.strip() if ts.returncode==0 else ""
         subprocess.run(["osmium","extract","--strategy","complete_ways","--bbox",f"{w},{s},{e},{n}",str(src),"-o",str(clipped)],check=True)
+        print("Regional clipping complete; filtering aeroway objects",flush=True)
         selectors=[f"{kind}/aeroway={','.join(sorted(TYPES))}" for kind in ("n","w")]
         subprocess.run(["osmium","tags-filter",str(clipped),*selectors,"-o",str(filtered)],check=True)
+        print("Converting OSM objects and checking node references",flush=True)
         elements=convert(filtered)
         counts={k:sum(x["tags"]["aeroway"]==k for x in elements) for k in TYPES}
         if counts["runway"]<2 or counts["taxiway"]<10 or counts["parking_position"]+counts["gate"]<10:
