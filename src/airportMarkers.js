@@ -7,7 +7,7 @@ export function markerTier(z){return z<3?"major":z<6?"large":z<9?"regional":z<11
 export function airportPriority(a){return (a.type==="large_airport"?400:a.type==="medium_airport"?200:0)+(a.scheduled?100:0);}
 export function createMarkerIndex(index){return index.entries.map(e=>e.a).sort((a,b)=>airportPriority(b)-airportPriority(a)||a.id-b.id);}
 export function visibleAirports(airports,view){
- const {west,east,south,north,zoom,worldPixels,projection="mercator",selectedId,previousIds=[],previousZoom}=view;
+ const {west,east,south,north,zoom,worldPixels,projection="mercator",selectedId,homebaseId,previousIds=[],previousZoom}=view;
  if(![west,east,south,north,zoom,worldPixels].every(Number.isFinite)||worldPixels<=0||north<south)return [];
  let span=east-west;if(span<0)span=((span%360)+360)%360;span=Math.min(360,span);
  const tier=markerTier(zoom),cells=new Set(),out=[],cell=zoom<3?76:zoom<6?56:48;
@@ -15,6 +15,7 @@ export function visibleAirports(airports,view){
  const offset=lng=>((wrap(lng)-wrap(west))%360+360)%360;
  const y=lat=>projection==="linear"?(90-lat)/360:mercator(lat);
  const selected=selectedId==null?null:airports.find(a=>a.id===selectedId);
+ const homebase=homebaseId==null?null:airports.find(a=>a.id===homebaseId);
  const retained=Number.isFinite(previousZoom)&&zoom>=previousZoom-1e-7?new Set(previousIds.slice(0,MAX_MARKERS)):new Set();
  const emitted=new Set();
  const add=(a,forced=false)=>{if(out.length>=limit||emitted.has(a.id))return;const x=projection==="linear"?a.lng-west:offset(a.lng);if(a.lat<south||a.lat>north||x<0||x>(projection==="linear"?east-west:span)+1e-8)return;
@@ -23,6 +24,7 @@ export function visibleAirports(airports,view){
   if(!forced&&cells.has(key))return;cells.add(key);emitted.add(a.id);out.push(a);};
  // Retain previous on-screen airports before admitting additional ones.
  // Selection cannot evict a retained marker at the capacity limit.
+ if(homebase)add(homebase,true);
  if(retained.size)for(const a of airports){if(retained.has(a.id))add(a,true);}
  if(selected)add(selected,true);
  for(const a of airports){if(out.length>=limit)break;add(a);}

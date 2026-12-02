@@ -1,0 +1,10 @@
+import {validateZone} from "./timezone.js";
+export function validateHomebase(value){
+ if(value==null)return null;
+ if(typeof value!=="object"||!Number.isSafeInteger(value.id)||value.id<=0)throw Error("Invalid homebase ID");
+ for(const k of ["ident","name","icao","iata"]){if(typeof value[k]!=="string"||value[k].length>300||((k==="ident"||k==="name")&&!value[k].trim()))throw Error("Invalid homebase "+k);}
+ if(!Number.isFinite(value.lat)||Math.abs(value.lat)>90||!Number.isFinite(value.lng)||Math.abs(value.lng)>180)throw Error("Invalid homebase position");
+ const zone=value.zone==null?null:validateZone(value.zone);
+ return {id:value.id,ident:value.ident,name:value.name,icao:value.icao,iata:value.iata,lat:value.lat,lng:value.lng,zone};
+}
+export function homebaseSnapshot(airport,zone){return validateHomebase({...airport,zone});}

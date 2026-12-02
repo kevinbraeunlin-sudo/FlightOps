@@ -16,3 +16,5 @@ export function cachedAirportSearch(query="",filters={},limit=60){return cache.g
 export async function searchAirportsAsync(query="",filters={},limit=60){await preloadAirports();const k=searchKey(query,filters,limit);if(cache.has(k))return cache.get(k);const result=await send("search",{query,filters,limit});cache.set(k,result);if(cache.size>40){const first=[...cache.keys()].find(x=>x!==searchKey());if(first)cache.delete(first);}return result;}
 
 export async function visibleAirportsAsync(view){await preloadAirports();return send("markers",{view});}
+
+export async function airportDetailsAsync(airportId){await preloadAirports();return send("details",{airportId});}

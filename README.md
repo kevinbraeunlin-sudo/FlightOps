@@ -1,4 +1,4 @@
-# FlightOps v0.0.2d.2a
+# FlightOps v0.0.2d.3
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -63,3 +63,8 @@ User accepted transparent branding. Airport markers query the existing preloaded
 
 ## v0.0.2d.2a
 User passed 15/16 practical checks on v0.0.2d.2. Latest instruction: every visible marker carries a code, including world view; use fewer markers instead (up to 40 at z<3, 120 otherwise). During zoom-in and same-scale panning preserve previously displayed airports still in bounds before filling additional slots; zoom-out recalculates eligible markers. Existing markers may overlap rather than disappear in a changed grid. Worker and offline/online map support unchanged. IATA code preferred, then ICAO or dataset ident. No save changes. Production and iPhone check pending.
+
+## v0.0.2d.3
+User accepted 6/6 practical marker tests in v0.0.2d.2a. A primary homebase can be selected or changed in an airport details page, accessible from map popup (including search results) or Airline/More > Homebase. One optional canonical airport snapshot in the airline profile persists with existing IndexedDB and exports; old profiles default to no homebase. The homebase is highlighted in gold in all map engines, within visible bounds. Runways CSV joins by airport_ref/ID; dimensions, headings (true), surface, lighting and closed flags preserved. Geo-tz 8.1.11 build-time coordinate lookup assigns unambiguous IANA zones, device Intl formats the simulation clock and DST. Both generated datasets preload in the existing worker; no runtime network data fetch. Missing records/ambiguous zones explicitly unknown. One homebase only; no fleet relocation, secondary hubs, gate/taxiway geometry or costs yet. Build and device tests pending.
+
+Verified 5/5 homebase/data logic tests using actual JS module code and fixtures, plus 14/14 marker logic tests. Fixed the online map homebase prop and linked Network to the homebase manager. Full npm build, data import and device tests are not yet verified.

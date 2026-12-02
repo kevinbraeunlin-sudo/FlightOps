@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "vite": "^7.0.0",
-    "typescript": "^5.8.0"
+    "typescript": "^5.8.0",
+    "geo-tz": "8.1.11"
   }
 }

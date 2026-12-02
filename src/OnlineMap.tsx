@@ -7,12 +7,12 @@ import {MAP_STYLES,RASTER_TILES,normalizeOSMView,DEFAULT_OSM_VIEW,airportPaint,a
 export type OSMView={lng:number;lat:number;zoom:number};
 export type MapPrefs={mode:"vector"|"raster"|"offline";style:"dark"|"light";runways:boolean;taxiways:boolean};
 export type Controls={zoom:(n:number)=>void;reset:()=>void;jump?:(v:OSMView)=>void};
-type Props={view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
+type Props={view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;homebaseId:number|null;onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
 export default function OnlineMap(props:Props){
  const {view,prefs,controls}=props,host=useRef<HTMLDivElement>(null),latest=useRef(props),vector=useRef<any>(null);
  latest.current=props;
  const refreshMarkers=useRef<()=>void>(()=>{});
- useEffect(()=>{refreshMarkers.current();},[props.airportsVisible,props.selectedId]);
+ useEffect(()=>{refreshMarkers.current();},[props.airportsVisible,props.selectedId,props.homebaseId]);
  useEffect(()=>{if(vector.current){try{applyAirportLayers(vector.current,prefs);}catch(e){console.warn("Airport layers",e);}}},[prefs.runways,prefs.taxiways]);
  useEffect(()=>{
   let markerGeneration=0,markerTimer:ReturnType<typeof setTimeout>|undefined,markerCleanup=()=>{};
@@ -26,13 +26,13 @@ export default function OnlineMap(props:Props){
    let previousZoom:number|undefined;
    const clear=()=>{previousZoom=undefined;for(const entry of markers.values())entry.marker.remove();markers.clear();};
    const update=()=>{clearTimeout(markerTimer);const generation=++markerGeneration;if(disposed)return;if(!latest.current.airportsVisible){clear();return;}
-    markerTimer=setTimeout(async()=>{try{const b=m.getBounds(),z=m.getZoom();const result:Airport[]=await visibleAirportsAsync({west:b.getWest(),east:b.getEast(),south:b.getSouth(),north:b.getNorth(),zoom:z,worldPixels:(kind==="vector"?512:256)*Math.pow(2,z),selectedId:latest.current.selectedId,previousIds:[...markers.keys()],previousZoom});
+    markerTimer=setTimeout(async()=>{try{const b=m.getBounds(),z=m.getZoom();const result:Airport[]=await visibleAirportsAsync({west:b.getWest(),east:b.getEast(),south:b.getSouth(),north:b.getNorth(),zoom:z,worldPixels:(kind==="vector"?512:256)*Math.pow(2,z),selectedId:latest.current.selectedId,homebaseId:latest.current.homebaseId,previousIds:[...markers.keys()],previousZoom});
      if(disposed||generation!==markerGeneration)return;
      previousZoom=z;
      const keep=new Set(result.map(a=>a.id));for(const [id,entry] of markers)if(!keep.has(id)){entry.marker.remove();markers.delete(id);}
      for(const a of result){let entry=markers.get(a.id);if(!entry){const el=document.createElement("button");el.type="button";el.className="airport-map-pin";el.setAttribute("aria-label",a.name+" "+(a.icao||a.ident));el.title=a.name;el.addEventListener("pointerdown",e=>e.stopPropagation());el.addEventListener("dblclick",e=>e.stopPropagation());el.addEventListener("click",e=>{e.stopPropagation();latest.current.onAirport(a);});const dot=document.createElement("span");dot.className="airport-pin-dot";const label=document.createElement("span");label.className="airport-pin-label";label.textContent=a.iata||a.icao||a.ident;el.append(dot,label);
        const marker=kind==="vector"?new lib.Marker({element:el,anchor:"center"}).setLngLat([a.lng,a.lat]).addTo(m):lib.marker([a.lat,a.lng],{icon:lib.divIcon({className:"airport-leaflet-pin",html:el,iconSize:[24,24],iconAnchor:[12,12]}),keyboard:false,bubblingMouseEvents:false}).addTo(m);entry={marker,el,airport:a};markers.set(a.id,entry);}
-      entry.el.classList.toggle("selected",latest.current.selectedId===a.id);entry.el.classList.add("with-label");entry.el.classList.toggle("major",a.type==="large_airport");
+      entry.el.classList.toggle("selected",latest.current.selectedId===a.id);entry.el.classList.add("with-label");entry.el.classList.toggle("homebase",latest.current.homebaseId===a.id);entry.el.classList.toggle("major",a.type==="large_airport");
      }latest.current.onMarkerError("");
     }catch(e){if(!disposed&&generation===markerGeneration)latest.current.onMarkerError("Airport markers unavailable. Try toggling the airport layer.");}},90);
    };
