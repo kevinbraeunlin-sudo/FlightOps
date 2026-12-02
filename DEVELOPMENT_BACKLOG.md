@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-02 · v0.0.3b (implementation; owner acceptance pending)
+Last reviewed: 2026-12-02 · v0.0.4 (implementation; owner acceptance pending)
 Owner-approved practical acceptance: v0.0.2e, all 15 checklist items passed.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -35,7 +35,7 @@ Status: OPEN = not implemented or incomplete; VERIFY = implementation exists but
 | AP-04 | OPEN | 0.0.2e | Before automatic publication budget reached | Review 600 MiB current-pack budget, Git repository history, index size, GitHub bandwidth/storage, hosting and batching. Preserve zero-cost architecture where feasible; obtain approval before paid services. Avoid repeatedly downloading huge regions for each airport where practical. |
 | AP-05 | OPEN | 0.0.2d.4 | Before 0.0.13 | Improve airport membership/extent beyond approximate 2/4/6 km bounding rectangles; account for nearby airports, distant facilities, relation-only geometry and incomplete data. Document provenance and ODbL attribution. |
 | AP-06 | VERIFY | 0.0.2d.4e | Next release review | Confirm IndexedDB persistence after a complete app reload: reopen EDDM infrastructure in airplane mode, verify local storage source without another download. Offline use within a session previously passed; reload persistence was not specifically checked. Do not change intended return-to-map behavior. |
-| AP-07 | DEFERRED | 0.0.2d.4b / 0.0.2e | 0.0.4 | Wire persisted route origin/destination IDs and enabled state into syncNetworkInfrastructure(homebase,routes). Deduplicate, queue missing packs, protect active network airports, reuse cache; handle publication pending and quota errors without blocking the game. Homebase automation is already implemented. |
+| AP-07 | VERIFY | 0.0.2d.4b / 0.0.2e | 0.0.4 | Implemented persisted route origin/destination IDs and enabled state in syncNetworkInfrastructure(homebase,routes); verify actual device download. Deduplicate, queue missing packs, protect active network airports, reuse cache; handle publication pending and quota errors without blocking the game. Homebase automation is already implemented. |
 | AP-08 | OPEN | 0.0.2e | Before 0.0.13 | Distinguish published packages from operationally usable geometry: validate runway/taxiway graph coverage, missing gate/stand connections, multiple components, stale snapshots and changes. Establish refresh/version policy and manual recovery; preserve correct OSM node topology. |
 | AP-09 | DEFERRED | 0.0.2d.4 | 0.0.13 | Actual ground routing/pathfinding, runway entry/exit handling, taxi direction/constraints, stand assignment, aircraft size compatibility, ground movement, occupancy and conflicts. Gates are not interchangeable with stands; no invented links. |
 | AP-10 | DEFERRED | 0.0.2d.3 | Network / fleet expansion | Additional hubs and operating bases, costs, fleet/crew positioning when a base changes. Current homebase is a single saved reference, not relocation. |
@@ -57,7 +57,7 @@ These are not new features to implement out of sequence. Check the dependencies 
 | Milestone | Deferred dependencies and acceptance |
 |---|---|
 | 0.0.3 Fleet | Implemented purchase-only foundation; validate canonical purchase price, registrations, livery, balance and delivery airport; owner device/CI verification pending. Leasing, resale and delivery lead times remain open. No aircraft dispatch readiness implied. |
-| 0.0.4 Schedule | Daily/weekly schedules, allowed aircraft types not permanent registration assignment; connect AP-07; route airport identity and local/UTC time handling. |
+| 0.0.4 Schedule | Implemented recurring directional flights, local departure weekdays, type allow-list, estimated/custom block time, UTC/DST preview, active route map and network status; practical verification pending. |
 | 0.0.5 Dispatcher | Compatible aircraft availability/location, turnaround, inbound arrival, look-ahead rotation, no teleportation. |
 | 0.0.6 Real time | Event-based flight lifecycle, time acceleration and catch-up, reproducible state, PL-05. |
 | 0.0.7 Map | Live simulated aircraft and flight status overlays, independent of actual IF server traffic. |
@@ -74,6 +74,7 @@ These are not new features to implement out of sequence. Check the dependencies 
 
 ## Closed / superseded notes
 
+- Accepted: v0.0.3b 10/10 practical checklist, according to owner.
 - Accepted: v0.0.3 16/16 practical checklist, according to owner.
 - Accepted: v0.0.2e 15/15 practical checklist, according to owner.
 - Accepted: v0.0.2d.4f 8/8 practical checklist, with worldwide publication explicitly not complete.
@@ -101,3 +102,12 @@ These are not new features to implement out of sequence. Check the dependencies 
 | CB-04 | VERIFY | 0.0.3a | Next release review | Verify new sliders, automatic economy refill, full-IF all-economy limits, rounding, saved version-2 cabins and legacy migration, freighters and backups on device. |
 
 - v0.0.3b: User confirmed cabin editor present in 0.0.3a, requested sliders and automatic Economy fill; not a full acceptance of all 0.0.3a tests. Passenger limits sourced for all 37 currently purchasable passenger types; other aircraft catalog completeness remains AC-01. Actual Infinite Flight loading-screen maxima still require in-app cross-check if discrepancies reported. Legacy cabin migration replaces economy comfort with standard, preserves upgraded seats where feasible and trims only if needed; no financial changes.
+
+## v0.0.4 schedule follow-up
+
+| ID | Status | Origin | Target | Requirement and acceptance criteria |
+|---|---|---|---|---|
+| SC-01 | OPEN | 0.0.4 | 0.0.5–0.0.6 | Materialize dated flight instances with stable identities, effective dates, cancellation and edit semantics, and operational rotation assignment; no existing instances yet. No aircraft or crew assignment on schedule creation. |
+| SC-02 | OPEN | 0.0.4 | 0.0.5 / 0.0.15 | Replace rough great-circle block estimates with route/weather/aircraft performance and actual learned gate-to-gate times; check runway/range/payload compatibility. Current warnings not dispatch approval. |
+| SC-03 | OPEN | 0.0.4 | Schedule expansion | Season/effective date windows, one-off flights, advanced frequency and return rotation, flight-number reuse rules, multi-leg services. Current local weekday duplicate rule intentionally conservative. |
+| SC-04 | VERIFY | 0.0.4 | Next release | Device test editor/search, save/restore, edit/enable/disable/delete, local/UTC DST previews, all three map modes and active route download/status. |

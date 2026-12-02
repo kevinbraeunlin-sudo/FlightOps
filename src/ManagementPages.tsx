@@ -3,10 +3,10 @@ import {currency} from "./gameConfig.js";
 export const MANAGEMENT=[
  {id:"Market",icon:"✈",description:"Browse and purchase aircraft.",version:"0.0.3"},
  {id:"Fleet",icon:"✈",description:"Manage owned aircraft, registration and location.",version:"0.0.3"},
- {id:"Schedule",icon:"▦",description:"Weekly flight schedules and rotations.",version:"0.0.4"},
+ {id:"Schedule",icon:"▦",description:"Create and edit recurring weekly flights.",version:"0.0.4"},
  {id:"Operations",icon:"◉",description:"Dispatcher, departures, arrivals and aircraft assignment.",version:"0.0.5"},
  {id:"Fly",icon:"▶",description:"Reserve personal flights in Infinite Flight.",version:"0.0.16"},
- {id:"Network",icon:"◎",description:"Routes, airports and passenger demand.",version:"0.0.8"},
+ {id:"Network",icon:"◎",description:"Active connections and airport infrastructure status.",version:"0.0.4"},
  {id:"Crew",icon:"♟",description:"Crew, duty limits, locations and rotations.",version:"0.0.11"},
  {id:"Maintenance",icon:"⚒",description:"Aircraft condition and technical operations.",version:"0.0.14"},
  {id:"Finance",icon:"$",description:"Financial results, cash and operating costs.",version:"0.0.9"},

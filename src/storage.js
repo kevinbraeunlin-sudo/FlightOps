@@ -42,8 +42,8 @@ async function transaction(fn){
 }
 function replace(current,next){return {schema:SCHEMA,state:validateState(next),history:[current.state,...current.history].slice(0,MAX_HISTORY)};}
 function checkRevision(current,revision){if(current.state.revision!==revision)throw Error("Save changed in another tab. Reload and retry.");}
-export const loadState=()=>transaction(current=>{const state=validateState(current.state);return Object.prototype.hasOwnProperty.call(current.state,"airlineDraft")&&Object.prototype.hasOwnProperty.call(current.state,"airlineProfile")&&(!current.state.airlineProfile||Array.isArray(current.state.airlineProfile.fleet))?current:{...current,state};});
-export const applyAction=(action,revision)=>transaction(current=>{checkRevision(current,revision);return replace(current,transition(current.state,action,Date.now()));});
+export const loadState=()=>transaction(current=>{const state=validateState(current.state);return Object.prototype.hasOwnProperty.call(current.state,"airlineDraft")&&Object.prototype.hasOwnProperty.call(current.state,"airlineProfile")&&(!current.state.airlineProfile||(Array.isArray(current.state.airlineProfile.fleet)&&Array.isArray(current.state.airlineProfile.routes)&&current.state.airlineProfile.fleet.every(a=>a.cabinVersion===2)))?current:{...current,state};});
+export const applyAction=(action,revision)=>transaction(current=>{checkRevision(current,revision);return replace(current,transition(validateState(current.state),action,Date.now()));});
 export const exportSave=async()=>makeExport(await loadState(),Date.now());
 export const restoreSave=(b,revision)=>transaction(current=>{checkRevision(current,revision);return replace(current,readExport(b,Date.now(),revision));});
 export const recoverPrevious=revision=>transaction(current=>{checkRevision(current,revision);if(!current.history.length)throw Error("No earlier snapshot available.");return replace(current,readExport(makeExport(current.history[0],Date.now()),Date.now(),revision));});

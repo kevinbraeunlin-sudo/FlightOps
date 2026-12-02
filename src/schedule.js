@@ -1,0 +1,121 @@
+import {getAircraft} from "./aircraft.js";
+import {validateHomebase} from "./homebase.js";
+import {fixedMinutes,validateZone} from "./timezone.js";
+export const MAX_SCHEDULES=1000;
+export const WEEKDAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const DAY=86400000,MIN=60000,rad=Math.PI/180;
+export function airportCode(a){return a.icao||a.ident;}
+export function normalizeFlightNumber(v){
+ if(typeof v!=="string")throw Error("Enter a flight number");
+ const m=/^(\d{1,4})([A-Z]?)$/.exec(v.trim().toUpperCase());
+ if(!m||Number(m[1])===0)throw Error("Flight number must be 1–9999 with optional letter suffix");
+ return String(Number(m[1]))+m[2];
+}
+export function distanceNm(a,b){
+ const dlat=(b.lat-a.lat)*rad,dlon=(b.lng-a.lng)*rad;
+ const h=Math.sin(dlat/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dlon/2)**2;
+ return 3440.065*2*Math.asin(Math.sqrt(Math.max(0,Math.min(1,h))));
+}
+export function estimatedBlockMinutes(distance,models){
+ const speeds=models.map(id=>{const a=getAircraft(id);if(!a)return 0;return a.id==="dash-8-q400"?300:Number.isFinite(a.cruiseMach)?a.cruiseMach*573:a.role==="regional"?430:460;}).filter(n=>n>0);
+ const speed=speeds.length?Math.min(...speeds):450;
+ // Great circle + 5% distance allowance, taxi/climb/descent allowance.
+ return Math.max(30,Math.ceil((distance*1.05/speed*60+35)/5)*5);
+}
+export function validateSchedule(raw){
+ if(!raw||!Number.isSafeInteger(raw.id)||raw.id<=0||typeof raw.enabled!=="boolean")throw Error("Invalid schedule identity");
+ const origin=validateHomebase(raw.origin),destination=validateHomebase(raw.destination);
+ if(!origin||!destination||origin.id===destination.id)throw Error("Select different departure and arrival airports");
+ if(!origin.zone||!destination.zone)throw Error("Both airports require known time zones");
+ const flightNumber=normalizeFlightNumber(raw.flightNumber);
+ if(typeof raw.departure!=="string"||!/^([01]\d|2[0-3]):[0-5]\d$/.test(raw.departure))throw Error("Invalid local departure time");
+ if(!Array.isArray(raw.days)||!raw.days.length||raw.days.length>7||raw.days.some(d=>!Number.isInteger(d)||d<0||d>6)||new Set(raw.days).size!==raw.days.length)throw Error("Choose at least one valid weekday");
+ if(!Array.isArray(raw.modelIds)||!raw.modelIds.length||raw.modelIds.length>100||new Set(raw.modelIds).size!==raw.modelIds.length||raw.modelIds.some(id=>!getAircraft(id)?.marketEligible))throw Error("Choose one or more eligible aircraft types");
+ const manual=raw.blockMinutes??null;
+ if(manual!==null&&(!Number.isInteger(manual)||manual<15||manual>1800))throw Error("Block time must be 15–1800 minutes");
+ return {id:raw.id,origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+}
+export function validateSchedules(value){
+ if(value==null)return [];
+ if(!Array.isArray(value)||value.length>MAX_SCHEDULES)throw Error("Invalid schedule list");
+ const ids=new Set(),slots=new Set();
+ return value.map(raw=>{const r=validateSchedule(raw);if(ids.has(r.id))throw Error("Duplicate schedule ID");ids.add(r.id);
+ if(r.enabled)for(const d of r.days){const key=r.flightNumber+":"+d;if(slots.has(key))throw Error("Flight number already scheduled on a selected weekday");slots.add(key);}
+ return r;});
+}
+export function saveSchedule(profile,action,revision){
+ const list=validateSchedules(profile.routes),edit=action.route?.id;
+ if(edit!=null&&!list.some(r=>r.id===edit))throw Error("Schedule not found");
+ if(edit==null&&list.length>=MAX_SCHEDULES)throw Error("Schedule limit reached");
+ const id=edit??Math.max(revision,...list.map(r=>r.id),0)+1;
+ const r=validateSchedule({...action.route,id});
+ return {...profile,routes:validateSchedules(edit==null?[...list,r]:list.map(x=>x.id===id?r:x))};
+}
+export function removeSchedule(profile,action){
+ const list=validateSchedules(profile.routes);
+ if(action.confirmed!==true||!list.some(r=>r.id===action.id))throw Error("Confirm a valid schedule deletion");
+ return {...profile,routes:list.filter(r=>r.id!==action.id)};
+}
+export function scheduleMetrics(r,fleet=[]){
+ const distance=distanceNm(r.origin,r.destination),estimated=estimatedBlockMinutes(distance,r.modelIds);
+ const owned=new Set(fleet.map(a=>a.modelId)),warnings=[];
+ if(!r.modelIds.some(id=>owned.has(id)))warnings.push("No compatible aircraft owned yet.");
+ for(const id of r.modelIds){const a=getAircraft(id);if(!a)continue;if(a.rangeNm==null)warnings.push(a.name+": range not verified.");else if(distance>a.rangeNm)warnings.push(a.name+": distance exceeds published reference range.");}
+ if(r.blockMinutes!==null&&r.blockMinutes<estimated*.75)warnings.push("Manual block time is unusually short compared with estimate.");
+ return {distance,estimated,blockMinutes:r.blockMinutes??estimated,warnings};
+}
+const formatters=new Map();
+export function scheduleLocalParts(ms,zone){
+ const fixed=fixedMinutes(zone);
+ if(fixed!==null){const d=new Date(ms+fixed*MIN);return {year:d.getUTCFullYear(),month:d.getUTCMonth()+1,day:d.getUTCDate(),hour:d.getUTCHours(),minute:d.getUTCMinutes()};}
+ let fmt=formatters.get(zone);if(!fmt){validateZone(zone);fmt=new Intl.DateTimeFormat("en-GB",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});formatters.set(zone,fmt);}
+ const p={};for(const item of fmt.formatToParts(ms))if(item.type!=="literal")p[item.type]=Number(item.value);
+ if(p.hour===24)p.hour=0;return p;
+}
+const localEpoch=p=>Date.UTC(p.year,p.month-1,p.day,p.hour||0,p.minute||0);
+export function localDepartureUtc(year,month,day,time,zone){
+ const [hour,minute]=time.split(":").map(Number),target=Date.UTC(year,month-1,day,hour,minute);
+ const offsets=new Set();
+ for(const h of [-36,-24,-12,0,12,24,36]){const sample=target+h*3600000;offsets.add(localEpoch(scheduleLocalParts(sample,zone))-sample);}
+ const matches=[...offsets].map(o=>target-o).filter(ms=>localEpoch(scheduleLocalParts(ms,zone))===target).sort((a,b)=>a-b);
+ return matches[0]??null; // DST gap: skip; repeated local time: first occurrence.
+}
+export function nextOccurrence(r,now){
+ if(!r.enabled)return null;
+ const p=scheduleLocalParts(now,r.origin.zone),day0=Date.UTC(p.year,p.month-1,p.day);
+ for(let i=0;i<15;i++){const d=new Date(day0+i*DAY),weekday=(d.getUTCDay()+6)%7;if(!r.days.includes(weekday))continue;
+ const departure=localDepartureUtc(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),r.departure,r.origin.zone);
+ if(departure===null||departure<now)continue;
+ const arrival=departure+scheduleMetrics(r).blockMinutes*MIN;
+ const ap=scheduleLocalParts(arrival,r.destination.zone);
+ const dayOffset=Math.round((Date.UTC(ap.year,ap.month-1,ap.day)-d.getTime())/DAY);
+ return {departure,arrival,dayOffset};
+ }return null;
+}
+export function activeNetwork(profile){
+ const airports=new Map(),pairs=new Map();
+ if(profile.homebase)airports.set(profile.homebase.id,profile.homebase);
+ for(const r of profile.routes||[]){if(!r.enabled)continue;airports.set(r.origin.id,r.origin);airports.set(r.destination.id,r.destination);
+ const key=[r.origin.id,r.destination.id].sort((a,b)=>a-b).join(":");
+ if(!pairs.has(key))pairs.set(key,{key,origin:r.origin,destination:r.destination,count:0,weekly:0});
+ const pair=pairs.get(key);pair.count++;pair.weekly+=r.days.length;
+ }
+ return {airports:[...airports.values()],pairs:[...pairs.values()]};
+}
+const vec=a=>[Math.cos(a.lat*rad)*Math.cos(a.lng*rad),Math.cos(a.lat*rad)*Math.sin(a.lng*rad),Math.sin(a.lat*rad)];
+// Sample a great-circle arc, splitting the antimeridian so flat maps never
+// draw a spurious line across the entire world.
+export function routeSegments(a,b){
+ const x=vec(a),y=vec(b),dot=Math.max(-1,Math.min(1,x.reduce((s,n,i)=>s+n*y[i],0))),angle=Math.acos(dot);
+ const steps=Math.max(2,Math.min(96,Math.ceil(angle/rad/2))),sin=Math.sin(angle),points=[];
+ for(let i=0;i<=steps;i++){const t=i/steps;let p;
+ if(i===0)p=[a.lng,a.lat];else if(i===steps)p=[b.lng,b.lat];else if(Math.abs(sin)<1e-8){const delta=((b.lng-a.lng+540)%360)-180;p=[((a.lng+delta*t+540)%360)-180,a.lat+(b.lat-a.lat)*t];}
+ else{const v=x.map((n,j)=>(n*Math.sin((1-t)*angle)+y[j]*Math.sin(t*angle))/sin);p=[Math.atan2(v[1],v[0])/rad,Math.atan2(v[2],Math.hypot(v[0],v[1]))/rad];}
+ points.push(p);}
+ const segments=[[points[0]]];
+ for(let i=1;i<points.length;i++){const prev=points[i-1],p=points[i],diff=p[0]-prev[0];if(Math.abs(diff)>180){const edge=diff>0?-180:180,unwrapped=p[0]+(diff>0?-360:360),ratio=(edge-prev[0])/(unwrapped-prev[0]),lat=prev[1]+(p[1]-prev[1])*ratio;segments.at(-1).push([edge,lat]);segments.push([[-edge,lat],p]);}else segments.at(-1).push(p);}
+ return segments;
+}
+export function networkGeoJSON(profile){
+ return {type:"FeatureCollection",features:activeNetwork(profile).pairs.map(p=>({type:"Feature",properties:{key:p.key,weekly:p.weekly},geometry:{type:"MultiLineString",coordinates:routeSegments(p.origin,p.destination)}}))};
+}
