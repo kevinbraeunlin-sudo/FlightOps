@@ -1,4 +1,4 @@
-# FlightOps v0.0.2d.4no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
+# FlightOps v0.0.2d.4a
  
 ## GitHub Pages
 For a free GitHub account the repository must be public to enable Pages. Do not change visibility without owner consent. Settings > Pages > Build and deployment > Source: GitHub Actions. Run the FlightOps Pages workflow from Actions, then use the deployment URL shown by GitHub. All game data stays on device; the source and page are publicly accessible if the repo is public. Do not commit save files or secrets.
@@ -70,3 +70,6 @@ Verified 5/5 homebase/data logic tests using actual JS module code and fixtures,
 
 ## v0.0.2d.4
 User accepted 16/16 practical homebase checks. Airport information > Airport infrastructure opens a separate north-up local SVG view with pan, zoom, fit, layer filters and object inspection. Explicit per-airport download via public Overpass API in a separate worker; 2/4/6 km radius by airport type, no bulk prefetch or startup requests, one request at a time and 10-second minimum interval, bounded response/geometry, no automatic retries. OSM node/way runway, taxiway, taxilane, apron, gate, parking_position, terminal and hangar objects, attributed ODbL. Not a verified airport boundary or certified inventory; nearby airports may be included, distant or relation-only objects omitted. Ground graph uses shared OSM node IDs, no inferred connections or pathfinding, runway edges flagged separately. Separate IndexedDB cache up to 12 airports, 30-day stale indicator, manual refresh, offline cached view, session fallback on storage error. Save schema unchanged. Eight fixture logic tests and five source integration checks passed; live Overpass/CORS, full build and iPhone checks pending.
+
+## v0.0.2d.4a
+User reported HTTP 502 at EDDM. Prefer Private.coffee Overpass, with one sequential fallback to overpass-api.de on 502/503/504 or network error, after 3.5 seconds; no retry on timeout, 429/406 or Retry-After. Cooldown after failures; 85s worker deadline. Replace around queries with bounded rectangles, split at antimeridian. Existing cache stays readable; no save or startup changes. Show provider/progress and preserve cache on failures. 14 fixture tests passed in JS harness, live endpoint/CORS/build and device verification pending. Provider terms: https://overpass.private.coffee/ ; OSM attribution retained.

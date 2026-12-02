@@ -1,6 +1,6 @@
 // OSM community data for simulation only. Nearby features are not verified airport membership.
 export const INFRA_SCHEMA=1;
-export const INFRA_ENDPOINT="https://overpass-api.de/api/interpreter";
+export const INFRA_ENDPOINTS=Object.freeze(["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter"]);
 export const INFRA_TYPES=["runway","taxiway","taxilane","apron","gate","parking_position","terminal","hangar"];
 export const INFRA_LABELS={runway:"Runways",taxiway:"Taxiways",taxilane:"Taxilanes",apron:"Aprons",gate:"Gates",parking_position:"Parking stands",terminal:"Terminals",hangar:"Hangars"};
 export const MAX_CACHE=12;
@@ -8,10 +8,20 @@ export const CACHE_AGE=30*86400000;
 export const MAX_RESPONSE=12*1024*1024;
 const finitePoint=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
 export function queryRadius(a){return a.type==="large_airport"?6000:a.type==="medium_airport"?4000:2000;}
-export function infrastructureQuery(a){
+export function infrastructureBounds(a){
  if(!a||!Number.isSafeInteger(a.id)||a.id<=0||!finitePoint({lat:a.lat,lon:a.lng}))throw Error("Invalid airport coordinates");
- const around="(around:"+queryRadius(a)+","+a.lat.toFixed(6)+","+a.lng.toFixed(6)+")",filter='["aeroway"~"^('+INFRA_TYPES.join("|")+')$"]';
- return "[out:json][timeout:30][maxsize:67108864];(node"+around+filter+";way"+around+filter+";);out body geom;";
+ const d=queryRadius(a)/110574,south=Math.max(-90,a.lat-d),north=Math.min(90,a.lat+d);
+ const extreme=Math.max(Math.abs(south),Math.abs(north)),dl=extreme>=90?180:Math.min(180,queryRadius(a)/(111320*Math.cos(extreme*Math.PI/180)));
+ if(dl>=180)return [[south,-180,north,180]];
+ const west=a.lng-dl,east=a.lng+dl;
+ if(west< -180)return [[south,west+360,north,180],[south,-180,north,east]];
+ if(east>180)return [[south,west,north,180],[south,-180,north,east-360]];
+ return [[south,west,north,east]];
+}
+export function infrastructureQuery(a){
+ const boxes=infrastructureBounds(a),filter='["aeroway"~"^('+INFRA_TYPES.join("|")+')$"]';
+ const statements=boxes.map(b=>{const box="("+b.map(n=>n.toFixed(6)).join(",")+")";return "node"+filter+box+";way"+filter+box+";";}).join("");
+ return "[out:json][timeout:25][maxsize:67108864];("+statements+");out body geom;";
 }
 const textTag=s=>typeof s==="string"?s.slice(0,160):"";
 export function distanceMeters(a,b){const r=Math.PI/180,dLat=(b.lat-a.lat)*r,dLon=(b.lon-a.lon)*r;const h=Math.sin(dLat/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLon/2)**2;return 6371000*2*Math.asin(Math.sqrt(Math.max(0,Math.min(1,h))));}
@@ -34,7 +44,7 @@ export function normalizeInfrastructure(raw,a,now){
   seen.add(id);
  }
  const counts=Object.fromEntries(INFRA_TYPES.map(k=>[k,0]));for(const f of features)counts[f.kind]++;
- return {schema:INFRA_SCHEMA,airportId:a.id,lat:a.lat,lng:a.lng,radius:queryRadius(a),fetchedAt:now,osmTimestamp:typeof raw.osm3s?.timestamp_osm_base==="string"?raw.osm3s.timestamp_osm_base:null,features,counts,graph:buildGroundGraph(features)};
+ return {schema:INFRA_SCHEMA,airportId:a.id,lat:a.lat,lng:a.lng,radius:queryRadius(a),coverage:"bbox",fetchedAt:now,osmTimestamp:typeof raw.osm3s?.timestamp_osm_base==="string"?raw.osm3s.timestamp_osm_base:null,features,counts,graph:buildGroundGraph(features)};
 }
 export function buildGroundGraph(features){
  const nodes={},edges=[],seen=new Set(),neighbors=new Map();
