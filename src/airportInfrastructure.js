@@ -1,0 +1,59 @@
+// OSM community data for simulation only. Nearby features are not verified airport membership.
+export const INFRA_SCHEMA=1;
+export const INFRA_ENDPOINT="https://overpass-api.de/api/interpreter";
+export const INFRA_TYPES=["runway","taxiway","taxilane","apron","gate","parking_position","terminal","hangar"];
+export const INFRA_LABELS={runway:"Runways",taxiway:"Taxiways",taxilane:"Taxilanes",apron:"Aprons",gate:"Gates",parking_position:"Parking stands",terminal:"Terminals",hangar:"Hangars"};
+export const MAX_CACHE=12;
+export const CACHE_AGE=30*86400000;
+export const MAX_RESPONSE=12*1024*1024;
+const finitePoint=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
+export function queryRadius(a){return a.type==="large_airport"?6000:a.type==="medium_airport"?4000:2000;}
+export function infrastructureQuery(a){
+ if(!a||!Number.isSafeInteger(a.id)||a.id<=0||!finitePoint({lat:a.lat,lon:a.lng}))throw Error("Invalid airport coordinates");
+ const around="(around:"+queryRadius(a)+","+a.lat.toFixed(6)+","+a.lng.toFixed(6)+")",filter='["aeroway"~"^('+INFRA_TYPES.join("|")+')$"]';
+ return "[out:json][timeout:30][maxsize:67108864];(node"+around+filter+";way"+around+filter+";);out body geom;";
+}
+const textTag=s=>typeof s==="string"?s.slice(0,160):"";
+export function distanceMeters(a,b){const r=Math.PI/180,dLat=(b.lat-a.lat)*r,dLon=(b.lon-a.lon)*r;const h=Math.sin(dLat/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLon/2)**2;return 6371000*2*Math.asin(Math.sqrt(Math.max(0,Math.min(1,h))));}
+export function normalizeInfrastructure(raw,a,now){
+ infrastructureQuery(a);
+ if(!raw||!Array.isArray(raw.elements)||raw.remark)throw Error("Incomplete Overpass response");
+ if(raw.elements.length>18000)throw Error("Airport response exceeds local feature limit");
+ const seen=new Set(),features=[];let points=0;
+ for(const e of raw.elements){
+  const kind=e?.tags?.aeroway;if(!INFRA_TYPES.includes(kind)||!["node","way"].includes(e.type)||!Number.isSafeInteger(e.id)||e.id<=0)continue;
+  const id=e.type+"/"+e.id;if(seen.has(id))continue;
+  const coords=e.type==="node"?[e]:e.geometry;
+  if(!Array.isArray(coords)||!coords.length||coords.some(p=>!finitePoint(p)))continue;
+  points+=coords.length;if(points>200000)throw Error("Airport response exceeds local geometry limit");
+  const geometry=coords.map(p=>({lat:p.lat,lon:p.lon}));
+  const nodeIds=e.type==="node"?[e.id]:Array.isArray(e.nodes)&&e.nodes.length===geometry.length&&e.nodes.every(n=>Number.isSafeInteger(n)&&n>0)?e.nodes.slice():[];
+  const closed=geometry.length>3&&geometry[0].lat===geometry.at(-1).lat&&geometry[0].lon===geometry.at(-1).lon;
+  const area=e.tags.area==="yes"||(["apron","terminal","hangar"].includes(kind)&&closed&&e.tags.area!=="no");
+  features.push({id,kind,ref:textTag(e.tags.ref),name:textTag(e.tags.name),surface:textTag(e.tags.surface),area,geometry,nodeIds,oneway:textTag(e.tags.oneway)});
+  seen.add(id);
+ }
+ const counts=Object.fromEntries(INFRA_TYPES.map(k=>[k,0]));for(const f of features)counts[f.kind]++;
+ return {schema:INFRA_SCHEMA,airportId:a.id,lat:a.lat,lng:a.lng,radius:queryRadius(a),fetchedAt:now,osmTimestamp:typeof raw.osm3s?.timestamp_osm_base==="string"?raw.osm3s.timestamp_osm_base:null,features,counts,graph:buildGroundGraph(features)};
+}
+export function buildGroundGraph(features){
+ const nodes={},edges=[],seen=new Set(),neighbors=new Map();
+ for(const f of features){
+  if(!["runway","taxiway","taxilane"].includes(f.kind)||f.area||f.geometry.length<2||f.nodeIds.length!==f.geometry.length)continue;
+  for(let i=1;i<f.nodeIds.length;i++){
+   const from=f.nodeIds[i-1],to=f.nodeIds[i];if(from===to)continue;
+   const lengthM=distanceMeters(f.geometry[i-1],f.geometry[i]);if(!Number.isFinite(lengthM)||lengthM<=0)continue;
+   const key=f.id+":"+i;if(seen.has(key))continue;seen.add(key);
+   nodes[from]=f.geometry[i-1];nodes[to]=f.geometry[i];
+   edges.push({from,to,lengthM,kind:f.kind,wayId:f.id,ref:f.ref,oneway:f.oneway});
+   if(!neighbors.has(from))neighbors.set(from,new Set());if(!neighbors.has(to))neighbors.set(to,new Set());neighbors.get(from).add(to);neighbors.get(to).add(from);
+  }
+ }
+ let components=0;const visited=new Set();for(const id of neighbors.keys()){if(visited.has(id))continue;components++;const stack=[id];visited.add(id);while(stack.length){for(const other of neighbors.get(stack.pop()))if(!visited.has(other)){visited.add(other);stack.push(other);}}}
+ const positions=features.filter(f=>f.kind==="gate"||f.kind==="parking_position").map(f=>({featureId:f.id,connectedNodeIds:f.nodeIds.filter(id=>Object.hasOwn(nodes,id))}));
+ return {nodes,edges,components,positions};
+}
+export function cacheMatches(d,a){return !!d&&d.schema===INFRA_SCHEMA&&d.airportId===a.id&&d.lat===a.lat&&d.lng===a.lng&&Number.isFinite(d.fetchedAt)&&Array.isArray(d.features)&&!!d.graph&&!!d.counts;}
+export function cacheStatus(d,a,now){return !cacheMatches(d,a)?"missing":now-d.fetchedAt>CACHE_AGE?"stale":"fresh";}
+export function evictionKeys(records,keepId){return records.filter(x=>x.airportId!==keepId).sort((a,b)=>b.fetchedAt-a.fetchedAt).slice(MAX_CACHE-1).map(x=>x.airportId);}
+export function projectedPoint(p,a){const dLon=((p.lon-a.lng+180)%360+360)%360-180;return [dLon*111320*Math.max(.01,Math.cos(a.lat*Math.PI/180)),(a.lat-p.lat)*111320];}
