@@ -1,4 +1,4 @@
-# FlightOps v0.0.2e
+# FlightOps v0.0.3
  
 ## GitHub Pages
 For a free GitHub account the repository must be public to enable Pages. Do not change visibility without owner consent. Settings > Pages > Build and deployment > Source: GitHub Actions. Run the FlightOps Pages workflow from Actions, then use the deployment URL shown by GitHub. All game data stays on device; the source and page are publicly accessible if the repo is public. Do not commit save files or secrets.
@@ -97,3 +97,6 @@ Regional expansion follow-up in v0.0.2e: daily scheduled single-region batch (03
 ## Development backlog
 
 See [DEVELOPMENT_BACKLOG.md](DEVELOPMENT_BACKLOG.md) for the persistent deferred-work register, verification gaps and milestone dependencies. Review it before each new version and update it after each release. v0.0.2e: owner reports all 15 acceptance checks passed.
+
+## v0.0.3
+Owner accepted all 15 v0.0.2e practical checks. Reviewed DEVELOPMENT_BACKLOG.md. Market purchase flow, explicit review/confirm, canonical game-price charging, unique normalized registration, optional indexed own-airline/generic livery, immediately delivered parked at selected homebase. All 40 provisional market types can be owned, incomplete data clearly flagged, no dispatch readiness implied. Save fleet inside profile, migrate old saves to empty fleet, reconcile finite balance against acquisition cost; sandbox unlimited. Existing IndexedDB transaction/revision protection, full export/import and new game semantics retained. Fleet page lists and searches owned aircraft, details, location, livery changes. Homebase changes do not teleport aircraft. Purchase only; lease, sale, delivery lead times, crew, performance data, registration registry checks, and operational modules remain open; see backlog. Maximum 500 aircraft for prototype. Airport index checked: 49 entries; regional data workflow remains independent. CI and device tests pending.

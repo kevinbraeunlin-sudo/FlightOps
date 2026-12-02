@@ -1,0 +1,63 @@
+import {getAircraft} from "./aircraft.js";
+import {validateHomebase} from "./homebase.js";
+export const MAX_FLEET=500;
+export function normalizeRegistration(value){
+ if(typeof value!=="string")throw Error("Enter an aircraft registration");
+ const reg=value.trim().toUpperCase();
+ if(!/^[A-Z0-9][A-Z0-9-]{1,10}[A-Z0-9]$/.test(reg)||reg.includes("--")||!/[A-Z]/.test(reg))throw Error("Registration must contain 3–12 letters/numbers, optionally separated by hyphens");
+ return reg;
+}
+// Treat punctuation variants as the same registration.
+export const registrationKey=reg=>normalizeRegistration(reg).replaceAll("-","");
+export function purchaseLiveries(model,airline){return model.liveries.filter(l=>l.airline===airline||l.airline===null&&l.name==="Generic");}
+export function aircraftDataReady(model){return !!model&&[model.rangeNm,model.maxPassengers,model.cruiseMach,model.mtowKg,model.mlwKg,model.wingspanM,model.lengthM,model.fuelKg,model.cargoKg].every(x=>Number.isFinite(x));}
+const validTime=n=>Number.isSafeInteger(n)&&n>=Date.UTC(2000,0,1)&&n<=Date.UTC(2100,0,1);
+export function validateFleet(value,airline){
+ if(value==null)return [];
+ if(!Array.isArray(value)||value.length>MAX_FLEET)throw Error("Invalid fleet");
+ const ids=new Set(),regs=new Set();
+ return value.map(a=>{
+  const model=getAircraft(a?.modelId);
+  if(!a||!model?.marketEligible||!Number.isSafeInteger(a.id)||a.id<=0||ids.has(a.id)||!validTime(a.acquiredAt)||!Number.isSafeInteger(a.pricePaid)||a.pricePaid<=0)throw Error("Invalid aircraft record");
+  const registration=normalizeRegistration(a.registration),key=registrationKey(registration);
+  if(regs.has(key))throw Error("Duplicate aircraft registration");
+  if(a.liveryId!==null&&!purchaseLiveries(model,airline).some(l=>l.id===a.liveryId))throw Error("Invalid aircraft livery");
+  const location=validateHomebase(a.location);
+  if(!location||a.status!=="parked"||a.ownership!=="owned")throw Error("Invalid aircraft location or status");
+  ids.add(a.id);regs.add(key);
+  return {id:a.id,modelId:model.id,registration,liveryId:a.liveryId,location,status:"parked",ownership:"owned",acquiredAt:a.acquiredAt,pricePaid:a.pricePaid};
+ });
+}
+export function fleetInvestment(fleet){
+ const total=fleet.reduce((sum,a)=>sum+a.pricePaid,0);
+ if(!Number.isSafeInteger(total))throw Error("Invalid fleet investment");
+ return total;
+}
+export function validateFleetBalance(startingCapital,balance,fleet){
+ const invested=fleetInvestment(fleet);
+ if(startingCapital===null){if(balance!==null)throw Error("Sandbox balance must be unlimited");return null;}
+ if(!Number.isSafeInteger(balance)||balance<0||balance!==startingCapital-invested)throw Error("Invalid airline finances");
+ return balance;
+}
+export function purchaseAircraft(profile,action,now){
+ if(!profile?.homebase)throw Error("Choose a homebase before purchasing aircraft");
+ const model=getAircraft(action.modelId);
+ if(!model?.marketEligible||!Number.isSafeInteger(model.gamePriceUsd)||model.gamePriceUsd<=0)throw Error("Aircraft is not offered for purchase");
+ const fleet=validateFleet(profile.fleet,profile.airlineIcao),balance=validateFleetBalance(profile.startingCapital,profile.balance,fleet);
+ if(fleet.length>=MAX_FLEET)throw Error("Prototype fleet limit reached");
+ const registration=normalizeRegistration(action.registration);
+ if(fleet.some(a=>registrationKey(a.registration)===registrationKey(registration)))throw Error("Registration already in use");
+ if(action.liveryId!==null&&!purchaseLiveries(model,profile.airlineIcao).some(l=>l.id===action.liveryId))throw Error("Choose an indexed airline or generic livery, or leave unassigned");
+ if(balance!==null&&balance<model.gamePriceUsd)throw Error("Insufficient funds");
+ if(!validTime(now))throw Error("Invalid purchase date");
+ const id=Math.max(0,...fleet.map(a=>a.id))+1;
+ const record={id,modelId:model.id,registration,liveryId:action.liveryId,location:validateHomebase(profile.homebase),status:"parked",ownership:"owned",acquiredAt:now,pricePaid:model.gamePriceUsd};
+ return {...profile,fleet:[...fleet,record],balance:balance===null?null:balance-model.gamePriceUsd};
+}
+export function changeAircraftLivery(profile,action){
+ const fleet=validateFleet(profile.fleet,profile.airlineIcao);
+ const a=fleet.find(x=>x.id===action.id);
+ if(!a)throw Error("Aircraft not found");
+ if(action.liveryId!==null&&!purchaseLiveries(getAircraft(a.modelId),profile.airlineIcao).some(l=>l.id===action.liveryId))throw Error("Invalid aircraft livery");
+ return {...profile,fleet:fleet.map(x=>x.id===a.id?{...x,liveryId:action.liveryId}:x)};
+}

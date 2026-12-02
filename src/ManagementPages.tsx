@@ -1,8 +1,8 @@
 import React from "react";
 import {currency} from "./gameConfig.js";
 export const MANAGEMENT=[
- {id:"Market",icon:"✈",description:"Browse aircraft and liveries. Purchases follow.",version:"0.0.2e"},
- {id:"Fleet",icon:"✈",description:"Aircraft, leasing and the aircraft market.",version:"0.0.3"},
+ {id:"Market",icon:"✈",description:"Browse and purchase aircraft.",version:"0.0.3"},
+ {id:"Fleet",icon:"✈",description:"Manage owned aircraft, registration and location.",version:"0.0.3"},
  {id:"Schedule",icon:"▦",description:"Weekly flight schedules and rotations.",version:"0.0.4"},
  {id:"Operations",icon:"◉",description:"Dispatcher, departures, arrivals and aircraft assignment.",version:"0.0.5"},
  {id:"Fly",icon:"▶",description:"Reserve personal flights in Infinite Flight.",version:"0.0.16"},

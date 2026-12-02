@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-02 · v0.0.2e
+Last reviewed: 2026-12-02 · v0.0.3 (implementation; owner acceptance pending)
 Owner-approved practical acceptance: v0.0.2e, all 15 checklist items passed.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -29,7 +29,7 @@ Status: OPEN = not implemented or incomplete; VERIFY = implementation exists but
 
 | ID | Status | Origin | Target | Requirement and acceptance criteria |
 |---|---|---|---|---|
-| AP-01 | OPEN | 0.0.2d.4f / 0.0.2e | Parallel, review each release | Expand static packs to every active land airport in the OurAirports catalog (~47,000 at current snapshot), prioritizing scheduled service and network airports. Include small fields and numeric OurAirports IDs. At last verified index only EDDM was published; EDDF/KJFK/MMMX and Belgium are planned, not confirmed. Audit against the actual catalog. |
+| AP-01 | OPEN | 0.0.2d.4f / 0.0.2e | Parallel, review each release | Expand static packs to every active land airport in the OurAirports catalog (~47,000 at current snapshot), prioritizing scheduled service and network airports. Include small fields and numeric OurAirports IDs. Latest index checked during v0.0.3: 49 package entries published; actual regional downloads/coverage still need verification. Audit against the actual catalog. |
 | AP-02 | VERIFY | 0.0.2e | Next release review | Verify regional Actions end-to-end: actual source download, filtering, validation, branch publication, coverage audit, download of a newly published regional pack on iPhone, daily schedule and cooldown. Inspect failures instead of claiming publication on configuration alone. |
 | AP-03 | OPEN | 0.0.2e | Parallel, before worldwide coverage claim | Resolve boundary-crossing airports, antimeridian, oversized extracts, uncovered regions and repeated failed regions. Explicitly track missing/partial/empty source data. Avoid false completeness claims or fabricated geometry. |
 | AP-04 | OPEN | 0.0.2e | Before automatic publication budget reached | Review 600 MiB current-pack budget, Git repository history, index size, GitHub bandwidth/storage, hosting and batching. Preserve zero-cost architecture where feasible; obtain approval before paid services. Avoid repeatedly downloading huge regions for each airport where practical. |
@@ -56,7 +56,7 @@ These are not new features to implement out of sequence. Check the dependencies 
 
 | Milestone | Deferred dependencies and acceptance |
 |---|---|
-| 0.0.3 Fleet | Verified aircraft purchase eligibility, unique registration, saved aircraft identity/type/livery, homebase location, purchase/lease balance validation, no double spending; revise initial profile balance validation to support legitimate transactions. |
+| 0.0.3 Fleet | Implemented purchase-only foundation; validate canonical purchase price, registrations, livery, balance and delivery airport; owner device/CI verification pending. Leasing, resale and delivery lead times remain open. No aircraft dispatch readiness implied. |
 | 0.0.4 Schedule | Daily/weekly schedules, allowed aircraft types not permanent registration assignment; connect AP-07; route airport identity and local/UTC time handling. |
 | 0.0.5 Dispatcher | Compatible aircraft availability/location, turnaround, inbound arrival, look-ahead rotation, no teleportation. |
 | 0.0.6 Real time | Event-based flight lifecycle, time acceleration and catch-up, reproducible state, PL-05. |
@@ -80,3 +80,12 @@ These are not new features to implement out of sequence. Check the dependencies 
 - Live Overpass download attempts were superseded by static data packs after repeated failures. Do not restore them as a default solution without new evidence.
 - Original transparent FlightOps logo accepted; earlier white-background and placeholder iterations superseded.
 
+
+## v0.0.3 follow-up items
+
+| ID | Status | Origin | Target | Requirement and acceptance criteria |
+|---|---|---|---|---|
+| FL-01 | OPEN | 0.0.3 | Fleet expansion / 0.0.9 | Leasing, used-aircraft market, resale, recurring costs, delivery lead times; expand the purchase-only balance invariant to transaction accounting. |
+| FL-02 | OPEN | 0.0.3 | Before dispatcher / crew modules | Verify full operational aircraft data (AC-03), actual cabin and cargo configuration, aircraft condition, crew recruiting/assignment and compatible airport operation. Provisional ownership does not imply dispatch readiness. |
+| FL-03 | VERIFY | 0.0.3 | Next release review | Verify purchase, duplicate prevention, cross-tab revision protection, sandbox, livery edits, offline reload and backup on iPhone; 500-aircraft prototype cap and immutable parked locations pending later simulation. Registration validation is in-game only, not a real-world registry lookup. |
+| FL-04 | OPEN | 0.0.3 | Fleet expansion | Stable livery identities across future catalog refreshes (currently indexed IDs); migration policy for corrected/retired models and liveries. Support airline/country-specific registration formats and optional automatic suggestions. |
