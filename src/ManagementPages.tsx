@@ -1,7 +1,7 @@
 import React from "react";
 import {currency} from "./gameConfig.js";
 export const MANAGEMENT=[
- {id:"Market",icon:"✈",description:"Buy or lease aircraft.",version:"0.0.3"},
+ {id:"Market",icon:"✈",description:"Browse aircraft and liveries. Purchases follow.",version:"0.0.2e"},
  {id:"Fleet",icon:"✈",description:"Aircraft, leasing and the aircraft market.",version:"0.0.3"},
  {id:"Schedule",icon:"▦",description:"Weekly flight schedules and rotations.",version:"0.0.4"},
  {id:"Operations",icon:"◉",description:"Dispatcher, departures, arrivals and aircraft assignment.",version:"0.0.5"},
@@ -16,6 +16,6 @@ export const MANAGEMENT=[
 export const SHORTCUTS=[{id:"Map",icon:"◉"},{id:"Fleet",icon:"✈"},{id:"Schedule",icon:"▦"},{id:"Operations",icon:"⌁"},{id:"More",icon:"☰"}];
 export const EXTRA=[{id:"Homebase",icon:"★",description:"Primary hub and airport information."},{id:"Airline",icon:"✈",description:"Airline profile and new game."},{id:"Overview",icon:"▤",description:"Simulation clock and financial overview."},{id:"Developer",icon:"⌘",description:"Simulation clock and event log."},{id:"Settings",icon:"⚙",description:"Time zone, backups and storage."}];
 export function MorePage({go}:{go:(id:string)=>void}){return <div className="management-grid">{[...MANAGEMENT,...EXTRA].map(p=><button className="management-link" key={p.id} onClick={()=>go(p.id)}><span className="management-icon">{p.icon}</span><span><strong>{p.id}</strong><small>{p.description}</small></span><span aria-hidden="true">›</span></button>)}</div>;}
-export function ModulePage({id,go,balance}:{id:string;go:(id:string)=>void;balance?:number|null}){const p=MANAGEMENT.find(m=>m.id===id);if(!p)return null;return <section><p className="eyebrow">MODULE PREVIEW</p><h2>{p.id}</h2><p>{p.description}</p>{id==="Finance"&&balance!==undefined&&<div className="split"><div><small>Current balance</small><strong>{currency(balance)}</strong></div></div>}<p>Not implemented yet · {p.version==="Later"?"Future release":"Planned v"+p.version}</p><button className="primary" onClick={()=>go("Map")}>← Back to map</button></section>;}
+export function ModulePage({id,go,balance}:{id:string;go:(id:string)=>void;balance?:number|null}){const p=MANAGEMENT.find(m=>m.id===id);if(!p)return null;return <section><p className="eyebrow">MODULE PREVIEW</p><h2>{p.id}</h2><p>{p.description}</p>{id==="Finance"&&balance!==undefined&&<div className="split"><div><small>Current balance</small><strong>{currency(balance)}</strong></div></div>}{id==="Fleet"&&<button onClick={()=>go("Market")}>Browse aircraft catalog →</button>}<p>Not implemented yet · {p.version==="Later"?"Future release":"Planned v"+p.version}</p><button className="primary" onClick={()=>go("Map")}>← Back to map</button></section>;}
 
 export function FlightsPage({go}:{go:(id:string)=>void}){return <div className="management-grid">{MANAGEMENT.filter(p=>["Schedule","Network","Operations"].includes(p.id)).map(p=><button key={p.id} className="management-link" onClick={()=>go(p.id)}><span className="management-icon">{p.icon}</span><span><strong>{p.id}</strong><small>{p.description}</small></span><span>›</span></button>)}</div>;}

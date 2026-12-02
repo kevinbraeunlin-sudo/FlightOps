@@ -1,0 +1,65 @@
+name: FlightOps Regional Airport Data
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/regional-airports.yml'
+  workflow_dispatch:
+    inputs:
+      region:
+        description: Exact region ID from Geofabrik index-v1.json (e.g. belgium)
+        type: string
+        default: belgium
+      limit:
+        description: Maximum unpublished airports per batch (1-200)
+        type: number
+        default: 200
+permissions:
+  contents: write
+concurrency:
+  group: flightops-airport-data
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch catalog and regional boundaries
+        run: |
+          curl --fail --location --connect-timeout 20 --max-time 180 https://davidmegginson.github.io/ourairports-data/airports.csv -o "$RUNNER_TEMP/flightops-airports.csv"
+          curl --fail --location --connect-timeout 20 --max-time 180 https://download.geofabrik.de/index-v1.json -o "$RUNNER_TEMP/geofabrik-index.json"
+          sudo apt-get update -qq
+          sudo apt-get install -y osmium-tool python3-venv
+          python3 -m venv "$RUNNER_TEMP/osm-env"
+          "$RUNNER_TEMP/osm-env/bin/pip" install 'shapely==2.1.2'
+      - name: Prepare data branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin airport-data
+          git worktree add -B airport-data "$RUNNER_TEMP/flightops-data" FETCH_HEAD
+          mkdir -p "$RUNNER_TEMP/flightops-data/packs" "$RUNNER_TEMP/regional-packs"
+      - name: Extract regional aeroways once
+        env:
+          REGION: ${{ inputs.region || 'belgium' }}
+          LIMIT: ${{ inputs.limit || 200 }}
+        run: |
+          "$RUNNER_TEMP/osm-env/bin/python" scripts/prepare-regional-infrastructure.py --region "$REGION" --index "$RUNNER_TEMP/geofabrik-index.json" --airports "$RUNNER_TEMP/flightops-airports.csv" --existing "$RUNNER_TEMP/flightops-data/packs" --out "$RUNNER_TEMP/regional-packs" --limit "$LIMIT"
+      - name: Verify and publish regional airport packages
+        env:
+          REGION: ${{ inputs.region || 'belgium' }}
+        run: |
+          data="$RUNNER_TEMP/flightops-data"
+          status=0
+          node scripts/verify-regional-infrastructure.mjs "$RUNNER_TEMP/flightops-airports.csv" "$RUNNER_TEMP/regional-packs" "$data/packs" || status=$?
+          python3 scripts/index-infrastructure.py "$data"
+          git -C "$data" add index.json packs/
+          if ! git -C "$data" diff --cached --quiet; then
+            git -C "$data" commit -m "Regional airport data: $REGION"
+            git -C "$data" push origin HEAD:refs/heads/airport-data
+          fi
+          exit "$status"

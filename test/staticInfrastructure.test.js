@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {staticAirportCode,normalizeStaticPack,normalizePackIndex,packAvailability} from "../src/staticInfrastructure.js";
+import {staticAirportCode,normalizeStaticPack,normalizePackIndex,packAvailability,airportPackKeys} from "../src/staticInfrastructure.js";
 const a={id:123,icao:"EDDM",ident:"EDDM",lat:48.3538,lng:11.7861,type:"large_airport"};
 const p=(lat,lon)=>({lat,lon});
 const raw={schema:1,code:"EDDM",license:"ODbL-1.0",bounds:[48.29,11.68,48.42,11.90],elements:[{type:"way",id:1,tags:{aeroway:"runway"},nodes:[1,2],geometry:[p(48.35,11.75),p(48.35,11.80)]},{type:"way",id:2,tags:{aeroway:"taxiway"},nodes:[2,3],geometry:[p(48.35,11.80),p(48.36,11.80)]}]};
@@ -9,3 +9,5 @@ test("static pack retains OSM node topology and canonical airport ID",()=>{const
 test("reject wrong airport, inadequate bounds and missing taxiway data",()=>{assert.throws(()=>normalizeStaticPack({...raw,code:"EDDF"},a,123));assert.throws(()=>normalizeStaticPack({...raw,bounds:[48.35,11.78,48.36,11.79]},a,123));assert.throws(()=>normalizeStaticPack({...raw,elements:[]},a,123));});
 
 test("index only accepts safe published package codes and bounded sizes",()=>{const codes=normalizePackIndex({schema:1,airports:[{code:"KJFK",bytes:1000},{code:"MMMX",bytes:2000}]});assert.equal(codes.has("KJFK"),true);assert.equal(codes.has("EDDF"),false);assert.throws(()=>normalizePackIndex({schema:1,airports:[{code:"../x",bytes:10}]}));assert.throws(()=>normalizePackIndex({schema:1,airports:[{code:"EDDF",bytes:99999999}]}));});
+
+test("regional packs support airports without ICAO using stable OurAirports IDs, including empty mapped coverage",()=>{const small={id:1234,ident:"XX-1234",lat:48.3538,lng:11.7861,type:"small_airport"};assert.equal(airportPackKeys(small)[0],"OA-1234");const codes=normalizePackIndex({schema:1,airports:[{code:"OA-1234",bytes:1000}]});assert.equal(packAvailability(small,codes),"available");const d=normalizeStaticPack({...raw,code:"OA-1234",airportId:1234,coverage:"regional-bbox",elements:[]},small,1);assert.equal(d.features.length,0);assert.throws(()=>normalizeStaticPack({...raw,code:"OA-1234",airportId:5678,coverage:"regional-bbox"},small,1));});

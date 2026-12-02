@@ -1,27 +1,29 @@
 import {infrastructureBounds,MAX_RESPONSE,normalizeInfrastructure} from "./airportInfrastructure.js";
 // Actual availability is read from the independently published index, never inferred from ICAO.
 export const DATA_ROOT="https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/";
-export const PLANNED_AIRPORT_CODES=Object.freeze(["EDDM","EDDF","KJFK","MMMX"]);
+export const PLANNED_AIRPORT_CODES=Object.freeze(["EDDM","EDDF","KJFK","MMMX","EBBR"]);
 export function staticAirportCode(a){return [a?.icao,a?.ident,a?.gps].find(code=>typeof code==="string"&&/^[A-Z][A-Z0-9]{3}$/.test(code))||null;}
+export function airportPackKeys(a){const code=staticAirportCode(a);return [Number.isSafeInteger(a?.id)&&a.id>0?"OA-"+a.id:null,code].filter(Boolean);}
+export function validPackKey(key){return typeof key==="string"&&(/^[A-Z][A-Z0-9]{3}$/.test(key)||/^OA-[1-9][0-9]{0,14}$/.test(key));}
 export function normalizeStaticPack(raw,a,now){
  const code=staticAirportCode(a);
- if(!code||raw?.schema!==1||raw.code!==code||raw.license!=="ODbL-1.0"||!Array.isArray(raw.bounds)||raw.bounds.length!==4||!raw.bounds.every(Number.isFinite))throw Error("Invalid airport data pack");
+ if(!airportPackKeys(a).includes(raw?.code)||raw?.schema!==1||raw.license!=="ODbL-1.0"||!Array.isArray(raw.bounds)||raw.bounds.length!==4||!raw.bounds.every(Number.isFinite))throw Error("Invalid airport data pack");
  const [s,w,n,e]=raw.bounds;
  if(!infrastructureBounds(a).every(b=>b[0]>=s&&b[1]>=w&&b[2]<=n&&b[3]<=e))throw Error("Static airport pack does not cover requested bounds");
  const result=normalizeInfrastructure(raw,a,now);
- if(!result.counts.runway||!result.counts.taxiway||!result.graph.edges.length)throw Error("Static airport pack lacks runway or taxiway geometry");
- return {...result,provider:"Geofabrik / FlightOps data pack",source:raw.source,coverage:"static-bbox"};
+ if(raw.code.startsWith("OA-")){if(raw.airportId!==a.id||raw.coverage!=="regional-bbox")throw Error("Invalid regional airport identity");}else if(!result.counts.runway||!result.counts.taxiway||!result.graph.edges.length)throw Error("Static airport pack lacks runway or taxiway geometry");
+ return {...result,provider:"Geofabrik / FlightOps data pack",source:raw.source,coverage:raw.coverage||"static-bbox"};
 }
 export function normalizePackIndex(raw){
  if(raw?.schema!==1||!Array.isArray(raw.airports))throw Error("Invalid infrastructure index");
  const codes=new Set();
- for(const x of raw.airports){if(typeof x?.code!=="string"||!/^[A-Z][A-Z0-9]{3}$/.test(x.code)||!Number.isSafeInteger(x.bytes)||x.bytes<=0||x.bytes>MAX_RESPONSE)throw Error("Invalid airport index entry");codes.add(x.code);}
+ for(const x of raw.airports){if(!validPackKey(x?.code)||!Number.isSafeInteger(x.bytes)||x.bytes<=0||x.bytes>MAX_RESPONSE)throw Error("Invalid airport index entry");codes.add(x.code);}
  return codes;
 }
 export function packAvailability(a,codes){
  const code=staticAirportCode(a);
  if(code==="EDDM")return "available"; // Retained same-origin bootstrap pack.
- if(code&&codes?.has(code))return "available";
+ if(airportPackKeys(a).some(key=>codes?.has(key)))return "available";
  if(!codes)return "unknown";
  return code&&PLANNED_AIRPORT_CODES.includes(code)?"pending":"unavailable";
 }
@@ -49,16 +51,18 @@ export async function airportPackAvailability(a,options){if(staticAirportCode(a)
 function unavailable(message){return Object.assign(Error(message),{unavailable:true});}
 export async function fetchStaticPack(a,baseURL,{fetcher=fetch,progress=()=>{}}={}){
  const code=staticAirportCode(a);
- if(!code)throw unavailable("No airport package identifier available.");
+ if(!airportPackKeys(a).length)throw unavailable("No airport package identifier available.");
  progress("Checking published airport data…");
  if(code==="EDDM"){
   // Preserve the working Munich package even before the separate data branch exists.
   try{const raw=await boundedJSON(new URL("infrastructure/EDDM.json",baseURL).href,fetcher);return normalizeStaticPack(raw,a,Date.now());}
   catch(e){if(e.status!==404)throw e;}
  }
- const state=packAvailability(a,await publishedPackCodes({fetcher}));
+ const codes=await publishedPackCodes({fetcher});
+ const state=packAvailability(a,codes);
  if(state!=="available")throw unavailable(state==="unknown"?"Airport package availability could not be checked. Try again online.":state==="pending"?"Airport package is planned but has not been published yet.":"No prepared infrastructure package for this airport yet.");
- progress("Downloading prepared "+code+" airport data…");
- const raw=await boundedJSON(DATA_ROOT+"packs/"+code+".json",fetcher);
+ const key=airportPackKeys(a).find(k=>codes?.has(k));if(!key)throw unavailable("Airport package is not published.");
+ progress("Downloading prepared "+key+" airport data…");
+ const raw=await boundedJSON(DATA_ROOT+"packs/"+key+".json",fetcher);
  progress("Processing prepared airport geometry…");return normalizeStaticPack(raw,a,Date.now());
 }
