@@ -1,4 +1,4 @@
-# FlightOps v0.0.2d.1b
+# FlightOps v0.0.2d.1c
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -51,3 +51,6 @@ User accepted 14/14 checks in v0.0.2d.1; reported initial search hitch with ~47k
 
 ## v0.0.2d.1b
 User accepted 9/9 startup and search tests in v0.0.2d.1a. Branding integration uses approved transparent logo, portrait splash, app icon and favicon. Upload the prepared `flightops-branding.json` file to the repository root; the build decodes the six local images into public/branding, generates the stylesheet and PWA manifest, updates favicon and Apple touch icon, and precaches assets with the existing service worker. Without the package the app deliberately uses the old icon and remains functional; no image files are currently committed by this change. The loading progress and readiness conditions are unchanged. Production and iPhone checks pending. Existing saves unchanged.
+
+## v0.0.2d.1c
+Use the exact original user-selected artwork (full wordmark and white background), resized to 192x192 WebP for lightweight local display. Asset is committed directly as public/flightops-logo.webp. Same image on initial HTML splash, React loading screen, management header and compact map airline button. No separate generated logo variants or branding-package upload needed; the build now ignores the earlier optional JSON branding pack. Existing PWA icon remains unchanged, and game logic, startup readiness checks and save schema are unchanged. Production and iPhone rendering still require verification.

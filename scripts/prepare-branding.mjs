@@ -1,10 +1,11 @@
 import {mkdir,readFile,writeFile,rm} from "node:fs/promises";
 import {prepareBranding} from "./branding.mjs";
 const dir="public/branding";
-let pack=null;
-try{pack=JSON.parse(await readFile("flightops-branding.json","utf8"));}catch(e){if(e.code!=="ENOENT")throw e;}
+const logo=await readFile("public/flightops-logo.webp");
+if(logo.toString("ascii",0,4)!=="RIFF"||logo.toString("ascii",8,12)!=="WEBP")throw Error("Invalid original FlightOps logo");
 const manifest=JSON.parse(await readFile("public/manifest.webmanifest","utf8"));
-const result=prepareBranding(pack,manifest);
+const result=prepareBranding(null,manifest);
 await rm(dir,{recursive:true,force:true});await mkdir(dir,{recursive:true});
 for(const [name,bytes] of Object.entries(result.files))await writeFile(dir+"/"+name,bytes);
-console.log(result.branded?"Official FlightOps branding prepared":"Branding pack not uploaded yet; using the original icon.");
+await writeFile(dir+"/branding.css",result.files["branding.css"]+"\n/* User-selected original logo, including its white background and full wordmark. */\n.branding-splash{background:#101b2c}\n.branding-splash .startup-art{display:block;width:min(252px,72vw,43vh);aspect-ratio:1;background:#fff url(\"../flightops-logo.webp\") center/contain no-repeat;border-radius:16px;flex:none}\n.branding-splash .startup-heading{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}\n.brand-icon{width:54px;height:54px;border-radius:8px;background:#fff url(\"../flightops-logo.webp\") center/contain no-repeat}\n.map-brand-icon{width:26px;height:26px;flex:none;border-radius:5px;background:#fff url(\"../flightops-logo.webp\") center/contain no-repeat}\n@media(orientation:landscape) and (max-height:500px){.branding-splash{flex-direction:row;gap:20px}.branding-splash .startup-art{width:min(220px,40vw,70vh)}}\n");
+console.log("Original FlightOps logo is available for splash, header and map.");
