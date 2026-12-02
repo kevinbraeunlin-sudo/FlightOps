@@ -1,0 +1,82 @@
+# FlightOps — Development Backlog
+
+Last reviewed: 2026-12-02 · v0.0.2e
+Owner-approved practical acceptance: v0.0.2e, all 15 checklist items passed.
+This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
+
+## Review protocol
+
+- Read this file before starting each new version and whenever the owner asks for open development points.
+- Review items whose target milestone is approaching. Ask for a decision only where necessary; do not silently discard or indefinitely postpone a dependency.
+- Append new deferred work with a stable ID, originating version, target milestone, and acceptance criteria. Record status changes and evidence; retain completed entries in a closed section.
+- Distinguish implemented, locally tested, CI-verified, and owner-accepted behavior. Do not equate published data packages with complete infrastructure.
+- Update this file at the end of each implementation/release review. No version bump is required for backlog-only edits.
+
+Status: OPEN = not implemented or incomplete; VERIFY = implementation exists but verification remains outstanding; DEFERRED = deliberately reserved for a later milestone. Target milestones are planning guidance, not promises.
+
+## A. Aircraft, liveries and airline catalog
+
+| ID | Status | Origin | Target | Requirement and acceptance criteria |
+|---|---|---|---|---|
+| AC-01 | OPEN | 0.0.2e | Before expanding fleet market | Reconcile the 51-model snapshot with the complete supported Infinite Flight fleet; verify each variant, stable local ID and ICAO designator. Distinguish actual IF variants from candidates and historical models. |
+| AC-02 | OPEN | 0.0.2e | Before fleet market expansion / IF integration | Complete and verify per-model livery lists and airline mappings, including special/old liveries, cargo operators and carriers absent from the starter airline catalog. Missing match must not be interpreted as unavailable. Baseline: 105 indexed entries across five models. |
+| AC-03 | OPEN | 0.0.2e | 0.0.3 and before performance-dependent modules | Complete verified dimensions, MTOW/MLW, fuel, payload/cargo, seating, range, cruise and ceiling; use explicit unknowns rather than invented reference values. Distinguish maximum seating from configured cabin. Verify models before making them operationally eligible. |
+| AC-04 | OPEN | 0.0.2e | 0.0.3 / 0.0.9 | Review provisional purchase prices, used vs new aircraft, leasing, operating costs and difficulty balance. Game values must be clearly separated from actual aircraft prices. |
+| AC-05 | DEFERRED | 0.0.2e | 0.0.15 | Verify SimBrief aircraft types and profiles per variant; weights, cabin/cargo configuration and OFP integration. Candidate ICAO codes are not validated profiles. |
+| AC-06 | DEFERRED | 0.0.2e | 0.0.16 | Verify official IF aircraft/livery identifiers and supported integration/authentication, API permissions and limits. Local identifiers are not IF UUIDs. No credentials in public code. |
+
+## B. Airport infrastructure — parallel data workstream
+
+| ID | Status | Origin | Target | Requirement and acceptance criteria |
+|---|---|---|---|---|
+| AP-01 | OPEN | 0.0.2d.4f / 0.0.2e | Parallel, review each release | Expand static packs to every active land airport in the OurAirports catalog (~47,000 at current snapshot), prioritizing scheduled service and network airports. Include small fields and numeric OurAirports IDs. At last verified index only EDDM was published; EDDF/KJFK/MMMX and Belgium are planned, not confirmed. Audit against the actual catalog. |
+| AP-02 | VERIFY | 0.0.2e | Next release review | Verify regional Actions end-to-end: actual source download, filtering, validation, branch publication, coverage audit, download of a newly published regional pack on iPhone, daily schedule and cooldown. Inspect failures instead of claiming publication on configuration alone. |
+| AP-03 | OPEN | 0.0.2e | Parallel, before worldwide coverage claim | Resolve boundary-crossing airports, antimeridian, oversized extracts, uncovered regions and repeated failed regions. Explicitly track missing/partial/empty source data. Avoid false completeness claims or fabricated geometry. |
+| AP-04 | OPEN | 0.0.2e | Before automatic publication budget reached | Review 600 MiB current-pack budget, Git repository history, index size, GitHub bandwidth/storage, hosting and batching. Preserve zero-cost architecture where feasible; obtain approval before paid services. Avoid repeatedly downloading huge regions for each airport where practical. |
+| AP-05 | OPEN | 0.0.2d.4 | Before 0.0.13 | Improve airport membership/extent beyond approximate 2/4/6 km bounding rectangles; account for nearby airports, distant facilities, relation-only geometry and incomplete data. Document provenance and ODbL attribution. |
+| AP-06 | VERIFY | 0.0.2d.4e | Next release review | Confirm IndexedDB persistence after a complete app reload: reopen EDDM infrastructure in airplane mode, verify local storage source without another download. Offline use within a session previously passed; reload persistence was not specifically checked. Do not change intended return-to-map behavior. |
+| AP-07 | DEFERRED | 0.0.2d.4b / 0.0.2e | 0.0.4 | Wire persisted route origin/destination IDs and enabled state into syncNetworkInfrastructure(homebase,routes). Deduplicate, queue missing packs, protect active network airports, reuse cache; handle publication pending and quota errors without blocking the game. Homebase automation is already implemented. |
+| AP-08 | OPEN | 0.0.2e | Before 0.0.13 | Distinguish published packages from operationally usable geometry: validate runway/taxiway graph coverage, missing gate/stand connections, multiple components, stale snapshots and changes. Establish refresh/version policy and manual recovery; preserve correct OSM node topology. |
+| AP-09 | DEFERRED | 0.0.2d.4 | 0.0.13 | Actual ground routing/pathfinding, runway entry/exit handling, taxi direction/constraints, stand assignment, aircraft size compatibility, ground movement, occupancy and conflicts. Gates are not interchangeable with stands; no invented links. |
+| AP-10 | DEFERRED | 0.0.2d.3 | Network / fleet expansion | Additional hubs and operating bases, costs, fleet/crew positioning when a base changes. Current homebase is a single saved reference, not relocation. |
+
+## C. Platform, UX, reliability
+
+| ID | Status | Origin | Target | Requirement and acceptance criteria |
+|---|---|---|---|---|
+| PL-01 | VERIFY | 0.0.2d.1d | Release polish | Confirm installed iOS PWA home-screen icon and favicon; transparent logo accepted in app and splash. |
+| PL-02 | DEFERRED | 0.0.2c | Map expansion | Satellite and further map layers (weather, day/night, gates, aircraft, routes). Verify source terms, attribution and offline behavior. |
+| PL-03 | OPEN | 0.0.2c.2 / 0.0.2e | Before wider public release | Review public OSM tile/provider limits and scalable compliant alternatives. No unauthorized tile prefetch or bulk tile caching. |
+| PL-04 | OPEN | 0.0.1 onward | Ongoing / before 0.1.0 | Verify save migrations, backup/export/import, interrupted writes, storage eviction and quota handling as state grows. Local-first, no cloud sync currently. Test regression on iPhone and offline after significant changes. |
+| PL-05 | DEFERRED | 0.0.1 | 0.0.6 | Real-time simulation catch-up from saved state after app was closed. Browser/PWA cannot guarantee continuous background execution; do not simulate by relying on timers while closed. |
+
+## D. Integration checkpoints on the main roadmap
+
+These are not new features to implement out of sequence. Check the dependencies at the indicated versions.
+
+| Milestone | Deferred dependencies and acceptance |
+|---|---|
+| 0.0.3 Fleet | Verified aircraft purchase eligibility, unique registration, saved aircraft identity/type/livery, homebase location, purchase/lease balance validation, no double spending; revise initial profile balance validation to support legitimate transactions. |
+| 0.0.4 Schedule | Daily/weekly schedules, allowed aircraft types not permanent registration assignment; connect AP-07; route airport identity and local/UTC time handling. |
+| 0.0.5 Dispatcher | Compatible aircraft availability/location, turnaround, inbound arrival, look-ahead rotation, no teleportation. |
+| 0.0.6 Real time | Event-based flight lifecycle, time acceleration and catch-up, reproducible state, PL-05. |
+| 0.0.7 Map | Live simulated aircraft and flight status overlays, independent of actual IF server traffic. |
+| 0.0.8 Demand | Public route-statistics inputs when available, seasonal/daily variation, booking curves, competition and spillover. |
+| 0.0.9 Economy | Pricing, operating costs, reputation/service, balance and accounting; AC-04. |
+| 0.0.10 Capacity | Automatic and manual compatible aircraft swaps, passenger/cargo/cabin constraints, downstream rotation checks. |
+| 0.0.11–0.0.12 Crew | Recruiting, independent crew pool, FTL/rest/positioning, reserve crews, joint aircraft-and-crew rotation timeline. |
+| 0.0.13 Ground | AP-05, AP-08, AP-09; real geographical ground movement with reliable missing-data fallback. |
+| 0.0.14 Maintenance/OCC | Maintenance, disruptions and operational control. |
+| 0.0.15 SimBrief | AC-05. |
+| 0.0.16 Infinite Flight | AC-06; player flight reservations, OUT/OFF/ON/IN distinctions, compliant API usage and policy review before persisting IF-derived metrics. |
+| 0.0.17 Rewards | Punctuality/reward rules subject to integration permissions. |
+| 0.1.0 Integrated alpha | Full backlog audit, resolve blockers and explicitly decide remaining deferrals, regression and device tests. |
+
+## Closed / superseded notes
+
+- Accepted: v0.0.2e 15/15 practical checklist, according to owner.
+- Accepted: v0.0.2d.4f 8/8 practical checklist, with worldwide publication explicitly not complete.
+- Accepted: v0.0.2d.3 16/16 homebase and airport information checks; v0.0.2d.2a 6/6 marker correction checks.
+- Live Overpass download attempts were superseded by static data packs after repeated failures. Do not restore them as a default solution without new evidence.
+- Original transparent FlightOps logo accepted; earlier white-background and placeholder iterations superseded.
+
