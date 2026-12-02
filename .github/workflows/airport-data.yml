@@ -1,0 +1,104 @@
+name: FlightOps Airport Data
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/airport-data.yml'
+      - 'scripts/prepare-infrastructure.py'
+  workflow_dispatch:
+    inputs:
+      airport:
+        description: Airport batch or a single airport
+        type: choice
+        options: [batch, EDDM, EDDF, KJFK, MMMX]
+        default: batch
+      refresh:
+        description: Rebuild existing packages
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: flightops-airport-data
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Restore Munich pilot cache
+        uses: actions/cache/restore@v4
+        with:
+          path: public/infrastructure
+          key: flightops-osm-eddm-v2
+      - name: Prepare independent data branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin airport-data; then
+            git fetch origin airport-data
+            git worktree add -B airport-data "$RUNNER_TEMP/flightops-data" FETCH_HEAD
+          else
+            git worktree add --detach "$RUNNER_TEMP/flightops-data" HEAD
+            git -C "$RUNNER_TEMP/flightops-data" switch --orphan airport-data
+          fi
+          mkdir -p "$RUNNER_TEMP/flightops-data/packs"
+          printf '%s\n' '# FlightOps airport infrastructure' 'Derived from OpenStreetMap contributors via Geofabrik, licensed ODbL 1.0: https://www.openstreetmap.org/copyright' 'Source and snapshot metadata are included in each package. Simulation only.' > "$RUNNER_TEMP/flightops-data/README.md"
+      - name: Prepare and publish validated airport packages
+        env:
+          REQUESTED: ${{ inputs.airport || 'batch' }}
+          REFRESH: ${{ inputs.refresh || false }}
+        run: |
+          set -eu
+          data="$RUNNER_TEMP/flightops-data"
+          curl --fail --location --connect-timeout 20 --max-time 180 https://davidmegginson.github.io/ourairports-data/airports.csv -o "$RUNNER_TEMP/flightops-airports.csv"
+          if [ "$REQUESTED" = batch ]; then codes="EDDM EDDF KJFK MMMX"; else codes="$REQUESTED"; fi
+          failed=0
+          installed=0
+          for code in $codes; do
+            case "$code" in EDDM|EDDF|KJFK|MMMX) ;; *) exit 2 ;; esac
+            file="$data/packs/$code.json"
+            if [ "$REFRESH" != true ] && [ -s "$file" ]; then
+              echo "$code already published"
+              continue
+            fi
+            tmp="$RUNNER_TEMP/flightops-pack"
+            mkdir -p "$tmp"
+            rm -f "$tmp/$code.json"
+            if [ "$code" = EDDM ] && [ "$REFRESH" != true ]; then
+              if [ -s public/infrastructure/EDDM.json ]; then
+                cp public/infrastructure/EDDM.json "$tmp/EDDM.json"
+              else
+                curl --fail --location --connect-timeout 15 --max-time 60 'https://kevinbraeunlin-sudo.github.io/FlightOps/infrastructure/EDDM.json' -o "$tmp/EDDM.json" || rm -f "$tmp/EDDM.json"
+              fi
+            fi
+            if [ ! -s "$tmp/$code.json" ]; then
+              if [ "$installed" = 0 ]; then
+                sudo apt-get update -qq
+                sudo apt-get install -y osmium-tool
+                installed=1
+              fi
+              if ! python3 scripts/prepare-infrastructure.py "$code" --out "$tmp"; then
+                echo "::error::$code extraction failed"
+                failed=1
+                continue
+              fi
+            fi
+            if ! node scripts/verify-infrastructure.mjs "$code" "$tmp/$code.json" "$RUNNER_TEMP/flightops-airports.csv"; then
+              echo "::error::$code validation failed"
+              failed=1
+              continue
+            fi
+            cp "$tmp/$code.json" "$file"
+            python3 scripts/index-infrastructure.py "$data"
+            git -C "$data" add README.md index.json "packs/$code.json"
+            if ! git -C "$data" diff --cached --quiet; then
+              git -C "$data" commit -m "Airport data: $code"
+              git -C "$data" push origin HEAD:refs/heads/airport-data
+            fi
+          done
+          exit "$failed"

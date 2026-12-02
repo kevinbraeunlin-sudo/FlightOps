@@ -1,0 +1,14 @@
+import json, sys, os, re
+from pathlib import Path
+root=Path(sys.argv[1])
+airports=[]
+for p in sorted((root/"packs").glob("*.json")):
+    raw=json.loads(p.read_text(encoding="utf-8"))
+    if not re.fullmatch(r"[A-Z][A-Z0-9]{3}",p.stem) or raw.get("code")!=p.stem or raw.get("schema")!=1 or raw.get("license")!="ODbL-1.0":
+        raise ValueError(f"Invalid airport package {p}")
+    size=p.stat().st_size
+    if not 0<size<=12*1024*1024: raise ValueError(f"Invalid size {p}")
+    airports.append({"code":p.stem,"bytes":size,"generatedAt":raw.get("generatedAt"),"osmTimestamp":raw.get("osm3s",{}).get("timestamp_osm_base")})
+tmp=root/"index.json.tmp"
+tmp.write_text(json.dumps({"schema":1,"airports":airports},separators=(",",":")),encoding="utf-8")
+os.replace(tmp,root/"index.json")

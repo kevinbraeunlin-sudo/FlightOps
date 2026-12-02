@@ -7,7 +7,10 @@ from datetime import datetime, timezone
 
 TYPES = {"runway","taxiway","taxilane","apron","gate","parking_position","terminal","hangar"}
 CONFIG = {"EDDM": {"source":"https://download.geofabrik.de/europe/germany/bayern/oberbayern/oberbayern-latest.osm.pbf",
-                   "bounds":[48.29,11.68,48.42,11.90]}}
+                   "bounds":[48.29,11.68,48.42,11.90]},
+ "EDDF":{"source":"https://download.geofabrik.de/europe/germany/hessen/hessen-latest.osm.pbf","bounds":[49.96,8.46,50.10,8.68]},
+ "KJFK":{"source":"https://download.geofabrik.de/north-america/us/new-york/new-york-latest.osm.pbf","bounds":[40.56,-73.89,40.71,-73.68]},
+ "MMMX":{"source":"https://download.geofabrik.de/north-america/mexico/mexico-latest.osm.pbf","bounds":[19.36,-99.15,19.51,-98.99]}}
 def convert(path):
     nodes, elements, ways = {}, [], []
     for _, e in ET.iterparse(path, events=("end",)):
@@ -46,7 +49,7 @@ def main():
         # the initial transfer alone needs approximately 12 minutes.
         # Avoid restarting a slow but progressing download after five minutes.
         subprocess.run(["curl","--fail","--location","--show-error","--progress-bar",
-                        "--connect-timeout","30","--max-time","1800",
+                        "--connect-timeout","30","--max-time","3600",
                         "--speed-limit","1024","--speed-time","120",
                         "--output",str(src),cfg["source"]],check=True)
         print("Downloaded",src.stat().st_size,"bytes; extracting airport bounds",flush=True)
@@ -60,7 +63,7 @@ def main():
         elements=convert(filtered)
         counts={k:sum(x["tags"]["aeroway"]==k for x in elements) for k in TYPES}
         if counts["runway"]<2 or counts["taxiway"]<10 or counts["parking_position"]+counts["gate"]<10:
-            raise ValueError(f"Pilot extract failed coverage sanity check: {counts}")
+            raise ValueError(f"Airport extract failed coverage sanity check: {counts}")
         pack={"schema":1,"code":args.code,"bounds":cfg["bounds"],"source":cfg["source"],"license":"ODbL-1.0","generatedAt":datetime.now(timezone.utc).isoformat(),"osm3s":{"timestamp_osm_base":timestamp or None},"elements":elements}
         payload=json.dumps(pack,separators=(",",":"),ensure_ascii=False).encode()
         if len(payload)>12*1024*1024: raise ValueError("Airport pack exceeds client limit")

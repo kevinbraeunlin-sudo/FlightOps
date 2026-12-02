@@ -22,11 +22,11 @@ async function pump(){
   if(!details){attempted.add(id);update(id,"error","Airport not found in current catalog");return;}
   const a=details.airport,cached=await readInfrastructure(a);
   if(token!==generation||!desired.includes(id))return;
-  if(cacheMatches(cached.data,a)){attempted.add(id);update(id,"ready","Infrastructure already available");return;}
+  if(cacheMatches(cached.data,a)){attempted.add(id);update(id,"ready",cached.persistent?"Infrastructure loaded from local storage":"Infrastructure available for this session");return;}
   if(navigator.onLine===false||document.visibilityState==="hidden"){update(id,"queued");return;}
   update(id,"downloading");const result=await downloadInfrastructure(a,message=>{if(desired.includes(id))update(id,"downloading",message);});
   if(desired.includes(id)){attempted.add(id);update(id,"ready",result.persistent?"Stored on this device":"Available for this session");}
- }catch(e){if(desired.includes(id)){if(e?.busy){update(id,"queued");}else{attempted.add(id);update(id,"error",e?.message||String(e));}}}
+ }catch(e){if(desired.includes(id)){if(e?.busy){update(id,"queued");}else{attempted.add(id);update(id,e?.unavailable?"unavailable":"error",e?.message||String(e));}}}
  finally{running=false;if(desired.some(x=>!attempted.has(x)))later(Math.max(1000,infrastructureWaitMs()+100));}
 }
 export function syncNetworkInfrastructure(homebase,routes=[]){

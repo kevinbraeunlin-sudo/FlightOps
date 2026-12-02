@@ -1,6 +1,8 @@
 import {infrastructureBounds,MAX_RESPONSE,normalizeInfrastructure} from "./airportInfrastructure.js";
-export const STATIC_AIRPORT_CODES=Object.freeze(["EDDM"]);
-export function staticAirportCode(a){return [a.icao,a.ident,a.gps].find(code=>STATIC_AIRPORT_CODES.includes(code))||null;}
+// Actual availability is read from the independently published index, never inferred from ICAO.
+export const DATA_ROOT="https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/";
+export const PLANNED_AIRPORT_CODES=Object.freeze(["EDDM","EDDF","KJFK","MMMX"]);
+export function staticAirportCode(a){return [a?.icao,a?.ident,a?.gps].find(code=>typeof code==="string"&&/^[A-Z][A-Z0-9]{3}$/.test(code))||null;}
 export function normalizeStaticPack(raw,a,now){
  const code=staticAirportCode(a);
  if(!code||raw?.schema!==1||raw.code!==code||raw.license!=="ODbL-1.0"||!Array.isArray(raw.bounds)||raw.bounds.length!==4||!raw.bounds.every(Number.isFinite))throw Error("Invalid airport data pack");
@@ -10,15 +12,53 @@ export function normalizeStaticPack(raw,a,now){
  if(!result.counts.runway||!result.counts.taxiway||!result.graph.edges.length)throw Error("Static airport pack lacks runway or taxiway geometry");
  return {...result,provider:"Geofabrik / FlightOps data pack",source:raw.source,coverage:"static-bbox"};
 }
-export async function fetchStaticPack(a,baseURL,{fetcher=fetch,progress=()=>{}}={}){
- const code=staticAirportCode(a);if(!code)return null;
- progress("Downloading prepared "+code+" airport data…");
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+export function normalizePackIndex(raw){
+ if(raw?.schema!==1||!Array.isArray(raw.airports))throw Error("Invalid infrastructure index");
+ const codes=new Set();
+ for(const x of raw.airports){if(typeof x?.code!=="string"||!/^[A-Z][A-Z0-9]{3}$/.test(x.code)||!Number.isSafeInteger(x.bytes)||x.bytes<=0||x.bytes>MAX_RESPONSE)throw Error("Invalid airport index entry");codes.add(x.code);}
+ return codes;
+}
+export function packAvailability(a,codes){
+ const code=staticAirportCode(a);
+ if(code==="EDDM")return "available"; // Retained same-origin bootstrap pack.
+ if(code&&codes?.has(code))return "available";
+ if(!codes)return "unknown";
+ return code&&PLANNED_AIRPORT_CODES.includes(code)?"pending":"unavailable";
+}
+let indexCache=null,indexPromise=null,indexTime=0;
+async function boundedJSON(url,fetcher,timeoutMs=30000){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
  try{
-  const response=await fetcher(new URL("infrastructure/"+code+".json",baseURL).href,{signal:controller.signal,cache:"no-cache"});
-  if(!response.ok)throw Error("Static "+code+" data pack is not available (HTTP "+response.status+"). The airport package was not published. Check the deployment.");
+  const response=await fetcher(url,{signal:controller.signal,cache:"no-cache"});
+  if(!response.ok)throw Object.assign(Error("HTTP "+response.status),{status:response.status});
   if(Number(response.headers.get("content-length"))>MAX_RESPONSE)throw Error("Static data pack too large");
-  const text=await response.text();if(text.length>MAX_RESPONSE)throw Error("Static data pack too large");
-  progress("Processing prepared airport geometry…");return normalizeStaticPack(JSON.parse(text),a,Date.now());
+  const reader=response.body?.getReader();
+  if(!reader){const text=await response.text();if(text.length>MAX_RESPONSE)throw Error("Static data pack too large");return JSON.parse(text);}
+  const decoder=new TextDecoder();let text="",bytes=0;
+  for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>MAX_RESPONSE){await reader.cancel();throw Error("Static data pack too large");}text+=decoder.decode(value,{stream:true});}
+  return JSON.parse(text+decoder.decode());
  }finally{clearTimeout(timer);}
+}
+export async function publishedPackCodes({fetcher=fetch,force=false}={}){
+ if(!force&&indexCache&&Date.now()-indexTime<60000)return indexCache;
+ if(indexPromise)return indexPromise;
+ indexPromise=(async()=>{try{const raw=await boundedJSON(DATA_ROOT+"index.json",fetcher,12000);indexCache=normalizePackIndex(raw);indexTime=Date.now();return indexCache;}catch(e){if(e.status===404){indexCache=new Set();indexTime=Date.now();return indexCache;}if(indexCache)return indexCache;return null;}finally{indexPromise=null;}})();
+ return indexPromise;
+}
+export async function airportPackAvailability(a,options){if(staticAirportCode(a)==="EDDM")return "available";return packAvailability(a,await publishedPackCodes(options));}
+function unavailable(message){return Object.assign(Error(message),{unavailable:true});}
+export async function fetchStaticPack(a,baseURL,{fetcher=fetch,progress=()=>{}}={}){
+ const code=staticAirportCode(a);
+ if(!code)throw unavailable("No airport package identifier available.");
+ progress("Checking published airport data…");
+ if(code==="EDDM"){
+  // Preserve the working Munich package even before the separate data branch exists.
+  try{const raw=await boundedJSON(new URL("infrastructure/EDDM.json",baseURL).href,fetcher);return normalizeStaticPack(raw,a,Date.now());}
+  catch(e){if(e.status!==404)throw e;}
+ }
+ const state=packAvailability(a,await publishedPackCodes({fetcher}));
+ if(state!=="available")throw unavailable(state==="unknown"?"Airport package availability could not be checked. Try again online.":state==="pending"?"Airport package is planned but has not been published yet.":"No prepared infrastructure package for this airport yet.");
+ progress("Downloading prepared "+code+" airport data…");
+ const raw=await boundedJSON(DATA_ROOT+"packs/"+code+".json",fetcher);
+ progress("Processing prepared airport geometry…");return normalizeStaticPack(raw,a,Date.now());
 }

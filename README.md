@@ -1,4 +1,4 @@
-# FlightOps v0.0.2d.4e
+# FlightOps v0.0.2d.4f
  
 ## GitHub Pages
 For a free GitHub account the repository must be public to enable Pages. Do not change visibility without owner consent. Settings > Pages > Build and deployment > Source: GitHub Actions. Run the FlightOps Pages workflow from Actions, then use the deployment URL shown by GitHub. All game data stays on device; the source and page are publicly accessible if the repo is public. Do not commit save files or secrets.
@@ -85,3 +85,6 @@ User reported EDDM HTTP 404. Use canonical Geofabrik download URL linked by the 
 
 ## v0.0.2d.4e
 The user supplied actual GitHub build logs: curl exit 28 after 300 seconds, 102.7 MiB of 249 MiB downloaded (~351.6 KiB/s). Observed throughput implies ~12 minutes total transfer. Increase the regional download deadline to 1800 seconds, connection deadline to 30 seconds, stop only on sustained transfer below 1024 bytes/s for 120 seconds or total deadline/error; remove automatic full-download retries. Allow 40 minutes for the generation step. Retain the existing validated airport-pack cache and mandatory dist verification before Pages upload. No app data/save behavior changes. Seven static configuration checks passed; the actual extraction and deployment remain unverified. EDDM pilot only.
+
+## v0.0.2d.4f
+Munich pilot succeeded on iPhone; persistence after full reload remains untested. Separate Airport Data workflow publishes individually validated ODbL packages and an index to airport-data branch. Initial batch EDDM (migrate working pack), EDDF, KJFK, MMMX, manual rerun/refresh supported. Data publication independent of app deployment; Pages build retains Munich via existing cache, data branch or prior deployment, verifies before upload, never downloads regional PBF. Runtime retrieves published packages only; no live Overpass calls, availability shown explicitly, existing IndexedDB cache and network protection retained. Route editor still pending; homebase works now, future routes must call syncNetworkInfrastructure. Regional coverage, download limits, source completeness and GitHub storage/bandwidth constraints apply; no claim of worldwide coverage. 4 fixture tests and 9 integration source checks passed; workflow execution, new data packs, production build and full reload persistence not verified.

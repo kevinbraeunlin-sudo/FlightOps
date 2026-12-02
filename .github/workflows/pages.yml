@@ -26,13 +26,11 @@ jobs:
         with:
           path: public/infrastructure
           key: flightops-osm-eddm-v2
-      - name: Build EDDM infrastructure from Geofabrik
-        timeout-minutes: 40
+      - name: Preserve verified Munich bootstrap package
         run: |
+          mkdir -p public/infrastructure
           if [ ! -s public/infrastructure/EDDM.json ]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y osmium-tool
-            python3 scripts/prepare-infrastructure.py EDDM
+            curl --fail --location --connect-timeout 15 --max-time 60 'https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/packs/EDDM.json' -o public/infrastructure/EDDM.json || curl --fail --location --connect-timeout 15 --max-time 60 'https://kevinbraeunlin-sudo.github.io/FlightOps/infrastructure/EDDM.json' -o public/infrastructure/EDDM.json
           fi
           test -s public/infrastructure/EDDM.json
       - run: npm run build
