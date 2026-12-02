@@ -1,9 +1,10 @@
 import {defineConfig} from "vite";
 import {readdir,readFile,writeFile} from "node:fs/promises";
+import {existsSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {join} from "node:path";
 async function walk(dir,prefix=""){const result=[];for(const e of await readdir(dir,{withFileTypes:true})){const rel=prefix+e.name;if(e.isDirectory())result.push(...await walk(join(dir,e.name),rel+"/"));else if(rel!=="sw.js")result.push(rel);}return result;}
-export default defineConfig({base:"./",plugins:[{name:"flightops-offline",async closeBundle(){const files=(await walk("dist")).sort();const hash=createHash("sha256");for(const f of files){hash.update(f);hash.update(await readFile(join("dist",f)));}const key="flightops-"+hash.digest("hex").slice(0,16);const sw=`
+export default defineConfig({base:"./",plugins:[{name:"flightops-branding",transformIndexHtml:{order:"pre",handler(html){if(!existsSync("public/branding/flightops-icon-180.png"))return html;return html.replace('<link rel="icon" href="./icon.svg">','<link rel="icon" type="image/png" href="./branding/flightops-favicon.png">').replace('<link rel="apple-touch-icon" href="./icon.svg">','<link rel="apple-touch-icon" sizes="180x180" href="./branding/flightops-icon-180.png">');}}},{name:"flightops-offline",async closeBundle(){const files=(await walk("dist")).sort();const hash=createHash("sha256");for(const f of files){hash.update(f);hash.update(await readFile(join("dist",f)));}const key="flightops-"+hash.digest("hex").slice(0,16);const sw=`
 const CACHE=${JSON.stringify(key)};
 const ROOT=new URL(self.registration.scope);
 const FILES=${JSON.stringify(files)}.map(f=>new URL(f,ROOT).href);

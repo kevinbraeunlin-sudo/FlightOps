@@ -9,8 +9,9 @@
     "dev": "vite",
     "preview": "vite preview",
     "data:airports": "node scripts/prepare-airports.mjs",
-    "prebuild": "npm run data:airports",
-    "predev": "npm run data:airports"
+    "prebuild": "npm run data:airports && npm run data:branding",
+    "predev": "npm run data:airports && npm run data:branding",
+    "data:branding": "node scripts/prepare-branding.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",

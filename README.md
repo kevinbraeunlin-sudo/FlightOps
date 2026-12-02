@@ -1,4 +1,4 @@
-# FlightOps v0.0.2d.1a
+# FlightOps v0.0.2d.1b
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -48,3 +48,6 @@ User passed 7/7 practical map transition tests. From now on version titles use F
 
 ## v0.0.2d.1a
 User accepted 14/14 checks in v0.0.2d.1; reported initial search hitch with ~47k airports. Catalog and index now preload once per session in a dedicated Web Worker; initial results cached before entering the game, subsequent queries debounced and asynchronous, pre-sort once and bounded rank buckets instead of sorting every query. Boot overlay waits for local save, airport catalog and initial map readiness (or offline fallback); new games initialize map after founding. Existing icon is temporary, final logo pending. New map tiles still load on demand; no bulk map downloads. Startup errors expose retry/reload, no save changes. Device test and production build pending. v0.0.2d.2 remains reserved for airport markers.
+
+## v0.0.2d.1b
+User accepted 9/9 startup and search tests in v0.0.2d.1a. Branding integration uses approved transparent logo, portrait splash, app icon and favicon. Upload the prepared `flightops-branding.json` file to the repository root; the build decodes the six local images into public/branding, generates the stylesheet and PWA manifest, updates favicon and Apple touch icon, and precaches assets with the existing service worker. Without the package the app deliberately uses the old icon and remains functional; no image files are currently committed by this change. The loading progress and readiness conditions are unchanged. Production and iPhone checks pending. Existing saves unchanged.
