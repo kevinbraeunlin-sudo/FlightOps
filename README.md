@@ -1,4 +1,4 @@
-# FlightOps v0.0.2d.4b
+# FlightOps v0.0.2d.4c
  
 ## GitHub Pages
 For a free GitHub account the repository must be public to enable Pages. Do not change visibility without owner consent. Settings > Pages > Build and deployment > Source: GitHub Actions. Run the FlightOps Pages workflow from Actions, then use the deployment URL shown by GitHub. All game data stays on device; the source and page are publicly accessible if the repo is public. Do not commit save files or secrets.
@@ -76,3 +76,6 @@ User reported HTTP 502 at EDDM. Prefer Private.coffee Overpass, with one sequent
 
 ## v0.0.2d.4b
 Exact aeroway tag selectors, 60s server budget, 90s per-provider client deadline, 195s outer deadline; runtime timeout pauses rather than immediately retries. Automatic foreground queue checks the homebase after catalog initialization, downloads only missing infrastructure, deduplicates IDs, protects network airports from ordinary 12-airport cache eviction, exposes per-airport status and manual retry. Existing routes are not implemented yet; future route editor must call syncNetworkInfrastructure(homebase, routes) with originAirportId/destinationAirportId and enabled flags. Queue checks on online/visibility changes, no continuous background service, no startup blocking. Failed requests wait for explicit retry or a new session. Storage quota and provider availability remain limitations. Fixture tests only; production and live iPhone checks pending.
+
+## v0.0.2d.4c
+Repeated live Overpass timeouts reported. Pilot EDDM static infrastructure pack generated at GitHub build from Geofabrik Oberbayern PBF (https://download.geofabrik.de/europe/germany/bayern/oberbayern.html), clipped via osmium complete_ways and filtered to aeroway nodes/ways. Cache build output, retain actual OSM node IDs, ODbL attribution and source. Pack fetched only on demand (excluded from SW precache); existing IndexedDB and automatic homebase queue unchanged. EDDM does not fall back to Overpass if static pack is missing. Other airports still use live Overpass; static pack coverage must expand later. Build extraction step is nonfatal, so deployment can succeed even if EDDM data generation fails; check workflow logs. 3/3 JS fixture tests passed; actual extract/build/iPhone unverified. No new paid service.

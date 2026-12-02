@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Build a static airport pack from a regional OSM extract. ODbL 1.0."""
+import argparse, json, os, subprocess, tempfile
+from pathlib import Path
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+
+TYPES = {"runway","taxiway","taxilane","apron","gate","parking_position","terminal","hangar"}
+CONFIG = {"EDDM": {"source":"https://download.geofabrik.de/europe/germany/bayern/oberbayern-latest.osm.pbf",
+                   "bounds":[48.29,11.68,48.42,11.90]}}
+def convert(path):
+    nodes, elements, ways = {}, [], []
+    for _, e in ET.iterparse(path, events=("end",)):
+        if e.tag == "node":
+            nid = int(e.attrib["id"])
+            p = {"lat":float(e.attrib["lat"]), "lon":float(e.attrib["lon"])}
+            nodes[nid] = p
+            tags = {t.attrib["k"]:t.attrib["v"] for t in e.findall("tag")}
+            if tags.get("aeroway") in TYPES:
+                elements.append({"type":"node","id":nid,**p,"tags":tags})
+            e.clear()
+        elif e.tag == "way":
+            tags = {t.attrib["k"]:t.attrib["v"] for t in e.findall("tag")}
+            if tags.get("aeroway") in TYPES:
+                ways.append((int(e.attrib["id"]),[int(n.attrib["ref"]) for n in e.findall("nd")],tags))
+            e.clear()
+        elif e.tag == "relation":
+            e.clear()
+    for wid, ids, tags in ways:
+        if len(ids)<2 or any(n not in nodes for n in ids):
+            raise ValueError(f"Incomplete geometry in way {wid}")
+        elements.append({"type":"way","id":wid,"nodes":ids,"geometry":[nodes[n] for n in ids],"tags":tags})
+    return elements
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("code",choices=CONFIG)
+    parser.add_argument("--out",default="public/infrastructure")
+    args=parser.parse_args()
+    cfg=CONFIG[args.code]; out=Path(args.out); out.mkdir(parents=True,exist_ok=True)
+    s,w,n,e=cfg["bounds"]
+    with tempfile.TemporaryDirectory() as d:
+        src=Path(d)/"region.osm.pbf"; clipped=Path(d)/"airport.osm.pbf"; filtered=Path(d)/"airport.osm"
+        subprocess.run(["curl","--fail","--location","--max-time","240","--output",str(src),cfg["source"]],check=True)
+        ts=subprocess.run(["osmium","fileinfo","-g","header.option.osmosis_replication_timestamp",str(src)],capture_output=True,text=True)
+        timestamp=ts.stdout.strip() if ts.returncode==0 else ""
+        subprocess.run(["osmium","extract","--strategy","complete_ways","--bbox",f"{w},{s},{e},{n}",str(src),"-o",str(clipped)],check=True)
+        selectors=[f"{kind}/aeroway={','.join(sorted(TYPES))}" for kind in ("n","w")]
+        subprocess.run(["osmium","tags-filter",str(clipped),*selectors,"-o",str(filtered)],check=True)
+        elements=convert(filtered)
+        counts={k:sum(x["tags"]["aeroway"]==k for x in elements) for k in TYPES}
+        if counts["runway"]<2 or counts["taxiway"]<10 or counts["parking_position"]+counts["gate"]<10:
+            raise ValueError(f"Pilot extract failed coverage sanity check: {counts}")
+        pack={"schema":1,"code":args.code,"bounds":cfg["bounds"],"source":cfg["source"],"license":"ODbL-1.0","generatedAt":datetime.now(timezone.utc).isoformat(),"osm3s":{"timestamp_osm_base":timestamp or None},"elements":elements}
+        payload=json.dumps(pack,separators=(",",":"),ensure_ascii=False).encode()
+        if len(payload)>12*1024*1024: raise ValueError("Airport pack exceeds client limit")
+        tmp=out/(args.code+".json.tmp"); tmp.write_bytes(payload); os.replace(tmp,out/(args.code+".json"))
+        print(f"Prepared {args.code}: {len(elements)} OSM objects, {len(payload)} bytes",counts)
+if __name__=="__main__": main()

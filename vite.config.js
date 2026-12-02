@@ -6,7 +6,7 @@ async function walk(dir,prefix=""){const result=[];for(const e of await readdir(
 export default defineConfig({base:"./",plugins:[{name:"flightops-offline",async closeBundle(){const files=(await walk("dist")).sort();const hash=createHash("sha256");for(const f of files){hash.update(f);hash.update(await readFile(join("dist",f)));}const key="flightops-"+hash.digest("hex").slice(0,16);const sw=`
 const CACHE=${JSON.stringify(key)};
 const ROOT=new URL(self.registration.scope);
-const FILES=${JSON.stringify(files)}.map(f=>new URL(f,ROOT).href);
+const FILES=${JSON.stringify(files.filter(f=>!f.startsWith("infrastructure/")))}.map(f=>new URL(f,ROOT).href);
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch",e=>{
