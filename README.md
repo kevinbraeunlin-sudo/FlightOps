@@ -1,4 +1,4 @@
-# FlightOps v0.0.2d.1
+# FlightOps v0.0.2d.1a
 Mobile-first React web app. No server, no cloud database, no Replit. All gameplay settings, clock and event logs stay in IndexedDB on the device. Five prior snapshots are retained. External JSON backup includes the full current save. Schema version 1; future schema migrations are not implemented yet.
  
 ## GitHub Pages
@@ -45,3 +45,6 @@ User passed 15/15 practical checks for v0.0.2c.2; reported brief offline flash o
 
 ## v0.0.2d.1
 User passed 7/7 practical map transition tests. From now on version titles use FlightOps + version only. The build downloads the public-domain OurAirports CSV and validates/compacts active large, medium and small land airports worldwide, preserving stable numeric ID, ident, ICAO/IATA/GPS/local codes, name, city, region, country, coordinates, elevation, scheduled-service flag and keywords. Closed airports, heliports, seaplane bases and other types are excluded. Build fails on download or incomplete dataset rather than publishing an empty catalog. Generated JSON is bundled as a lazy chunk and included in service worker precache; no runtime source requests, after successful installation offline search works. Search prioritizes exact codes, supports accent-insensitive name/city/country and filters by size and scheduled service. Results capped to 250 per query. Search jumps to any airport on existing map engine. No new map markers, runways database, timezone assignments or homebase yet. No save schema changes. Snapshot count/date determined at build, not preverified. OurAirports: https://ourairports.com/data/ (public domain, no warranty, not for navigation).
+
+## v0.0.2d.1a
+User accepted 14/14 checks in v0.0.2d.1; reported initial search hitch with ~47k airports. Catalog and index now preload once per session in a dedicated Web Worker; initial results cached before entering the game, subsequent queries debounced and asynchronous, pre-sort once and bounded rank buckets instead of sorting every query. Boot overlay waits for local save, airport catalog and initial map readiness (or offline fallback); new games initialize map after founding. Existing icon is temporary, final logo pending. New map tiles still load on demand; no bulk map downloads. Startup errors expose retry/reload, no save changes. Device test and production build pending. v0.0.2d.2 remains reserved for airport markers.

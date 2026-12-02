@@ -26,13 +26,14 @@ export function unpackAirport(row){const [id,ident,icao,iata,gps,local,name,city
 export function makeAirportIndex(data){
  if(data?.schema!==1||!Array.isArray(data.airports))throw Error("Unsupported airport database");
  const entries=data.airports.map(unpackAirport).map(a=>{const codes=[a.icao,a.iata,a.ident,a.gps,a.local].filter(Boolean).map(normalize),name=normalize(a.name),city=normalize(a.city);return {a,codes,name,city,hay:[...codes,name,city,normalize(a.country),normalize(countryName(a.country)),normalize(countryName(a.country,"de")),normalize(countryName(a.country,"es")),normalize(a.region),normalize(a.keywords)].join(" ")};});
+ const priority=a=>(a.scheduled?3:0)+(a.type==="large_airport"?2:a.type==="medium_airport"?1:0);
+ const collator=new Intl.Collator("en");entries.sort((a,b)=>priority(b.a)-priority(a.a)||collator.compare(a.a.name,b.a.name)||a.a.id-b.a.id);
  const byId=new Map(entries.map(e=>[e.a.id,e.a]));return {entries,byId,generatedAt:data.generatedAt};
 }
 export function airportSearch(index,query="",filters={},limit=60){
  const q=normalize(query),tokens=q.split(" ").filter(Boolean),type=filters.type||"all",scheduled=!!filters.scheduled;
- const results=[];for(const e of index.entries){const a=e.a;if(type!=="all"&&a.type!==type||scheduled&&!a.scheduled)continue;let rank=0;if(q){if(e.codes.includes(q))rank=100;else if(e.codes.some(c=>c.startsWith(q)))rank=80;else if(e.name===q||e.city===q)rank=70;else if(e.name.startsWith(q)||e.city.startsWith(q))rank=55;else if(tokens.every(t=>e.hay.includes(t)))rank=30;else continue;}
- const priority=(a.scheduled?3:0)+(a.type==="large_airport"?2:a.type==="medium_airport"?1:0);results.push({a,rank,priority});}
- results.sort((a,b)=>b.rank-a.rank||b.priority-a.priority||a.a.name.localeCompare(b.a.name,"en")||a.a.id-b.a.id);
- return {total:results.length,airports:results.slice(0,Math.max(1,Math.min(250,limit))).map(e=>e.a)};
+ const cap=Math.max(1,Math.min(250,limit)),ranks=[100,80,70,55,30,0],buckets=new Map(ranks.map(r=>[r,[]]));let total=0;
+ for(const e of index.entries){const a=e.a;if(type!=="all"&&a.type!==type||scheduled&&!a.scheduled)continue;let rank=0;if(q){if(e.codes.includes(q))rank=100;else if(e.codes.some(c=>c.startsWith(q)))rank=80;else if(e.name===q||e.city===q)rank=70;else if(e.name.startsWith(q)||e.city.startsWith(q))rank=55;else if(tokens.every(t=>e.hay.includes(t)))rank=30;else continue;}total++;const b=buckets.get(rank);if(b.length<cap)b.push(a);}
+ return {total,airports:ranks.flatMap(r=>buckets.get(r)).slice(0,cap)};
 }
 export function airportView(a){if(!a||!Number.isFinite(a.lng)||!Number.isFinite(a.lat))return null;return {lng:a.lng,lat:a.lat,zoom:15};}

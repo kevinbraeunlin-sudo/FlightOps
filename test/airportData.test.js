@@ -21,3 +21,5 @@ test("name, city, country and accents are searchable",()=>{assert.equal(airportS
 test("filters and pagination preserve match count",()=>{assert.equal(airportSearch(index,"",{scheduled:true}).total,4);assert.equal(airportSearch(index,"",{type:"small_airport"}).total,1);assert.equal(airportSearch(index,"",{},2).airports.length,2);assert.equal(airportSearch(index,"",{},2).total,5);assert.equal(airportSearch(index,"no such airport").total,0);});
 test("any airport can produce a map target",()=>{const v=airportView(index.byId.get(3));assert.equal(v.lat,48);assert.equal(v.lng,9);assert.equal(v.zoom,15);assert.equal(airportView(null),null);});
 test("missing required CSV columns fail rather than publish corrupt data",()=>assert.throws(()=>buildAirportData("id,name\n1,foo","now")));
+
+test("preordered index preserves priority and exact code ranking with capped results",()=>{const r=airportSearch(index,"",{},1);assert.equal(r.total,5);assert.equal(r.airports.length,1);assert.equal(airportSearch(index,"KSF").airports[0].id,8);assert.equal(airportSearch(index,"Deutschland",{},1).total,3);});
