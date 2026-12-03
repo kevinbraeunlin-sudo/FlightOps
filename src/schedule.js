@@ -39,7 +39,9 @@ export function validateSchedule(raw){
  const operationsMode=raw.operationsMode==null?null:validateOperationsMode(raw.operationsMode);
  const predecessorId=raw.predecessorId??null;
  if(predecessorId!==null&&(!Number.isSafeInteger(predecessorId)||predecessorId<=0||predecessorId===raw.id))throw Error("Invalid preceding flight");
- return {id:raw.id,operationsMode,predecessorId,origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+ const returnOfId=raw.returnOfId??null;
+ if(returnOfId!==null&&(!Number.isSafeInteger(returnOfId)||returnOfId<=0||returnOfId===raw.id))throw Error("Invalid outbound flight link");
+ return {id:raw.id,operationsMode,predecessorId,...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
 }
 export function validateSchedules(value){
  if(value==null)return [];
@@ -56,18 +58,33 @@ export function validateSchedules(value){
  while(current){if(seen.has(current.id))throw Error("Circular flight chain");seen.add(current.id);current=byId.get(current.predecessorId);}
  }return list;
 }
-export function saveSchedule(profile,action,revision){
+export function saveSchedule(profile,action,revision,now=Date.now()){
  const list=validateSchedules(profile.routes),edit=action.route?.id;
  if(edit!=null&&!list.some(r=>r.id===edit))throw Error("Schedule not found");
  if(edit==null&&list.length>=MAX_SCHEDULES)throw Error("Schedule limit reached");
  const id=edit??Math.max(revision,...list.map(r=>r.id),0)+1;
  const r=validateOperationsRoute(profile,validateSchedule({...action.route,id}));
- return {...profile,routes:validateSchedules(edit==null?[...list,r]:list.map(x=>x.id===id?r:x))};
+ let result=edit==null?[...list,r]:list.map(x=>x.id===id?r:x);
+ if(action.returnRoute){
+  if(edit!=null||effectiveOperations(profile,r)!=="hub")throw Error("A new hub rotation is required");
+  if(result.length>=MAX_SCHEDULES)throw Error("Schedule limit reached");
+  const ret=validateOperationsRoute(profile,validateSchedule({...action.returnRoute,id:id+1,returnOfId:id}));
+  validateReturnTiming(profile,r,ret,now);
+  result.push(ret);
+ }
+ result=validateSchedules(result);
+ for(const ret of result.filter(x=>x.returnOfId===id||x.id===id&&x.returnOfId!=null)){
+  const prev=result.find(x=>x.id===ret.returnOfId);
+  if(!prev)throw Error("Outbound flight not found");
+  if(ret.enabled)validateReturnTiming(profile,prev,ret,now);
+ }
+ return {...profile,routes:result};
 }
 export function removeSchedule(profile,action){
  const list=validateSchedules(profile.routes);
  if(action.confirmed!==true||!list.some(r=>r.id===action.id))throw Error("Confirm a valid schedule deletion");
  if(list.some(r=>r.predecessorId===action.id))throw Error("Unlink or delete the following chain leg first");
+ if(list.some(r=>r.returnOfId===action.id))throw Error("Delete the linked return flight first");
  return {...profile,routes:list.filter(r=>r.id!==action.id)};
 }
 export function blockTimePrediction(origin,destination,modelIds,history=[]){
@@ -147,6 +164,22 @@ export function nextFlightNumber(previous,routes=[]){
  return "";
 }
 export function addAllowedType(ids,id){return getAircraft(id)?.marketEligible&&!ids.includes(id)?[...ids,id]:ids;}
+// Compare the return on the actual local calendar day when turnaround is complete.
+export function validateReturnTiming(profile,previous,ret,now){
+ if(previous.origin.id!==ret.destination.id||previous.destination.id!==ret.origin.id)throw Error("Return flight must reverse the outbound route");
+ if(!previous.modelIds.every(id=>ret.modelIds.includes(id))||!ret.modelIds.every(id=>previous.modelIds.includes(id)))throw Error("Outbound and return must use the same allowed aircraft types");
+ const history=profile.blockHistory||[],turn=turnaroundPrediction(previous.destination.id,previous.modelIds,history,profile.groundProfiles||[]).minutes;
+ const next=nextOccurrence({...previous,enabled:true},Math.floor(now/MIN)*MIN,history);
+ if(!next)throw Error("No outbound occurrence available");
+ const ready=next.arrival+turn*MIN,p=scheduleLocalParts(ready,previous.destination.zone);
+ const o=scheduleLocalParts(next.departure,previous.origin.zone),shift=Math.round((Date.UTC(p.year,p.month-1,p.day)-Date.UTC(o.year,o.month-1,o.day))/DAY);
+ const expected=previous.days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b);
+ if(expected.join(",")!==[...ret.days].sort((a,b)=>a-b).join(","))throw Error("Return operating days must match the outbound rotation after turnaround");
+ const departure=localDepartureUtc(p.year,p.month,p.day,ret.departure,ret.origin.zone);
+ if(departure===null)throw Error("Return departure falls in a daylight-saving time gap");
+ if(departure<ready)throw Error("Insufficient turnaround time — "+Math.ceil((ready-departure)/MIN)+" more min required. Earliest departure: "+String(p.hour).padStart(2,"0")+":"+String(p.minute).padStart(2,"0")+" local.");
+ return {departure,ready,arrival:departure+scheduleMetrics(ret,[],history).blockMinutes*MIN};
+}
 export function continuationDraft(profile,previous,kind,now){
  const chain=kind==="chain",number=nextFlightNumber(previous.flightNumber,profile.routes||[]);
  const next=nextOccurrence({...previous,enabled:true},Math.floor(now/MIN)*MIN,profile.blockHistory||[]);
@@ -158,5 +191,5 @@ export function continuationDraft(profile,previous,kind,now){
   days=days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b);
  }
  const mode=effectiveOperations(profile,previous);
- return {origin:previous.destination,destination:chain?null:previous.origin,flightNumber:number,departure,days,modelIds:[...previous.modelIds],blockMinutes:null,enabled:true,operationsMode:chain?(profile.operationsMode==="chain"?null:"chain"):(mode===profile.operationsMode?null:mode),predecessorId:chain?previous.id:null};
+ return {origin:previous.destination,destination:chain?null:previous.origin,flightNumber:number,departure,days,modelIds:[...previous.modelIds],blockMinutes:null,enabled:true,operationsMode:chain?(profile.operationsMode==="chain"?null:"chain"):(mode===profile.operationsMode?null:mode),predecessorId:chain?previous.id:null,...(!chain&&previous.id?{returnOfId:previous.id}:{})};
 }
