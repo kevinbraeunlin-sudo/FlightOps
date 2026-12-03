@@ -1,6 +1,7 @@
 import {preset,configuration,getDifficulty} from "./gameConfig.js";
 import {getAirline,validateDraft,validateProfile} from "./airlines.js";
 import {purchaseAircraft,changeAircraftLivery,changeAircraftCabin} from "./fleet.js";
+import {validateOperationsMode,setOperationsMode} from "./operations.js";
 import {saveSchedule,removeSchedule} from "./schedule.js";
 import {validateHomebase} from "./homebase.js";
 import {validateZone} from "./timezone.js";
@@ -24,10 +25,10 @@ export function transition(s, action, now) {
       if(action.type==="setTime"){if(!validTime(action.time))throw Error("Invalid UTC date");n.anchorGame=action.time;detail=new Date(action.time).toISOString();}
       if(!validTime(n.anchorGame))throw Error("Time outside supported range");
       break;
-    case "selectAirline": {if(s.airlineProfile)throw Error("Airline already founded");const airline=getAirline(action.airlineIcao);if(!airline)throw Error("Unknown airline");n.airlineDraft={airlineIcao:airline.icao,step:"difficulty"};detail=airline.icao;break;}
+    case "selectAirline": {if(s.airlineProfile)throw Error("Airline already founded");const airline=getAirline(action.airlineIcao);if(!airline)throw Error("Unknown airline");n.airlineDraft={airlineIcao:airline.icao,step:"difficulty",operationsMode:"hub"};detail=airline.icao;break;}
     case "clearAirline": if(s.airlineProfile)throw Error("Airline already founded");n.airlineDraft=null;break;
-case "selectDifficulty": {if(s.airlineProfile||s.airlineDraft?.step!=="difficulty")throw Error("Select an airline first");const p=s.airlineDraft,c=p.difficulty===action.difficulty?configuration(p.difficulty,p.settings,p.reputation):preset(action.difficulty);n.airlineDraft=validateDraft({airlineIcao:p.airlineIcao,step:"settings",...c});detail=c.difficulty;break;}
-case "configureGame": {if(s.airlineProfile||s.airlineDraft?.step!=="settings")throw Error("Select difficulty first");const c=configuration(s.airlineDraft.difficulty,action.settings,action.reputation);n.airlineDraft=validateDraft({...s.airlineDraft,...c,step:"review"});break;}
+case "selectDifficulty": {if(s.airlineProfile||s.airlineDraft?.step!=="difficulty")throw Error("Select an airline first");const p=s.airlineDraft,c=p.difficulty===action.difficulty?configuration(p.difficulty,p.settings,p.reputation):preset(action.difficulty);n.airlineDraft=validateDraft({airlineIcao:p.airlineIcao,step:"settings",operationsMode:p.operationsMode,...c});detail=c.difficulty;break;}
+case "configureGame": {if(s.airlineProfile||s.airlineDraft?.step!=="settings")throw Error("Select difficulty first");const c=configuration(s.airlineDraft.difficulty,action.settings,action.reputation);n.airlineDraft=validateDraft({...s.airlineDraft,...c,operationsMode:validateOperationsMode(action.operationsMode??s.airlineDraft.operationsMode,"hub"),step:"review"});break;}
 case "setupBack": {if(s.airlineProfile||!s.airlineDraft)throw Error("No setup in progress");const step=s.airlineDraft.step;n.airlineDraft=step==="difficulty"?null:validateDraft({...s.airlineDraft,step:step==="review"?"settings":"difficulty"});break;}
 case "newGame": {if(!s.airlineProfile||action.confirmed!==true)throw Error("Confirm new game first");detail="Previous airline: "+s.airlineProfile.airlineIcao;n.airlineProfile=null;n.airlineDraft=null;n.airlineName="My Airline";break;}
 case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw Error("Complete airline setup first");const draft=validateDraft(s.airlineDraft),d=getDifficulty(draft.difficulty),a=getAirline(draft.airlineIcao);n.airlineProfile=validateProfile({...draft,createdAt:t,startingCapital:d.capital,balance:d.capital});n.airlineDraft=null;n.airlineName=a.name;detail=a.icao+" / "+d.id;break;}
@@ -37,6 +38,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     case "changeAircraftCabin": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftCabin(s.airlineProfile,action));detail=String(action.id);break;}
     case "saveSchedule": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(saveSchedule(s.airlineProfile,action,s.revision));detail="Flight "+action.route.flightNumber;break;}
     case "removeSchedule": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(removeSchedule(s.airlineProfile,action));detail=String(action.id);break;}
+    case "setOperationsMode": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(setOperationsMode(s.airlineProfile,action.operationsMode));detail=n.airlineProfile.operationsMode;break;}
     case "settings":
       if(typeof action.airlineName!=="string"||!action.airlineName.trim()||action.airlineName.length>80)throw Error("Invalid airline name");
       if(typeof action.airportZone!=="string"||action.airportZone.length>80)throw Error("Invalid time zone");

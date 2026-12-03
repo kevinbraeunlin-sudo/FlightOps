@@ -1,3 +1,4 @@
+import {validateOperationsMode,validateOperationsRoute,effectiveOperations} from "./operations.js";
 import {getAircraft} from "./aircraft.js";
 import {validateHomebase} from "./homebase.js";
 import {fixedMinutes,validateZone} from "./timezone.js";
@@ -33,27 +34,38 @@ export function validateSchedule(raw){
  if(!Array.isArray(raw.modelIds)||!raw.modelIds.length||raw.modelIds.length>100||new Set(raw.modelIds).size!==raw.modelIds.length||raw.modelIds.some(id=>!getAircraft(id)?.marketEligible))throw Error("Choose one or more eligible aircraft types");
  const manual=raw.blockMinutes??null;
  if(manual!==null&&(!Number.isInteger(manual)||manual<15||manual>1800))throw Error("Block time must be 15–1800 minutes");
- return {id:raw.id,origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+ const operationsMode=raw.operationsMode==null?null:validateOperationsMode(raw.operationsMode);
+ const predecessorId=raw.predecessorId??null;
+ if(predecessorId!==null&&(!Number.isSafeInteger(predecessorId)||predecessorId<=0||predecessorId===raw.id))throw Error("Invalid preceding flight");
+ return {id:raw.id,operationsMode,predecessorId,origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
 }
 export function validateSchedules(value){
  if(value==null)return [];
  if(!Array.isArray(value)||value.length>MAX_SCHEDULES)throw Error("Invalid schedule list");
  const ids=new Set(),slots=new Set();
- return value.map(raw=>{const r=validateSchedule(raw);if(ids.has(r.id))throw Error("Duplicate schedule ID");ids.add(r.id);
+ const list=value.map(raw=>{const r=validateSchedule(raw);if(ids.has(r.id))throw Error("Duplicate schedule ID");ids.add(r.id);
  if(r.enabled)for(const d of r.days){const key=r.flightNumber+":"+d;if(slots.has(key))throw Error("Flight number already scheduled on a selected weekday");slots.add(key);}
  return r;});
+ const byId=new Map(list.map(r=>[r.id,r])),successors=new Set();
+ for(const r of list){if(r.predecessorId===null)continue;const prev=byId.get(r.predecessorId);
+ if(!prev||prev.destinationAirportId!==r.originAirportId)throw Error("Chain leg must depart from its preceding flight's arrival airport");
+ if(successors.has(prev.id))throw Error("A chain flight can have only one following leg");
+ successors.add(prev.id);const seen=new Set([r.id]);let current=prev;
+ while(current){if(seen.has(current.id))throw Error("Circular flight chain");seen.add(current.id);current=byId.get(current.predecessorId);}
+ }return list;
 }
 export function saveSchedule(profile,action,revision){
  const list=validateSchedules(profile.routes),edit=action.route?.id;
  if(edit!=null&&!list.some(r=>r.id===edit))throw Error("Schedule not found");
  if(edit==null&&list.length>=MAX_SCHEDULES)throw Error("Schedule limit reached");
  const id=edit??Math.max(revision,...list.map(r=>r.id),0)+1;
- const r=validateSchedule({...action.route,id});
+ const r=validateOperationsRoute(profile,validateSchedule({...action.route,id}));
  return {...profile,routes:validateSchedules(edit==null?[...list,r]:list.map(x=>x.id===id?r:x))};
 }
 export function removeSchedule(profile,action){
  const list=validateSchedules(profile.routes);
  if(action.confirmed!==true||!list.some(r=>r.id===action.id))throw Error("Confirm a valid schedule deletion");
+ if(list.some(r=>r.predecessorId===action.id))throw Error("Unlink or delete the following chain leg first");
  return {...profile,routes:list.filter(r=>r.id!==action.id)};
 }
 export function scheduleMetrics(r,fleet=[]){
@@ -118,4 +130,24 @@ export function routeSegments(a,b){
 }
 export function networkGeoJSON(profile){
  return {type:"FeatureCollection",features:activeNetwork(profile).pairs.map(p=>({type:"Feature",properties:{key:p.key,weekly:p.weekly},geometry:{type:"MultiLineString",coordinates:routeSegments(p.origin,p.destination)}}))};
+}
+
+export function nextFlightNumber(previous,routes=[]){
+ const base=Number.parseInt(normalizeFlightNumber(previous),10),used=new Set(routes.map(r=>Number.parseInt(r.flightNumber,10)));
+ for(let n=base+1;n<=9999;n++)if(!used.has(n))return String(n);
+ return "";
+}
+export function addAllowedType(ids,id){return getAircraft(id)?.marketEligible&&!ids.includes(id)?[...ids,id]:ids;}
+export function continuationDraft(profile,previous,kind,now){
+ const chain=kind==="chain",number=nextFlightNumber(previous.flightNumber,profile.routes||[]);
+ const next=nextOccurrence({...previous,enabled:true},Math.floor(now/MIN)*MIN);
+ let departure=previous.departure,days=[...previous.days];
+ if(next){
+  const ready=next.arrival+60*MIN,p=scheduleLocalParts(ready,previous.destination.zone),o=scheduleLocalParts(next.departure,previous.origin.zone);
+  departure=String(p.hour).padStart(2,"0")+":"+String(p.minute).padStart(2,"0");
+  const shift=Math.round((Date.UTC(p.year,p.month-1,p.day)-Date.UTC(o.year,o.month-1,o.day))/DAY);
+  days=days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b);
+ }
+ const mode=effectiveOperations(profile,previous);
+ return {origin:previous.destination,destination:chain?null:previous.origin,flightNumber:number,departure,days,modelIds:[...previous.modelIds],blockMinutes:null,enabled:true,operationsMode:chain?(profile.operationsMode==="chain"?null:"chain"):(mode===profile.operationsMode?null:mode),predecessorId:chain?previous.id:null};
 }

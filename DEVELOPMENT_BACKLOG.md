@@ -111,3 +111,8 @@ These are not new features to implement out of sequence. Check the dependencies 
 | SC-02 | OPEN | 0.0.4 | 0.0.5 / 0.0.15 | Replace rough great-circle block estimates with route/weather/aircraft performance and actual learned gate-to-gate times; check runway/range/payload compatibility. Current warnings not dispatch approval. |
 | SC-03 | OPEN | 0.0.4 | Schedule expansion | Season/effective date windows, one-off flights, advanced frequency and return rotation, flight-number reuse rules, multi-leg services. Current local weekday duplicate rule intentionally conservative. |
 | SC-04 | VERIFY | 0.0.4 | Next release | Device test editor/search, save/restore, edit/enable/disable/delete, local/UTC DST previews, all three map modes and active route download/status. |
+
+## v0.0.4a operations and usability
+- SC-05 OPEN (dispatcher): honor effective operations model and linked legs, check actual aircraft, timings, turnaround, weekday compatibility and downstream disruptions; no automatic assignment yet.
+- SC-06 VERIFY: direct type addition, immediate livery save, founding and existing-airline mode selection, explanations, overrides, return numbering including collisions and overnight suggestions, chain persistence, legacy save migration and hub change restrictions. Preserve final confirmations for purchases/deletions/refits. Full v0.0.4 acceptance still pending.
+- UX-01 OPEN (ongoing): remove redundant selection confirmations as new modules are added; retain deliberate commits for financial or destructive actions.
