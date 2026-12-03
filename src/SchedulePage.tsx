@@ -71,8 +71,8 @@ function FlightEditor({draft:initial,profile,now,busy,act,onBack}:{draft:Draft;p
  {problem&&<p className="error" role="alert">{problem}</p>}{error&&<p className="error" role="alert">{error}</p>}
  <button className="primary" disabled={busy||!!problem||paired&&(!returnDraft||!!returnProblem)} onClick={async()=>{if(await act({type:"saveSchedule",route:draft,...(paired?{returnRoute:returnDraft}:{})}))onBack();else setError("Schedule not saved. Check the message above.");}}>{paired?"Save flight rotation":"Save flight schedule"}</button></section>;
 }
-export default function SchedulePage({profile,now,busy,act,go}:{profile:Profile;now:number;busy:boolean;act:(a:any)=>Promise<boolean>;go:(id:string)=>void}){
- const [editor,setEditor]=useState<Draft|null>(null),[filter,setFilter]=useState(""),[day,setDay]=useState("all");
+export default function SchedulePage({profile,now,busy,act,go,startCreate=false,initialDestination=null}:{startCreate?:boolean;initialDestination?:Homebase|null;profile:Profile;now:number;busy:boolean;act:(a:any)=>Promise<boolean>;go:(id:string)=>void}){
+ const [editor,setEditor]=useState<Draft|null>(()=>startCreate?{...newDraft(profile),destination:initialDestination}:null),[filter,setFilter]=useState(""),[day,setDay]=useState("all");
  const routes=profile.routes||[],prefix=getAirline(profile.airlineIcao)?.iata||profile.airlineIcao;
  const minute=Math.floor(now/60000)*60000;
  const rows=useMemo(()=>routes.map(r=>({r,m:scheduleMetrics(r,profile.fleet||[],profile.blockHistory||[]),next:nextOccurrence(r,minute,profile.blockHistory||[])})).sort((a,b)=>(a.next?.departure??Infinity)-(b.next?.departure??Infinity)||a.r.flightNumber.localeCompare(b.r.flightNumber)),[profile.routes,profile.fleet,profile.blockHistory,minute]);
