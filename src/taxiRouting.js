@@ -1,0 +1,59 @@
+// Simulation-only routes on shared OSM nodes. Never infer geometric links.
+export const DEFAULT_TAXI_SPEED=22.5;
+export function taxiMinutes(distanceM,speedKt=DEFAULT_TAXI_SPEED){
+ if(!Number.isFinite(distanceM)||distanceM<0||!Number.isFinite(speedKt)||speedKt<20||speedKt>25)throw Error("Invalid taxi distance or speed");
+ return distanceM/1852/speedKt*60;
+}
+const isTaxi=e=>["taxiway","taxilane"].includes(e.kind)&&Number.isSafeInteger(e.from)&&Number.isSafeInteger(e.to)&&e.from!==e.to&&Number.isFinite(e.lengthM)&&e.lengthM>0;
+const permitted=e=>["","no","0","false","yes","1","true","-1"].includes(String(e.oneway||"").toLowerCase());
+export function runwayConnections(data,runwayId){
+ const runway=data.features.find(f=>f.id===runwayId&&f.kind==="runway"&&!f.area);
+ if(!runway)return [];
+ const runwayNodes=new Set(runway.nodeIds),connected=new Set();
+ for(const e of data.graph.edges)if(isTaxi(e)&&permitted(e)){if(runwayNodes.has(e.from))connected.add(e.from);if(runwayNodes.has(e.to))connected.add(e.to);}
+ return runway.nodeIds.filter((n,i,a)=>connected.has(n)&&a.indexOf(n)===i);
+}
+function adjacency(data){
+ const adj=new Map();
+ function add(from,to,e){if(!adj.has(from))adj.set(from,[]);adj.get(from).push({from,to,lengthM:e.lengthM,wayId:e.wayId});}
+ for(const e of data.graph.edges){if(!isTaxi(e)||!permitted(e)||!data.graph.nodes[e.from]||!data.graph.nodes[e.to])continue;
+ const dir=String(e.oneway||"").toLowerCase();
+ if(dir!=="-1")add(e.from,e.to,e);
+ if(!["yes","1","true"].includes(dir))add(e.to,e.from,e);
+ }return adj;
+}
+function heapPush(h,item){let i=h.length;h.push(item);while(i>0){const p=(i-1)>>1;if(h[p].cost<=item.cost)break;h[i]=h[p];i=p;}h[i]=item;}
+function heapPop(h){const first=h[0],last=h.pop();if(h.length){let i=0;while(i*2+1<h.length){let c=i*2+1;if(c+1<h.length&&h[c+1].cost<h[c].cost)c++;if(h[c].cost>=last.cost)break;h[i]=h[c];i=c;}h[i]=last;}return first;}
+export function computeTaxiRoute(data,route){
+ const stand=data.features.find(f=>f.id===route.standId&&f.kind==="parking_position");
+ if(!stand)throw Error("Select a mapped aircraft parking stand (not a passenger gate).");
+ if(!["arrival","departure"].includes(route.direction))throw Error("Invalid taxi direction");
+ const exit=route.runwayNodeId;
+ if(!runwayConnections(data,route.runwayId).includes(exit))throw Error("Select a mapped runway-to-taxiway connection.");
+ const vias=route.wayIds||[];
+ if(!Array.isArray(vias)||vias.length>12||new Set(vias).size!==vias.length||vias.some(id=>!data.features.some(f=>f.id===id&&["taxiway","taxilane"].includes(f.kind)&&!f.area)))throw Error("Invalid preferred taxiways.");
+ const adj=adjacency(data),nodes=new Set();
+ for(const [from,edges] of adj){nodes.add(from);for(const e of edges)nodes.add(e.to);}
+ const standNodes=[...new Set((data.graph.positions.find(p=>p.featureId===stand.id)?.connectedNodeIds||[]).filter(n=>nodes.has(n)))];
+ if(!standNodes.length)throw Error("This stand has no shared mapped taxiway node; no connection is assumed.");
+ const starts=route.direction==="arrival"?[exit]:standNodes,targets=new Set(route.direction==="arrival"?standNodes:[exit]);
+ const key=(node,i)=>node+":"+i,dist=new Map(),prev=new Map(),heap=[];
+ for(const node of starts){const k=key(node,0);dist.set(k,0);heapPush(heap,{node,i:0,cost:0,k});}
+ let end=null,visited=0;
+ while(heap.length){const cur=heapPop(heap);if(cur.cost!==dist.get(cur.k))continue;
+ if(++visited>200000)throw Error("Route search limit reached. Select fewer preferred taxiways.");
+ if(targets.has(cur.node)&&cur.i===vias.length){end=cur;break;}
+ for(const e of adj.get(cur.node)||[]){
+ const i=cur.i<vias.length&&vias[cur.i]===e.wayId?cur.i+1:cur.i;
+ const k=key(e.to,i),cost=cur.cost+e.lengthM;
+ if(cost>100000||cost>=(dist.get(k)??Infinity))continue;
+ dist.set(k,cost);prev.set(k,{key:cur.k,edge:e});heapPush(heap,{node:e.to,i,cost,k});
+ }}
+ if(!end)throw Error("No connected taxi route satisfies this selection and mapped directions.");
+ const edges=[];let k=end.k;while(prev.has(k)){const p=prev.get(k);edges.push(p.edge);k=p.key;}edges.reverse();
+ if(!edges.length)throw Error("No taxi movement between the selected endpoints.");
+ const path=[edges[0].from,...edges.map(e=>e.to)];
+ if(new Set(path).size!==path.length)throw Error("Preferred taxiways require a loop; change their order or selection.");
+ const distanceM=edges.reduce((s,e)=>s+e.lengthM,0);
+ return {nodes:path,edges,distanceM,minutes:taxiMinutes(distanceM,route.speedKt)};
+}

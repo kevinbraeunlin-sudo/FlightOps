@@ -2,6 +2,7 @@ import {preset,configuration,getDifficulty} from "./gameConfig.js";
 import {getAirline,validateDraft,validateProfile} from "./airlines.js";
 import {purchaseAircraft,changeAircraftLivery,changeAircraftCabin} from "./fleet.js";
 import {validateOperationsMode,setOperationsMode} from "./operations.js";
+import {changeAirportPreference} from "./airportPreferences.js";
 import {saveGroundProfile,validateOwnedSchedule} from "./groundTiming.js";
 import {saveSchedule,removeSchedule} from "./schedule.js";
 import {validateHomebase} from "./homebase.js";
@@ -41,6 +42,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     case "removeSchedule": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(removeSchedule(s.airlineProfile,action));detail=String(action.id);break;}
     case "setOperationsMode": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(setOperationsMode(s.airlineProfile,action.operationsMode));detail=n.airlineProfile.operationsMode;break;}
     case "saveGroundProfile": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(saveGroundProfile(s.airlineProfile,action.profile));detail=action.profile.modelId;break;}
+    case "togglePreferredStand": case "saveTaxiPreference": case "removeTaxiPreference": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAirportPreference(s.airlineProfile,action));detail="Airport "+action.airportId;break;}
     case "settings":
       if(typeof action.airlineName!=="string"||!action.airlineName.trim()||action.airlineName.length>80)throw Error("Invalid airline name");
       if(typeof action.airportZone!=="string"||action.airportZone.length>80)throw Error("Invalid time zone");

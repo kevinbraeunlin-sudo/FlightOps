@@ -1,4 +1,4 @@
-# FlightOps v0.0.4d
+# FlightOps v0.0.4e
  
 ## Time zone update
 Fixed UTC offsets from UTC-12:00 to UTC+14:00, including currently used fractional offsets, are selectable. Existing named airport zones remain compatible and follow daylight saving. The save format remains v0.0.1 / schema 1. UTC clock shows time and date separately.
@@ -118,3 +118,6 @@ Aircraft-dependent turnaround/boarding planning allowances, conservative maximum
 
 ## v0.0.4d
 Schedule creation and active edits limited to owned aircraft types, enforced in UI and action boundary. Old routes retained; unowned types must be removed before active edits; disabling remains possible. Per-owned-type ground settings under Airline / Ground operations: timeline start minutes, durations, overlap and dependency validation, custom profiles persisted across all airports, conservative default service sequencing (deboard before cleaning/catering/refueling, board after service, final checks last). A350-900 default 105 min incl 35 min cleaning, A318 60 min. Type-wide learned readiness and boarding recommendations (no airport-specific service profiles), explicit custom profile takes precedence. Return/next-leg suggestions use saved profile; existing schedule times unchanged. Actual task recording remains unwired. Five isolated logic tests and ten source checks passed; CI/device verification pending.
+
+## v0.0.4e
+Airport infrastructure map includes free preferential physical parking stand selection (not passenger gate ownership or purchased usage rights), optional aircraft-type-specific arrival/departure taxi preference, visually selected runway/stand/ordered taxiways and shared runway connector node. Dijkstra search on mapped taxiway/taxilane edges only; respects known one-way tags, no runway edges or inferred links, rejects loops and disconnected stands, limits search. Preview distance and moving time at 20–25 kt (default 22.5) from connected path, excludes pushback/stops/ATC/turns. Saved preferences are rechecked against current data when opened; runway direction is an optional label, not a directional clearance validation. No automatic stand assignment or purchased rights, no cost, no simulated flights yet. Four fixture logic tests and twelve source checks passed; CI/device verification pending. v0.0.4d Pages workflow verified successful.
