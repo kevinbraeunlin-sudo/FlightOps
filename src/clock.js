@@ -1,6 +1,7 @@
 import {preset,configuration,getDifficulty} from "./gameConfig.js";
 import {getAirline,validateDraft,validateProfile} from "./airlines.js";
-import {purchaseAircraft,changeAircraftLivery,changeAircraftCabin} from "./fleet.js";
+import {changeTemplate} from "./aircraftOrder.js";
+import {purchaseAircraft,purchaseAircraftBatch,changeAircraftLivery,changeAircraftCabin} from "./fleet.js";
 import {validateOperationsMode,setOperationsMode} from "./operations.js";
 import {changeAirportPreference} from "./airportPreferences.js";
 import {saveGroundProfile,validateOwnedSchedule} from "./groundTiming.js";
@@ -37,6 +38,8 @@ case "newGame": {if(!s.airlineProfile||action.confirmed!==true)throw Error("Conf
 case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw Error("Complete airline setup first");const draft=validateDraft(s.airlineDraft);if(!draft.homebase?.zone)throw Error("Select your permanent homebase first");const d=getDifficulty(draft.difficulty),a=getAirline(draft.airlineIcao);n.airlineProfile=validateProfile({...draft,createdAt:t,startingCapital:d.capital,balance:d.capital});n.airportZone=draft.homebase.zone;n.airlineDraft=null;n.airlineName=a.name;detail=a.icao+" / "+d.id;break;}
     case "setHomebase": {if(!s.airlineProfile)throw Error("Found an airline first");if(s.airlineProfile.homebase)throw Error("The founding homebase is permanent");const homebase=validateHomebase(action.homebase);if(!homebase?.zone)throw Error("Select an airport with a known time zone");n.airlineProfile=validateProfile({...s.airlineProfile,homebase});detail=homebase.ident;break;}
     case "purchaseAircraft": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(purchaseAircraft(s.airlineProfile,action,t));const a=n.airlineProfile.fleet.at(-1);detail=a.registration+" / "+a.modelId+" / USD "+a.pricePaid;break;}
+    case "purchaseAircraftBatch": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(purchaseAircraftBatch(s.airlineProfile,action,t));detail=action.modelId+" / "+action.registrations.length+" aircraft";break;}
+    case "saveAircraftTemplate": case "removeAircraftTemplate": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeTemplate(s.airlineProfile,action));detail=action.modelId;break;}
     case "changeAircraftLivery": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftLivery(s.airlineProfile,action));detail=String(action.id);break;}
     case "changeAircraftCabin": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftCabin(s.airlineProfile,action));detail=String(action.id);break;}
     case "saveSchedule": {if(!s.airlineProfile)throw Error("Found an airline first");const route=action.route,old=s.airlineProfile.routes?.find(r=>r.id===route?.id);if(!old||route.enabled!==false||JSON.stringify(old.modelIds)!==JSON.stringify(route.modelIds))validateOwnedSchedule(s.airlineProfile,route);if(action.returnRoute)validateOwnedSchedule(s.airlineProfile,action.returnRoute);n.airlineProfile=validateProfile(saveSchedule(s.airlineProfile,action,s.revision,t));detail="Flight "+action.route.flightNumber;break;}
