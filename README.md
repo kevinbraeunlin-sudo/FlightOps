@@ -1,4 +1,4 @@
-# FlightOps v0.0.4c
+# FlightOps v0.0.4d
  
 ## Time zone update
 Fixed UTC offsets from UTC-12:00 to UTC+14:00, including currently used fractional offsets, are selectable. Existing named airport zones remain compatible and follow daylight saving. The save format remains v0.0.1 / schema 1. UTC clock shows time and date separately.
@@ -115,3 +115,6 @@ Owner screenshot v0.0.4 reports IndexedDB connection closing. Shared connection 
 
 ## v0.0.4c
 Aircraft-dependent turnaround/boarding planning allowances, conservative maximum across allowed types. A318 60, A350-900 105, A350-1000 120 min. Boarding included, not additive. Game assumptions informed by EUROCONTROL Standard Inputs turnaround category data (https://standard-inputs.netlify.app/chapters/turnaround_time.html), not manufacturer-certified minima. Return/next-leg suggestions use planned arrival plus turnaround prediction, existing saved schedules unchanged. Optional completed-flight phase timestamps OUT/OFF/ON/IN, previous IN, service-ready and boarding start/end, scheduled OUT/IN and explicit delay causes; chronology validated, legacy rows remain valid. Separate taxi-out by origin, taxi-in by destination, airborne by directional pair/type, delay deviations by route/type, service readiness by airport/type. Three observations minimum, separate observed/simulated data, recent median, actual collection still unwired. Turnaround learning excludes idle waiting by requiring service-ready timestamp. No invented measurements. 12 fixture tests and six source checks passed; CI/device verification pending.
+
+## v0.0.4d
+Schedule creation and active edits limited to owned aircraft types, enforced in UI and action boundary. Old routes retained; unowned types must be removed before active edits; disabling remains possible. Per-owned-type ground settings under Airline / Ground operations: timeline start minutes, durations, overlap and dependency validation, custom profiles persisted across all airports, conservative default service sequencing (deboard before cleaning/catering/refueling, board after service, final checks last). A350-900 default 105 min incl 35 min cleaning, A318 60 min. Type-wide learned readiness and boarding recommendations (no airport-specific service profiles), explicit custom profile takes precedence. Return/next-leg suggestions use saved profile; existing schedule times unchanged. Actual task recording remains unwired. Five isolated logic tests and ten source checks passed; CI/device verification pending.

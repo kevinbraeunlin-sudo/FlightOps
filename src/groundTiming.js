@@ -1,5 +1,5 @@
 import {getAircraft} from "./aircraft.js";
-import {learnedTurnaroundMinutes} from "./blockHistory.js";
+import {learnedGroundService} from "./blockHistory.js";
 // Initial game planning allowances (minutes), not certified aircraft minimums.
 // Full-service conservative defaults, informed by EUROCONTROL category data.
 const DEFAULTS={
@@ -18,9 +18,72 @@ export function defaultGroundTiming(modelId){
  const [turnaround,boarding]=DEFAULTS[modelId]||(model.role==="cargo"?[120,0]:model.role==="wide"?[110,45]:model.role==="regional"?[50,25]:[60,30]);
  return {turnaround,boarding};
 }
-export function turnaroundPrediction(airportId,modelIds,history=[]){
- const values=modelIds.map(id=>{const base=defaultGroundTiming(id),learned=learnedTurnaroundMinutes(history,airportId,id);return {minutes:learned?Math.max(base.boarding+10,learned.minutes):base.turnaround,boarding:base.boarding,learned:!!learned,samples:learned?.samples||0};});
+
+export const GROUND_TASKS=Object.freeze([
+ {id:"deboard",label:"Deboarding"},{id:"unload",label:"Baggage / cargo unloading"},
+ {id:"clean",label:"Cabin cleaning"},{id:"catering",label:"Catering"},
+ {id:"fuel",label:"Refueling"},{id:"load",label:"Baggage / cargo loading"},
+ {id:"board",label:"Boarding"},{id:"checks",label:"Final checks"}
+]);
+export function ownedModelIds(profile){return [...new Set((profile.fleet||[]).map(a=>a.modelId))];}
+export function validateOwnedSchedule(profile,route){
+ const owned=new Set(ownedModelIds(profile));
+ if(!route.modelIds?.length||route.modelIds.some(id=>!owned.has(id)))throw Error("Choose only aircraft types you already own.");
+ return route;
+}
+export function defaultGroundProfile(modelId){
+ const base=defaultGroundTiming(modelId),cargo=getAircraft(modelId).role==="cargo",final=5;
+ const prep=base.turnaround-base.boarding-final;
+ const deboard=cargo?0:Math.min(20,Math.max(5,Math.round(prep*.35/5)*5));
+ const clean=cargo?0:prep-deboard;
+ const unload=cargo?Math.floor(prep*.4):Math.min(prep,Math.max(deboard,Math.round(prep*.45)));
+ const boardStart=prep;
+ const tasks=[
+ {id:"deboard",start:0,duration:deboard},{id:"unload",start:0,duration:unload},
+ {id:"clean",start:deboard,duration:clean},{id:"catering",start:deboard,duration:cargo?0:Math.max(5,clean-5)},
+ {id:"fuel",start:deboard,duration:cargo?Math.floor(prep*.75):clean},
+ {id:"load",start:unload,duration:base.turnaround-final-unload},
+ {id:"board",start:boardStart,duration:base.boarding},{id:"checks",start:base.turnaround-final,duration:final}];
+ return {modelId,tasks};
+}
+export function groundProfileStats(profile){
+ const tasks=profile.tasks,active=tasks.filter(t=>t.duration>0);
+ return {minutes:Math.max(0,...active.map(t=>t.start+t.duration)),boarding:tasks.find(t=>t.id==="board")?.duration||0};
+}
+export function validateGroundProfile(value){
+ const model=getAircraft(value?.modelId);
+ if(!model?.marketEligible||!Array.isArray(value.tasks)||value.tasks.length!==GROUND_TASKS.length)throw Error("Invalid ground profile");
+ const cargo=model.role==="cargo",tasks=GROUND_TASKS.map(k=>{
+ const t=value.tasks.find(x=>x?.id===k.id);
+ const unused=cargo&&["deboard","clean","catering","board"].includes(k.id);
+ if(!t||!Number.isInteger(t.start)||t.start<0||t.start>720||!Number.isInteger(t.duration)||t.duration<(unused?0:1)||t.duration>360||unused&&t.duration!==0||t.start+t.duration>720)throw Error("Invalid "+k.label+" timing");
+ return {id:k.id,start:t.start,duration:t.duration};
+ });
+ const by=Object.fromEntries(tasks.map(t=>[t.id,t])),end=id=>by[id].start+by[id].duration;
+ for(const id of ["clean","catering","fuel"])if(by[id].duration&&by[id].start<end("deboard"))throw Error(id+" must start after deboarding");
+ if(by.load.start<end("unload"))throw Error("Loading must follow unloading");
+ if(!cargo&&by.board.start<Math.max(end("clean"),end("catering"),end("fuel"),end("deboard")))throw Error("Boarding must follow deboarding, cleaning, catering and refueling");
+ if(by.checks.start<Math.max(...tasks.filter(t=>t.id!=="checks"&&t.duration>0).map(t=>t.start+t.duration)))throw Error("Final checks must follow all servicing tasks");
+ return {modelId:model.id,tasks};
+}
+export function validateGroundProfiles(value,fleet=[]){
+ if(value==null)return [];
+ if(!Array.isArray(value)||value.length>100)throw Error("Invalid ground profiles");
+ const owned=new Set(fleet.map(a=>a.modelId)),seen=new Set();
+ return value.map(p=>{const v=validateGroundProfile(p);if(!owned.has(v.modelId)||seen.has(v.modelId))throw Error("Invalid owned aircraft ground profile");seen.add(v.modelId);return v;});
+}
+export function saveGroundProfile(profile,value){
+ const v=validateGroundProfile(value),list=validateGroundProfiles(profile.groundProfiles,profile.fleet);
+ return {...profile,groundProfiles:validateGroundProfiles([...list.filter(p=>p.modelId!==v.modelId),v],profile.fleet)};
+}
+export function getGroundProfile(profile,modelId){return (profile.groundProfiles||[]).find(p=>p.modelId===modelId)||defaultGroundProfile(modelId);}
+export function turnaroundPrediction(airportId,modelIds,history=[],profiles=[]){
+ const values=modelIds.map(id=>{
+ const custom=profiles.find(p=>p.modelId===id),base=groundProfileStats(custom||defaultGroundProfile(id)),learned=learnedGroundService(history,id).turnaround;
+ const useLearned=!custom&&learned&&learned.minutes>=base.minutes;
+ return {minutes:useLearned?learned.minutes:base.minutes,boarding:base.boarding,source:custom?"custom":useLearned?"learned":"estimate",samples:useLearned?learned.samples:0};
+ });
  if(!values.length)return {minutes:60,boarding:null,source:"estimate",samples:0};
- const count=values.filter(x=>x.learned).length;
- return {minutes:Math.max(...values.map(x=>x.minutes)),boarding:Math.max(...values.map(x=>x.boarding)),source:count===0?"estimate":count===values.length?"learned":"mixed",samples:values.reduce((s,x)=>s+x.samples,0)};
+ const sources=new Set(values.map(v=>v.source));
+ return {minutes:Math.max(...values.map(x=>x.minutes)),boarding:Math.max(...values.map(x=>x.boarding)),source:sources.size===1?values[0].source:"mixed",samples:values.reduce((s,x)=>s+x.samples,0)};
 }

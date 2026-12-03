@@ -61,6 +61,8 @@ export function learnedFlightPhases(history,origin,destination,modelId){
 export function learnedTurnaroundMinutes(history,airportId,modelId){
  // Learn readiness, not idle parking, schedule buffer or ATC hold.
  // The future completion collector must confirm previous IN is the same aircraft.
- const rows=(history||[]).filter(x=>x.originAirportId===airportId&&x.modelId===modelId&&x.previousInAt!=null&&x.groundReadyAt!=null&&(x.groundReadyAt-x.previousInAt)>=15*MIN&&(x.groundReadyAt-x.previousInAt)<=240*MIN);
+ const rows=(history||[]).filter(x=>(airportId==null||x.originAirportId===airportId)&&x.modelId===modelId&&x.previousInAt!=null&&x.groundReadyAt!=null&&(x.groundReadyAt-x.previousInAt)>=15*MIN&&(x.groundReadyAt-x.previousInAt)<=240*MIN);
  return summarize(rows,"serviceTime",5);
 }
+
+export function learnedGroundService(history,modelId){const rows=(history||[]).filter(x=>x.modelId===modelId);return {turnaround:learnedTurnaroundMinutes(rows,null,modelId),boarding:summarize(rows.filter(x=>x.boardingStartAt!=null&&x.boardingEndAt!=null&&x.boardingEndAt>x.boardingStartAt&&x.boardingEndAt-x.boardingStartAt<=180*MIN),"boarding",5)};}
