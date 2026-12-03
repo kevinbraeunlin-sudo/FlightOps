@@ -1,4 +1,5 @@
 import {validateOperationsMode,validateOperationsRoute,effectiveOperations} from "./operations.js";
+import {learnedBlockMinutes} from "./blockHistory.js";
 import {getAircraft} from "./aircraft.js";
 import {validateHomebase} from "./homebase.js";
 import {fixedMinutes,validateZone} from "./timezone.js";
@@ -68,13 +69,20 @@ export function removeSchedule(profile,action){
  if(list.some(r=>r.predecessorId===action.id))throw Error("Unlink or delete the following chain leg first");
  return {...profile,routes:list.filter(r=>r.id!==action.id)};
 }
-export function scheduleMetrics(r,fleet=[]){
- const distance=distanceNm(r.origin,r.destination),estimated=estimatedBlockMinutes(distance,r.modelIds);
+export function blockTimePrediction(origin,destination,modelIds,history=[]){
+ const distance=distanceNm(origin,destination);
+ const ids=modelIds.length?modelIds:[null];
+ const values=ids.map(id=>{const learned=id?learnedBlockMinutes(history,origin.id,destination.id,id):null;return learned?{...learned,learned:true}:{minutes:estimatedBlockMinutes(distance,id?[id]:[]),samples:0,source:"estimate",learned:false};});
+ const learned=values.filter(x=>x.learned).length;
+ return {minutes:Math.max(...values.map(x=>x.minutes)),source:learned===0?"estimate":learned===values.length?"learned":"mixed",samples:values.reduce((sum,x)=>sum+x.samples,0)};
+}
+export function scheduleMetrics(r,fleet=[],history=[]){
+ const distance=distanceNm(r.origin,r.destination),prediction=blockTimePrediction(r.origin,r.destination,r.modelIds,history),estimated=prediction.minutes;
  const owned=new Set(fleet.map(a=>a.modelId)),warnings=[];
  if(!r.modelIds.some(id=>owned.has(id)))warnings.push("No compatible aircraft owned yet.");
  for(const id of r.modelIds){const a=getAircraft(id);if(!a)continue;if(a.rangeNm==null)warnings.push(a.name+": range not verified.");else if(distance>a.rangeNm)warnings.push(a.name+": distance exceeds published reference range.");}
  if(r.blockMinutes!==null&&r.blockMinutes<estimated*.75)warnings.push("Manual block time is unusually short compared with estimate.");
- return {distance,estimated,blockMinutes:r.blockMinutes??estimated,warnings};
+ return {distance,estimated,blockMinutes:r.blockMinutes??estimated,source:r.blockMinutes!==null?"custom":prediction.source,samples:prediction.samples,warnings};
 }
 const formatters=new Map();
 export function scheduleLocalParts(ms,zone){
@@ -92,13 +100,13 @@ export function localDepartureUtc(year,month,day,time,zone){
  const matches=[...offsets].map(o=>target-o).filter(ms=>localEpoch(scheduleLocalParts(ms,zone))===target).sort((a,b)=>a-b);
  return matches[0]??null; // DST gap: skip; repeated local time: first occurrence.
 }
-export function nextOccurrence(r,now){
+export function nextOccurrence(r,now,history=[]){
  if(!r.enabled)return null;
  const p=scheduleLocalParts(now,r.origin.zone),day0=Date.UTC(p.year,p.month-1,p.day);
  for(let i=0;i<15;i++){const d=new Date(day0+i*DAY),weekday=(d.getUTCDay()+6)%7;if(!r.days.includes(weekday))continue;
  const departure=localDepartureUtc(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),r.departure,r.origin.zone);
  if(departure===null||departure<now)continue;
- const arrival=departure+scheduleMetrics(r).blockMinutes*MIN;
+ const arrival=departure+scheduleMetrics(r,[],history).blockMinutes*MIN;
  const ap=scheduleLocalParts(arrival,r.destination.zone);
  const dayOffset=Math.round((Date.UTC(ap.year,ap.month-1,ap.day)-d.getTime())/DAY);
  return {departure,arrival,dayOffset};
@@ -140,7 +148,7 @@ export function nextFlightNumber(previous,routes=[]){
 export function addAllowedType(ids,id){return getAircraft(id)?.marketEligible&&!ids.includes(id)?[...ids,id]:ids;}
 export function continuationDraft(profile,previous,kind,now){
  const chain=kind==="chain",number=nextFlightNumber(previous.flightNumber,profile.routes||[]);
- const next=nextOccurrence({...previous,enabled:true},Math.floor(now/MIN)*MIN);
+ const next=nextOccurrence({...previous,enabled:true},Math.floor(now/MIN)*MIN,profile.blockHistory||[]);
  let departure=previous.departure,days=[...previous.days];
  if(next){
   const ready=next.arrival+60*MIN,p=scheduleLocalParts(ready,previous.destination.zone),o=scheduleLocalParts(next.departure,previous.origin.zone);

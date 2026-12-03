@@ -1,18 +1,9 @@
+import {createDatabaseConnection} from "./databaseConnection.js";
 import {validateDraft,validateProfile,getAirline} from "./airlines.js";
 import {validateZone} from "./timezone.js";
 import {VERSION,createState,transition,gameTime,validTime,MAX_LOG} from "./clock.js";
 const DB_NAME="flightops-local",STORE="saves",KEY="primary",SCHEMA=1,MAX_HISTORY=5;
-let connection;
-function openDB(){
- if(!connection)connection=new Promise((resolve,reject)=>{
-  const req=indexedDB.open(DB_NAME,SCHEMA);
-  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE);};
-  req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();connection=null;};resolve(db);};
-  req.onerror=()=>{connection=null;reject(req.error);};
-  req.onblocked=()=>{connection=null;reject(Error("Close other FlightOps tabs and retry."));};
- });
- return connection;
-}
+const connection=createDatabaseConnection({name:DB_NAME,version:SCHEMA,upgrade:db=>{if(!db.objectStoreNames.contains(STORE))db.createObjectStore(STORE);}});
 export function validateState(s){
  if(!s||s.version!==VERSION||!Number.isSafeInteger(s.revision)||s.revision<0||!["real","developer"].includes(s.mode)||typeof s.paused!=="boolean"||(s.mode==="real"&&s.paused)||!validTime(s.anchorReal)||!validTime(s.anchorGame))throw Error("Invalid or unsupported save.");
  if(typeof s.airlineName!=="string"||!s.airlineName.trim()||s.airlineName.length>80||typeof s.airportZone!=="string"||s.airportZone.length>80)throw Error("Invalid settings.");
@@ -32,9 +23,9 @@ export function readExport(b,now,revision){
  return validateState(restored);
 }
 async function transaction(fn){
- const db=await openDB();
+ const tx=await connection.start(STORE,"readwrite");
  return new Promise((resolve,reject)=>{
-  const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE),req=store.get(KEY);
+  const store=tx.objectStore(STORE),req=store.get(KEY);
   let result, failure;
   req.onsuccess=()=>{try{const current=req.result||{schema:SCHEMA,state:createState(Date.now()),history:[]};if(current.schema!==SCHEMA)throw Error("Unsupported save schema.");const next=fn(current);result=next.state;if(next!==current||!req.result)store.put(next,KEY);}catch(e){failure=e;tx.abort();}};
   tx.oncomplete=()=>resolve(result);tx.onabort=()=>reject(failure||tx.error||Error("Local save failed."));tx.onerror=()=>{};
@@ -42,7 +33,7 @@ async function transaction(fn){
 }
 function replace(current,next){return {schema:SCHEMA,state:validateState(next),history:[current.state,...current.history].slice(0,MAX_HISTORY)};}
 function checkRevision(current,revision){if(current.state.revision!==revision)throw Error("Save changed in another tab. Reload and retry.");}
-export const loadState=()=>transaction(current=>{const state=validateState(current.state);return Object.prototype.hasOwnProperty.call(current.state,"airlineDraft")&&Object.prototype.hasOwnProperty.call(current.state,"airlineProfile")&&(!current.state.airlineProfile||(Array.isArray(current.state.airlineProfile.fleet)&&Array.isArray(current.state.airlineProfile.routes)&&typeof current.state.airlineProfile.operationsMode==="string"&&current.state.airlineProfile.routes.every(r=>Object.prototype.hasOwnProperty.call(r,"operationsMode")&&Object.prototype.hasOwnProperty.call(r,"predecessorId"))&&current.state.airlineProfile.fleet.every(a=>a.cabinVersion===2)))?current:{...current,state};});
+export const loadState=()=>transaction(current=>{const state=validateState(current.state);return Object.prototype.hasOwnProperty.call(current.state,"airlineDraft")&&Object.prototype.hasOwnProperty.call(current.state,"airlineProfile")&&(!current.state.airlineProfile||(Array.isArray(current.state.airlineProfile.fleet)&&Array.isArray(current.state.airlineProfile.routes)&&Array.isArray(current.state.airlineProfile.blockHistory)&&typeof current.state.airlineProfile.operationsMode==="string"&&current.state.airlineProfile.routes.every(r=>Object.prototype.hasOwnProperty.call(r,"operationsMode")&&Object.prototype.hasOwnProperty.call(r,"predecessorId"))&&current.state.airlineProfile.fleet.every(a=>a.cabinVersion===2)))?current:{...current,state};});
 export const applyAction=(action,revision)=>transaction(current=>{checkRevision(current,revision);return replace(current,transition(validateState(current.state),action,Date.now()));});
 export const exportSave=async()=>makeExport(await loadState(),Date.now());
 export const restoreSave=(b,revision)=>transaction(current=>{checkRevision(current,revision);return replace(current,readExport(b,Date.now(),revision));});
