@@ -1,9 +1,15 @@
 import {getAircraft} from "./aircraft.js";
 const osmId=x=>typeof x==="string"&&/^(?:node|way)\/[1-9][0-9]{0,15}$/.test(x);
 const positive=x=>Number.isSafeInteger(x)&&x>0;
-export function taxiPreferenceKey(route){return [route.direction,route.modelId||"*",route.routeMode==="partial"?"handoff:"+route.handoffWayId+":"+route.handoffNodeId:route.standId,route.runwayId,route.runwayNodeId,route.runwayEnd||""].join("|");}
+export function taxiPreferenceKey(route){if(route.routeMode==="network")return [route.direction,route.modelId||"*","network",route.runwayId||"*",route.runwayEnd||""].join("|");return [route.direction,route.modelId||"*",route.routeMode==="partial"?"handoff:"+route.handoffWayId+":"+route.handoffNodeId:route.standId,route.runwayId,route.runwayNodeId,route.runwayEnd||""].join("|");}
 export function validateTaxiPreference(r,fleet=[]){
  const partial=r?.routeMode==="partial";
+ if(r?.routeMode==="network"){
+  const modelId=r.modelId??null,runwayId=r.runwayId||"",runwayEnd=r.runwayEnd||"";
+  if(!["arrival","departure"].includes(r.direction)||runwayId&&!osmId(runwayId)||runwayEnd&&(!runwayId||!/^(?:0[1-9]|[12][0-9]|3[0-6])[LCR]?$/.test(runwayEnd))||!Array.isArray(r.wayIds)||!r.wayIds.length||r.wayIds.length>2000||r.wayIds.some(id=>!osmId(id))||new Set(r.wayIds).size!==r.wayIds.length||!Number.isFinite(r.speedKt)||r.speedKt<20||r.speedKt>25)throw Error("Invalid preferred taxiway network");
+  if(modelId!==null&&(!getAircraft(modelId)?.marketEligible||!fleet.some(a=>a.modelId===modelId)))throw Error("Taxi preference type must be owned");
+  return {routeMode:"network",direction:r.direction,modelId,standId:"",runwayId,runwayNodeId:null,runwayEnd,wayIds:[...r.wayIds],speedKt:r.speedKt};
+ }
  if(!r||!["arrival","departure"].includes(r.direction)||![undefined,null,"full","partial"].includes(r.routeMode)||(partial?(r.direction!=="arrival"||!osmId(r.handoffWayId)||!positive(r.handoffNodeId)||r.handoffNodeId===r.runwayNodeId):!osmId(r.standId))||!osmId(r.runwayId)||!positive(r.runwayNodeId)||!Array.isArray(r.wayIds)||r.wayIds.length>12||r.wayIds.some(id=>!osmId(id))||new Set(r.wayIds).size!==r.wayIds.length||!Number.isFinite(r.speedKt)||r.speedKt<20||r.speedKt>25)throw Error("Invalid taxi preference");
  const modelId=r.modelId??null;
  if(modelId!==null&&(!getAircraft(modelId)?.marketEligible||!fleet.some(a=>a.modelId===modelId)))throw Error("Taxi preference type must be owned");

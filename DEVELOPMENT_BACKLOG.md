@@ -147,3 +147,8 @@ These are not new features to implement out of sequence. Check the dependencies 
 - Homebase defaults to all mapped parking stands preferred, with optional per-airport manual/all override and exclusions. Preserve manually saved lists across policy changes. Passenger gate markers are not physical stands.
 - Arrival taxi routes may end at a selected mapped node on the final preferred taxiway without selecting a stand. Store the handoff way and node; only calculate the fixed prefix.
 - Dispatcher follow-up: select a compatible, reachable, available preferred stand; evaluate occupancy and alternate continuation from the handoff using mapped network directions; avoid assuming a geometric connection. Partial departures and dynamic ground movement remain future work.
+
+### v0.0.4h — Preferred taxiway networks
+- Default taxi preference mode is a flexible network of unordered marked taxiways, separately scoped to taxi-in/taxi-out, optional runway/end, and optional owned aircraft model. Multiple branches are alternatives, not mandatory legs. Existing full and partial routes remain compatible.
+- Routing helper uses weighted shortest path: non-preferred segments cost 2× distance; reported distance/time are physical, not weighted. Honors mapped direction, accepts blocked ways from future dispatcher and can evaluate mapped runway connections. Specific runway/end profiles override generic profiles; no live traffic feed or stand allocation yet.
+- Dispatcher must pass actual runway direction, eligible stand and known exit when available; dynamically evaluate remaining connected options, occupancy and conflicts. Never interpret preferences as clearance or permission to cross runways.

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {computeTaxiRoute,runwayConnections,taxiMinutes} from "../src/taxiRouting.js";
+import {computeTaxiRoute,runwayConnections,taxiMinutes,computePreferredTaxiRoute,selectTaxiwayNetwork} from "../src/taxiRouting.js";
 import {airportPreference,changeAirportPreference,validateAirportPreferences,taxiPreferenceKey,effectiveStandPolicy,isPreferredStand} from "../src/airportPreferences.js";
 const nodes=Object.fromEntries([1,2,3,4,5,6].map(id=>[id,{lat:48,lon:11+id*.001}]));
 const e=(from,to,lengthM,wayId,kind="taxiway",oneway="")=>({from,to,lengthM,wayId,kind,oneway});
@@ -34,4 +34,19 @@ test("partial arrival validates final taxiway and handoff, saves without a stand
  assert.equal(airportPreference(p,1).taxiRoutes.length,2);
  assert.equal(airportPreference(p,1).taxiRoutes[0].handoffNodeId,3);
  assert.throws(()=>changeAirportPreference(p,{type:"saveTaxiPreference",airportId:1,route:{...partial,wayIds:["way/2"]}}));
+});
+
+test("branching taxiway network is a soft preference, not an ordered list",()=>{
+ const generic={...r,routeMode:"network",standId:"",runwayId:"",runwayEnd:"",runwayNodeId:null,wayIds:["way/5"]};
+ const specific={...generic,runwayId:"way/1",runwayEnd:"26R",wayIds:["way/2","way/3","way/4","way/5"]};
+ let p=changeAirportPreference({fleet:[{modelId:"a350-900"}]},{type:"saveTaxiPreference",airportId:1,route:generic});
+ p=changeAirportPreference(p,{type:"saveTaxiPreference",airportId:1,route:specific});
+ const profiles=airportPreference(p,1).taxiRoutes;
+ assert.equal(profiles.length,2);
+ assert.deepEqual(selectTaxiwayNetwork(profiles,r).wayIds,specific.wayIds);
+ assert.deepEqual(computePreferredTaxiRoute(data,profiles,r).nodes,[1,2,3,4]);
+ assert.deepEqual(computePreferredTaxiRoute(data,profiles,{...r,blockedWayIds:["way/2"]}).nodes,[1,5,4]);
+ assert.deepEqual(computePreferredTaxiRoute(data,profiles,{...r,runwayEnd:"08L"}).nodes,[1,5,4]);
+ assert.deepEqual(computePreferredTaxiRoute(data,[],{...r,direction:"departure"}).nodes,[4,5,1]);
+ assert.equal(profiles[0].runwayNodeId,null);
 });

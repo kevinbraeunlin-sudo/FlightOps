@@ -25,6 +25,7 @@ function adjacency(data){
 function heapPush(h,item){let i=h.length;h.push(item);while(i>0){const p=(i-1)>>1;if(h[p].cost<=item.cost)break;h[i]=h[p];i=p;}h[i]=item;}
 function heapPop(h){const first=h[0],last=h.pop();if(h.length){let i=0;while(i*2+1<h.length){let c=i*2+1;if(c+1<h.length&&h[c+1].cost<h[c].cost)c++;if(h[c].cost>=last.cost)break;h[i]=h[c];i=c;}h[i]=last;}return first;}
 export function computeTaxiRoute(data,route){
+ const network=route.routeMode==="network",preferred=new Set(network?route.wayIds||[]:[]),blocked=new Set(route.blockedWayIds||[]);
  const partial=route.routeMode==="partial";
  const stand=data.features.find(f=>f.id===route.standId&&f.kind==="parking_position");
  if(!partial&&!stand)throw Error("Select a mapped aircraft parking stand (not a passenger gate).");
@@ -32,7 +33,9 @@ export function computeTaxiRoute(data,route){
  if(!["arrival","departure"].includes(route.direction))throw Error("Invalid taxi direction");
  const exit=route.runwayNodeId;
  if(!runwayConnections(data,route.runwayId).includes(exit))throw Error("Select a mapped runway-to-taxiway connection.");
- const vias=route.wayIds||[];
+ const selected=route.wayIds||[];
+ if(network&&(!Array.isArray(selected)||selected.length>2000||new Set(selected).size!==selected.length||selected.some(id=>!data.features.some(f=>f.id===id&&["taxiway","taxilane"].includes(f.kind)&&!f.area))))throw Error("Invalid preferred taxiway network.");
+ const vias=network?[]:selected;
  if(!Array.isArray(vias)||vias.length>12||new Set(vias).size!==vias.length||vias.some(id=>!data.features.some(f=>f.id===id&&["taxiway","taxilane"].includes(f.kind)&&!f.area)))throw Error("Invalid preferred taxiways.");
  const adj=adjacency(data),nodes=new Set();
  for(const [from,edges] of adj){nodes.add(from);for(const e of edges)nodes.add(e.to);}
@@ -48,10 +51,11 @@ export function computeTaxiRoute(data,route){
  if(++visited>200000)throw Error("Route search limit reached. Select fewer preferred taxiways.");
  if(targets.has(cur.node)&&cur.i===vias.length){end=cur;break;}
  for(const e of adj.get(cur.node)||[]){
+ if(network&&blocked.has(e.wayId))continue;
  const i=cur.i<vias.length&&vias[cur.i]===e.wayId?cur.i+1:cur.i;
  // A partial route must arrive at the handoff along its final specified taxiway.
  if(partial&&e.to===route.handoffNodeId&&(i!==vias.length||e.wayId!==route.handoffWayId))continue;
- const k=key(e.to,i),cost=cur.cost+e.lengthM;
+ const k=key(e.to,i),cost=cur.cost+e.lengthM*(network&&preferred.size&&!preferred.has(e.wayId)?2:1);
  if(cost>100000||cost>=(dist.get(k)??Infinity))continue;
  dist.set(k,cost);prev.set(k,{key:cur.k,edge:e});heapPush(heap,{node:e.to,i,cost,k});
  }}
@@ -61,5 +65,18 @@ export function computeTaxiRoute(data,route){
  const path=[edges[0].from,...edges.map(e=>e.to)];
  if(new Set(path).size!==path.length)throw Error("Preferred taxiways require a loop; change their order or selection.");
  const distanceM=edges.reduce((s,e)=>s+e.lengthM,0);
- return {nodes:path,edges,distanceM,minutes:taxiMinutes(distanceM,route.speedKt)};
+ return {nodes:path,edges,distanceM,minutes:taxiMinutes(distanceM,route.speedKt),...(network?{routingCost:end.cost,preferredDistanceM:edges.filter(e=>preferred.has(e.wayId)).reduce((sum,e)=>sum+e.lengthM,0)}:{})};
+}
+
+// Resolve the best available profile; exact runway end and type override generic preferences.
+export function selectTaxiwayNetwork(preferences,{direction,modelId,runwayId,runwayEnd}){
+ return (preferences||[]).filter(p=>p.routeMode==="network"&&p.direction===direction&&(!p.modelId||p.modelId===modelId)&&(!p.runwayId||p.runwayId===runwayId)&&(!p.runwayEnd||p.runwayEnd===runwayEnd)).sort((a,b)=>score(b)-score(a))[0]||null;
+ function score(p){return (p.runwayEnd?4:0)+(p.runwayId?2:0)+(p.modelId?1:0);}
+}
+// Caller supplies a stand and runway; try mapped connections if no exit was assigned.
+export function computePreferredTaxiRoute(data,preferences,request){
+ const profile=selectTaxiwayNetwork(preferences,request),nodes=request.runwayNodeId!=null?[request.runwayNodeId]:runwayConnections(data,request.runwayId);
+ let best=null,lastError=null;
+ for(const runwayNodeId of nodes){try{const path=computeTaxiRoute(data,{...request,routeMode:"network",runwayNodeId,wayIds:profile?.wayIds||[],speedKt:request.speedKt??profile?.speedKt??DEFAULT_TAXI_SPEED});if(!best||path.routingCost<best.routingCost)best={...path,runwayNodeId};}catch(e){lastError=e;}}
+ if(!best)throw lastError||Error("No mapped runway connection available.");return best;
 }
