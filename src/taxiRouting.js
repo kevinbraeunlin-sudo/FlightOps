@@ -25,8 +25,10 @@ function adjacency(data){
 function heapPush(h,item){let i=h.length;h.push(item);while(i>0){const p=(i-1)>>1;if(h[p].cost<=item.cost)break;h[i]=h[p];i=p;}h[i]=item;}
 function heapPop(h){const first=h[0],last=h.pop();if(h.length){let i=0;while(i*2+1<h.length){let c=i*2+1;if(c+1<h.length&&h[c+1].cost<h[c].cost)c++;if(h[c].cost>=last.cost)break;h[i]=h[c];i=c;}h[i]=last;}return first;}
 export function computeTaxiRoute(data,route){
+ const partial=route.routeMode==="partial";
  const stand=data.features.find(f=>f.id===route.standId&&f.kind==="parking_position");
- if(!stand)throw Error("Select a mapped aircraft parking stand (not a passenger gate).");
+ if(!partial&&!stand)throw Error("Select a mapped aircraft parking stand (not a passenger gate).");
+ if(partial&&route.direction!=="arrival")throw Error("Partial routes currently support arrivals only.");
  if(!["arrival","departure"].includes(route.direction))throw Error("Invalid taxi direction");
  const exit=route.runwayNodeId;
  if(!runwayConnections(data,route.runwayId).includes(exit))throw Error("Select a mapped runway-to-taxiway connection.");
@@ -34,7 +36,9 @@ export function computeTaxiRoute(data,route){
  if(!Array.isArray(vias)||vias.length>12||new Set(vias).size!==vias.length||vias.some(id=>!data.features.some(f=>f.id===id&&["taxiway","taxilane"].includes(f.kind)&&!f.area)))throw Error("Invalid preferred taxiways.");
  const adj=adjacency(data),nodes=new Set();
  for(const [from,edges] of adj){nodes.add(from);for(const e of edges)nodes.add(e.to);}
- const standNodes=[...new Set((data.graph.positions.find(p=>p.featureId===stand.id)?.connectedNodeIds||[]).filter(n=>nodes.has(n)))];
+ const handoff=data.features.find(f=>f.id===route.handoffWayId&&["taxiway","taxilane"].includes(f.kind)&&!f.area);
+ if(partial&&(!handoff||vias.at(-1)!==handoff.id||!handoff.nodeIds.includes(route.handoffNodeId)||!nodes.has(route.handoffNodeId)||route.handoffNodeId===exit))throw Error("Select a mapped handoff node on the final preferred taxiway.");
+ const standNodes=partial?[route.handoffNodeId]:[...new Set((data.graph.positions.find(p=>p.featureId===stand.id)?.connectedNodeIds||[]).filter(n=>nodes.has(n)))];
  if(!standNodes.length)throw Error("This stand has no shared mapped taxiway node; no connection is assumed.");
  const starts=route.direction==="arrival"?[exit]:standNodes,targets=new Set(route.direction==="arrival"?standNodes:[exit]);
  const key=(node,i)=>node+":"+i,dist=new Map(),prev=new Map(),heap=[];
@@ -45,6 +49,8 @@ export function computeTaxiRoute(data,route){
  if(targets.has(cur.node)&&cur.i===vias.length){end=cur;break;}
  for(const e of adj.get(cur.node)||[]){
  const i=cur.i<vias.length&&vias[cur.i]===e.wayId?cur.i+1:cur.i;
+ // A partial route must arrive at the handoff along its final specified taxiway.
+ if(partial&&e.to===route.handoffNodeId&&(i!==vias.length||e.wayId!==route.handoffWayId))continue;
  const k=key(e.to,i),cost=cur.cost+e.lengthM;
  if(cost>100000||cost>=(dist.get(k)??Infinity))continue;
  dist.set(k,cost);prev.set(k,{key:cur.k,edge:e});heapPush(heap,{node:e.to,i,cost,k});

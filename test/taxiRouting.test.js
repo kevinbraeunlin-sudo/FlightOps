@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {computeTaxiRoute,runwayConnections,taxiMinutes} from "../src/taxiRouting.js";
-import {airportPreference,changeAirportPreference,validateAirportPreferences,taxiPreferenceKey} from "../src/airportPreferences.js";
+import {airportPreference,changeAirportPreference,validateAirportPreferences,taxiPreferenceKey,effectiveStandPolicy,isPreferredStand} from "../src/airportPreferences.js";
 const nodes=Object.fromEntries([1,2,3,4,5,6].map(id=>[id,{lat:48,lon:11+id*.001}]));
 const e=(from,to,lengthM,wayId,kind="taxiway",oneway="")=>({from,to,lengthM,wayId,kind,oneway});
 const data={features:[{id:"way/1",kind:"runway",nodeIds:[1,6],area:false},{id:"way/2",kind:"taxiway",nodeIds:[1,2],area:false},{id:"way/3",kind:"taxiway",nodeIds:[2,3],area:false},{id:"way/4",kind:"taxilane",nodeIds:[3,4],area:false},{id:"way/5",kind:"taxiway",nodeIds:[1,5,4],area:false},{id:"node/4",kind:"parking_position",nodeIds:[4]},{id:"node/5",kind:"gate",nodeIds:[5]}],graph:{nodes,edges:[e(1,6,1,"way/1","runway"),e(1,2,300,"way/2","taxiway","yes"),e(2,3,600,"way/3"),e(3,4,300,"way/4","taxilane"),e(1,5,1000,"way/5"),e(5,4,1000,"way/5")],positions:[{featureId:"node/4",connectedNodeIds:[4]},{featureId:"node/5",connectedNodeIds:[5]}]}};
@@ -10,3 +10,28 @@ test("mapped runway connections only, shortest actual path, correct moving time"
 test("departure respects one-way and never uses runway edges",()=>{const p=computeTaxiRoute(data,{...r,direction:"departure"});assert.equal(p.nodes.join(","),"4,5,1");assert.equal(p.distanceM,2000);assert.throws(()=>computeTaxiRoute(data,{...r,runwayNodeId:6}));assert.throws(()=>computeTaxiRoute(data,{...r,direction:"departure",wayIds:["way/2"]}));});
 test("preferred taxiways constrain route in travel order, disconnected positions and passenger gates rejected",()=>{assert.equal(computeTaxiRoute(data,{...r,wayIds:["way/5"]}).distanceM,2000);assert.equal(computeTaxiRoute(data,{...r,wayIds:["way/2","way/3"]}).distanceM,1200);assert.throws(()=>computeTaxiRoute(data,{...r,wayIds:["way/3","way/2"]}));assert.throws(()=>computeTaxiRoute(data,{...r,standId:"node/5"}));assert.throws(()=>computeTaxiRoute({...data,graph:{...data.graph,positions:[]}},r));});
 test("stand and route preferences persist by airport, no financial charge or duplicate key",()=>{let p={balance:100,fleet:[{modelId:"a350-900"}]};p=changeAirportPreference(p,{type:"togglePreferredStand",airportId:1,featureId:"node/4",label:"B26"});p=changeAirportPreference(p,{type:"saveTaxiPreference",airportId:1,route:r});p=changeAirportPreference(p,{type:"saveTaxiPreference",airportId:1,route:{...r,speedKt:25}});assert.equal(p.balance,100);assert.equal(airportPreference(p,1).stands[0].label,"B26");assert.equal(airportPreference(p,1).taxiRoutes.length,1);assert.equal(airportPreference(p,1).taxiRoutes[0].speedKt,25);assert.equal(airportPreference(p,2).stands.length,0);assert.equal(validateAirportPreferences(JSON.parse(JSON.stringify(p.airportPreferences)),p.fleet).length,1);assert.throws(()=>changeAirportPreference(p,{type:"saveTaxiPreference",airportId:1,route:{...r,modelId:"a318-100"}}));p=changeAirportPreference(p,{type:"removeTaxiPreference",airportId:1,key:taxiPreferenceKey(r),confirmed:true});assert.equal(airportPreference(p,1).taxiRoutes.length,0);});
+
+test("homebase defaults to all stands, exclusions and overrides survive serialization",()=>{
+ let p={homebase:{id:1},fleet:[]};
+ assert.equal(effectiveStandPolicy(p,1),"all");assert.equal(effectiveStandPolicy(p,2),"manual");
+ assert.ok(isPreferredStand(p,1,"node/4"));
+ p=changeAirportPreference(p,{type:"toggleStandExclusion",airportId:1,featureId:"node/4"});
+ assert.equal(isPreferredStand(p,1,"node/4"),false);
+ assert.ok(isPreferredStand(p,1,"node/6"));
+ p=changeAirportPreference(p,{type:"setStandPolicy",airportId:1,policy:"manual"});
+ assert.equal(effectiveStandPolicy(p,1),"manual");assert.equal(isPreferredStand(p,1,"node/6"),false);
+ p=changeAirportPreference(p,{type:"setStandPolicy",airportId:2,policy:"all"});
+ p={...p,airportPreferences:validateAirportPreferences(JSON.parse(JSON.stringify(p.airportPreferences)),[])};
+ assert.ok(isPreferredStand(p,2,"node/6"));assert.equal(effectiveStandPolicy(p,1),"manual");
+});
+test("partial arrival validates final taxiway and handoff, saves without a stand",()=>{
+ const partial={...r,routeMode:"partial",standId:"",wayIds:["way/2","way/3"],handoffWayId:"way/3",handoffNodeId:3};
+ const path=computeTaxiRoute(data,partial);assert.deepEqual(path.nodes,[1,2,3]);assert.equal(path.distanceM,900);
+ assert.throws(()=>computeTaxiRoute(data,{...partial,handoffNodeId:4}));
+ assert.throws(()=>computeTaxiRoute(data,{...partial,direction:"departure"}));
+ let p=changeAirportPreference({fleet:[{modelId:"a350-900"}]},{type:"saveTaxiPreference",airportId:1,route:partial});
+ p=changeAirportPreference(p,{type:"saveTaxiPreference",airportId:1,route:r});
+ assert.equal(airportPreference(p,1).taxiRoutes.length,2);
+ assert.equal(airportPreference(p,1).taxiRoutes[0].handoffNodeId,3);
+ assert.throws(()=>changeAirportPreference(p,{type:"saveTaxiPreference",airportId:1,route:{...partial,wayIds:["way/2"]}}));
+});
