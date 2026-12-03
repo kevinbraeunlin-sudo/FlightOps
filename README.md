@@ -1,4 +1,4 @@
-# FlightOps v0.0.4b
+# FlightOps v0.0.4c
  
 ## Time zone update
 Fixed UTC offsets from UTC-12:00 to UTC+14:00, including currently used fractional offsets, are selectable. Existing named airport zones remain compatible and follow daylight saving. The save format remains v0.0.1 / schema 1. UTC clock shows time and date separately.
@@ -112,3 +112,6 @@ Direct aircraft type addition, merge owned types, one-tap airline/difficulty sel
 
 ## v0.0.4b
 Owner screenshot v0.0.4 reports IndexedDB connection closing. Shared connection manager invalidates closed handles and retries transaction creation once on InvalidStateError only, before any write starts; no automatic replay of started transactions, no database deletion or schema change. Both save and infrastructure databases use it. Flight block history is persisted, keyed by directional airport pair and model, completed OUT/IN observations only, distinct simulation/observed sources, 3 samples minimum and last 20 median rounded up to 5 min, 5000-record cap. Automatic estimates and return suggestions consume history, manual overrides preserved. Recording helper not wired to live flight completion yet; no synthetic measurements. Seven fixture tests (mock IDB and pure JS) and eight source checks passed; CI and real iPhone recovery remain unverified.
+
+## v0.0.4c
+Aircraft-dependent turnaround/boarding planning allowances, conservative maximum across allowed types. A318 60, A350-900 105, A350-1000 120 min. Boarding included, not additive. Game assumptions informed by EUROCONTROL Standard Inputs turnaround category data (https://standard-inputs.netlify.app/chapters/turnaround_time.html), not manufacturer-certified minima. Return/next-leg suggestions use planned arrival plus turnaround prediction, existing saved schedules unchanged. Optional completed-flight phase timestamps OUT/OFF/ON/IN, previous IN, service-ready and boarding start/end, scheduled OUT/IN and explicit delay causes; chronology validated, legacy rows remain valid. Separate taxi-out by origin, taxi-in by destination, airborne by directional pair/type, delay deviations by route/type, service readiness by airport/type. Three observations minimum, separate observed/simulated data, recent median, actual collection still unwired. Turnaround learning excludes idle waiting by requiring service-ready timestamp. No invented measurements. 12 fixture tests and six source checks passed; CI/device verification pending.

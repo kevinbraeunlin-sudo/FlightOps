@@ -1,4 +1,5 @@
 import {validateOperationsMode,validateOperationsRoute,effectiveOperations} from "./operations.js";
+import {turnaroundPrediction} from "./groundTiming.js";
 import {learnedBlockMinutes} from "./blockHistory.js";
 import {getAircraft} from "./aircraft.js";
 import {validateHomebase} from "./homebase.js";
@@ -151,7 +152,7 @@ export function continuationDraft(profile,previous,kind,now){
  const next=nextOccurrence({...previous,enabled:true},Math.floor(now/MIN)*MIN,profile.blockHistory||[]);
  let departure=previous.departure,days=[...previous.days];
  if(next){
-  const ready=next.arrival+60*MIN,p=scheduleLocalParts(ready,previous.destination.zone),o=scheduleLocalParts(next.departure,previous.origin.zone);
+  const ready=next.arrival+turnaroundPrediction(previous.destination.id,previous.modelIds,profile.blockHistory||[]).minutes*MIN,p=scheduleLocalParts(ready,previous.destination.zone),o=scheduleLocalParts(next.departure,previous.origin.zone);
   departure=String(p.hour).padStart(2,"0")+":"+String(p.minute).padStart(2,"0");
   const shift=Math.round((Date.UTC(p.year,p.month-1,p.day)-Date.UTC(o.year,o.month-1,o.day))/DAY);
   days=days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b);

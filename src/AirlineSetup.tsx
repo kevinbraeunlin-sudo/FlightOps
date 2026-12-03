@@ -6,7 +6,7 @@ export type Draft={operationsMode?:string;airlineIcao:string;step:string;difficu
 export type Homebase={id:number;ident:string;name:string;icao:string;iata:string;lat:number;lng:number;zone:string|null};
 export type FleetAircraft={cabinVersion?:number;cabin?:Record<string,{count:number;style:string}>|null;id:number;modelId:string;registration:string;liveryId:string|null;location:Homebase;status:"parked";ownership:"owned";acquiredAt:number;pricePaid:number};
 export type FlightSchedule={operationsMode?:string|null;predecessorId?:number|null;id:number;origin:Homebase;destination:Homebase;originAirportId:number;destinationAirportId:number;flightNumber:string;departure:string;days:number[];modelIds:string[];blockMinutes:number|null;enabled:boolean};
-export type BlockObservation={flightId:string;originAirportId:number;destinationAirportId:number;modelId:string;source:"simulation"|"observed";outAt:number;inAt:number};
+export type BlockObservation={flightId:string;originAirportId:number;destinationAirportId:number;modelId:string;source:"simulation"|"observed";outAt:number;inAt:number;offAt?:number;onAt?:number;scheduledOutAt?:number;scheduledInAt?:number;previousInAt?:number;groundReadyAt?:number;boardingStartAt?:number;boardingEndAt?:number;delayCauses?:string[]};
 export type Profile={blockHistory?:BlockObservation[];operationsMode?:string;routes?:FlightSchedule[];fleet?:FleetAircraft[];homebase?:Homebase|null;airlineIcao:string;difficulty:string;settings:Record<string,boolean>;reputation:number;createdAt:number;startingCapital:number|null;balance:number|null};
 function Difficulty({draft,busy,act}:{draft:Draft;busy:boolean;act:(a:any)=>void}){
  const [id,setId]=useState(draft.difficulty||"normal");const d=getDifficulty(id)!;

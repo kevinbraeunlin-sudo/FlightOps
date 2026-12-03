@@ -6,6 +6,8 @@ import {homebaseSnapshot} from "./homebase.js";
 import {getAirline} from "./airlines.js";
 import {AIRCRAFT,getAircraft} from "./aircraft.js";
 import {OPERATIONS_MODES,effectiveOperations,operationsLabel,validateOperationsRoute} from "./operations.js";
+import {turnaroundPrediction} from "./groundTiming.js";
+import {learnedFlightPhases} from "./blockHistory.js";
 import {addAllowedType,continuationDraft,WEEKDAYS,airportCode,distanceNm,blockTimePrediction,validateSchedule,validateSchedules,scheduleMetrics,nextOccurrence} from "./schedule.js";
 import {formatZone} from "./timezone.js";
 type Draft={operationsMode?:string|null;predecessorId?:number|null;id?:number;origin:Homebase|null;destination:Homebase|null;flightNumber:string;departure:string;days:number[];modelIds:string[];blockMinutes:number|null;enabled:boolean};
@@ -31,6 +33,8 @@ function FlightEditor({draft:initial,profile,now,busy,act,onBack}:{draft:Draft;p
  const distance=draft.origin&&draft.destination?distanceNm(draft.origin,draft.destination):null;
  const prediction=draft.origin&&draft.destination?blockTimePrediction(draft.origin,draft.destination,draft.modelIds,profile.blockHistory||[]):null;
  const estimate=prediction?.minutes??null;
+ const turn=draft.destination&&draft.modelIds.length?turnaroundPrediction(draft.destination.id,draft.modelIds,profile.blockHistory||[]):null;
+ const phase=draft.origin&&draft.destination&&draft.modelIds.length===1?learnedFlightPhases(profile.blockHistory||[],draft.origin.id,draft.destination.id,draft.modelIds[0]):null;
  let preview:FlightSchedule|null=null,problem="";
  try{preview=validateOperationsRoute(profile,validateSchedule({...draft,id:draft.id??Number.MAX_SAFE_INTEGER}));validateSchedules([...(profile.routes||[]).filter(r=>r.id!==draft.id),preview]);}catch(e){problem=e instanceof Error?e.message:String(e);}
  const metrics=preview?scheduleMetrics(preview,profile.fleet||[],profile.blockHistory||[]):null,occ=preview?nextOccurrence(preview,Math.floor(now/60000)*60000,profile.blockHistory||[]):null;
@@ -42,12 +46,14 @@ function FlightEditor({draft:initial,profile,now,busy,act,onBack}:{draft:Draft;p
  <label>Allowed aircraft types<select value="" disabled={busy} onChange={e=>{const id=e.target.value;setDraft(old=>({...old,modelIds:addAllowedType(old.modelIds,id)}));setError("");}}><option value="">Select type to add</option>{AIRCRAFT.filter(a=>a.marketEligible&&!draft.modelIds.includes(a.id)).map(a=><option key={a.id} value={a.id}>{a.name}{owned.has(a.id)?" · Owned":""}</option>)}</select></label><button disabled={busy||!owned.size} onClick={()=>patch({modelIds:[...new Set([...draft.modelIds,...owned])]})}>Use owned types</button>
  <div className="schedule-types">{draft.modelIds.map(id=><div key={id}><span>{getAircraft(id)?.name||id} <small>{owned.has(id)?"Owned":"Not owned"}</small></span><button aria-label={"Remove "+id} disabled={busy} onClick={()=>patch({modelIds:draft.modelIds.filter(x=>x!==id)})}>×</button></div>)}</div>
  <div className="split"><div><small>Great-circle distance</small><strong>{distance===null?"—":Math.round(distance).toLocaleString("en-US")+" nm"}</strong></div><div><small>{prediction?.source==="learned"?"Learned block time":prediction?.source==="mixed"?"Mixed learned / estimated block time":"Estimated block time"}</small><strong>{estimate===null?"—":duration(estimate)}</strong></div></div>
+ {turn&&<div className="homebase-summary"><small>Ground planning at arrival airport</small><strong>{duration(turn.minutes)} turnaround · {turn.source}</strong><small>{turn.boarding===0?"Cargo handling (no passenger boarding)":turn.boarding===null?"Boarding not estimated":duration(turn.boarding)+" boarding allowance included"}</small><small>Conservative allowance for selected types. Tasks may overlap; boarding is not added twice.</small></div>}
+ {phase&&<div className="split">{[["Taxi-out",phase.taxiOut],["Airborne",phase.airborne],["Taxi-in",phase.taxiIn]].map(([label,p]:any)=><div key={label}><small>{label}</small><strong>{p?duration(p.minutes):"Awaiting measurements"}</strong>{p&&<small>{p.samples} {p.source} observations</small>}</div>)}</div>}
  <label className="airport-check"><input type="checkbox" checked={draft.blockMinutes!==null} disabled={busy} onChange={e=>patch({blockMinutes:e.target.checked?estimate??60:null})}/> Set custom block time</label>{draft.blockMinutes!==null&&<label>Block time in minutes (gate to gate)<input type="number" min={15} max={1800} step={1} value={draft.blockMinutes} disabled={busy} onChange={e=>patch({blockMinutes:Number(e.target.value)})}/></label>}
  {occ&&preview&&<div className="homebase-summary"><small>Next planned departure (local)</small><strong>{formatZone(occ.departure,preview.origin.zone!)}</strong><small>Arrival (local at destination){occ.dayOffset?" · "+(occ.dayOffset>0?"+":"")+occ.dayOffset+" day(s)":""}</small><strong>{formatZone(occ.arrival,preview.destination.zone!)}</strong><small>UTC: {formatZone(occ.departure,"UTC")} → {formatZone(occ.arrival,"UTC")}</small></div>}
  <p className="hint">{prediction?.samples?prediction.samples+" completed-flight observations used.":"No sufficient completed-flight history yet; using a distance/type estimate."} Return flight block time is calculated separately for the reverse direction. Manual block time remains unchanged.</p>
  {metrics?.warnings.map(w=><p className="hint" key={w}>⚠ {w}</p>)}
  <label className="airport-check"><input type="checkbox" checked={draft.enabled} disabled={busy} onChange={e=>patch({enabled:e.target.checked})}/> Active schedule</label>
- <p className="hint">Suggested return / next-leg time uses the next occurrence plus 60 minutes turnaround. Check the weekdays and time, especially around seasonal time changes. A weekly schedule is a plan, not an assigned aircraft. Local departure time follows the origin time zone. DST gaps are skipped; repeated times use the first occurrence. Block times are planning estimates, not dispatch calculations.</p>
+ <p className="hint">Suggested return / next-leg time uses the next arrival plus the aircraft-dependent turnaround allowance (learned when available). Check the weekdays and time, especially around seasonal time changes. A weekly schedule is a plan, not an assigned aircraft. Local departure time follows the origin time zone. DST gaps are skipped; repeated times use the first occurrence. Block times are planning estimates, not dispatch calculations.</p>
  {problem&&<p className="hint">{problem}</p>}{error&&<p className="error" role="alert">{error}</p>}
  <button className="primary" disabled={busy||!!problem} onClick={async()=>{if(await act({type:"saveSchedule",route:draft}))onBack();else setError("Schedule not saved. Check the message above.");}}>Save flight schedule</button></section>;
 }
