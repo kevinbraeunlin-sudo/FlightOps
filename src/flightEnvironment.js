@@ -9,11 +9,12 @@ export function flightEnvironment(wall=Date.now()){return {runways:{...runways},
 export function environmentRevision(){return revision;}
 export async function refreshFlightEnvironment(airports,onChange=()=>{}){
  const unique=[...new Map(airports.filter(Boolean).map(a=>[a.id,a])).values()];
- const queue=unique.filter(a=>!pending.has(a.id)&&(!Object.hasOwn(runways,a.id)||Date.now()-(requested.get(a.id)||0)>=10*60000||Date.now()-(standChecked.get(a.id)||0)>=60000)).slice(0,30);
+ const due=a=>Date.now()-(standChecked.get(a.id)||0)>=(Object.hasOwn(stands,a.id)?10*60000:60000);
+ const queue=unique.filter(a=>!pending.has(a.id)&&(!Object.hasOwn(runways,a.id)||Date.now()-(requested.get(a.id)||0)>=10*60000||due(a))).sort((a,b)=>(standChecked.get(a.id)||0)-(standChecked.get(b.id)||0)).slice(0,30);
  // Three concurrent requests at most within each refresh; the app does not run overlapping refreshes.
  await Promise.all(Array.from({length:Math.min(3,queue.length)},async()=>{while(queue.length){
  const a=queue.shift();if(!a||pending.has(a.id))continue;pending.add(a.id);try{
- if(Date.now()-(standChecked.get(a.id)||0)>=60000){standChecked.set(a.id,Date.now());try{const cached=await readInfrastructure(a);if(cached.data){const list=standCatalog(cached.data);if(JSON.stringify(stands[a.id])!==JSON.stringify(list)){stands[a.id]=list;revision++;onChange(revision);}}}catch{}}
+ if(due(a)){standChecked.set(a.id,Date.now());try{const cached=await readInfrastructure(a);if(cached.data){const list=standCatalog(cached.data);if(JSON.stringify(stands[a.id])!==JSON.stringify(list)){stands[a.id]=list;revision++;onChange(revision);}}}catch{}}
  if(!Object.hasOwn(runways,a.id)){try{const d=await airportDetailsAsync(a.id);if(d){runways[a.id]=d.runways||[];revision++;onChange(revision);}}catch{}}
  if(Date.now()-(requested.get(a.id)||0)>=10*60000){requested.set(a.id,Date.now());const icao=(a.icao||a.ident||"").toUpperCase();if(/^[A-Z]{4}$/.test(icao)&&globalThis.navigator?.onLine!==false){
  try{const response=await fetch("https://datamask.org/api/v1/metar/"+icao,{signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error("METAR unavailable");const data=await response.json(),wind=parseMetar(data.raw,icao,Date.now());if(wind){winds[a.id]=wind;revision++;onChange(revision);}}catch{}

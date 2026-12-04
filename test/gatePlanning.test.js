@@ -6,3 +6,15 @@ const flight=(id,aircraftId,origin,destination,departure,arrival)=>({routeId:id,
 test("future release considered but reservation blocks another inbound",()=>{const occ=[{airportId:1,aircraftId:1,stand:g}],out=flight(1,1,a,b,t+5*m,t+60*m);assert.equal(selectStand(p,1,2,t+20*m,[g],occ,[],[out],null,t),g);assert.equal(selectStand(p,1,2,t+20*m,[g],occ,[],[],null,t),null);assert.equal(selectStand(p,1,3,t+20*m,[g,h],occ,[{airportId:1,stand:g,routeId:2,scheduled:t}], [out],null,t),h);});
 test("20 minute reservation is exclusive and verified at arrival",()=>{const f1=flight(1,2,b,a,t-10*m,t+20*m),f2=flight(2,3,b,a,t-5*m,t+21*m),out=flight(3,1,a,b,t+5*m,t+60*m),prev={cursor:t-1,tails:[],gateState:{occupied:[{airportId:1,aircraftId:1,stand:g}],reservations:[]}};const first=advanceGates(p,prev,[f1,f2],t,{1:[g,h]},[out]);assert.equal(first.gateState.reservations[0].stand.id,g.id);const mid=advanceGates(p,{...prev,cursor:t,gateState:first.gateState},[...first.byKey.values()],t+m,{1:[g,h]},[out]);assert.equal(mid.gateState.reservations.length,2);assert.equal(new Set(mid.gateState.reservations.map(r=>r.stand.id)).size,2);const end=advanceGates(p,{...prev,cursor:t+m,gateState:mid.gateState},[...mid.byKey.values()],t+20*m,{1:[g,h]},[]);assert.equal(end.byKey.get("1:"+f1.scheduled).gates.status,"unavailable");assert.equal(end.gateState.occupied.filter(o=>o.airportId===1).length,1);assert.deepEqual(validateGateState(end.gateState,fleet),end.gateState);});
 test("catalog uses physical stands and deduplicates labels",()=>{assert.equal(standCatalog({features:[{id:"node/1",kind:"gate",ref:"G1",geometry:[{}]},{id:"node/2",kind:"parking_position",ref:"G1",geometry:[{}]},{id:"way/3",kind:"parking_position",ref:"G1",geometry:[{}]}]}).length,1);});
+
+import {startDispatch,advanceDispatch,validateDispatch} from "../src/dispatcher.js";
+test("dispatcher saves distinct reservations, replays and releases stand on departure",()=>{
+ const aa={id:1,ident:"AAAA",name:"Airport A",icao:"AAAA",iata:"",lat:48,lng:10,zone:"UTC"},bb={...aa,id:2,ident:"BBBB",icao:"BBBB",lng:12};
+ const fleet=[1,2].map(id=>({id,modelId:"a318-100",location:bb,acquiredAt:t,registration:"D-TEST"+id})),profile={fleet,homebase:aa,airlineIcao:"DLH",routes:[1,2].map(id=>({id,origin:bb,destination:aa,flightNumber:String(id),departure:"10:05",days:[0,1,2,3,4,5,6],modelIds:["a318-100"],blockMinutes:60,enabled:true}))};
+ const env={stands:{1:[g,h],2:[g,h]},wall:t,runways:{},winds:{}};
+ let d=advanceDispatch(profile,startDispatch(profile,t),t+45*m,env);
+ assert.equal(d.gateState.reservations.length,2);assert.equal(new Set(d.gateState.reservations.map(r=>r.stand.id)).size,2);
+ d=validateDispatch(JSON.parse(JSON.stringify(d)),fleet);assert.equal(d.tails[0].last.gates.status,"reserved");
+ d=advanceDispatch(profile,d,t+65*m,env);assert.equal(d.gateState.reservations.length,0);assert.equal(d.gateState.occupied.filter(o=>o.airportId===1).length,2);
+ assert.deepEqual(validateDispatch(JSON.parse(JSON.stringify(d)),fleet),d);
+});
