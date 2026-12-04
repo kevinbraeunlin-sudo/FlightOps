@@ -1,0 +1,1 @@
+Place the provided library's images directory here (public/liveries/images/<ICAO>/<slug>.png). Do not publish third-party images without necessary permissions. The same ZIP can be imported in Aircraft Market for private local use. PNGs are not included in this commit.

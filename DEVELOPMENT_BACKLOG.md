@@ -229,3 +229,8 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 - 14 Airbus models: user-measured IF weights, measured passenger caps, public IF range/Mach/ceiling, real reference dimensions. Weight preview in Market and Fleet. Existing full cabins and templates migrate by refilling newly available economy space; no retroactive purchase charges.
 - Pending: structural MZFW by exact variant, A220 empty weight confirmation (cargo zero), A320/A333/A339 handwritten fuel values, passenger mass verification by model, measured fuel burn and taxi/flight performance, official complete livery mappings, approved icon assets and map integration. No automatic dispatch clearance from preview.
 - Geometry references: supplied dimension drawings; https://www.aircraft.airbus.com/en/aircraft/a320-family ; https://www.aircraft.airbus.com/en/aircraft/a330 ; https://www.aircraft.airbus.com/en/products-services/commercial-aircraft/passenger-aircraft/a350-family ; https://wwws.airfrance.be/information/prepare/nos-avions/a220 .
+
+## v0.0.4l — cabin rows and screenshot livery index
+- 281 screenshot names and PNG paths; optional local ZIP import (IndexedDB) or static deployment at public/liveries/images. No binary assets committed by this change. Preserve existing livery IDs and save schema. Only the current airline and Generic are purchasable; other names are reference entries.
+- Visible row controls and schematic individual-seat map; existing seat-unit pricing/capacity retained. Economy fills unused capacity including partial rows. Airline-specific verified seat maps, row pitch geometry, blocked seats and deck allocation remain future work.
+- Consolidated weight information, direct template controls, top schedule alerts.

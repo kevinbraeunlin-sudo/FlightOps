@@ -1,3 +1,4 @@
+import {catalogLiveries} from "./liveryCatalog.js";
 import {AIRBUS_PROFILES} from "./airbusProfiles.js";
 // Reference snapshot 2026-12-02, public fleet pages (not Live API data).
 // Incomplete reference fields remain null. Model ids are permanent local keys, not IF UUIDs.
@@ -10,7 +11,7 @@ const verified={"a350-900":{"rangeNm":8099,"cruiseMach":0.85,"maxPassengers":440
 export const IF_PASSENGER_LIMITS=Object.freeze({"a220-300":160,"a318-100":136,"a319-100":136,"a320-200":175,"a320neo":195,"a321-200":239,"a321neo":244,"a330-200":406,"a330-300":287,"a330-800neo":406,"a330-900neo":460,"a350-1000":480,"a350-900":440,"a380-800":779,"737-700":144,"737-800":189,"737-max-8":189,"737-900":189,"747-200":405,"747-400":416,"747-8":425,"757-200":204,"777-200er":441,"777-200lr":441,"777-300er":503,"787-10":440,"787-8":364,"787-9":364,"crj-1000":104,"crj-200":51,"crj-700":67,"crj-900":90,"dash-8-q400":89,"e175":86,"e190":115,"dc-10":410,"md-11":410});
 export const AIRCRAFT=Object.freeze(rows.map(([id,maker,model,icao,role,price])=>{
  const v=verified[id]||{}, {liveries=[],...specs}=v;
- return Object.freeze({id,maker,model,name:maker+" "+model,icao,role,marketEligible:price!==null,gamePriceUsd:price===null?null:price*1000000,ifAircraftId:null,simbriefType:icao,simbriefVerified:false,source:IF_PASSENGER_LIMITS[id]?FLEET_SOURCE+"/"+(id==="737-max-8"?"737-8-max":id):verified[id]?FLEET_SOURCE+"/"+id:FLEET_SOURCE,maxPassengers:null,rangeNm:null,cruiseMach:null,ceilingFt:null,wingspanM:null,lengthM:null,mtowKg:null,mlwKg:null,fuelKg:null,cargoKg:null,reportedLiveries:null,...specs,maxPassengers:IF_PASSENGER_LIMITS[id]??specs.maxPassengers??null,publishedMaxPassengers:IF_PASSENGER_LIMITS[id]??null,...(AIRBUS_PROFILES[id]||{}),liveries:Object.freeze(liveries.map(([airline,name],i)=>Object.freeze({id:id+"-"+String(i+1).padStart(3,"0"),airline,name,ifLiveryId:null})))});
+ return Object.freeze({id,maker,model,name:maker+" "+model,icao,role,marketEligible:price!==null,gamePriceUsd:price===null?null:price*1000000,ifAircraftId:null,simbriefType:icao,simbriefVerified:false,source:IF_PASSENGER_LIMITS[id]?FLEET_SOURCE+"/"+(id==="737-max-8"?"737-8-max":id):verified[id]?FLEET_SOURCE+"/"+id:FLEET_SOURCE,maxPassengers:null,rangeNm:null,cruiseMach:null,ceilingFt:null,wingspanM:null,lengthM:null,mtowKg:null,mlwKg:null,fuelKg:null,cargoKg:null,reportedLiveries:null,...specs,maxPassengers:IF_PASSENGER_LIMITS[id]??specs.maxPassengers??null,publishedMaxPassengers:IF_PASSENGER_LIMITS[id]??null,...(AIRBUS_PROFILES[id]||{}),liveries:catalogLiveries(id,icao,liveries)});
 }));
 export function getAircraft(id){return AIRCRAFT.find(a=>a.id===id)||null;}
 export function matchingLiveries(a,airline){return a.liveries.filter(l=>l.airline===airline);}
