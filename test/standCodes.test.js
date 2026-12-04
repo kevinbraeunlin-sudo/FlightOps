@@ -1,0 +1,7 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {aircraftCode,standCapacity,normalizeStandRef} from "../src/standCodes.js";
+import {suitable,standCatalog,validateStand} from "../src/gatePlanning.js";
+const a321={wingspanM:35.8,icao:"A21N"},a350={wingspanM:64.75,icao:"A359"},a380={wingspanM:79.75,icao:"A388"};
+const s=(airport,ref,span=null)=>({id:"way/1",label:ref,remote:false,...standCapacity(airport,ref,span)});
+test("ICAO thresholds are exclusive and known classes cannot be overridden by developer funds",()=>{assert.equal(aircraftCode(36),"D");assert.equal(aircraftCode(65),"F");assert.equal(aircraftCode(80),null);assert.equal(suitable(s("EDDS","10"),a321),true);assert.equal(suitable(s("EDDS","10"),a350,true),false);assert.equal(suitable(s("EDDS","09A"),a350),true);assert.equal(suitable(s("EDDS","9A"),a380,true),false);assert.equal(suitable(s("EDDF","V 135"),a380),true);assert.equal(suitable(s("EDDF","UNKNOWN"),a380,true),false);assert.equal(suitable(s("EDDS","9A",40),a350),false);});
+test("references are airport scoped, exact and persist on snapshots",()=>{assert.equal(normalizeStandRef("G 02"),"G2");assert.equal(normalizeStandRef("G15 G16A"),null);assert.equal(s("OTHER","9A").standCode,undefined);assert.deepEqual(validateStand(s("EDDS","09A")),s("EDDS","09A"));const v=standCatalog({features:[{id:"node/1",kind:"parking_position",ref:"09A",geometry:[{lat:48,lon:9}]}]},"EDDS")[0];assert.equal(v.standCode,"E");assert.equal(v.position,undefined);assert.equal(suitable(v,a350),false);});

@@ -14,7 +14,7 @@ export async function refreshFlightEnvironment(airports,onChange=()=>{}){
  // Three concurrent requests at most within each refresh; the app does not run overlapping refreshes.
  await Promise.all(Array.from({length:Math.min(3,queue.length)},async()=>{while(queue.length){
  const a=queue.shift();if(!a||pending.has(a.id))continue;pending.add(a.id);try{
- if(due(a)){standChecked.set(a.id,Date.now());try{const cached=await readInfrastructure(a);if(cached.data){const list=standCatalog(cached.data);const changed=ground[a.id]?.fetchedAt!==cached.data.fetchedAt||JSON.stringify(stands[a.id])!==JSON.stringify(list);ground[a.id]=cached.data;stands[a.id]=list;if(changed){revision++;onChange(revision);}}else if(ground[a.id]){delete ground[a.id];delete stands[a.id];revision++;onChange(revision);}}catch{}}
+ if(due(a)){standChecked.set(a.id,Date.now());try{const cached=await readInfrastructure(a);if(cached.data){const list=standCatalog(cached.data,a.icao||a.ident);const changed=ground[a.id]?.fetchedAt!==cached.data.fetchedAt||JSON.stringify(stands[a.id])!==JSON.stringify(list);ground[a.id]=cached.data;stands[a.id]=list;if(changed){revision++;onChange(revision);}}else if(ground[a.id]){delete ground[a.id];delete stands[a.id];revision++;onChange(revision);}}catch{}}
  if(!Object.hasOwn(runways,a.id)){try{const d=await airportDetailsAsync(a.id);if(d){runways[a.id]=d.runways||[];revision++;onChange(revision);}}catch{}}
  if(Date.now()-(requested.get(a.id)||0)>=10*60000){requested.set(a.id,Date.now());const icao=(a.icao||a.ident||"").toUpperCase();if(/^[A-Z]{4}$/.test(icao)&&globalThis.navigator?.onLine!==false){
  try{const response=await fetch("https://datamask.org/api/v1/metar/"+icao,{signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error("METAR unavailable");const data=await response.json(),wind=parseMetar(data.raw,icao,Date.now());if(wind){winds[a.id]=wind;revision++;onChange(revision);}}catch{}
@@ -26,6 +26,6 @@ export async function refreshFlightEnvironment(airports,onChange=()=>{}){
 export async function loadDeliveryInfrastructure(airport){
  const cached=await readInfrastructure(airport);
  if(!cached.data)throw Error("Download homebase infrastructure before selecting a delivery stand.");
- const list=standCatalog(cached.data);ground[airport.id]=cached.data;stands[airport.id]=list;standChecked.set(airport.id,Date.now());revision++;
+ const list=standCatalog(cached.data,airport.icao||airport.ident);ground[airport.id]=cached.data;stands[airport.id]=list;standChecked.set(airport.id,Date.now());revision++;
  return cached.data;
 }

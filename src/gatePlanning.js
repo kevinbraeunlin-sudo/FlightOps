@@ -1,3 +1,4 @@
+import {standCapacity,CODE_LIMITS,aircraftCode} from "./standCodes.js";
 import {bearing} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {airportPreference,isPreferredStand,standDeparturePreference} from "./airportPreferences.js";
@@ -31,14 +32,14 @@ function standPosition(data,f,taxiSegments,terminalSegments){
  const terminalNear=terminalSegments.some(([a,b])=>segmentDistance(position,a,b)<=100);
  return {...info,position,heading:(bearing(position,accessPath[1])+180)%360,nodeId:join,accessPath,terminalNear,mapPosition:position};
 }
-export function standCatalog(data){
+export function standCatalog(data,airportCode=data?.code||data?.icao){
  const features=data?.features||[],graph=data?.graph;
  const taxiSegments=(graph?.edges||[]).filter(e=>["taxiway","taxilane","runway"].includes(e.kind)&&graph.nodes[e.from]&&graph.nodes[e.to]).map(e=>[coord(graph.nodes[e.from]),coord(graph.nodes[e.to])]);
  const terminalSegments=features.filter(f=>f.kind==="terminal").flatMap(f=>f.geometry.slice(1).map((b,i)=>[coord(f.geometry[i]),coord(b)]));
  const byLabel=new Map();
  for(const f of features){if(f.kind!=="parking_position"||!f.geometry?.length)continue;
  const label=(f.ref||f.name||f.id).slice(0,160);
- const stand={id:f.id,label,remote:f.remote===true,maxWingspanM:Number.isFinite(f.maxWingspanM)&&f.maxWingspanM>0?f.maxWingspanM:null,...standPosition(data,f,taxiSegments,terminalSegments)};
+ const stand={id:f.id,label,remote:f.remote===true,...standCapacity(airportCode,f.ref||f.name,f.maxWingspanM),...standPosition(data,f,taxiSegments,terminalSegments)};
  const old=byLabel.get(label),score=s=>Number(!!s.position)*2+Number(s.terminalNear);
  if(!old||score(stand)>score(old))byLabel.set(label,stand);
  }return [...byLabel.values()];
@@ -47,9 +48,10 @@ export function validateStand(s){
  if(s==null)return null;
  if(typeof s.id!=="string"||! /^(?:node|way)\/[1-9][0-9]{0,15}$/.test(s.id)||typeof s.label!=="string"||!s.label||s.label.length>160||typeof s.remote!=="boolean"||!(s.maxWingspanM===null||Number.isFinite(s.maxWingspanM)&&s.maxWingspanM>0&&s.maxWingspanM<=200))throw Error("Invalid stand");
  if(s.position!=null&&(!validPoint(s.position)||!Number.isFinite(s.heading)||s.heading<0||s.heading>=360||s.nodeId!=null&&!validId(s.nodeId)))throw Error("Invalid stand position");
+ if(s.standCode!=null&&!Object.hasOwn(CODE_LIMITS,s.standCode)||s.capacitySource!=null&&!["ifatc-simulation","vatsim-simulation"].includes(s.capacitySource)||s.capacityCatalog!=null&&typeof s.capacityCatalog!=="boolean")throw Error("Invalid stand capacity metadata");
  if(s.parkingVersion!=null&&s.parkingVersion!==2)throw Error("Invalid parking geometry version");
  if(s.accessPath!=null&&(!Array.isArray(s.accessPath)||s.accessPath.length<2||s.accessPath.length>200||s.accessPath.some(p=>!validPoint(p))||!s.position||metres(s.position,s.accessPath[0])>.1||!validId(s.nodeId)))throw Error("Invalid parking lead-in");
- return {id:s.id,label:s.label,remote:s.remote,maxWingspanM:s.maxWingspanM,...(s.parkingVersion===2?{parkingVersion:2,terminalNear:!!s.terminalNear,...(s.accessPath?{accessPath:s.accessPath.map(p=>({lat:p.lat,lng:p.lng}))}:{})}:{}),...(s.position?{position:{lat:s.position.lat,lng:s.position.lng},heading:s.heading,...(s.nodeId!=null?{nodeId:s.nodeId}:{})}:{})};
+ return {id:s.id,label:s.label,remote:s.remote,maxWingspanM:s.maxWingspanM,...(s.standCode?{standCode:s.standCode}:{}),...(s.capacitySource?{capacitySource:s.capacitySource}:{}),...(s.capacityCatalog?{capacityCatalog:true}:{}),...(s.parkingVersion===2?{parkingVersion:2,terminalNear:!!s.terminalNear,...(s.accessPath?{accessPath:s.accessPath.map(p=>({lat:p.lat,lng:p.lng}))}:{})}:{}),...(s.position?{position:{lat:s.position.lat,lng:s.position.lng},heading:s.heading,...(s.nodeId!=null?{nodeId:s.nodeId}:{})}:{})};
 }
 export function validateFlightGates(g){
  if(!g||!["pending","reserved","occupied","released","unavailable"].includes(g.status))throw Error("Invalid gate status");
@@ -69,7 +71,8 @@ export function suitable(s,model,allowUnknown=false){
  if(s.parkingVersion===2&&!s.position)return false;
  const span=model?.wingspanM;
  // Unknown stand capacity is explicitly provisional; do not assume it fits an A380.
- if(s.maxWingspanM==null)return allowUnknown||model?.icao!=="A388"&&model?.icao!=="B748";
+ if(s.standCode&&(!Number.isFinite(span)||span>=CODE_LIMITS[s.standCode]))return false;
+ if(s.maxWingspanM==null){if(s.standCode)return true; if(s.capacityCatalog&&["D","E","F"].includes(aircraftCode(span)))return false;return allowUnknown||model?.icao!=="A388"&&model?.icao!=="B748";}
  return Number.isFinite(span)&&span<=s.maxWingspanM;
 }
 export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,reservations,departures=[],flightKey=null,now=eta){
@@ -78,12 +81,12 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
  const blocked=new Set(reservations.filter(r=>r.airportId===airportId&&key(r)!==flightKey).map(r=>r.stand.id));
  const available=(s)=>{const o=occupied.find(x=>x.airportId===airportId&&x.stand.id===s.id);if(!o||o.aircraftId===aircraftId)return true;
  return departures.some(f=>f.aircraftId===o.aircraftId&&f.origin.id===airportId&&f.departure>=now&&f.departure+BUFFER<=eta);};
- return (stands||[]).filter(s=>suitable(s,model,allowUnknown)&&!blocked.has(s.id)&&available(s)).sort((a,b)=>Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||Number(b.maxWingspanM!=null)-Number(a.maxWingspanM!=null)||a.label.localeCompare(b.label,undefined,{numeric:true}))[0]||null;
+ return (stands||[]).filter(s=>suitable(s,model,allowUnknown)&&!blocked.has(s.id)&&available(s)).sort((a,b)=>Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||Number(b.maxWingspanM!=null||!!b.standCode)-Number(a.maxWingspanM!=null||!!a.standCode)||a.label.localeCompare(b.label,undefined,{numeric:true}))[0]||null;
 }
 function initialStandOrientation(profile,airportId,stand){if(stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
 export function advanceGates(profile,previous,flights,until,standsByAirport,projected=[]){
  const currentStand=x=>(standsByAirport[x.airportId]||[]).find(s=>s.id===x.stand.id);
- const enrich=x=>{if(x.stand.parkingVersion===2&&x.stand.position||x.routeId&&flights.some(f=>key(f)===key(x)&&f.groundArrival&&!f.groundArrival.blocked))return x;const current=currentStand(x);if(current?.parkingVersion===2)return {...x,stand:validateStand(current)};return {...x,stand:x.stand.position?x.stand:current?.position?{...x.stand,position:current.position,heading:current.heading,...(current.nodeId?{nodeId:current.nodeId}:{})}:x.stand};};
+ const enrich=x=>{if(x.routeId&&flights.some(f=>key(f)===key(x)&&f.groundArrival&&!f.groundArrival.blocked))return x;const current=currentStand(x);if(x.stand.parkingVersion===2&&x.stand.position){if(!current)return x;return {...x,stand:validateStand({...x.stand,...(current.standCode?{standCode:current.standCode,capacitySource:current.capacitySource}:{}),...(current.capacityCatalog?{capacityCatalog:true}:{}),maxWingspanM:current.maxWingspanM??x.stand.maxWingspanM})};}if(current?.parkingVersion===2)return {...x,stand:validateStand(current)};return {...x,stand:x.stand.position?x.stand:current?.position?{...x.stand,position:current.position,heading:current.heading,...(current.nodeId?{nodeId:current.nodeId}:{})}:x.stand};};
  const oldOccupied=previous.gateState?.occupied||[];
  const occupied=oldOccupied.filter(x=>{const last=previous.tails?.find(t=>t.id===x.aircraftId)?.last,current=currentStand(x);return !(x.stand.parkingVersion!==2&&current?.parkingVersion===2&&!current.position&&!last);}).map(x=>{const y=enrich(x),last=previous.tails?.find(t=>t.id===x.aircraftId)?.last;return !last?{...y,stand:initialStandOrientation(profile,y.airportId,y.stand)}:y;}),reservations=(previous.gateState?.reservations||[]).map(enrich);
  const all=new Map();for(const t of previous.tails||[])if(t.last)all.set(key(t.last),t.last);for(const f of flights)all.set(key(f),f);
