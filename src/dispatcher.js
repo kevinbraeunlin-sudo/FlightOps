@@ -76,36 +76,39 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  const candidates=eligible.filter(t=>t.location.id===r.origin.id&&!t.last?.groundArrival?.blocked&&readyForRoute(t,r)<=scheduled+DELAY&&(!t.last||t.last.arrival<=scheduled));
  // Prefer the previous linked leg but permit a compatible aircraft swap.
  candidates.sort((a,b)=>Math.max(scheduled,readyForRoute(a,r))-Math.max(scheduled,readyForRoute(b,r))||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
- const t=candidates[0],a=t?byId.get(t.id):null;
- const departure=t?Math.max(scheduled,readyForRoute(t,r)):scheduled;
- const block=t?(r.blockMinutes??blockTimePrediction(r.origin,r.destination,[a.modelId],profile.blockHistory||[]).minutes):0;
- let arrival=departure+block*MIN;
- let runwayPlan=t&&(r.motionMode==="performance"||(r.motionMode==null&&environment?.speedBasedDefault))?selectPerformanceRunways(r.origin,r.destination,environment):null;
- let motion=runwayPlan?cruisePredictions(r.origin,r.destination,a.modelId,runwayPlan)[0]:null,ground=null,stand=null;
- const originData=environment?.ground?.[r.origin.id];
- if(t&&runwayPlan){
-  stand=gateState?.occupied.find(o=>o.aircraftId===t.id&&o.airportId===r.origin.id)?.stand||null;
-  if(originData&&stand){
+ const originData=environment?.ground?.[r.origin.id],usePerformance=r.motionMode==="performance"||(r.motionMode==null&&environment?.speedBasedDefault);
+ let t=null,a=null,departure=scheduled,block=0,arrival=scheduled,runwayPlan=null,motion=null,ground=null,stand=null,inbound=null,blockedReason="";
+ for(const candidate of candidates){
+  const model=byId.get(candidate.id),dep=Math.max(scheduled,readyForRoute(candidate,r)),minutes=r.blockMinutes??blockTimePrediction(r.origin,r.destination,[model.modelId],profile.blockHistory||[]).minutes;
+  let plan=usePerformance?selectPerformanceRunways(r.origin,r.destination,environment):null;
+  let perf=plan?cruisePredictions(r.origin,r.destination,model.modelId,plan)[0]:null,g=null,incoming=null;
+  const parked=gateState?.occupied.find(o=>o.aircraftId===candidate.id&&o.airportId===r.origin.id)?.stand||null;
+  if(plan&&originData&&parked){
    for(const runway of airportRunwayCandidates(r.origin,bearing(r.origin,r.destination),"departure",environment)){
-    const planned=planGroundDeparture(originData,profile,r.origin.id,a.modelId,stand,runway);
+    const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway);
     if(!planned)continue;
-    const adjusted={...runwayPlan,departure:planned.runway},next=cruisePredictions(r.origin,r.destination,a.modelId,adjusted)[0];
-    if(next&&next.durationMs+planned.ground.durationMs<=1800*MIN){runwayPlan=adjusted;motion=next;ground=planned.ground;break;}
+    const adjusted={...plan,departure:planned.runway},next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
+    if(next&&next.durationMs+planned.ground.durationMs<=1800*MIN){plan=adjusted;perf=next;g=planned.ground;break;}
    }
   }
-  // A parked physical tail must not be released or moved by an estimated runway-start fallback.
-  // Environment-free historical/weekly projections and unmapped legacy tails retain their previous behavior.
-  if(environment&&stand?.position&&!ground){
-   flights.push({routeId:r.id,number:r.flightNumber,scheduled,departure:scheduled,arrival:scheduled,aircraftId:null,origin:r.origin,destination:r.destination,reason:("Taxi-out blocked: no connected permitted departure path from "+stand.label).slice(0,120)});
-   continue;
+  if(environment&&plan&&parked?.position&&!g){blockedReason=("Taxi-out blocked: no connected permitted departure path from "+parked.label).slice(0,120);continue;}
+  if(environment&&plan&&blockedReason&&!g)continue;
+  if(perf&&plan?.arrival&&environment?.ground){
+   for(const runway of airportRunwayCandidates(r.destination,bearing(r.origin,r.destination),"arrival",environment)){
+    const adjusted={...plan,arrival:runway},base=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
+    if(!base)continue;
+    const path=chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},dep+base.durationMs+(g?.durationMs||0));
+    const next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted,path)[0];
+    if(!next||next.durationMs+(g?.durationMs||0)+(path.durationMs||0)>1800*MIN)continue;
+    if(!incoming||!path.blocked){plan=adjusted;perf=next;incoming=path;}
+    if(!path.blocked)break;
+   }
   }
+  const total=perf?.durationMs+(g?.durationMs||0)+(incoming?.durationMs||0);
+  if(environment&&parked?.position&&plan&&!(total>0&&total<=1800*MIN)){blockedReason="Taxi-out blocked: performance plan unavailable";continue;}
+  t=candidate;a=model;departure=dep;block=minutes;arrival=departure+block*MIN;runwayPlan=plan;motion=perf;ground=g;stand=parked;inbound=incoming;break;
  }
- let inbound=null;
- if(motion&&runwayPlan?.arrival&&environment?.ground){
-  inbound=chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,a,runwayPlan.arrival,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},departure+motion.durationMs);
-  const updated=cruisePredictions(r.origin,r.destination,a.modelId,runwayPlan,inbound)[0];
-  if(updated&&updated.durationMs+(ground?.durationMs||0)+(inbound.durationMs||0)<=1800*MIN)motion=updated;else inbound=null;
- }
+ if(!t&&blockedReason){flights.push({routeId:r.id,number:r.flightNumber,scheduled,departure:scheduled,arrival:scheduled,aircraftId:null,origin:r.origin,destination:r.destination,reason:blockedReason});continue;}
  const duration=motion?.durationMs+(ground?.durationMs||0)+(inbound?.durationMs||0);
  if(motion&&duration>0&&duration<=1800*MIN)arrival=departure+duration;
  const useMotion=!!motion&&arrival===departure+duration;
