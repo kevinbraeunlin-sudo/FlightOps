@@ -71,10 +71,11 @@ export function dispatchView(profile,now,computed=null){
  return {active:true,tails,flights:live.flights,markers,catchingUp,rewound,at};
 }
 // Forecast is read-only and never reserves aircraft or modifies the saved checkpoint.
-export function dispatchForecast(profile,checkpoint,now){
+export function dispatchForecast(profile,checkpoint,now,hours=24){
  if(!checkpoint||now<profile.dispatch.cursor||checkpoint.cursor<Math.floor(now/MIN)*MIN)return [];
- const end=advanceDispatch(profile,checkpoint,now+DAY);
+ const end=advanceDispatch(profile,checkpoint,now+Math.max(1,Math.min(26,hours))*60*MIN);
  return end.flights.filter(x=>x.scheduled>now);
 }
-export function needsDispatchSync(profile,now){const d=profile?.dispatch;return !!d&&now>=d.cursor+MIN;}
+export function canStartDispatch(profile){return !!profile?.fleet?.length&&!!profile?.routes?.some(r=>r.enabled);}
+export function needsDispatchSync(profile,now){const d=profile?.dispatch;return d?now>=d.cursor+MIN:canStartDispatch(profile); }
 export function metersPerPixel(lat,zoom,tileSize=512){return 40075016.686*Math.max(.01,Math.cos(lat*rad))/(tileSize*2**zoom);}
