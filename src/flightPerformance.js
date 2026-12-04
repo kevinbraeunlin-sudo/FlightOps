@@ -113,7 +113,7 @@ export function selectPerformanceRunways(origin,destination,environment){
 const memo=new WeakMap();
 export function performancePosition(f,now){
  let plan=memo.get(f);if(!plan){plan=planAtLevel(f.origin,f.destination,f.motionProfile.modelId,f.runwayPlan,f.motionProfile.cruiseFt,f.motionProfile.version);if(!plan)return null;memo.set(f,plan);}
- const t=clamp((now-f.departure)/1000,0,plan.durationMs/1000),s=plan.segments.find(s=>t<s.end)||plan.segments.at(-1),u=clamp((t-s.start)/s.seconds,0,1),v=lerp(s.v0,s.v1,u);
+ const t=clamp((now-f.departure-(f.groundDeparture?.durationMs||0))/1000,0,plan.durationMs/1000),s=plan.segments.find(s=>t<s.end)||plan.segments.at(-1),u=clamp((t-s.start)/s.seconds,0,1),v=lerp(s.v0,s.v1,u);
  const frac=s.accel?(s.v0*u+(s.v1-s.v0)*u*u/2)/((s.v0+s.v1)/2):u;
  const pt=s.path?atDistance(s.path,lerp(s.d0,s.d1,frac)):interpolate(s.a,s.b,frac);
  const alt=lerp(s.h0,s.h1,u);
@@ -122,6 +122,6 @@ export function performancePosition(f,now){
 export function validateMotionProfile(raw,flight){
  if(![1,PERFORMANCE_VERSION].includes(raw.version)||!performanceProfile(raw.modelId)||!Number.isInteger(raw.cruiseFt))throw Error("Invalid performance flight profile");
  const plan=planAtLevel(flight.origin,flight.destination,raw.modelId,flight.runwayPlan,raw.cruiseFt,raw.version);
- if(!plan||Math.abs(plan.durationMs-(flight.arrival-flight.departure))>1)throw Error("Invalid performance flight duration");
+ if(!plan||Math.abs(plan.durationMs-(flight.arrival-flight.departure-(flight.groundDeparture?.durationMs||0)))>1)throw Error("Invalid performance flight duration");
  return {version:raw.version,modelId:raw.modelId,cruiseFt:raw.cruiseFt};
 }
