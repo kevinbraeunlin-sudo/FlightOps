@@ -44,7 +44,7 @@ export function departuresBetween(routes,from,to){
 }
 // A near-term compatible departure is a provisional planning signal, not a tail reservation.
 const SERVICE_WINDOW=4*60*MIN;
-function onwardPossible(profile,aircraft,flight){
+export function onwardPossible(profile,aircraft,flight){
  const routes=(profile.routes||[]).filter(r=>r.enabled&&r.origin.id===flight.destination.id&&r.modelIds.includes(aircraft.modelId)&&(!Number.isFinite(getAircraft(aircraft.modelId)?.rangeNm)||distanceNm(r.origin,r.destination)<=getAircraft(aircraft.modelId).rangeNm));
  return departuresBetween(routes,flight.arrival-1,flight.arrival+SERVICE_WINDOW).length>0;
 }
