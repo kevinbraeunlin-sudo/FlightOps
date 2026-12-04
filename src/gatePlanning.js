@@ -82,7 +82,7 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
 }
 export function advanceGates(profile,previous,flights,until,standsByAirport,projected=[]){
  const currentStand=x=>(standsByAirport[x.airportId]||[]).find(s=>s.id===x.stand.id);
- const enrich=x=>{const current=currentStand(x);if(current?.parkingVersion===2)return {...x,stand:validateStand(current)};return {...x,stand:x.stand.position?x.stand:current?.position?{...x.stand,position:current.position,heading:current.heading,...(current.nodeId?{nodeId:current.nodeId}:{})}:x.stand};};
+ const enrich=x=>{if(x.routeId&&flights.some(f=>key(f)===key(x)&&f.groundArrival&&!f.groundArrival.blocked))return x;const current=currentStand(x);if(current?.parkingVersion===2)return {...x,stand:validateStand(current)};return {...x,stand:x.stand.position?x.stand:current?.position?{...x.stand,position:current.position,heading:current.heading,...(current.nodeId?{nodeId:current.nodeId}:{})}:x.stand};};
  const oldOccupied=previous.gateState?.occupied||[];
  const occupied=oldOccupied.filter(x=>{const last=previous.tails?.find(t=>t.id===x.aircraftId)?.last,current=currentStand(x);return !(current?.parkingVersion===2&&!current.position&&!last);}).map(enrich),reservations=(previous.gateState?.reservations||[]).map(enrich);
  const all=new Map();for(const t of previous.tails||[])if(t.last)all.set(key(t.last),t.last);for(const f of flights)all.set(key(f),f);
@@ -92,6 +92,7 @@ export function advanceGates(profile,previous,flights,until,standsByAirport,proj
  const drop=f=>{const i=reservations.findIndex(r=>key(r)===key(f));if(i>=0)reservations.splice(i,1);};
  const reserve=(f,at,actual=false)=>{
   const airportId=f.destination.id,eta=f.arrival,old=reservations.find(r=>key(r)===key(f)),stands=standsByAirport[airportId]||[];
+  if(f.groundArrival){drop(f);if(f.groundArrival.blocked){f.gates.arrival=null;f.gates.status="unavailable";return;}const saved=f.groundArrival.stand;f.gates.arrival=saved;f.gates.status=actual?"occupied":"reserved";if(actual){release(f.aircraftId);occupied.push({aircraftId:f.aircraftId,airportId,stand:saved});}else reservations.push({aircraftId:f.aircraftId,airportId,stand:saved,routeId:f.routeId,scheduled:f.scheduled,eta});return;}
   // Keep the reservation unless its forecast release is no longer credible.
   const allowed=old&&selectStand(profile,airportId,f.aircraftId,actual?at:eta,[old.stand],occupied,reservations,actual?[]:departures,key(f),at);
   const stand=allowed||selectStand(profile,airportId,f.aircraftId,actual?at:eta,stands,occupied,reservations,actual?[]:departures,key(f),at);
@@ -104,7 +105,7 @@ export function advanceGates(profile,previous,flights,until,standsByAirport,proj
  const seed=(a,at)=>{
   if(occupied.some(o=>o.aircraftId===a.id))return;
   const last=records.filter(f=>f.aircraftId===a.id&&f.departure<=at).sort((a,b)=>b.departure-a.departure)[0];
-  if(last){if(last.arrival>at)return;if(last.gates.status==="released")return;if(last.gates.status==="occupied"&&last.gates.arrival){const stand=last.gates.arrival;if(!occupied.some(o=>o.airportId===last.destination.id&&o.stand.id===stand.id)&&!reservations.some(r=>r.airportId===last.destination.id&&r.stand.id===stand.id))occupied.push({aircraftId:a.id,airportId:last.destination.id,stand});return;}reserve(last,at,true);return;}
+  if(last){if(last.arrival>at||last.groundArrival?.blocked)return;if(last.gates.status==="released")return;if(last.gates.status==="occupied"&&last.gates.arrival){const stand=last.gates.arrival;if(!occupied.some(o=>o.airportId===last.destination.id&&o.stand.id===stand.id)&&!reservations.some(r=>r.airportId===last.destination.id&&r.stand.id===stand.id))occupied.push({aircraftId:a.id,airportId:last.destination.id,stand});return;}reserve(last,at,true);return;}
   const airportId=a.location.id,stand=selectStand(profile,airportId,a.id,at,standsByAirport[airportId],occupied,reservations,[],null,at);
   if(stand)occupied.push({aircraftId:a.id,airportId,stand:validateStand(stand)});
  };
@@ -134,7 +135,7 @@ export function advanceGates(profile,previous,flights,until,standsByAirport,proj
 // Explicit initial placement / simulated ground reposition only; not a taxi instruction.
 export function assignParkedStand(profile,dispatch,at,airportId,aircraftId,standId,stands){
  const a=profile.fleet.find(x=>x.id===aircraftId),tail=dispatch?.tails.find(x=>x.id===aircraftId),last=tail?.last;
- if(!a||!tail||a.acquiredAt>at||tail.location.id!==airportId||tail.readyAt>at||last&&last.arrival>at)throw Error("Aircraft must be parked and available at this airport");
+ if(!a||!tail||a.acquiredAt>at||tail.location.id!==airportId||tail.readyAt>at||last&&(last.arrival>at||last.groundArrival?.blocked))throw Error("Aircraft must be parked and available at this airport");
  const stand=stands?.find(s=>s.id===standId);
  if(!stand||!stand.position||stand.parkingVersion!==2||!suitable(stand,getAircraft(a.modelId)))throw Error("Stand has no verified mapped lead-in or is incompatible");
  const state=dispatch.gateState||{occupied:[],reservations:[]};

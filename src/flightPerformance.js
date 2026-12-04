@@ -54,7 +54,7 @@ function geometry(origin,destination,runwayPlan){
  const path=track([start,exit,ap?ap.start:destination]);
  return {dep,arr,dm,ap,path,startAlt:elevation(origin),endAlt:elevation(destination),reference:Number.isFinite(origin.elevationFt)&&Number.isFinite(destination.elevationFt)?"MSL":"REL"};
 }
-function build(p,g,cruiseFt,minimumCruise=120,version=PERFORMANCE_VERSION){
+function build(p,g,cruiseFt,minimumCruise=120,version=PERFORMANCE_VERSION,groundArrival=null){
  const {path,dep,arr,dm,ap,startAlt,endAlt}=g,approachAlt=endAlt+(arr?4200:0);
  if(cruiseFt<Math.max(startAlt,approachAlt)||cruiseFt>p.ceilingFt||path.total<=0)return null;
  const up=vertical(p,startAlt,cruiseFt,"Climb",startAlt),down=vertical(p,cruiseFt,approachAlt,"Descent",endAlt,version>=2&&!!arr),remaining=path.total-up.nm-down.nm;
@@ -88,22 +88,22 @@ function build(p,g,cruiseFt,minimumCruise=120,version=PERFORMANCE_VERSION){
    finalLeg(4/12,9/12,180,p.approachIAS,"ILS simulated");
    finalLeg(9/12,1,p.approachIAS,p.approachIAS,"Stabilized final");
   }
-  const rollNm=distance(ap.threshold,ap.roll),v0=version===1?p.approachIAS:casToTas(p.approachIAS,endAlt),v1=20;add({phase:"Landing",runway:arr.ident,a:ap.threshold,b:ap.roll,h0:endAlt,h1:endAlt,v0,v1,accel:true,seconds:rollNm*7200/(v0+v1)});
+  const rollEnd=groundArrival&&!groundArrival.blocked?groundArrival.points[0]:ap.roll,rollNm=distance(ap.threshold,rollEnd),v0=version===1?p.approachIAS:casToTas(p.approachIAS,endAlt),v1=groundArrival?(groundArrival.blocked?0:groundArrival.entrySpeedKt):20;add({phase:"Landing",runway:arr.ident,a:ap.threshold,b:rollEnd,h0:endAlt,h1:endAlt,v0,v1,accel:true,seconds:rollNm*7200/(v0+v1)});
  }
  return {segments,durationMs:Math.round(seconds*1000),cruiseFt,cruiseSeconds,reference:g.reference,runwayGeometry:!!dep&&!!arr};
 }
-export function cruisePredictions(origin,destination,modelId,runwayPlan=null){
+export function cruisePredictions(origin,destination,modelId,runwayPlan=null,groundArrival=null){
  const p=performanceProfile(modelId);if(!p)return [];
  const g=geometry(origin,destination,runwayPlan),min=Math.ceil(Math.max(g.startAlt,g.endAlt+(g.arr?4200:0),6000)/1000)*1000,levels=candidates(distance(origin,destination),p,min);
  // Try the usual levels first, then lower levels only if none is feasible.
  const typical=levels.slice(0,distance(origin,destination)<120?3:distance(origin,destination)<220?4:distance(origin,destination)<450?5:6);
- const results=typical.map(h=>build(p,g,h)).filter(Boolean);
- if(!results.length)for(const h of levels.filter(h=>!typical.includes(h))){const plan=build(p,g,h);if(plan){results.push(plan);if(results.length>=3)break;}}
- if(!results.length){const low=build(p,g,Math.max(g.startAlt,g.endAlt+(g.arr?4200:0)),0);if(low)results.push(low);}
+ const results=typical.map(h=>build(p,g,h,120,PERFORMANCE_VERSION,groundArrival)).filter(Boolean);
+ if(!results.length)for(const h of levels.filter(h=>!typical.includes(h))){const plan=build(p,g,h,120,PERFORMANCE_VERSION,groundArrival);if(plan){results.push(plan);if(results.length>=3)break;}}
+ if(!results.length){const low=build(p,g,Math.max(g.startAlt,g.endAlt+(g.arr?4200:0)),0,PERFORMANCE_VERSION,groundArrival);if(low)results.push(low);}
  return results.sort((a,b)=>a.durationMs-b.durationMs||a.cruiseFt-b.cruiseFt);
 }
-export function planAtLevel(origin,destination,modelId,runwayPlan,cruiseFt,version=PERFORMANCE_VERSION){
- const p=performanceProfile(modelId);return p?build(p,geometry(origin,destination,runwayPlan),cruiseFt,0,version):null;
+export function planAtLevel(origin,destination,modelId,runwayPlan,cruiseFt,version=PERFORMANCE_VERSION,groundArrival=null){
+ const p=performanceProfile(modelId);return p?build(p,geometry(origin,destination,runwayPlan),cruiseFt,0,version,groundArrival):null;
 }
 export function selectPerformanceRunways(origin,destination,environment){
  const select=(a,h)=>{const w=environment?.winds?.[a.id];return chooseRunway(environment?.runways?.[a.id],w&&environment.wall-w.observedAt<=7200000&&environment.wall>=w.observedAt-300000?w:null,h);};
@@ -112,7 +112,7 @@ export function selectPerformanceRunways(origin,destination,environment){
 }
 const memo=new WeakMap();
 export function performancePosition(f,now){
- let plan=memo.get(f);if(!plan){plan=planAtLevel(f.origin,f.destination,f.motionProfile.modelId,f.runwayPlan,f.motionProfile.cruiseFt,f.motionProfile.version);if(!plan)return null;memo.set(f,plan);}
+ let plan=memo.get(f);if(!plan){plan=planAtLevel(f.origin,f.destination,f.motionProfile.modelId,f.runwayPlan,f.motionProfile.cruiseFt,f.motionProfile.version,f.groundArrival);if(!plan)return null;memo.set(f,plan);}
  const t=clamp((now-f.departure-(f.groundDeparture?.durationMs||0))/1000,0,plan.durationMs/1000),s=plan.segments.find(s=>t<s.end)||plan.segments.at(-1),u=clamp((t-s.start)/s.seconds,0,1),v=lerp(s.v0,s.v1,u);
  const frac=s.accel?(s.v0*u+(s.v1-s.v0)*u*u/2)/((s.v0+s.v1)/2):u;
  const pt=s.path?atDistance(s.path,lerp(s.d0,s.d1,frac)):interpolate(s.a,s.b,frac);
@@ -121,7 +121,7 @@ export function performancePosition(f,now){
 }
 export function validateMotionProfile(raw,flight){
  if(![1,PERFORMANCE_VERSION].includes(raw.version)||!performanceProfile(raw.modelId)||!Number.isInteger(raw.cruiseFt))throw Error("Invalid performance flight profile");
- const plan=planAtLevel(flight.origin,flight.destination,raw.modelId,flight.runwayPlan,raw.cruiseFt,raw.version);
- if(!plan||Math.abs(plan.durationMs-(flight.arrival-flight.departure-(flight.groundDeparture?.durationMs||0)))>1)throw Error("Invalid performance flight duration");
+ const plan=planAtLevel(flight.origin,flight.destination,raw.modelId,flight.runwayPlan,raw.cruiseFt,raw.version,flight.groundArrival);
+ if(!plan||Math.abs(plan.durationMs-(flight.arrival-flight.departure-(flight.groundDeparture?.durationMs||0)-(flight.groundArrival?.durationMs||0)))>1)throw Error("Invalid performance flight duration");
  return {version:raw.version,modelId:raw.modelId,cruiseFt:raw.cruiseFt};
 }
