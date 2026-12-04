@@ -1,6 +1,6 @@
 import {chooseGroundArrival,validateGroundArrival,groundArrivalPosition} from "./groundArrival.js";
 import {planGroundDeparture,validateGroundDeparture,groundDeparturePosition} from "./groundMovement.js";
-import {advanceGates,validateGateState,validateFlightGates} from "./gatePlanning.js";
+import {advanceGates,validateGateState,validateFlightGates,reconcileOnBlock} from "./gatePlanning.js";
 import {cruisePredictions,selectPerformanceRunways,performancePosition,validateMotionProfile,PERFORMANCE_VERSION} from "./flightPerformance.js";
 import {flightTelemetry} from "./flightTelemetry.js";
 import {validateRunwayPlan,lockRunways,plannedPosition} from "./runwayPlanning.js";
@@ -95,6 +95,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  updated=updated.slice(-HISTORY);
  const byFlight=new Map(updated.map(f=>[f.routeId+":"+f.scheduled,f]));
  for(const t of tails.values())if(t.last)t.last=byFlight.get(t.last.routeId+":"+t.last.scheduled)||lockRunways(t.last,until,environment);
+ gateState=reconcileOnBlock(gateState,[...tails.values()],until);
  return {startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:updated,...(gateState?{gateState}:{})};
 }
 export function flightStatus(f,now){return f.aircraftId===null?"Unassigned":now<f.departure?(f.departure>f.scheduled?"Delayed":"Scheduled"):now<f.arrival?"En route":f.groundArrival?.blocked?"Ground issue":"Arrived";}
@@ -114,7 +115,8 @@ export function positionOnFlight(f,now){
 export function dispatchView(profile,now,computed=null){
  const d=profile.dispatch;if(!d)return {active:false,tails:[],flights:[],markers:[],catchingUp:false,rewound:false};
  const rewound=now<d.cursor;const live=rewound?d:computed||advanceDispatch(profile,d,now),catchingUp=live.cursor<Math.floor(now/60000)*60000,at=rewound?d.cursor:catchingUp?live.cursor:now,byId=new Map((profile.fleet||[]).map(a=>[a.id,a]));
- const tails=live.tails.map(t=>{const f=t.last,aircraft=byId.get(t.id),status=aircraft&&aircraft.acquiredAt>at?"Not delivered":f&&at<f.departure?"Delayed":f&&at<f.arrival?"En route":f?.groundArrival?.blocked?"Ground issue":at<t.readyAt?"Turnaround":"Parked";return {...t,aircraft,status,stand:live.gateState?.occupied.find(o=>o.aircraftId===t.id)?.stand||null,airport:status==="En route"?null:status==="Delayed"?f.origin:t.location};});
+ const gateState=reconcileOnBlock(live.gateState,live.tails,at);
+ const tails=live.tails.map(t=>{const f=t.last,aircraft=byId.get(t.id),status=aircraft&&aircraft.acquiredAt>at?"Not delivered":f&&at<f.departure?"Delayed":f&&at<f.arrival?"En route":f?.groundArrival?.blocked?"Ground issue":at<t.readyAt?"Turnaround":"Parked";return {...t,aircraft,status,stand:gateState?.occupied.find(o=>o.aircraftId===t.id)?.stand||null,airport:status==="En route"?null:status==="Delayed"?f.origin:t.location};});
  const markers=tails.flatMap(t=>{
  if(!t.aircraft||t.status==="Not delivered")return [];
  const common={id:t.id,registration:t.aircraft.registration,icao:getAircraft(t.aircraft.modelId)?.icao,wingtip:t.aircraft.options?.wingtip};
@@ -124,7 +126,7 @@ export function dispatchView(profile,now,computed=null){
  const alt=t.airport.elevationFt;
  return [{...common,...t.stand.position,heading:t.stand.heading,number:t.aircraft.registration,route:t.airport.iata||t.airport.ident,phase:t.status==="Turnaround"?"Turnaround":"Parked",standLabel:t.stand.label,parked:true,groundSpeedKt:0,altitudeFt:Number.isFinite(alt)?alt:0,altitudeReference:Number.isFinite(alt)?"MSL":"REL",altitudeEstimated:true,airborne:false,motionSource:"ground"}];
  });
- return {active:true,tails,flights:live.flights,markers,catchingUp,rewound,at,gateState:live.gateState};
+ return {active:true,tails,flights:live.flights,markers,catchingUp,rewound,at,gateState};
 }
 // Forecast is read-only and never reserves aircraft or modifies the saved checkpoint.
 export function dispatchForecast(profile,checkpoint,now,hours=24,environment=null){
