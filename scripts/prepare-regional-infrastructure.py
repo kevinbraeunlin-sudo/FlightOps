@@ -29,6 +29,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--region",required=True);p.add_argument("--index",required=True);p.add_argument("--airports",required=True);p.add_argument("--out",required=True);p.add_argument("--existing",required=True);p.add_argument("--limit",type=int,default=200)
     p.add_argument("--airport",default="")
+    p.add_argument("--scope",choices=["major","all"],default="major")
     args=p.parse_args()
     target=args.airport.strip().upper()
     if target and not re.fullmatch(r"(?:[A-Z0-9]{4}|OA-[1-9][0-9]{0,14})",target):raise ValueError("Invalid airport code")
@@ -59,8 +60,9 @@ def main():
             legacy=next((x for x in (a.get("icao_code"),a.get("ident"),a.get("gps_code")) if x and re.fullmatch(r"[A-Z][A-Z0-9]{3}",x)),None)
             if (existing/(key+".json")).is_file() or (legacy and (existing/(legacy+".json")).is_file()): continue
             if target and target not in (key,legacy):continue
+            if not target and args.scope=="major" and a["type"]=="small_airport":continue
             candidates.append((a,b,key,aid))
-    candidates.sort(key=lambda t:(t[0].get("scheduled_service")!="yes",{"large_airport":0,"medium_airport":1,"small_airport":2}[t[0]["type"]],t[3]))
+    candidates.sort(key=lambda t:({"large_airport":0,"medium_airport":1,"small_airport":2}[t[0]["type"]],t[0].get("scheduled_service")!="yes",t[3]))
     chosen=candidates[:args.limit]
     print(f"{args.region}: {total} fully covered catalog airports, {len(candidates)} missing, {len(chosen)} selected, {border} boundary intersections deferred",flush=True)
     if not chosen:return

@@ -11,6 +11,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--region",required=True);p.add_argument("--index",required=True);p.add_argument("--airports",required=True);p.add_argument("--data",required=True);p.add_argument("--output",required=True)
     p.add_argument("--airport",default="")
+    p.add_argument("--scope",choices=["major","all"],default="major")
     a=p.parse_args();root=Path(a.data);packs=root/"packs"
     target=a.airport.strip().upper();target_found=False;target_region=""
     if target and not re.fullmatch(r"(?:[A-Z0-9]{4}|OA-[1-9][0-9]{0,14})",target):raise ValueError("Invalid airport code")
@@ -20,6 +21,8 @@ def main():
     attempts=json.loads(attempts_path.read_text()) if attempts_path.exists() else {}
     selected=""
     total=ready=scheduled=scheduled_ready=0
+    by_type={k:{"total":0,"published":0,"deferred":0} for k in ("large_airport","medium_airport","small_airport")}
+    scope_deferred=0
     features=json.loads(Path(a.index).read_text())["features"]
     regions=[];geoms=[]
     for f in features:
@@ -38,20 +41,26 @@ def main():
             except (ValueError,TypeError):continue
             if aid<=0 or aid in seen or not x["ident"] or not x["name"] or not math.isfinite(lat) or not math.isfinite(lon) or abs(lat)>90 or abs(lon)>180:continue
             seen.add(aid);total+=1;is_scheduled=x.get("scheduled_service")=="yes";scheduled+=int(is_scheduled)
+            kind=x["type"];by_type[kind]["total"]+=1
+            in_scope=a.scope=="all" or kind!="small_airport"
             code=next((v for v in (x.get("icao_code"),x.get("ident"),x.get("gps_code")) if v and re.fullmatch(r"[A-Z][A-Z0-9]{3}",v)),None)
             is_target=bool(target and target in ("OA-"+str(aid),code))
             if is_target:target_found=True
             if "OA-"+str(aid) in published or code in published:
-                ready+=1;scheduled_ready+=int(is_scheduled);continue
+                ready+=1;scheduled_ready+=int(is_scheduled);by_type[kind]["published"]+=1;continue
+            if not in_scope and not is_target:continue
             b=regional.bounds(lat,lon,x["type"])
-            if not b:deferred+=1;continue
+            if not b:
+                if is_target:raise ValueError("Requested airport crosses antimeridian; extraction not supported")
+                deferred+=1;by_type[kind]["deferred"]+=1;scope_deferred+=int(in_scope);continue
             s,w,n,e=b;q=box(w,s,e,n)
             if is_target:
                 choices=[int(i) for i in tree.query(q) if geoms[int(i)].covers(q) and (a.region=="auto" or regions[int(i)]==a.region)]
                 if not choices:raise ValueError("No fully covering region for requested airport")
                 target_region=regions[min(choices,key=lambda j:(geoms[j].area,regions[j]))]
             eligible=[int(i) for i in tree.query(q) if geoms[int(i)].covers(q) and attempts.get(regions[int(i)],{}).get("retryAfter",0)<=time.time()]
-            if not eligible:deferred+=1;continue
+            if not eligible:
+                deferred+=1;by_type[kind]["deferred"]+=1;scope_deferred+=int(in_scope);continue
             i=min(eligible,key=lambda j:(geoms[j].area,regions[j]));counts[regions[i]][0]+=1;counts[regions[i]][1]+=int(is_scheduled)
     if target and not target_found:raise ValueError("Requested airport not found in catalog")
     if total_bytes>=600*1024**2: print("Publication budget reached; manual storage review required")
@@ -61,7 +70,7 @@ def main():
         selected=a.region
     elif counts:
         selected=min(counts,key=lambda r:(-counts[r][1],-counts[r][0],r))
-    report={"schema":1,"catalogAirports":total,"publishedAirports":ready,"scheduledAirports":scheduled,"publishedScheduled":scheduled_ready,"deferredByCoverageOrCooldown":deferred,"packBytes":total_bytes,"regionsWithCandidates":len(counts),"selectedRegion":selected,"updatedAt":int(time.time())}
+    report={"schema":1,"scope":a.scope,"byType":by_type,"majorAirports":sum(by_type[k]["total"] for k in ("large_airport","medium_airport")),"publishedMajor":sum(by_type[k]["published"] for k in ("large_airport","medium_airport")),"majorDeferred":sum(by_type[k]["deferred"] for k in ("large_airport","medium_airport")),"scopeDeferred":scope_deferred,"catalogAirports":total,"publishedAirports":ready,"scheduledAirports":scheduled,"publishedScheduled":scheduled_ready,"deferredByCoverageOrCooldown":deferred,"packBytes":total_bytes,"regionsWithCandidates":len(counts),"selectedRegion":selected,"updatedAt":int(time.time())}
     (root/"coverage.json").write_text(json.dumps(report,separators=(",",":")))
     Path(a.output).write_text(selected)
     print(json.dumps(report,indent=2),flush=True)
