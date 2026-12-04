@@ -10,9 +10,11 @@ export function airportDetailMagnification(mpp){
  if(!Number.isFinite(mpp)||mpp<=0)return 1;
  return 1+0.5*Math.max(0,1-Math.abs(Math.log2(mpp/0.5))/2);
 }
-export function aircraftIconSize(icao,metersPerPixel,heading=0,{minLengthPx=24,wingtip,detailZoom=false}={}){
+export function aircraftIconSize(icao,metersPerPixel,heading=0,{minLengthPx=24,wingtip,detailZoom=false,ground=false}={}){
  const a=AIRBUS_PROFILES[types[icao]];if(!a||!Number.isFinite(metersPerPixel)||metersPerPixel<=0)return null;
  const span=a.geometryNote&&wingtip==="sharklet"?35.8:a.wingspanM;
- const lengthPx=Math.max(minLengthPx,a.lengthM/metersPerPixel*(detailZoom?airportDetailMagnification(metersPerPixel):1));
+ // Ground symbols share a scale floor referenced to the A321, rather than a per-type length floor.
+ const physicalScale=(detailZoom?airportDetailMagnification(metersPerPixel):1)/metersPerPixel;
+ const lengthPx=ground?a.lengthM*Math.max(minLengthPx/AIRBUS_PROFILES["a321-200"].lengthM,physicalScale):Math.max(minLengthPx,a.lengthM*physicalScale);
  return {widthPx:lengthPx*span/a.lengthM,heightPx:lengthPx,rotationDeg:Number.isFinite(heading)?((heading%360)+360)%360:0};
 }

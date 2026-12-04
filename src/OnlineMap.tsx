@@ -80,8 +80,8 @@ export default function OnlineMap(props:Props){
       e={el,img,label,fallback,marker};entries.set(a.id,e);
      }
      if(e.lat!==a.lat||e.lng!==a.lng){if(kind==="vector")e.marker.setLngLat([a.lng,a.lat]);else e.marker.setLatLng([a.lat,a.lng]);e.lat=a.lat;e.lng=a.lng;}
-     const path=aircraftIconPath(a.icao),size=aircraftIconSize(a.icao,metersPerPixel(a.lat,z,kind==="vector"?512:256),a.heading,{wingtip:a.wingtip,detailZoom:true});
-     const label=aircraftLabel(a,z);if(e.label.textContent!==label)e.label.textContent=label;e.el.title=a.registration+" · "+a.number;e.fallback.style.transform="rotate("+(a.heading-90)+"deg)";
+     const ground=a.parked||a.airborne===false,path=aircraftIconPath(a.icao),size=aircraftIconSize(a.icao,metersPerPixel(a.lat,z,kind==="vector"?512:256),a.heading,{wingtip:a.wingtip,detailZoom:true,ground});
+     const label=aircraftLabel(a,z);if(e.label.textContent!==label)e.label.textContent=label;e.el.title=a.registration+" · "+a.number;e.fallback.style.transform="rotate("+(a.heading-90)+"deg)";e.fallback.style.fontSize=ground&&size?size.heightPx+"px":"";
      if(size){e.img.style.width=size.widthPx+"px";e.img.style.height=size.heightPx+"px";e.img.style.transform="rotate("+size.rotationDeg+"deg)";}
      if(path&&!urls.has(path)&&!loading.has(path)){loading.add(path);const generation=iconGeneration;readLiveryImage(path).catch(()=>null).then(blob=>{if(disposed||generation!==iconGeneration)return;urls.set(path,blob?URL.createObjectURL(blob):import.meta.env.BASE_URL+path);update();});}
      if(path&&urls.has(path)&&e.img.getAttribute("src")!==urls.get(path))e.img.src=urls.get(path)!;
