@@ -1,4 +1,6 @@
 // Version 1 simulation-only outbound path. No guessed links or real-world clearance.
+import {mappedPushback,buildStandDeparturePlan,standDeparturePosition} from "./standDeparture.js";
+import {standDeparturePreference} from "./airportPreferences.js";
 import {groundSpeedProfile} from "./groundSpeedProfiles.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 import {bearing,distance,interpolate,offset} from "./runwayPlanning.js";
@@ -10,8 +12,9 @@ const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs(((b-a+540)%360)-180)
 const norm=h=>((h%360)+360)%360;
 const angleLerp=(a,b,t)=>norm(a+(((b-a+540)%360)-180)*t);
 const cornerSpeed=(a,b)=>{const t=turn(a,b);return t<15?25:t<45?15:t<90?10:5;};
-export const GROUND_VERSION=3;
-export function buildGroundPlan(points,speedKt,version=1,modelId=null){
+export const GROUND_VERSION=4;
+export function buildGroundPlan(points,speedKt,version=1,modelId=null,departure=null){
+ if(version===4)return buildStandDeparturePlan(points,speedKt,modelId,departure);
  if(version===2)return buildSmoothGroundPlan(points,speedKt);
  if(version===3){if(!groundSpeedProfile(modelId))throw Error("Missing ground speed profile");return buildSmoothGroundPlan(points,speedKt,modelId);}
  if(version!==1)throw Error("Unsupported ground profile version");
@@ -67,7 +70,11 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway)
    const runwayEdges=new Set((data.graph.edges||[]).filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
    const path=computeTaxiRoute(source,{...request,routeMode:exact?"full":"network",wayIds:exact?.wayIds??net?.wayIds??[],speedKt,blockedNodeIds,blockedEdges:runwayEdges});
    const points=path.nodes.map(id=>({lat:data.graph.nodes[id].lat,lng:data.graph.nodes[id].lon}));
-   if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2)continue;points.unshift(...stand.accessPath.slice(0,-1));}
+   let version=3,departure=null;
+   if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2)continue;version=GROUND_VERSION;const config=standDeparturePreference(profile,airportId,stand.id);
+    if(config.mode==="rollout"){points.unshift(...stand.accessPath.slice(0,-1));if(turn(stand.heading,bearing(points[0],points[1]))>5)continue;departure={mode:"rollout"};}
+    else{const push=mappedPushback(data,stand,path.nodes,runway.ident,config);if(!push)continue;departure={mode:"pushback",side:push.side,reverse:push.reverse};points.splice(0,points.length,...push.forward);}
+   }
    const approachHeading=bearing(points.at(-2),c.entry),runwayHeading=bearing(c.entry,runway.opposite),entryAngle=turn(approachHeading,runwayHeading);
    // No reverse-direction or near U-turn entries. Continue forward on selected runway centerline.
    if(entryAngle>105)continue;
@@ -75,25 +82,26 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway)
    const remaining=distance(lineUp,runway.opposite);
    if(remaining<c.remaining*.95)continue;
    points.push(lineUp);
-   const plan=buildGroundPlan(points,speedKt,GROUND_VERSION,modelId);
+   const plan=buildGroundPlan(points,speedKt,version,modelId,departure);
    const score=(path.routingCost??path.distanceM)+c.ahead*1852*3;
-   if(!best||Number(!!exact)>Number(best.fixed)||!!exact===best.fixed&&score<best.score)best={score,fixed:!!exact,ground:{version:GROUND_VERSION,modelId,standId:stand.id,points,speedKt,durationMs:plan.durationMs},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
+   if(!best||Number(!!exact)>Number(best.fixed)||!!exact===best.fixed&&score<best.score)best={score,fixed:!!exact,ground:{version,modelId,standId:stand.id,points,speedKt,durationMs:plan.durationMs,...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
   }catch{}
  }
  return best;
 }
 export function validateGroundDeparture(raw,flight){
- if(![1,2,GROUND_VERSION].includes(raw?.version)||typeof raw.standId!=="string"||! /^(node|way)\/[1-9][0-9]{0,15}$/.test(raw.standId)||!flight.runwayPlan?.departure||!flight.motionProfile)throw Error("Invalid outbound ground profile");
- if(raw.version===3&&(!groundSpeedProfile(raw.modelId)||raw.modelId!==flight.motionProfile.modelId))throw Error("Ground model mismatch");
- const plan=buildGroundPlan(raw.points,raw.speedKt,raw.version,raw.modelId);
+ if(![1,2,3,GROUND_VERSION].includes(raw?.version)||typeof raw.standId!=="string"||! /^(node|way)\/[1-9][0-9]{0,15}$/.test(raw.standId)||!flight.runwayPlan?.departure||!flight.motionProfile)throw Error("Invalid outbound ground profile");
+ if(raw.version>=3&&(!groundSpeedProfile(raw.modelId)||raw.modelId!==flight.motionProfile.modelId))throw Error("Ground model mismatch");
+ const plan=buildGroundPlan(raw.points,raw.speedKt,raw.version,raw.modelId,raw.departure);
+ if(raw.version===4){const start=raw.departure.mode==="pushback"?raw.departure.reverse[0]:raw.points[0];if(!flight.gates.departure.position||metres(start,flight.gates.departure.position)>.1)throw Error("Departure stand origin mismatch");}
  if(raw.durationMs!==plan.durationMs||metres(raw.points.at(-1),flight.runwayPlan.departure.threshold)>.1||flight.gates?.departure?.id!==raw.standId)throw Error("Ground path endpoint, stand or duration mismatch");
- return {version:raw.version,...(raw.version===3?{modelId:raw.modelId}:{}),standId:raw.standId,points:raw.points.map(p=>({lat:p.lat,lng:p.lng})),speedKt:raw.speedKt,durationMs:plan.durationMs};
+ return {version:raw.version,...(raw.version>=3?{modelId:raw.modelId}:{}),...(raw.version===4?{departure:raw.departure.mode==="rollout"?{mode:"rollout"}:{mode:"pushback",side:raw.departure.side,reverse:raw.departure.reverse.map(p=>({lat:p.lat,lng:p.lng}))}}:{}),standId:raw.standId,points:raw.points.map(p=>({lat:p.lat,lng:p.lng})),speedKt:raw.speedKt,durationMs:plan.durationMs};
 }
 const memo=new WeakMap();
 export function groundDeparturePosition(f,now){
  const g=f.groundDeparture;if(!g)return null;let plan=memo.get(g);
- if(!plan){plan=buildGroundPlan(g.points,g.speedKt,g.version,g.modelId);memo.set(g,plan);}
- if(g.version===2||g.version===3){const p=smoothGroundPosition(plan,now-f.departure),alt=f.origin.elevationFt;return {...p,runway:f.runwayPlan.departure.ident,altitudeFt:Number.isFinite(alt)?alt:0,altitudeReference:Number.isFinite(alt)?"MSL":"REL",altitudeEstimated:true,aglFt:0,airborne:false,motionSource:"ground"};}
+ if(!plan){plan=buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure);memo.set(g,plan);}
+ if(g.version===2||g.version===3||g.version===4){const p=g.version===4?standDeparturePosition(plan,now-f.departure):smoothGroundPosition(plan,now-f.departure),alt=f.origin.elevationFt;return {...p,runway:f.runwayPlan.departure.ident,altitudeFt:Number.isFinite(alt)?alt:0,altitudeReference:Number.isFinite(alt)?"MSL":"REL",altitudeEstimated:true,aglFt:0,airborne:false,motionSource:"ground"};}
  const t=clamp((now-f.departure)/1000,0,plan.durationMs/1000),s=plan.segments.find(s=>t<s.end)||plan.segments.at(-1),u=clamp((t-s.start)/s.seconds,0,1),v=s.v0+(s.v1-s.v0)*u;
  const denom=(s.v0+s.v1)/2,frac=denom>0?(s.v0*u+(s.v1-s.v0)*u*u/2)/denom:u;
  const p=interpolate(s.a,s.b,frac),alt=f.origin.elevationFt;

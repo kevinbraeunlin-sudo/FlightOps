@@ -21,16 +21,16 @@ function at(p,m){
  const h=u<1e-6?p.h0:u>1-1e-6?p.h1:heading(curvePoint(p.a,p.control,p.b,Math.max(0,u-.0001)),curvePoint(p.a,p.control,p.b,Math.min(1,u+.0001)));
  return {...pos,heading:h};
 }
-export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false){
+export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,departureMode=null){
  if(modelId!==null&&!groundSpeedProfile(modelId))throw Error("Unknown ground speed profile");
- if(!Array.isArray(points)||points.length<3||points.length>2001||points.some(p=>!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)||Math.abs(p.lat)>90||Math.abs(p.lng)>180)||!Number.isFinite(speedKt)||speedKt<20||speedKt>25)throw Error("Invalid smooth ground path");
+ if(!Array.isArray(points)||points.length<(departureMode?2:3)||points.length>2001||points.some(p=>!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)||Math.abs(p.lat)>90||Math.abs(p.lng)>180)||!Number.isFinite(speedKt)||speedKt<20||speedKt>25)throw Error("Invalid smooth ground path");
  const lens=points.slice(1).map((b,i)=>metres(points[i],b));
  if(lens.some(m=>m<.05||m>10000)||lens.reduce((a,b)=>a+b,0)>50000||lens[0]<1)throw Error("Invalid ground geometry");
  const parts=[];let cursor=points[0];
- const add=(a,b,phase,cap,c=null)=>{if(metres(a,b)>.015)parts.push(primitive(a,b,phase,cap,c));};
+ const add=(a,b,phase,cap,c=null)=>{if(metres(a,b)>.015)parts.push(primitive(a,b,phase,departureMode==="reverse"?Math.min(4,cap):cap,c));};
  // Approximate tug movement remains on the first mapped edge. Explicit group-specific pushback follows later.
- if(!arrival){const pushEnd=interpolate(points[0],points[1],Math.min(30,lens[0]*.25)/lens[0]);add(cursor,pushEnd,"Pushback",4);cursor=pushEnd;}
- const taxiPhase=arrival?"Taxi-in":"Taxi-out";
+ if(!arrival&&!departureMode){const pushEnd=interpolate(points[0],points[1],Math.min(30,lens[0]*.25)/lens[0]);add(cursor,pushEnd,"Pushback",4);cursor=pushEnd;}
+ const reverse=departureMode==="reverse",taxiPhase=reverse?"Pushback":arrival?"Taxi-in":"Taxi-out";
  for(let i=1;i<points.length-1;i++){
   const a=points[i-1],b=points[i],c=points[i+1],angle=Math.abs(delta(heading(a,b),heading(b,c))),last=i===points.length-2;
   if(angle>135)throw Error("Ground route requires a reversal");
@@ -41,12 +41,12 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false)
   // Minimum radius of the equal-tangent quadratic at its midpoint.
   const radiusM=cut*Math.cos(rad/2)**2/Math.max(1e-6,Math.sin(rad/2));
   const curveCap=modelId===null?Math.min(speedKt,angle<15?speedKt:angle<45?15:angle<90?10:5,Math.sqrt(Math.max(.1,approxRadius)*.7)/KT):groundCurveSpeed(modelId,angle,radiusM,speedKt);
-  add(enter,exit,arrival?"Taxi-in":last?"Line-up":"Taxi-out",curveCap,b);cursor=exit;
+  add(enter,exit,reverse?"Pushback":arrival?"Taxi-in":last?"Line-up":"Taxi-out",curveCap,b);cursor=exit;
  }
- add(cursor,points.at(-1),arrival?"Taxi-in":"Line-up",arrival?5:8);
+ add(cursor,points.at(-1),reverse?"Pushback":arrival?"Taxi-in":"Line-up",arrival?5:8);
  const v=Array(parts.length+1).fill(0);
  if(arrival)v[0]=Math.min(12*KT,parts[0].cap);
- for(let i=1;i<parts.length;i++)v[i]=parts[i-1].phase==="Pushback"?0:Math.min(parts[i-1].cap,parts[i].cap);
+ for(let i=1;i<parts.length;i++)v[i]=parts[i-1].phase==="Pushback"&&!reverse?0:Math.min(parts[i-1].cap,parts[i].cap);
  for(let i=0;i<parts.length;i++)v[i+1]=Math.min(v[i+1],Math.sqrt(v[i]**2+2*ACC*parts[i].length));
  for(let i=parts.length-1;i>=0;i--)v[i]=Math.min(v[i],Math.sqrt(v[i+1]**2+2*DEC*parts[i].length));
  let elapsed=0;const segments=[];
@@ -55,7 +55,7 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false)
   const p=parts[i],start=v[i],end=v[i+1],peak=Math.min(p.cap,Math.sqrt((2*p.length*ACC*DEC+DEC*start**2+ACC*end**2)/(ACC+DEC)));
   const up=Math.max(0,(peak**2-start**2)/(2*ACC)),down=Math.max(0,(peak**2-end**2)/(2*DEC)),cruise=Math.max(0,p.length-up-down);
   step(p,0,up,start,peak,(peak-start)/ACC);step(p,up,up+cruise,peak,peak,cruise/Math.max(.001,peak));step(p,up+cruise,p.length,peak,end,(peak-end)/DEC);
-  if(p.phase==="Pushback")step(p,p.length,p.length,0,0,12,true);
+  if(p.phase==="Pushback"&&!reverse)step(p,p.length,p.length,0,0,12,true);
  }
  const durationMs=Math.round(elapsed*1000);if(durationMs<1000||durationMs>45*60000)throw Error("Ground time outside supported range");
  return {segments,durationMs,distanceM:parts.reduce((s,p)=>s+p.length,0),...(arrival?{entrySpeedKt:v[0]/KT}:{})};

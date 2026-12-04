@@ -1,0 +1,8 @@
+import React from "react";
+import {standDeparturePreference} from "./airportPreferences.js";
+import type {Profile} from "./AirlineSetup";
+export default function StandDepartureControl({profile,airportId,standId,runwayEnds,busy,act}:{profile:Profile;airportId:number;standId:string;runwayEnds:string[];busy:boolean;act:(a:any)=>void}){
+ const config=standDeparturePreference(profile,airportId,standId);
+ const save=(c:any)=>act({type:"saveStandDeparture",airportId,config:c});
+ return <div className="homebase-summary"><strong>Stand departure</strong><label>Departure mode<select disabled={busy} value={config.mode} onChange={e=>save({...config,mode:e.target.value})}><option value="auto">Automatic (pushback default)</option><option value="pushback">Pushback required</option><option value="rollout">Forward roll-out</option></select></label>{config.mode!=="rollout"&&<><small>Pushback direction refers to the aircraft nose after pushback. Automatic uses the selected runway and first taxiway direction.</small>{[...new Set(runwayEnds)].sort().map(end=><label key={end}>RWY {end}<select disabled={busy} value={config.directions.find(d=>d.runwayEnd===end)?.side||"auto"} onChange={e=>save({...config,directions:[...config.directions.filter(d=>d.runwayEnd!==end),...(e.target.value==="auto"?[]:[{runwayEnd:end,side:e.target.value}])]})}><option value="auto">Automatic</option><option value="left">Nose left</option><option value="right">Nose right</option></select></label>)}</>}{config.mode==="rollout"&&<small>Forward roll-out requires an outward-facing aircraft. Initial/manual placement supports this; drive-through arrival geometry is not modeled yet.</small>}<small>Saved airport-wide for future departures. Mapped connections required.</small></div>;
+}
