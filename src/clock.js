@@ -17,7 +17,7 @@ export function createState(now) { return {version:VERSION, revision:0, mode:"re
 export function gameTime(s, now) { return s.mode==="real"?now:s.paused?s.anchorGame:s.anchorGame+Math.max(0,now-s.anchorReal); }
 export function transition(s, action, now) {
   const t=gameTime(s,now);
-  const changes=["saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode"];
+  const changes=["saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand"];
   if(s.airlineProfile?.dispatch&&changes.includes(action.type)){
    const d=s.airlineProfile.dispatch;
    if(t<d.cursor)throw Error("Return to the dispatcher time or reset the dispatcher before editing operations.");

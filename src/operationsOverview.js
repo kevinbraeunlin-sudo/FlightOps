@@ -7,9 +7,9 @@ export function localDay(ms,zone){const p=scheduleLocalParts(ms,zone);return p.y
 export function dailyOperations(profile,view,forecast,now,planned=null){
  const zone=profile.homebase?.zone||"UTC",day=localDay(now,zone),at=view?.active?view.at:now,records=new Map();
  const today=f=>localDay(f.scheduled,zone)===day;
- for(const f of view?.flights||[])if(today(f)||flightStatus(f,at)==="En route"||flightStatus(f,at)==="Delayed")records.set(key(f),{...f,status:flightStatus(f,at),source:"record",today:today(f)});
+ for(const f of view?.flights||[])if(today(f)||localDay(f.arrival,zone)===day||flightStatus(f,at)==="En route"||flightStatus(f,at)==="Delayed")records.set(key(f),{...f,status:flightStatus(f,at),source:"record",today:today(f)});
  for(const t of view?.tails||[]){const f=t.last;if(f&&(t.status==="En route"||t.status==="Delayed")&&!records.has(key(f)))records.set(key(f),{...f,status:flightStatus(f,at),source:"record",today:today(f)});}
- for(const f of forecast||[])if(today(f)&&!records.has(key(f)))records.set(key(f),{...f,status:f.aircraftId===null?"No aircraft":f.departure>f.scheduled?"Predicted delay":"Planned",source:"forecast",today:true});
+ for(const f of forecast||[])if((today(f)||localDay(f.arrival,zone)===day)&&!records.has(key(f)))records.set(key(f),{...f,status:f.aircraftId===null?"No aircraft":f.departure>f.scheduled?"Predicted delay":"Planned",source:"forecast",today:true});
  for(const {r,scheduled} of planned||departuresBetween(profile.routes,now-26*HOUR,now+26*HOUR)){
   const k=r.id+":"+scheduled;if(records.has(k)||localDay(scheduled,zone)!==day)continue;
   records.set(k,{routeId:r.id,number:r.flightNumber,scheduled,departure:scheduled,arrival:null,aircraftId:null,origin:r.origin,destination:r.destination,source:"schedule",status:scheduled<=at?"Not recorded":"Awaiting assignment",reason:"",today:true});

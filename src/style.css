@@ -68,3 +68,6 @@ button.airport-map-pin.selected>.airport-pin-label{color:#fff;background:#12675e
 
 /* v0.0.5b — prevent map imagery rules from constraining detailed aircraft icons. */
 .dispatch-marker-inner img,.dispatch-map-pin img{max-width:none;max-height:none;image-rendering:auto;flex-shrink:0}.maplibregl-marker.dispatch-marker-inner{z-index:5}
+
+/* v0.0.5d airport board */
+.board-airport{display:flex;align-items:center;gap:8px;font-size:12px;margin:6px 0}.board-airport select{flex:1;min-width:0;margin:0;padding:7px}.airport-board-grid{display:grid!important;grid-template-columns:minmax(47px,.85fr) minmax(65px,1.15fr) minmax(40px,.8fr) minmax(38px,.65fr) minmax(53px,1fr);gap:4px;align-items:center;text-align:left;width:100%;font-size:11px;line-height:1.3}.board-head{padding:7px 3px;color:#aab8ca;border-bottom:1px solid #40566d;text-transform:uppercase;font-size:10px;letter-spacing:.02em}.board-flight{border:0!important;border-radius:0!important;border-bottom:1px solid #40566d!important;background:transparent!important;margin:0!important;padding:10px 3px!important;min-height:44px;color:inherit!important}.board-flight span,.board-flight strong{overflow-wrap:anywhere;min-width:0}.board-flight small{display:block;font-size:9px;line-height:1.2}.board-details{padding:5px 4px 10px;background:#20334b55}.board-details>small{font-size:11px}.airport-board{overflow:hidden}

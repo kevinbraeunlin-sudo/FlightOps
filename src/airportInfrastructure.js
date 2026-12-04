@@ -41,7 +41,7 @@ export function normalizeInfrastructure(raw,a,now){
   const nodeIds=e.type==="node"?[e.id]:Array.isArray(e.nodes)&&e.nodes.length===geometry.length&&e.nodes.every(n=>Number.isSafeInteger(n)&&n>0)?e.nodes.slice():[];
   const closed=geometry.length>3&&geometry[0].lat===geometry.at(-1).lat&&geometry[0].lon===geometry.at(-1).lon;
   const area=e.tags.area==="yes"||(["apron","terminal","hangar"].includes(kind)&&closed&&e.tags.area!=="no");
-  features.push({id,kind,ref:textTag(e.tags.ref),name:textTag(e.tags.name),surface:textTag(e.tags.surface),area,geometry,nodeIds,oneway:textTag(e.tags.oneway)});
+  features.push({id,kind,ref:textTag(e.tags.ref),name:textTag(e.tags.name),surface:textTag(e.tags.surface),area,geometry,nodeIds,oneway:textTag(e.tags.oneway),...(kind==="parking_position"?{maxWingspanM:(()=>{const v=String(e.tags.max_wingspan||"").trim().match(/^(\d+(?:\.\d+)?)\s*(?:m)?$/);return v&&+v[1]>0&&+v[1]<=200?+v[1]:null;})(),remote:e.tags.parking_position==="remote"||e.tags.jet_bridge==="no"}:{})});
   seen.add(id);
  }
  const counts=Object.fromEntries(INFRA_TYPES.map(k=>[k,0]));for(const f of features)counts[f.kind]++;
