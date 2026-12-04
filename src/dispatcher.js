@@ -1,0 +1,73 @@
+import {getAircraft} from "./aircraft.js";
+import {distanceNm,blockTimePrediction,localDepartureUtc,scheduleLocalParts} from "./schedule.js";
+import {turnaroundPrediction} from "./groundTiming.js";
+import {validateHomebase} from "./homebase.js";
+const MIN=60000,DAY=86400000,MAX_DAYS=7,HISTORY=500,DELAY=45*MIN;
+const time=n=>Number.isSafeInteger(n)&&n>=Date.UTC(2000,0,1)-1&&n<=Date.UTC(2100,0,3);
+const id=n=>Number.isSafeInteger(n)&&n>0;
+const airport=a=>{const x=validateHomebase(a);if(!x)throw Error("Invalid dispatch airport");return x;};
+export function startDispatch(profile,now){
+ return {startedAt:now,cursor:now-1,tails:(profile.fleet||[]).map(a=>({id:a.id,location:a.location,readyAt:Math.max(now,a.acquiredAt),last:null})),flights:[]};
+}
+function validateFlight(x,ids){
+ if(!x||!id(x.routeId)||typeof x.number!=="string"||!/^\d{1,4}[A-Z]?$/.test(x.number)||!time(x.scheduled)||!time(x.departure)||!time(x.arrival)||x.departure<x.scheduled||x.arrival<x.departure||x.departure-x.scheduled>DELAY||x.arrival-x.departure>1800*MIN||x.aircraftId!==null&&!ids.has(x.aircraftId)||typeof x.reason!=="string"||x.reason.length>120||x.aircraftId!==null&&x.arrival===x.departure)throw Error("Invalid dispatch flight");
+ return {routeId:x.routeId,number:x.number,scheduled:x.scheduled,departure:x.departure,arrival:x.arrival,aircraftId:x.aircraftId,origin:airport(x.origin),destination:airport(x.destination),reason:x.reason};
+}
+export function validateDispatch(d,fleet){
+ if(d==null)return null;
+ if(!time(d.startedAt)||!time(d.cursor)||d.cursor<d.startedAt-1||!Array.isArray(d.tails)||d.tails.length>500||!Array.isArray(d.flights)||d.flights.length>HISTORY)throw Error("Invalid dispatcher state");
+ const ids=new Set(fleet.map(a=>a.id)),seen=new Set();
+ const tails=d.tails.map(t=>{if(!ids.has(t.id)||seen.has(t.id)||!time(t.readyAt))throw Error("Invalid dispatch tail");seen.add(t.id);const last=t.last==null?null:validateFlight(t.last,ids);if(last&&(last.aircraftId!==t.id||last.scheduled>d.cursor||last.destination.id!==t.location?.id||t.readyAt<last.arrival))throw Error("Invalid tail rotation");return {id:t.id,location:airport(t.location),readyAt:t.readyAt,last};});
+ const flights=d.flights.map(x=>validateFlight(x,ids));if(flights.some(x=>x.scheduled>d.cursor)||new Set(flights.map(x=>x.routeId+":"+x.scheduled)).size!==flights.length)throw Error("Invalid dispatcher history");
+ return {startedAt:d.startedAt,cursor:d.cursor,tails,flights};
+}
+export function departuresBetween(routes,from,to){
+ const events=[];
+ for(const r of routes||[]){if(!r.enabled)continue;const p=scheduleLocalParts(from,r.origin.zone),q=scheduleLocalParts(to,r.origin.zone),start=Date.UTC(p.year,p.month-1,p.day),end=Date.UTC(q.year,q.month-1,q.day);
+ for(let day=start;day<=end;day+=DAY){const d=new Date(day);if(!r.days.includes((d.getUTCDay()+6)%7))continue;
+ const scheduled=localDepartureUtc(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),r.departure,r.origin.zone);
+ if(scheduled!==null&&scheduled>from&&scheduled<=to)events.push({r,scheduled});
+ }}
+ return events.sort((a,b)=>a.scheduled-b.scheduled||a.r.id-b.r.id);
+}
+export function advanceDispatch(profile,d,target){
+ if(!d||target<d.cursor)return d;
+ const until=Math.min(Math.floor(target),d.cursor+MAX_DAYS*DAY),fleet=profile.fleet||[],byId=new Map(fleet.map(a=>[a.id,a]));
+ const tails=new Map(d.tails.map(t=>[t.id,{...t}]));
+ for(const a of fleet)if(!tails.has(a.id))tails.set(a.id,{id:a.id,location:a.location,readyAt:Math.max(a.acquiredAt,d.cursor+1),last:null});
+ const flights=[...d.flights];
+ for(const {r,scheduled} of departuresBetween(profile.routes,d.cursor,until)){
+ const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&a.acquiredAt<=scheduled&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distanceNm(r.origin,r.destination)<=m.rangeNm);});
+ const linked=r.predecessorId??r.returnOfId??null;
+ const candidates=eligible.filter(t=>t.location.id===r.origin.id&&t.readyAt<=scheduled+DELAY);
+ // Prefer the previous linked leg but permit a compatible aircraft swap.
+ candidates.sort((a,b)=>Math.max(scheduled,a.readyAt)-Math.max(scheduled,b.readyAt)||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
+ const t=candidates[0],a=t?byId.get(t.id):null;
+ const departure=t?Math.max(scheduled,t.readyAt):scheduled;
+ const block=t?(r.blockMinutes??blockTimePrediction(r.origin,r.destination,[a.modelId],profile.blockHistory||[]).minutes):0;
+ const arrival=departure+block*MIN;
+ const x={routeId:r.id,number:r.flightNumber,scheduled,departure,arrival,aircraftId:t?.id??null,origin:r.origin,destination:r.destination,reason:t?"":eligible.length?"No compatible aircraft at origin within 45 min":"No eligible aircraft / range"};
+ if(t){const turn=turnaroundPrediction(r.destination.id,[a.modelId],profile.blockHistory||[],profile.groundProfiles||[]).minutes;t.location=r.destination;t.readyAt=arrival+turn*MIN;t.last=x;}
+ flights.push(x);
+ }
+ return {startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:flights.slice(-HISTORY)};
+}
+export function flightStatus(f,now){return f.aircraftId===null?"Unassigned":now<f.departure?(f.departure>f.scheduled?"Delayed":"Scheduled"):now<f.arrival?"En route":"Arrived";}
+const rad=Math.PI/180,deg=180/Math.PI;
+const vec=a=>[Math.cos(a.lat*rad)*Math.cos(a.lng*rad),Math.cos(a.lat*rad)*Math.sin(a.lng*rad),Math.sin(a.lat*rad)];
+export function positionOnFlight(f,now){
+ const t=Math.max(0,Math.min(1,(now-f.departure)/(f.arrival-f.departure||1))),a=vec(f.origin),b=vec(f.destination),angle=Math.acos(Math.max(-1,Math.min(1,a.reduce((s,n,i)=>s+n*b[i],0)))),sin=Math.sin(angle);
+ const point=u=>{if(Math.abs(sin)<1e-8)return {lat:f.origin.lat+(f.destination.lat-f.origin.lat)*u,lng:((f.origin.lng+(((f.destination.lng-f.origin.lng+540)%360)-180)*u+540)%360)-180};const v=a.map((n,i)=>(n*Math.sin((1-u)*angle)+b[i]*Math.sin(u*angle))/sin);return {lat:Math.atan2(v[2],Math.hypot(v[0],v[1]))*deg,lng:Math.atan2(v[1],v[0])*deg};};
+ const p=point(t),q=point(Math.min(1,t+.0001)),prev=t>=.9999?point(Math.max(0,t-.0001)):p,end=t>=.9999?p:q,dl=(end.lng-prev.lng)*rad,l1=prev.lat*rad,l2=end.lat*rad;
+ const heading=(Math.atan2(Math.sin(dl)*Math.cos(l2),Math.cos(l1)*Math.sin(l2)-Math.sin(l1)*Math.cos(l2)*Math.cos(dl))*deg+360)%360;
+ return {...p,heading};
+}
+export function dispatchView(profile,now){
+ const d=profile.dispatch;if(!d)return {active:false,tails:[],flights:[],markers:[],catchingUp:false,rewound:false};
+ const rewound=now<d.cursor;const live=rewound?d:advanceDispatch(profile,d,now),at=rewound?d.cursor:Math.min(now,live.cursor),byId=new Map((profile.fleet||[]).map(a=>[a.id,a]));
+ const tails=live.tails.map(t=>{const f=t.last,aircraft=byId.get(t.id),status=f&&at<f.departure?"Delayed":f&&at<f.arrival?"En route":at<t.readyAt?"Turnaround":"Parked";return {...t,aircraft,status,airport:status==="En route"?null:status==="Delayed"?f.origin:t.location};});
+ const markers=tails.filter(t=>t.status==="En route"&&t.aircraft).map(t=>({...positionOnFlight(t.last,at),id:t.id,registration:t.aircraft.registration,icao:getAircraft(t.aircraft.modelId)?.icao,wingtip:t.aircraft.options?.wingtip,number:profile.airlineIcao+t.last.number,route:(t.last.origin.iata||t.last.origin.ident)+"–"+(t.last.destination.iata||t.last.destination.ident)}));
+ return {active:true,tails,flights:live.flights,markers,catchingUp:live.cursor<now,rewound,at};
+}
+export function needsDispatchSync(profile,now){const d=profile?.dispatch;return !!d&&now>=d.cursor+MIN;}
+export function metersPerPixel(lat,zoom,tileSize=512){return 40075016.686*Math.max(.01,Math.cos(lat*rad))/(tileSize*2**zoom);}

@@ -1,3 +1,4 @@
+import {startDispatch,advanceDispatch,dispatchView} from "./dispatcher.js";
 import {preset,configuration,getDifficulty} from "./gameConfig.js";
 import {getAirline,validateDraft,validateProfile} from "./airlines.js";
 import {changeTemplate} from "./aircraftOrder.js";
@@ -14,9 +15,21 @@ export const validTime = n => Number.isSafeInteger(n) && n >= Date.UTC(2000,0,1)
 export function createState(now) { return {version:VERSION, revision:0, mode:"real", paused:false, anchorGame:now, anchorReal:now, airportZone:"America/Mexico_City", airlineName:"My Airline", airlineDraft:null, airlineProfile:null, logs:[]}; }
 export function gameTime(s, now) { return s.mode==="real"?now:s.paused?s.anchorGame:s.anchorGame+Math.max(0,now-s.anchorReal); }
 export function transition(s, action, now) {
-  let n={...s}, detail="";
   const t=gameTime(s,now);
+  const changes=["saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode"];
+  if(s.airlineProfile?.dispatch&&changes.includes(action.type)){
+   const d=s.airlineProfile.dispatch;
+   if(t<d.cursor)throw Error("Return to the dispatcher time or reset the dispatcher before editing operations.");
+   const dispatch=advanceDispatch(s.airlineProfile,d,t);
+   if(dispatch.cursor<t)throw Error("Dispatcher is catching up. Try again after synchronization.");
+   if(["changeAircraftCabin","changeAircraftLivery"].includes(action.type)&&dispatchView({...s.airlineProfile,dispatch},t).tails.some(x=>x.id===action.id&&x.status!=="Parked"))throw Error("Aircraft must be parked and available.");
+   s={...s,airlineProfile:{...s.airlineProfile,dispatch}};
+  }
+  let n={...s}, detail="";
   switch(action.type){
+    case "startDispatcher": {if(!s.airlineProfile||s.airlineProfile.dispatch)throw Error("Dispatcher already started or no airline");n.airlineProfile=validateProfile({...s.airlineProfile,dispatch:startDispatch(s.airlineProfile,t)});break;}
+    case "resetDispatcher": {if(!s.airlineProfile?.dispatch||action.confirmed!==true)throw Error("Confirm dispatcher reset");const {dispatch,...profile}=s.airlineProfile;n.airlineProfile=validateProfile(profile);break;}
+    case "syncDispatcher": {if(!s.airlineProfile?.dispatch)throw Error("Dispatcher not started");n.airlineProfile=validateProfile({...s.airlineProfile,dispatch:advanceDispatch(s.airlineProfile,s.airlineProfile.dispatch,t)});break;}
     case "developer": if(s.mode==="developer") throw Error("Already in developer mode"); n={...n,mode:"developer",paused:true,anchorGame:t,anchorReal:now}; break;
     case "real": n={...n,mode:"real",paused:false,anchorGame:now,anchorReal:now}; break;
     case "pause": case "resume": case "advance": case "setTime":
@@ -60,7 +73,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     default: throw Error("Unknown action");
   }
   n.revision=s.revision+1;
-  n.logs=[{at:now,gameAt:gameTime(n,now),type:action.type,detail},...s.logs].slice(0,MAX_LOG);
+  n.logs=action.type==="syncDispatcher"?s.logs:[{at:now,gameAt:gameTime(n,now),type:action.type,detail},...s.logs].slice(0,MAX_LOG);
   return n;
 }
 export function backup(s,now){return {version:VERSION,mode:s.mode,paused:s.paused,gameTime:gameTime(s,now),airportZone:s.airportZone,airlineName:s.airlineName};}

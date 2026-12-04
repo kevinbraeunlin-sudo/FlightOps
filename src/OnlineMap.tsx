@@ -1,4 +1,7 @@
 import React,{useEffect,useRef} from "react";
+import {aircraftIconPath,aircraftIconSize} from "./aircraftIcons.js";
+import {readLiveryImage} from "./liveryImages.js";
+import {metersPerPixel} from "./dispatcher.js";
 import {visibleAirportsAsync} from "./airportClient.js";
 import type {Airport} from "./AirportSearch";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -7,12 +10,14 @@ import {MAP_STYLES,RASTER_TILES,normalizeOSMView,DEFAULT_OSM_VIEW,airportPaint,a
 export type OSMView={lng:number;lat:number;zoom:number};
 export type MapPrefs={mode:"vector"|"raster"|"offline";style:"dark"|"light";runways:boolean;taxiways:boolean};
 export type Controls={zoom:(n:number)=>void;reset:()=>void;jump?:(v:OSMView)=>void};
-type Props={routeData:any;view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;homebaseId:number|null;onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
+type Props={aircraft?:any[];routeData:any;view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;homebaseId:number|null;onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
 export default function OnlineMap(props:Props){
  const {view,prefs,controls}=props,host=useRef<HTMLDivElement>(null),latest=useRef(props),vector=useRef<any>(null);
  latest.current=props;
  const refreshRoutes=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshRoutes.current();},[props.routeData]);
+ const refreshAircraft=useRef<()=>void>(()=>{});
+ useEffect(()=>{refreshAircraft.current();},[props.aircraft]);
  const refreshMarkers=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshMarkers.current();},[props.airportsVisible,props.selectedId,props.homebaseId]);
  useEffect(()=>{if(vector.current){try{applyAirportLayers(vector.current,prefs);}catch(e){console.warn("Airport layers",e);}}},[prefs.runways,prefs.taxiways]);
@@ -41,6 +46,31 @@ export default function OnlineMap(props:Props){
    refreshMarkers.current=update;m.on("moveend",update);m.on("resize",update);update();
    markerCleanup=()=>{++markerGeneration;clearTimeout(markerTimer);m.off("moveend",update);m.off("resize",update);clear();refreshMarkers.current=()=>{};};
   }
+  let aircraftCleanup=()=>{};
+  function installAircraft(m:any,lib:any,kind:"vector"|"raster"){
+   const entries=new Map<number,any>(),urls=new Map<string,string>(),loading=new Set<string>();
+   function update(){
+    if(disposed)return;
+    const z=m.getZoom(),list=latest.current.aircraft||[],keep=new Set(list.map(a=>a.id));
+    for(const [id,e] of entries)if(!keep.has(id)){e.marker.remove();entries.delete(id);}
+    for(const a of list){
+     let e=entries.get(a.id);
+     if(!e){const el=document.createElement("div"),img=document.createElement("img"),fallback=document.createElement("b"),label=document.createElement("span");el.className="dispatch-marker-inner";img.alt="";img.style.display="none";fallback.textContent="✈";fallback.className="dispatch-fallback";el.append(img,fallback,label);img.onerror=()=>{img.style.display="none";fallback.style.display="block";};img.onload=()=>{img.style.display="block";fallback.style.display="none";};
+      const marker=kind==="vector"?new lib.Marker({element:el,anchor:"center"}).setLngLat([a.lng,a.lat]).addTo(m):lib.marker([a.lat,a.lng],{icon:lib.divIcon({className:"dispatch-leaflet-pin",html:el,iconSize:[0,0],iconAnchor:[0,0]}),interactive:false,zIndexOffset:200}).addTo(m);
+      e={el,img,label,fallback,marker};entries.set(a.id,e);
+     }
+     if(kind==="vector")e.marker.setLngLat([a.lng,a.lat]);else e.marker.setLatLng([a.lat,a.lng]);
+     const path=aircraftIconPath(a.icao),size=aircraftIconSize(a.icao,metersPerPixel(a.lat,z,kind==="vector"?512:256),a.heading,{wingtip:a.wingtip});
+     e.label.textContent=a.number+" · "+a.route;e.el.title=a.registration+" · "+a.number;e.fallback.style.transform="rotate("+(a.heading-90)+"deg)";
+     if(size){e.img.style.width=size.widthPx+"px";e.img.style.height=size.heightPx+"px";e.img.style.transform="rotate("+size.rotationDeg+"deg)";}
+     if(path&&!urls.has(path)&&!loading.has(path)){loading.add(path);readLiveryImage(path).catch(()=>null).then(blob=>{if(disposed)return;urls.set(path,blob?URL.createObjectURL(blob):import.meta.env.BASE_URL+path);update();});}
+     if(path&&urls.has(path)&&e.img.getAttribute("src")!==urls.get(path))e.img.src=urls.get(path)!;
+    }
+   }
+   function reload(){for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);urls.clear();loading.clear();update();}
+   refreshAircraft.current=update;m.on("zoom",update);window.addEventListener("flightops-liveries",reload);update();
+   aircraftCleanup=()=>{m.off("zoom",update);window.removeEventListener("flightops-liveries",reload);for(const e of entries.values())e.marker.remove();for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);refreshAircraft.current=()=>{};};
+  }
   function installRoutes(m:any,lib:any,kind:"vector"|"raster"){
    if(kind==="vector"){
     const id="flightops-network";
@@ -61,7 +91,7 @@ export default function OnlineMap(props:Props){
     const m=new ml.Map({container:host.current,style:MAP_STYLES[prefs.style],center:[v.lng,v.lat],zoom:v.zoom,minZoom:0,maxZoom:20,pitch:0,maxPitch:0,dragRotate:false,touchPitch:false,attributionControl:{compact:false},renderWorldCopies:true});
     engine=m;vector.current=m;m.touchZoomRotate.disableRotation();m.keyboard.disableRotation();
     const check=()=>{if(disposed||ready||!host.current||!m.isStyleLoaded())return;try{const box=host.current.getBoundingClientRect(),canvas=m.getCanvas();const features=m.queryRenderedFeatures().filter((f:any)=>f.source&&f.sourceLayer);if(mapIsUsable(box.width,box.height,canvas.width,canvas.height,features.length))markReady();}catch{}};
-    m.on("load",()=>{if(disposed)return;try{airportPaint(m);applyAirportLayers(m,latest.current.prefs);}catch(e){console.warn("Airport styling",e);}m.resize();check();installRoutes(m,ml,"vector");installMarkers(m,ml,"vector");});
+    m.on("load",()=>{if(disposed)return;try{airportPaint(m);applyAirportLayers(m,latest.current.prefs);}catch(e){console.warn("Airport styling",e);}m.resize();check();installRoutes(m,ml,"vector");installMarkers(m,ml,"vector");installAircraft(m,ml,"vector");});
     m.on("render",check);m.on("idle",check);
     m.on("moveend",()=>{const c=m.getCenter();save(c.lng,c.lat,m.getZoom());});
     m.on("error",(e:any)=>{console.warn("Vector map error",e.error);if(ready)latest.current.onWarning("Some vector map details could not load.");});
@@ -76,13 +106,13 @@ export default function OnlineMap(props:Props){
     engine=m;m.attributionControl.setPrefix(false);
     let loadedTiles=0;
     const layer=L.tileLayer(RASTER_TILES,{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',referrerPolicy:"strict-origin-when-cross-origin",keepBuffer:0,updateWhenIdle:true});
-    layer.on("tileload",(e:any)=>{if(e.tile?.naturalWidth>0)loadedTiles++;});layer.on("load",()=>{if(loadedTiles>0)markReady();});layer.on("tileerror",()=>{if(ready)latest.current.onWarning("Some raster tiles could not load.");});layer.addTo(m);installRoutes(m,L,"raster");installMarkers(m,L,"raster");
+    layer.on("tileload",(e:any)=>{if(e.tile?.naturalWidth>0)loadedTiles++;});layer.on("load",()=>{if(loadedTiles>0)markReady();});layer.on("tileerror",()=>{if(ready)latest.current.onWarning("Some raster tiles could not load.");});layer.addTo(m);installRoutes(m,L,"raster");installMarkers(m,L,"raster");installAircraft(m,L,"raster");
     m.on("moveend zoomend",()=>{const c=m.getCenter();save(c.lng,c.lat,m.getZoom());});
     controls.current={zoom:n=>m.setZoom(m.getZoom()+n),reset:()=>m.setView([DEFAULT_OSM_VIEW.lat,DEFAULT_OSM_VIEW.lng],0),jump:v=>m.setView([v.lat,v.lng],Math.min(19,Math.round(v.zoom)),{animate:false})};
     const resize=()=>{if(!disposed)m.invalidateSize({pan:false});};if(typeof ResizeObserver!=="undefined"){ro=new ResizeObserver(resize);ro.observe(host.current);}window.addEventListener("resize",resize);cleanup=()=>window.removeEventListener("resize",resize);requestAnimationFrame(resize);
    }
   }catch(e){console.warn("Map startup failed",e);fail(prefs.mode==="vector"?"Vector map / WebGL unavailable":"Raster map unavailable");}})();
-  return()=>{disposed=true;clearTimeout(timer);window.removeEventListener("offline",offline);cleanup();markerCleanup();refreshRoutes.current=()=>{};ro?.disconnect();vector.current=null;controls.current=null;if(engine)try{engine.remove();}catch{}};
+  return()=>{disposed=true;clearTimeout(timer);window.removeEventListener("offline",offline);cleanup();markerCleanup();aircraftCleanup();refreshRoutes.current=()=>{};ro?.disconnect();vector.current=null;controls.current=null;if(engine)try{engine.remove();}catch{}};
  },[view,controls,prefs.mode,prefs.style]);
  return <div ref={host} className="osm-canvas flightops-map-host" aria-label="Interactive OpenStreetMap"/>;
 }
