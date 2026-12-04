@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-04 · v0.0.5h.5d (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-04 · v0.0.5h.5e (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -395,3 +395,10 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 ## v0.0.5h.5d — automatic alternatives and simplified disruptions
 - Previous 5c CI and deployment passed (47414486121). New dispatcher tries other eligible tails if the preferred parked tail has no departure path; tries alternative allowed arrival runway/gate combinations. No physical stand released on unsuccessful plan. No invented taxi links. Advanced ground shortcuts collapsed; unresolved disruptions remain visible. Legacy/unmapped approximations retained. CI/device acceptance pending.
 - UX-01 | OPEN / standing principle | Owner 2026-12-04 | All milestones: player manages fleet, network, schedules, finances and policy; simulated dispatcher, ground operations, crew, ATC and future HR/maintenance handle routine work. Automatic defaults, clear concise statuses, optional advanced overrides, only actionable exceptions. Capture every new idea here. Future: data readiness/automatic package loading, bounded retry and cancellation policy, blocked arrival recovery, delegated staffing and maintenance, progressive disclosure and difficulty/automation settings. GO-09 retries and arrival recovery still open, AP-13 physical geometry repair open. Do not equate automatic operation with hiding missing data or teleporting aircraft.
+
+
+## v0.0.5h.5e — A380 artwork and mapped stand-spur pushback
+- Owner fresh-airline test 5d: A388 D-AIXH at MUC stand 250 looks too narrow-winged; LH100 MUC–FRA 20:27 UTC not operated, Taxi-out blocked from stand 251A, onward LH101 lacks aircraft. Previous 5d CI/Pages run 47415557008 success. Both owner observations tracked.
+- ART-01 | VERIFY | New original nose-up A388 SVG, broader wings and four nacelles, 79.75 x 72.57 m existing dimensions retained; not an engineering drawing. Bundled SVG takes priority over old local A388 PNG in both map renderers, so no new ZIP import required; other aircraft artwork and scaling unchanged. Airbus A380 dimensions https://www.airbus.com/en/products-services/commercial-aircraft/passenger-aircraft/a380. Owner visual acceptance pending.
+- AP-13/GO-09 partial: MUC airport-data EDMM pack has stand 251A way/509623367 connected at node 4988193661 to mapped taxiway spur way/358280647, then node 3632268533 on E2 (way/511521642). Prior pushback demanded opposing branch at stand's immediate join, so a connected dead-end spur was rejected. Follow short, aligned, two-way mapped spurs to first junction before reverse/forward handoff. No new links, no stand relocation, no runway crossing. Bound 180 m/12 nodes, retain manual side preference and heading continuity. Regression uses coordinates of 251A and neighboring E2 with extended fixture branch; actual end-to-end MUC–FRA device test pending. This does not resolve every runway path, disconnected stand, or blocked arrival.
+- UX-01 follow-up: preflight-check delivery stands, offer automatic compatible route-ready assignment before delivery, and bounded dispatcher retries. Never move a delivered aircraft to another stand without a modeled tow path. Remaining full ground recovery and worldwide data gaps open.

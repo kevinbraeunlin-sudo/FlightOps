@@ -1,6 +1,8 @@
 import {AIRBUS_PROFILES} from "./airbusProfiles.js";
 const types={BCS3:"a220-300",A318:"a318-100",A319:"a319-100",A320:"a320-200",A20N:"a320neo",A321:"a321-200",A21N:"a321neo",A332:"a330-200",A333:"a330-300",A338:"a330-800neo",A339:"a330-900neo",A359:"a350-900",A35K:"a350-1000",A388:"a380-800"};
 export const AIRCRAFT_ICON_PATHS=new Set(Object.keys(types).map(icao=>"aircraft-icons/"+icao+".png"));
+// Bundled A380 supersedes the older locally imported drawing, while keeping legacy ZIP keys valid.
+export function bundledAircraftIcon(path){return path==="aircraft-icons/A388.png"?"aircraft-icons/A388-v2.svg":null;}
 export function aircraftIconPath(icao){const p="aircraft-icons/"+icao+".png";return AIRCRAFT_ICON_PATHS.has(p)?p:null;}
 // metersPerPixel is supplied by the active map at the aircraft location.
 // At wide zoom retain the readable minimum; optional airport detail magnification

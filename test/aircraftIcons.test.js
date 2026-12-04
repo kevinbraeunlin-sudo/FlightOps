@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {AIRCRAFT_ICON_PATHS,aircraftIconPath,aircraftIconSize,airportDetailMagnification} from "../src/aircraftIcons.js";
+import {AIRCRAFT_ICON_PATHS,aircraftIconPath,aircraftIconSize,airportDetailMagnification,bundledAircraftIcon} from "../src/aircraftIcons.js";
 test("all 14 Airbus types have unique icon paths",()=>{assert.equal(AIRCRAFT_ICON_PATHS.size,14);assert.equal(aircraftIconPath("A388"),"aircraft-icons/A388.png");assert.equal(aircraftIconPath("B738"),null);});
 test("physical airport scale, readable minimum and heading",()=>{const a=aircraftIconSize("A388",.5,450);assert.equal(a.heightPx,145.14);assert.ok(Math.abs(a.widthPx-159.5)<1e-8);assert.equal(a.rotationDeg,90);assert.equal(aircraftIconSize("A318",1000,-90).heightPx,24);assert.equal(aircraftIconSize("A318",1000,-90).rotationDeg,270);assert.equal(aircraftIconSize("A318",0),null);});
 
@@ -9,3 +9,6 @@ test("airport detail zoom preserves overview and enlarges gate-level symbols",()
 test("ground icon scale preserves real aircraft proportions across zoom levels",()=>{for(const mpp of [12,6,3,.5,.125]){const opts={detailZoom:true,ground:true};const a=aircraftIconSize("A21N",mpp,0,opts),b=aircraftIconSize("A333",mpp,0,opts),c=aircraftIconSize("A388",mpp,0,opts);assert.ok(Math.abs(b.heightPx/a.heightPx-63.66/44.51)<1e-10);assert.ok(Math.abs(b.widthPx/a.widthPx-60.3/35.8)<1e-10);assert.ok(Math.abs(c.widthPx/a.widthPx-79.75/35.8)<1e-10);}assert.ok(Math.abs(aircraftIconSize("A21N",3,0,{ground:true}).heightPx-24)<1e-10);assert.equal(aircraftIconSize("A333",3,0,{ground:false}).heightPx,24);assert.equal(aircraftIconSize("A333",.125,0,{ground:true,detailZoom:true}).heightPx,63.66/.125);});
 
 test("ground aircraft match airport geometry throughout detail zoom without artificial magnification",()=>{for(const mpp of [1.5,1,.75,.5,.375,.25,.125,.0625]){for(const [icao,length,span] of [["A21N",44.51,35.8],["A333",63.66,60.3],["A359",66.8,64.75],["A388",72.57,79.75]]){const a=aircraftIconSize(icao,mpp,0,{ground:true,detailZoom:true});assert.ok(Math.abs(a.heightPx*mpp-length)<1e-8);assert.ok(Math.abs(a.widthPx*mpp-span)<1e-8);assert.deepEqual(a,aircraftIconSize(icao,mpp,0,{ground:true,detailZoom:false}));}}assert.ok(Math.abs(aircraftIconSize("A333",.5,0,{detailZoom:true}).heightPx-63.66/.5*1.5)<1e-8);});
+
+import {readFileSync} from "node:fs";
+test("built-in A380 icon replaces legacy drawing on both maps and uses physical aspect ratio",()=>{const p=bundledAircraftIcon(aircraftIconPath("A388"));assert.equal(p,"aircraft-icons/A388-v2.svg");assert.equal(bundledAircraftIcon(aircraftIconPath("A333")),null);const svg=readFileSync(new URL("../public/"+p,import.meta.url),"utf8");assert.match(svg,/viewBox="0 0 797\.5 725\.7"/);assert.match(svg,/preserveAspectRatio="none"/);});

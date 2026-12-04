@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 797.5 725.7" preserveAspectRatio="none">
+<!-- Original schematic FlightOps artwork, nose up; dimensions in decimetres; not engineering data. -->
+<g fill="#facc15" stroke="#70550c" stroke-width="1.5" stroke-linejoin="round">
+<!-- Broad swept wings, symmetric about the longitudinal centreline. -->
+<path id="wing" d="M365 252 Q318 264 280 292 L12 479 L0.8 487 L0.8 502 L35 498 L150 457 L250 443 L312 453 L365 480 Z"/>
+<path d="M432.5 252 Q479.5 264 517.5 292 L785.5 479 L796.7 487 L796.7 502 L762.5 498 L647.5 457 L547.5 443 L485.5 453 L432.5 480 Z"/>
+<!-- Horizontal stabilizer -->
+<path d="M378 553 L250 643 L249 661 L365 634 L398.75 648 L432.5 634 L548.5 661 L547.5 643 L419.5 553 Z"/>
+<!-- Engine pylons and four nacelles -->
+<path d="M277 317 L267 356 L250 359 L254 322 Z M153 396 L143 431 L128 435 L131 402 Z M520.5 317 L530.5 356 L547.5 359 L543.5 322 Z M644.5 396 L654.5 431 L669.5 435 L666.5 402 Z"/>
+<g fill="#facc15">
+<rect x="244" y="286" width="43" height="74" rx="14"/><rect x="119" y="365" width="41" height="70" rx="13"/>
+<rect x="510.5" y="286" width="43" height="74" rx="14"/><rect x="637.5" y="365" width="41" height="70" rx="13"/>
+</g>
+<path d="M398.75 .8 C378 1 363 24 356 55 Q356 82 356 113 L356 515 Q357 570 367 608 L387 686 Q392 716 398.75 724.9 Q405.5 716 410.5 686 L430.5 608 Q440.5 570 441.5 515 L441.5 113 Q441.5 82 441.5 55 C434.5 24 419.5 1 398.75 .8 Z"/>
+<path d="M398.75 549 Q391 576 391 607 L396 698 L398.75 720 L401.5 698 L406.5 607 Q406.5 576 398.75 549 Z"/>
+</g>
+<g fill="none" stroke="#8d6813" stroke-width="1.6" opacity=".8">
+<path d="M26 486 L153 443 L250 428 L347 435 M771.5 486 L644.5 443 L547.5 428 L450.5 435 M159 445 L164 459 M239 430 L242 444 M638.5 445 L633.5 459 M558.5 430 L555.5 444"/>
+<path d="M245 303 L286 303 M120 382 L159 382 M511.5 303 L552.5 303 M638.5 382 L677.5 382"/>
+</g>
+<g fill="#252522"><path d="M375 36 Q386 24 396 23 L396 36 L379 45 Z M422.5 36 Q411.5 24 401.5 23 L401.5 36 L418.5 45 Z M371 40 L377 47 L370 55 L367 49 Z M426.5 40 L420.5 47 L427.5 55 L430.5 49 Z"/></g>
+</svg>
