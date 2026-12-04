@@ -58,14 +58,14 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway)
   const request={direction:"departure",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node};
   const net=selectTaxiwayNetwork(pref,request);
   const exact=pref.find(p=>p.routeMode!=="network"&&p.routeMode!=="partial"&&p.direction==="departure"&&p.standId===stand.id&&p.runwayId===c.rw.id&&p.runwayNodeId===c.node&&(!p.modelId||p.modelId===modelId)&&(!p.runwayEnd||p.runwayEnd===runway.ident));
-  const speedKt=net?.speedKt??exact?.speedKt??DEFAULT_TAXI_SPEED;
+  const speedKt=exact?.speedKt??net?.speedKt??DEFAULT_TAXI_SPEED;
   try{
    const startNode=stand.nodeId;
    const source=startNode?{...data,graph:{...data.graph,positions:data.graph.positions.map(p=>p.featureId===stand.id?{...p,connectedNodeIds:p.connectedNodeIds.filter(n=>n===startNode)}:p)}}:data;
    const runwayNodes=new Set(c.rw.nodeIds);
    const blockedNodeIds=c.rw.nodeIds.filter(n=>n!==c.node);
    const runwayEdges=new Set((data.graph.edges||[]).filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
-   const path=computeTaxiRoute(source,{...request,routeMode:exact&&!net?"full":"network",wayIds:net?.wayIds??exact?.wayIds??[],speedKt,blockedNodeIds,blockedEdges:runwayEdges});
+   const path=computeTaxiRoute(source,{...request,routeMode:exact?"full":"network",wayIds:exact?.wayIds??net?.wayIds??[],speedKt,blockedNodeIds,blockedEdges:runwayEdges});
    const points=path.nodes.map(id=>({lat:data.graph.nodes[id].lat,lng:data.graph.nodes[id].lon}));
    if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2)continue;points.unshift(...stand.accessPath.slice(0,-1));}
    const approachHeading=bearing(points.at(-2),c.entry),runwayHeading=bearing(c.entry,runway.opposite),entryAngle=turn(approachHeading,runwayHeading);
@@ -77,7 +77,7 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway)
    points.push(lineUp);
    const plan=buildGroundPlan(points,speedKt,GROUND_VERSION,modelId);
    const score=(path.routingCost??path.distanceM)+c.ahead*1852*3;
-   if(!best||score<best.score)best={score,ground:{version:GROUND_VERSION,modelId,standId:stand.id,points,speedKt,durationMs:plan.durationMs},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
+   if(!best||Number(!!exact)>Number(best.fixed)||!!exact===best.fixed&&score<best.score)best={score,fixed:!!exact,ground:{version:GROUND_VERSION,modelId,standId:stand.id,points,speedKt,durationMs:plan.durationMs},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
   }catch{}
  }
  return best;
