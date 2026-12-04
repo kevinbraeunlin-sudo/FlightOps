@@ -25,6 +25,7 @@ export function flightTelemetry(f,now,p){
  return {...p,altitudeFt:Math.round(altitude),altitudeReference:msl?"MSL":"REL",altitudeEstimated:true};
 }
 export function aircraftLabel(a,zoom){
+ if(a.parked)return zoom<12?"":a.registration+" · "+a.standLabel+"\n"+a.phase+" · 0 kt GS";
  const main=zoom<4?a.number:a.number+" · "+a.route;
  if(zoom<8)return main;
  const phase=(a.phase||"En route")+(a.runway?" "+a.runway:"");

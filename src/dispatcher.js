@@ -101,7 +101,14 @@ export function dispatchView(profile,now,computed=null){
  const d=profile.dispatch;if(!d)return {active:false,tails:[],flights:[],markers:[],catchingUp:false,rewound:false};
  const rewound=now<d.cursor;const live=rewound?d:computed||advanceDispatch(profile,d,now),catchingUp=live.cursor<Math.floor(now/60000)*60000,at=rewound?d.cursor:catchingUp?live.cursor:now,byId=new Map((profile.fleet||[]).map(a=>[a.id,a]));
  const tails=live.tails.map(t=>{const f=t.last,aircraft=byId.get(t.id),status=aircraft&&aircraft.acquiredAt>at?"Not delivered":f&&at<f.departure?"Delayed":f&&at<f.arrival?"En route":at<t.readyAt?"Turnaround":"Parked";return {...t,aircraft,status,stand:live.gateState?.occupied.find(o=>o.aircraftId===t.id)?.stand||null,airport:status==="En route"?null:status==="Delayed"?f.origin:t.location};});
- const markers=tails.filter(t=>t.status==="En route"&&t.aircraft).map(t=>({...positionOnFlight(t.last,at),motionFlight:t.last,id:t.id,registration:t.aircraft.registration,icao:getAircraft(t.aircraft.modelId)?.icao,wingtip:t.aircraft.options?.wingtip,number:profile.airlineIcao+t.last.number,route:(t.last.origin.iata||t.last.origin.ident)+"–"+(t.last.destination.iata||t.last.destination.ident)}));
+ const markers=tails.flatMap(t=>{
+ if(!t.aircraft||t.status==="Not delivered")return [];
+ const common={id:t.id,registration:t.aircraft.registration,icao:getAircraft(t.aircraft.modelId)?.icao,wingtip:t.aircraft.options?.wingtip};
+ if(t.status==="En route")return [{...common,...positionOnFlight(t.last,at),motionFlight:t.last,number:profile.airlineIcao+t.last.number,route:(t.last.origin.iata||t.last.origin.ident)+"–"+(t.last.destination.iata||t.last.destination.ident)}];
+ if(!t.stand?.position||!t.airport)return [];
+ const alt=t.airport.elevationFt;
+ return [{...common,...t.stand.position,heading:t.stand.heading,number:t.aircraft.registration,route:t.airport.iata||t.airport.ident,phase:t.status==="Turnaround"?"Turnaround":"Parked",standLabel:t.stand.label,parked:true,groundSpeedKt:0,altitudeFt:Number.isFinite(alt)?alt:0,altitudeReference:Number.isFinite(alt)?"MSL":"REL",altitudeEstimated:true,airborne:false,motionSource:"ground"}];
+ });
  return {active:true,tails,flights:live.flights,markers,catchingUp,rewound,at,gateState:live.gateState};
 }
 // Forecast is read-only and never reserves aircraft or modifies the saved checkpoint.
@@ -110,6 +117,6 @@ export function dispatchForecast(profile,checkpoint,now,hours=24,environment=nul
  const end=advanceDispatch(profile,checkpoint,now+Math.max(1,Math.min(26,hours))*60*MIN,environment,true);
  return end.flights.filter(x=>x.scheduled>now);
 }
-export function canStartDispatch(profile){return !!profile?.fleet?.length&&!!profile?.routes?.some(r=>r.enabled);}
-export function needsDispatchSync(profile,now){const d=profile?.dispatch;return d?now>=d.cursor+MIN:canStartDispatch(profile); }
+export function canStartDispatch(profile){return !!profile?.fleet?.length;}
+export function needsDispatchSync(profile,now){const d=profile?.dispatch;return d?now>=d.cursor+MIN||profile.fleet.some(a=>!d.tails.some(t=>t.id===a.id)):canStartDispatch(profile); }
 export function metersPerPixel(lat,zoom,tileSize=512){return 40075016.686*Math.max(.01,Math.cos(lat*rad))/(tileSize*2**zoom);}

@@ -1,0 +1,12 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {standCatalog,validateStand} from "../src/gatePlanning.js";
+import {startDispatch,advanceDispatch,dispatchView,validateDispatch,canStartDispatch} from "../src/dispatcher.js";
+const now=Date.UTC(2026,11,4,12),airport={id:1,ident:"AAAA",name:"Airport A",icao:"AAAA",iata:"",lat:48,lng:10,zone:"UTC"};
+const fleet=[1,2].map(id=>({id,modelId:"a318-100",location:airport,acquiredAt:now,registration:"D-TEST"+id}));
+const profile={fleet,homebase:airport,airlineIcao:"DLH",routes:[]};
+const stand=(id,lat)=>({id:"node/"+id,label:"G"+id,remote:false,maxWingspanM:40,position:{lat,lng:10},heading:90,nodeId:id});
+test("parking only airline starts dispatcher and shows two distinct occupied stands",()=>{assert.equal(canStartDispatch(profile),true);const env={stands:{1:[stand(1,48),stand(2,48.001)]}},d=advanceDispatch(profile,startDispatch(profile,now),now,env);const v=dispatchView({...profile,dispatch:d},now,d);assert.equal(v.markers.length,2);assert.equal(new Set(v.markers.map(x=>x.standLabel)).size,2);assert.ok(v.markers.every(x=>x.parked&&x.groundSpeedKt===0&&!x.motionFlight));assert.deepEqual(validateDispatch(JSON.parse(JSON.stringify(d)),fleet),d);});
+test("old stand snapshots acquire coordinates without moving assigned aircraft",()=>{const s=stand(1,48);const {position,heading,nodeId,...old}=s;const p={...profile,fleet:[fleet[0]]};const d={...startDispatch(p,now),gateState:{occupied:[{airportId:1,aircraftId:1,stand:old}],reservations:[]}};const next=advanceDispatch(p,d,now,{stands:{1:[s]}});assert.deepEqual(next.gateState.occupied[0].stand,s);});
+test("catalog uses connected physical stand node and preserves older positionless records",()=>{const data={features:[{id:"node/1",kind:"parking_position",ref:"G1",geometry:[{lat:48,lon:10}]}],graph:{nodes:{1:{lat:48,lon:10},2:{lat:48,lon:10.001}},positions:[{featureId:"node/1",connectedNodeIds:[1]}],edges:[{from:1,to:2,kind:"taxilane"}]}};const s=standCatalog(data)[0];assert.equal(s.nodeId,1);assert.deepEqual(s.position,{lat:48,lng:10});assert.deepEqual(validateStand(s),s);const {position,heading,nodeId,...old}=s;assert.deepEqual(validateStand(old),old);});
+test("no stand does not invent an airport-center marker",()=>{const d=advanceDispatch(profile,startDispatch(profile,now),now,{stands:{1:[]}});assert.equal(dispatchView({...profile,dispatch:d},now,d).markers.length,0);});

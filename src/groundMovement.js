@@ -55,7 +55,9 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway)
   const exact=pref.find(p=>p.routeMode!=="network"&&p.routeMode!=="partial"&&p.direction==="departure"&&p.standId===stand.id&&p.runwayId===c.rw.id&&p.runwayNodeId===c.node&&(!p.modelId||p.modelId===modelId)&&(!p.runwayEnd||p.runwayEnd===runway.ident));
   const speedKt=net?.speedKt??exact?.speedKt??DEFAULT_TAXI_SPEED;
   try{
-   const path=computeTaxiRoute(data,{...request,routeMode:exact&&!net?"full":"network",wayIds:net?.wayIds??exact?.wayIds??[],speedKt});
+   const startNode=stand.nodeId;
+   const source=startNode?{...data,graph:{...data.graph,positions:data.graph.positions.map(p=>p.featureId===stand.id?{...p,connectedNodeIds:p.connectedNodeIds.filter(n=>n===startNode)}:p)}}:data;
+   const path=computeTaxiRoute(source,{...request,routeMode:exact&&!net?"full":"network",wayIds:net?.wayIds??exact?.wayIds??[],speedKt});
    const points=path.nodes.map(id=>({lat:data.graph.nodes[id].lat,lng:data.graph.nodes[id].lon}));
    const plan=buildGroundPlan(points,speedKt);
    const score=(path.routingCost??path.distanceM)+c.ahead*1852*3;

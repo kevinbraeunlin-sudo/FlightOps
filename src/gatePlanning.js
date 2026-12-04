@@ -1,22 +1,39 @@
+import {bearing} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {airportPreference,isPreferredStand} from "./airportPreferences.js";
 const MIN=60000,LEAD=20*MIN,BUFFER=2*MIN;
 const key=f=>f.routeId+":"+f.scheduled;
 const validId=n=>Number.isSafeInteger(n)&&n>0;
 const validTime=n=>Number.isSafeInteger(n)&&n>=Date.UTC(2000,0,1)-1&&n<=Date.UTC(2100,0,3);
+const validPoint=p=>p&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lng)&&Math.abs(p.lng)<=180;
+function standPosition(data,f){
+ const graph=data.graph,ids=graph?.positions?.find(p=>p.featureId===f.id)?.connectedNodeIds||[];
+ const taxi=(graph?.edges||[]).filter(e=>["taxiway","taxilane"].includes(e.kind));
+ for(const nodeId of ids){
+  const n=graph.nodes?.[nodeId],edge=taxi.find(e=>e.from===nodeId||e.to===nodeId),other=edge&&graph.nodes[edge.from===nodeId?edge.to:edge.from];
+  if(!n||!other)continue;
+  const position={lat:n.lat,lng:n.lon},towards={lat:other.lat,lng:other.lon};
+  if(validPoint(position)&&validPoint(towards))return {position,heading:(bearing(position,towards)+180)%360,nodeId};
+ }
+ // An isolated physical stand may be displayed, but must never become an inferred taxi link.
+ const p=f.geometry[0],position={lat:p.lat,lng:p.lon};
+ if(validPoint(position))return {position,heading:0};
+ return {};
+}
 export function standCatalog(data){
  const refs=new Set(),out=[];
  for(const f of data?.features||[]){if(f.kind!=="parking_position"||!f.geometry?.length)continue;
  const label=(f.ref||f.name||f.id).slice(0,160);
  // Duplicate labelled OSM features must not become two available stands.
  if(refs.has(label))continue;refs.add(label);
- out.push({id:f.id,label,remote:f.remote===true,maxWingspanM:Number.isFinite(f.maxWingspanM)&&f.maxWingspanM>0?f.maxWingspanM:null});
+ out.push({id:f.id,label,remote:f.remote===true,maxWingspanM:Number.isFinite(f.maxWingspanM)&&f.maxWingspanM>0?f.maxWingspanM:null,...standPosition(data,f)});
  }return out;
 }
 export function validateStand(s){
  if(s==null)return null;
  if(typeof s.id!=="string"||! /^(?:node|way)\/[1-9][0-9]{0,15}$/.test(s.id)||typeof s.label!=="string"||!s.label||s.label.length>160||typeof s.remote!=="boolean"||!(s.maxWingspanM===null||Number.isFinite(s.maxWingspanM)&&s.maxWingspanM>0&&s.maxWingspanM<=200))throw Error("Invalid stand");
- return {id:s.id,label:s.label,remote:s.remote,maxWingspanM:s.maxWingspanM};
+ if(s.position!=null&&(!validPoint(s.position)||!Number.isFinite(s.heading)||s.heading<0||s.heading>=360||s.nodeId!=null&&!validId(s.nodeId)))throw Error("Invalid stand position");
+ return {id:s.id,label:s.label,remote:s.remote,maxWingspanM:s.maxWingspanM,...(s.position?{position:{lat:s.position.lat,lng:s.position.lng},heading:s.heading,...(s.nodeId!=null?{nodeId:s.nodeId}:{})}:{})};
 }
 export function validateFlightGates(g){
  if(!g||!["pending","reserved","occupied","released","unavailable"].includes(g.status))throw Error("Invalid gate status");
@@ -47,7 +64,8 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
  return (stands||[]).filter(s=>suitable(s,model)&&!blocked.has(s.id)&&available(s)).sort((a,b)=>Number(a.remote)-Number(b.remote)||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.maxWingspanM!=null)-Number(a.maxWingspanM!=null)||a.label.localeCompare(b.label,undefined,{numeric:true}))[0]||null;
 }
 export function advanceGates(profile,previous,flights,until,standsByAirport,projected=[]){
- const occupied=(previous.gateState?.occupied||[]).map(x=>({...x})),reservations=(previous.gateState?.reservations||[]).map(x=>({...x}));
+ const enrich=x=>{const current=(standsByAirport[x.airportId]||[]).find(s=>s.id===x.stand.id);return {...x,stand:x.stand.position?x.stand:current?.position?{...x.stand,position:current.position,heading:current.heading,...(current.nodeId?{nodeId:current.nodeId}:{})}:x.stand};};
+ const occupied=(previous.gateState?.occupied||[]).map(enrich),reservations=(previous.gateState?.reservations||[]).map(enrich);
  const all=new Map();for(const t of previous.tails||[])if(t.last)all.set(key(t.last),t.last);for(const f of flights)all.set(key(f),f);
  const records=[...all.values()].filter(f=>f.aircraftId!==null).map(f=>({...f,gates:f.gates?{...f.gates}:{departure:null,arrival:null,status:"pending"}}));
  const byKey=new Map(records.map(f=>[key(f),f])),departures=[...records,...projected.filter(f=>f.aircraftId!==null&&!byKey.has(key(f)))];

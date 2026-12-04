@@ -30,7 +30,7 @@ export function transition(s, action, now) {
   switch(action.type){
     case "startDispatcher": {if(!s.airlineProfile||s.airlineProfile.dispatch)throw Error("Dispatcher already started or no airline");n.airlineProfile=validateProfile({...s.airlineProfile,dispatch:startDispatch(s.airlineProfile,t)});break;}
     case "resetDispatcher": {if(!s.airlineProfile?.dispatch||action.confirmed!==true)throw Error("Confirm dispatcher reset");const {dispatch,...profile}=s.airlineProfile;n.airlineProfile=validateProfile(canStartDispatch(profile)?{...profile,dispatch:startDispatch(profile,t)}:profile);break;}
-    case "syncDispatcher": {const p=s.airlineProfile;if(!p||!p.dispatch&&!canStartDispatch(p))throw Error("Acquire an aircraft and enable a flight schedule first");n.airlineProfile=validateProfile({...p,dispatch:p.dispatch?advanceDispatch(p,p.dispatch,t,flightEnvironment(now)):startDispatch(p,t)});break;}
+    case "syncDispatcher": {const p=s.airlineProfile;if(!p||!p.dispatch&&!canStartDispatch(p))throw Error("Acquire an aircraft first");n.airlineProfile=validateProfile({...p,dispatch:advanceDispatch(p,p.dispatch||startDispatch(p,t),t,flightEnvironment(now))});break;}
     case "developer": if(s.mode==="developer") throw Error("Already in developer mode"); n={...n,mode:"developer",paused:true,anchorGame:t,anchorReal:now}; break;
     case "real": n={...n,mode:"real",paused:false,anchorGame:now,anchorReal:now}; break;
     case "pause": case "resume": case "advance": case "setTime":
