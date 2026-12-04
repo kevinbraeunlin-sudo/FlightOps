@@ -1,3 +1,4 @@
+import {assignParkedStand} from "./gatePlanning.js";
 import {flightEnvironment} from "./flightEnvironment.js";
 import {startDispatch,advanceDispatch,dispatchView,canStartDispatch} from "./dispatcher.js";
 import {preset,configuration,getDifficulty} from "./gameConfig.js";
@@ -17,7 +18,7 @@ export function createState(now) { return {version:VERSION, revision:0, mode:"re
 export function gameTime(s, now) { return s.mode==="real"?now:s.paused?s.anchorGame:s.anchorGame+Math.max(0,now-s.anchorReal); }
 export function transition(s, action, now) {
   const t=gameTime(s,now);
-  const changes=["saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand"];
+  const changes=["saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand"];
   if(s.airlineProfile?.dispatch&&changes.includes(action.type)){
    const d=s.airlineProfile.dispatch;
    if(t<d.cursor)throw Error("Return to the dispatcher time or reset the dispatcher before editing operations.");
@@ -59,6 +60,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     case "saveSchedule": {if(!s.airlineProfile)throw Error("Found an airline first");const route=action.route,old=s.airlineProfile.routes?.find(r=>r.id===route?.id);if(!old||route.enabled!==false||JSON.stringify(old.modelIds)!==JSON.stringify(route.modelIds))validateOwnedSchedule(s.airlineProfile,route);if(action.returnRoute)validateOwnedSchedule(s.airlineProfile,action.returnRoute);n.airlineProfile=validateProfile(saveSchedule(s.airlineProfile,action,s.revision,t));detail="Flight "+action.route.flightNumber;break;}
     case "removeSchedule": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(removeSchedule(s.airlineProfile,action));detail=String(action.id);break;}
     case "setOperationsMode": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(setOperationsMode(s.airlineProfile,action.operationsMode));detail=n.airlineProfile.operationsMode;break;}
+    case "assignParkedStand": {const p=s.airlineProfile;if(!p?.dispatch)throw Error("No dispatcher");const dispatch=assignParkedStand(p,p.dispatch,t,action.airportId,action.aircraftId,action.standId,flightEnvironment(now).stands[action.airportId]);n.airlineProfile=validateProfile({...p,dispatch});detail=String(action.standId);break;}
     case "saveGroundProfile": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(saveGroundProfile(s.airlineProfile,action.profile));detail=action.profile.modelId;break;}
     case "setStandPolicy": case "toggleStandExclusion": case "togglePreferredStand": case "saveTaxiPreference": case "removeTaxiPreference": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAirportPreference(s.airlineProfile,action));detail="Airport "+action.airportId;break;}
     case "settings":

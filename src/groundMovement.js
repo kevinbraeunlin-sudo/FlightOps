@@ -64,6 +64,7 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway)
    const runwayEdges=new Set((data.graph.edges||[]).filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
    const path=computeTaxiRoute(source,{...request,routeMode:exact&&!net?"full":"network",wayIds:net?.wayIds??exact?.wayIds??[],speedKt,blockedNodeIds,blockedEdges:runwayEdges});
    const points=path.nodes.map(id=>({lat:data.graph.nodes[id].lat,lng:data.graph.nodes[id].lon}));
+   if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2)continue;points.unshift(...stand.accessPath.slice(0,-1));}
    const approachHeading=bearing(points.at(-2),c.entry),runwayHeading=bearing(c.entry,runway.opposite),entryAngle=turn(approachHeading,runwayHeading);
    // No reverse-direction or near U-turn entries. Continue forward on selected runway centerline.
    if(entryAngle>105)continue;

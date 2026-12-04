@@ -12,12 +12,14 @@ import {MAP_STYLES,RASTER_TILES,normalizeOSMView,DEFAULT_OSM_VIEW,airportPaint,a
 export type OSMView={lng:number;lat:number;zoom:number};
 export type MapPrefs={mode:"vector"|"raster"|"offline";style:"dark"|"light";runways:boolean;taxiways:boolean};
 export type Controls={zoom:(n:number)=>void;reset:()=>void;jump?:(v:OSMView)=>void};
-type Props={aircraft?:any[];motionClock?:any;animate?:boolean;routeData:any;view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;homebaseId:number|null;onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
+type Props={stands?:any[];onStand?:(s:any)=>void;aircraft?:any[];motionClock?:any;animate?:boolean;routeData:any;view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;homebaseId:number|null;onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
 export default function OnlineMap(props:Props){
  const {view,prefs,controls}=props,host=useRef<HTMLDivElement>(null),latest=useRef(props),vector=useRef<any>(null);
  latest.current=props;
  const refreshRoutes=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshRoutes.current();},[props.routeData]);
+ const refreshStands=useRef<()=>void>(()=>{});
+ useEffect(()=>{refreshStands.current();},[props.stands]);
  const refreshAircraft=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshAircraft.current();},[props.aircraft]);
  const refreshMarkers=useRef<()=>void>(()=>{});
@@ -47,6 +49,22 @@ export default function OnlineMap(props:Props){
    };
    refreshMarkers.current=update;m.on("moveend",update);m.on("resize",update);update();
    markerCleanup=()=>{++markerGeneration;clearTimeout(markerTimer);m.off("moveend",update);m.off("resize",update);clear();refreshMarkers.current=()=>{};};
+  }
+  let standCleanup=()=>{};
+  function installStands(m:any,lib:any,kind:"vector"|"raster"){
+   const entries=new Map<string,any>();
+   const update=()=>{if(disposed)return;const z=m.getZoom(),bounds=m.getBounds(),list=z>=(kind==="vector"?14:15)?(latest.current.stands||[]).filter(s=>{const p=s.position||s.mapPosition;return p&&bounds.contains(kind==="vector"?[p.lng,p.lat]:[p.lat,p.lng]);}).slice(0,650):[];
+    const key=(s:any)=>s.airportId+":"+s.id,keep=new Set(list.map(key));
+    for(const [id,e] of entries)if(!keep.has(id)){e.marker.remove();entries.delete(id);}
+    for(const s of list){const id=key(s),p=s.position||s.mapPosition;let e=entries.get(id);
+     if(!e){const el=document.createElement("button");el.type="button";el.className="stand-map-pin";el.addEventListener("pointerdown",ev=>ev.stopPropagation());el.addEventListener("click",ev=>{ev.stopPropagation();const current=(latest.current.stands||[]).find(x=>key(x)===id);if(current)latest.current.onStand?.(current);});
+      const marker=kind==="vector"?new lib.Marker({element:el,anchor:"center"}).setLngLat([p.lng,p.lat]).addTo(m):lib.marker([p.lat,p.lng],{icon:lib.divIcon({className:"stand-leaflet-pin",html:el,iconSize:[24,18],iconAnchor:[12,9]}),keyboard:false,zIndexOffset:80}).addTo(m);e={el,marker};entries.set(id,e);}
+     if(kind==="vector")e.marker.setLngLat([p.lng,p.lat]);else e.marker.setLatLng([p.lat,p.lng]);
+     e.el.textContent=s.label;e.el.title="Stand "+s.label;e.el.dataset.state=!s.position?"unknown":s.occupied!=null?"occupied":s.reserved!=null?"reserved":"free";
+    }
+   };
+   refreshStands.current=update;m.on("moveend",update);m.on("zoom",update);update();
+   standCleanup=()=>{m.off("moveend",update);m.off("zoom",update);for(const e of entries.values())e.marker.remove();refreshStands.current=()=>{};};
   }
   let aircraftCleanup=()=>{};
   function installAircraft(m:any,lib:any,kind:"vector"|"raster"){
@@ -94,7 +112,7 @@ export default function OnlineMap(props:Props){
     const m=new ml.Map({container:host.current,style:MAP_STYLES[prefs.style],center:[v.lng,v.lat],zoom:v.zoom,minZoom:0,maxZoom:20,pitch:0,maxPitch:0,dragRotate:false,touchPitch:false,attributionControl:{compact:false},renderWorldCopies:true});
     engine=m;vector.current=m;m.touchZoomRotate.disableRotation();m.keyboard.disableRotation();
     const check=()=>{if(disposed||ready||!host.current||!m.isStyleLoaded())return;try{const box=host.current.getBoundingClientRect(),canvas=m.getCanvas();const features=m.queryRenderedFeatures().filter((f:any)=>f.source&&f.sourceLayer);if(mapIsUsable(box.width,box.height,canvas.width,canvas.height,features.length))markReady();}catch{}};
-    m.on("load",()=>{if(disposed)return;try{airportPaint(m);applyAirportLayers(m,latest.current.prefs);}catch(e){console.warn("Airport styling",e);}m.resize();check();installRoutes(m,ml,"vector");installMarkers(m,ml,"vector");installAircraft(m,ml,"vector");});
+    m.on("load",()=>{if(disposed)return;try{airportPaint(m);applyAirportLayers(m,latest.current.prefs);}catch(e){console.warn("Airport styling",e);}m.resize();check();installRoutes(m,ml,"vector");installMarkers(m,ml,"vector");installStands(m,ml,"vector");installAircraft(m,ml,"vector");});
     m.on("render",check);m.on("idle",check);
     m.on("moveend",()=>{const c=m.getCenter();save(c.lng,c.lat,m.getZoom());});
     m.on("error",(e:any)=>{console.warn("Vector map error",e.error);if(ready)latest.current.onWarning("Some vector map details could not load.");});
@@ -109,13 +127,13 @@ export default function OnlineMap(props:Props){
     engine=m;m.attributionControl.setPrefix(false);
     let loadedTiles=0;
     const layer=L.tileLayer(RASTER_TILES,{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',referrerPolicy:"strict-origin-when-cross-origin",keepBuffer:0,updateWhenIdle:true});
-    layer.on("tileload",(e:any)=>{if(e.tile?.naturalWidth>0)loadedTiles++;});layer.on("load",()=>{if(loadedTiles>0)markReady();});layer.on("tileerror",()=>{if(ready)latest.current.onWarning("Some raster tiles could not load.");});layer.addTo(m);installRoutes(m,L,"raster");installMarkers(m,L,"raster");installAircraft(m,L,"raster");
+    layer.on("tileload",(e:any)=>{if(e.tile?.naturalWidth>0)loadedTiles++;});layer.on("load",()=>{if(loadedTiles>0)markReady();});layer.on("tileerror",()=>{if(ready)latest.current.onWarning("Some raster tiles could not load.");});layer.addTo(m);installRoutes(m,L,"raster");installMarkers(m,L,"raster");installStands(m,L,"raster");installAircraft(m,L,"raster");
     m.on("moveend zoomend",()=>{const c=m.getCenter();save(c.lng,c.lat,m.getZoom());});
     controls.current={zoom:n=>m.setZoom(m.getZoom()+n),reset:()=>m.setView([DEFAULT_OSM_VIEW.lat,DEFAULT_OSM_VIEW.lng],0),jump:v=>m.setView([v.lat,v.lng],Math.min(19,Math.round(v.zoom)),{animate:false})};
     const resize=()=>{if(!disposed)m.invalidateSize({pan:false});};if(typeof ResizeObserver!=="undefined"){ro=new ResizeObserver(resize);ro.observe(host.current);}window.addEventListener("resize",resize);cleanup=()=>window.removeEventListener("resize",resize);requestAnimationFrame(resize);
    }
   }catch(e){console.warn("Map startup failed",e);fail(prefs.mode==="vector"?"Vector map / WebGL unavailable":"Raster map unavailable");}})();
-  return()=>{disposed=true;clearTimeout(timer);window.removeEventListener("offline",offline);cleanup();markerCleanup();aircraftCleanup();refreshRoutes.current=()=>{};ro?.disconnect();vector.current=null;controls.current=null;if(engine)try{engine.remove();}catch{}};
+  return()=>{disposed=true;clearTimeout(timer);window.removeEventListener("offline",offline);cleanup();markerCleanup();standCleanup();aircraftCleanup();refreshRoutes.current=()=>{};ro?.disconnect();vector.current=null;controls.current=null;if(engine)try{engine.remove();}catch{}};
  },[view,controls,prefs.mode,prefs.style]);
  return <div ref={host} className="osm-canvas flightops-map-host" aria-label="Interactive OpenStreetMap"/>;
 }
