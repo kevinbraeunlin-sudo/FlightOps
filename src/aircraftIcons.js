@@ -14,7 +14,8 @@ export function aircraftIconSize(icao,metersPerPixel,heading=0,{minLengthPx=24,w
  const a=AIRBUS_PROFILES[types[icao]];if(!a||!Number.isFinite(metersPerPixel)||metersPerPixel<=0)return null;
  const span=a.geometryNote&&wingtip==="sharklet"?35.8:a.wingspanM;
  // Ground symbols share a scale floor referenced to the A321, rather than a per-type length floor.
- const physicalScale=(detailZoom?airportDetailMagnification(metersPerPixel):1)/metersPerPixel;
+ // Ground aircraft must match airport geometry at detail zoom; magnification would create artificial wing overlaps.
+ const physicalScale=(detailZoom&&!ground?airportDetailMagnification(metersPerPixel):1)/metersPerPixel;
  const lengthPx=ground?a.lengthM*Math.max(minLengthPx/AIRBUS_PROFILES["a321-200"].lengthM,physicalScale):Math.max(minLengthPx,a.lengthM*physicalScale);
  return {widthPx:lengthPx*span/a.lengthM,heightPx:lengthPx,rotationDeg:Number.isFinite(heading)?((heading%360)+360)%360:0};
 }
