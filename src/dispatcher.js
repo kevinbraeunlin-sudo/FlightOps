@@ -1,3 +1,4 @@
+import {validateRunwayPlan,lockRunways,plannedPosition} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {distanceNm,blockTimePrediction,localDepartureUtc,scheduleLocalParts} from "./schedule.js";
 import {turnaroundPrediction} from "./groundTiming.js";
@@ -11,7 +12,7 @@ export function startDispatch(profile,now){
 }
 function validateFlight(x,ids){
  if(!x||!id(x.routeId)||typeof x.number!=="string"||!/^\d{1,4}[A-Z]?$/.test(x.number)||!time(x.scheduled)||!time(x.departure)||!time(x.arrival)||x.departure<x.scheduled||x.arrival<x.departure||x.departure-x.scheduled>DELAY||x.arrival-x.departure>1800*MIN||x.aircraftId!==null&&!ids.has(x.aircraftId)||typeof x.reason!=="string"||x.reason.length>120||x.aircraftId!==null&&x.arrival===x.departure)throw Error("Invalid dispatch flight");
- return {routeId:x.routeId,number:x.number,scheduled:x.scheduled,departure:x.departure,arrival:x.arrival,aircraftId:x.aircraftId,origin:airport(x.origin),destination:airport(x.destination),reason:x.reason};
+ return {routeId:x.routeId,number:x.number,scheduled:x.scheduled,departure:x.departure,arrival:x.arrival,aircraftId:x.aircraftId,origin:airport(x.origin),destination:airport(x.destination),reason:x.reason,...(x.runwayPlan?{runwayPlan:validateRunwayPlan(x.runwayPlan)}:{})};
 }
 export function validateDispatch(d,fleet){
  if(d==null)return null;
@@ -30,7 +31,7 @@ export function departuresBetween(routes,from,to){
  }}
  return events.sort((a,b)=>a.scheduled-b.scheduled||a.r.id-b.r.id);
 }
-export function advanceDispatch(profile,d,target){
+export function advanceDispatch(profile,d,target,environment=null){
  if(!d||target<d.cursor)return d;
  const until=Math.min(Math.floor(target),d.cursor+MAX_DAYS*DAY),fleet=profile.fleet||[],byId=new Map(fleet.map(a=>[a.id,a]));
  const tails=new Map(d.tails.map(t=>[t.id,{...t}]));
@@ -47,16 +48,21 @@ export function advanceDispatch(profile,d,target){
  const departure=t?Math.max(scheduled,t.readyAt):scheduled;
  const block=t?(r.blockMinutes??blockTimePrediction(r.origin,r.destination,[a.modelId],profile.blockHistory||[]).minutes):0;
  const arrival=departure+block*MIN;
- const x={routeId:r.id,number:r.flightNumber,scheduled,departure,arrival,aircraftId:t?.id??null,origin:r.origin,destination:r.destination,reason:t?"":eligible.length?"No compatible aircraft at origin within 45 min":"No eligible aircraft / range"};
+ let x={routeId:r.id,number:r.flightNumber,scheduled,departure,arrival,aircraftId:t?.id??null,origin:r.origin,destination:r.destination,reason:t?"":eligible.length?"No compatible aircraft at origin within 45 min":"No eligible aircraft / range"};
+ if(t&&environment)x={...x,runwayPlan:{departureLocked:false,arrivalLocked:false,departure:null,arrival:null}};
  if(t){const turn=turnaroundPrediction(r.destination.id,[a.modelId],profile.blockHistory||[],profile.groundProfiles||[]).minutes;t.location=r.destination;t.readyAt=arrival+turn*MIN;t.last=x;}
  flights.push(x);
  }
- return {startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:flights.slice(-HISTORY)};
+ const updated=flights.slice(-HISTORY).map(f=>lockRunways(f,until,environment));
+ const byFlight=new Map(updated.map(f=>[f.routeId+":"+f.scheduled,f]));
+ for(const t of tails.values())if(t.last)t.last=byFlight.get(t.last.routeId+":"+t.last.scheduled)||lockRunways(t.last,until,environment);
+ return {startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:updated};
 }
 export function flightStatus(f,now){return f.aircraftId===null?"Unassigned":now<f.departure?(f.departure>f.scheduled?"Delayed":"Scheduled"):now<f.arrival?"En route":"Arrived";}
 const rad=Math.PI/180,deg=180/Math.PI;
 const vec=a=>[Math.cos(a.lat*rad)*Math.cos(a.lng*rad),Math.cos(a.lat*rad)*Math.sin(a.lng*rad),Math.sin(a.lat*rad)];
 export function positionOnFlight(f,now){
+ if(f.runwayPlan)return plannedPosition(f,now);
  const t=Math.max(0,Math.min(1,(now-f.departure)/(f.arrival-f.departure||1))),a=vec(f.origin),b=vec(f.destination),angle=Math.acos(Math.max(-1,Math.min(1,a.reduce((s,n,i)=>s+n*b[i],0)))),sin=Math.sin(angle);
  const point=u=>{if(Math.abs(sin)<1e-8)return {lat:f.origin.lat+(f.destination.lat-f.origin.lat)*u,lng:((f.origin.lng+(((f.destination.lng-f.origin.lng+540)%360)-180)*u+540)%360)-180};const v=a.map((n,i)=>(n*Math.sin((1-u)*angle)+b[i]*Math.sin(u*angle))/sin);return {lat:Math.atan2(v[2],Math.hypot(v[0],v[1]))*deg,lng:Math.atan2(v[1],v[0])*deg};};
  const p=point(t),q=point(Math.min(1,t+.0001)),prev=t>=.9999?point(Math.max(0,t-.0001)):p,end=t>=.9999?p:q,dl=(end.lng-prev.lng)*rad,l1=prev.lat*rad,l2=end.lat*rad;
@@ -71,9 +77,9 @@ export function dispatchView(profile,now,computed=null){
  return {active:true,tails,flights:live.flights,markers,catchingUp,rewound,at};
 }
 // Forecast is read-only and never reserves aircraft or modifies the saved checkpoint.
-export function dispatchForecast(profile,checkpoint,now,hours=24){
+export function dispatchForecast(profile,checkpoint,now,hours=24,environment=null){
  if(!checkpoint||now<profile.dispatch.cursor||checkpoint.cursor<Math.floor(now/MIN)*MIN)return [];
- const end=advanceDispatch(profile,checkpoint,now+Math.max(1,Math.min(26,hours))*60*MIN);
+ const end=advanceDispatch(profile,checkpoint,now+Math.max(1,Math.min(26,hours))*60*MIN,environment);
  return end.flights.filter(x=>x.scheduled>now);
 }
 export function canStartDispatch(profile){return !!profile?.fleet?.length&&!!profile?.routes?.some(r=>r.enabled);}

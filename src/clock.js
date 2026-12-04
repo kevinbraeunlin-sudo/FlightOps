@@ -1,3 +1,4 @@
+import {flightEnvironment} from "./flightEnvironment.js";
 import {startDispatch,advanceDispatch,dispatchView,canStartDispatch} from "./dispatcher.js";
 import {preset,configuration,getDifficulty} from "./gameConfig.js";
 import {getAirline,validateDraft,validateProfile} from "./airlines.js";
@@ -20,7 +21,7 @@ export function transition(s, action, now) {
   if(s.airlineProfile?.dispatch&&changes.includes(action.type)){
    const d=s.airlineProfile.dispatch;
    if(t<d.cursor)throw Error("Return to the dispatcher time or reset the dispatcher before editing operations.");
-   const dispatch=advanceDispatch(s.airlineProfile,d,t);
+   const dispatch=advanceDispatch(s.airlineProfile,d,t,flightEnvironment(now));
    if(dispatch.cursor<t)throw Error("Dispatcher is catching up. Try again after synchronization.");
    if(["changeAircraftCabin","changeAircraftLivery"].includes(action.type)&&dispatchView({...s.airlineProfile,dispatch},t).tails.some(x=>x.id===action.id&&x.status!=="Parked"))throw Error("Aircraft must be parked and available.");
    s={...s,airlineProfile:{...s.airlineProfile,dispatch}};
@@ -29,7 +30,7 @@ export function transition(s, action, now) {
   switch(action.type){
     case "startDispatcher": {if(!s.airlineProfile||s.airlineProfile.dispatch)throw Error("Dispatcher already started or no airline");n.airlineProfile=validateProfile({...s.airlineProfile,dispatch:startDispatch(s.airlineProfile,t)});break;}
     case "resetDispatcher": {if(!s.airlineProfile?.dispatch||action.confirmed!==true)throw Error("Confirm dispatcher reset");const {dispatch,...profile}=s.airlineProfile;n.airlineProfile=validateProfile(canStartDispatch(profile)?{...profile,dispatch:startDispatch(profile,t)}:profile);break;}
-    case "syncDispatcher": {const p=s.airlineProfile;if(!p||!p.dispatch&&!canStartDispatch(p))throw Error("Acquire an aircraft and enable a flight schedule first");n.airlineProfile=validateProfile({...p,dispatch:p.dispatch?advanceDispatch(p,p.dispatch,t):startDispatch(p,t)});break;}
+    case "syncDispatcher": {const p=s.airlineProfile;if(!p||!p.dispatch&&!canStartDispatch(p))throw Error("Acquire an aircraft and enable a flight schedule first");n.airlineProfile=validateProfile({...p,dispatch:p.dispatch?advanceDispatch(p,p.dispatch,t,flightEnvironment(now)):startDispatch(p,t)});break;}
     case "developer": if(s.mode==="developer") throw Error("Already in developer mode"); n={...n,mode:"developer",paused:true,anchorGame:t,anchorReal:now}; break;
     case "real": n={...n,mode:"real",paused:false,anchorGame:now,anchorReal:now}; break;
     case "pause": case "resume": case "advance": case "setTime":

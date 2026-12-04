@@ -1,0 +1,77 @@
+// Simplified FlightOps simulation geometry only — not operational navigation.
+const R=3440.065,rad=Math.PI/180,deg=180/Math.PI,MIN=60000;
+const wrap=n=>((n+540)%360+360)%360-180;
+const norm=n=>((n%360)+360)%360;
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const point=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
+export function distance(a,b){const p=a.lat*rad,q=b.lat*rad,d=(b.lng-a.lng)*rad;return R*2*Math.asin(Math.sqrt(clamp(Math.sin((q-p)/2)**2+Math.cos(p)*Math.cos(q)*Math.sin(d/2)**2,0,1)));}
+export function bearing(a,b){const p=a.lat*rad,q=b.lat*rad,d=(b.lng-a.lng)*rad;return norm(Math.atan2(Math.sin(d)*Math.cos(q),Math.cos(p)*Math.sin(q)-Math.sin(p)*Math.cos(q)*Math.cos(d))*deg);}
+export function offset(a,heading,nm){const p=a.lat*rad,l=a.lng*rad,h=heading*rad,d=nm/R,q=Math.asin(clamp(Math.sin(p)*Math.cos(d)+Math.cos(p)*Math.sin(d)*Math.cos(h),-1,1));return {lat:q*deg,lng:wrap((l+Math.atan2(Math.sin(h)*Math.sin(d)*Math.cos(p),Math.cos(d)-Math.sin(p)*Math.sin(q)))*deg)};}
+export function interpolate(a,b,t){const d=distance(a,b);return d<1e-8?{lat:a.lat,lng:a.lng}:offset(a,bearing(a,b),d*clamp(t,0,1));}
+export function windComponents(heading,wind){if(!wind||!Number.isFinite(wind.direction)||!Number.isFinite(wind.speedKt))return null;const angle=(wind.direction-heading)*rad;return {headwindKt:wind.speedKt*Math.cos(angle),crosswindKt:wind.speedKt*Math.sin(angle)};}
+// Resolve the day from the actual observation, not the fetch time; avoid stale or future reports.
+export function parseMetar(raw,icao,wall){
+ if(typeof raw!=="string"||raw.length>2000||!Number.isFinite(wall))return null;
+ const parts=raw.trim().split(/\s+/),i=parts[0]==="METAR"||parts[0]==="SPECI"?1:0;
+ if(parts[i]!==icao||parts.includes("NIL"))return null;
+ const stamp=parts[i+1]?.match(/^(\d{2})(\d{2})(\d{2})Z$/),w=parts.slice(i+2).find(x=>/^(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS|KMH)$/.test(x))?.match(/^(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(KT|MPS|KMH)$/);
+ if(!stamp||!w)return null;const now=new Date(wall),day=+stamp[1],h=+stamp[2],m=+stamp[3];if(day<1||day>31||h>23||m>59)return null;
+ const candidates=[-1,0,1].map(n=>Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+n,day,h,m)).filter(t=>new Date(t).getUTCDate()===day&&t<=wall+5*MIN).sort((a,b)=>b-a),observedAt=candidates[0];
+ if(!Number.isFinite(observedAt)||wall-observedAt>120*MIN)return null;
+ const direction=w[1]==="VRB"?null:+w[1],factor=w[4]==="MPS"?1.943844:w[4]==="KMH"?1/1.852:1;
+ if(direction!==null&&direction>360)return null;
+ return {direction:direction===null?null:norm(direction),speedKt:+w[2]*factor,gustKt:w[3]?+w[3]*factor:null,observedAt,raw:raw.slice(0,500)};
+}
+export function chooseRunway(runways,wind,preferredHeading=0){
+ const ends=[];
+ for(const r of runways||[]){
+  if(r.closed||!point(r.lePoint)||!point(r.hePoint)||distance(r.lePoint,r.hePoint)<.05)continue;
+  for(const [ident,threshold,opposite] of [[r.le,r.lePoint,r.hePoint],[r.he,r.hePoint,r.lePoint]]){
+   if(typeof ident!=="string"||!/^(0[1-9]|[12][0-9]|3[0-6])[LRC]?$/.test(ident))continue;
+   const heading=bearing(threshold,opposite),c=windComponents(heading,wind);
+   ends.push({ident,threshold,opposite,heading,lengthFt:r.lengthFt||distance(threshold,opposite)*6076.12,hard:/ASPH|CONC|BIT|PAV|MAC|TARM/i.test(r.surface||""),wind:wind||null,headwindKt:c?.headwindKt??null,crosswindKt:c?.crosswindKt??null});
+  }
+ }
+ // Prefer paved runways when present; no claim of aircraft-specific performance clearance.
+ const pool=ends.some(r=>r.hard)?ends.filter(r=>r.hard):ends;
+ const useWind=wind&&wind.speedKt>0&&wind.direction!==null;
+ pool.sort((a,b)=>{const delta=useWind?b.headwindKt-a.headwindKt:0;return Math.abs(delta)>.1?delta:b.lengthFt-a.lengthFt||Math.abs(wrap(a.heading-preferredHeading))-Math.abs(wrap(b.heading-preferredHeading))||a.ident.localeCompare(b.ident);});
+ return pool[0]||null;
+}
+export function validateRunwayChoice(r){
+ if(r==null)return null;
+ if(!/^(0[1-9]|[12][0-9]|3[0-6])[LRC]?$/.test(r.ident)||!point(r.threshold)||!point(r.opposite)||!Number.isFinite(r.heading)||r.heading<0||r.heading>=360||distance(r.threshold,r.opposite)<.05||!Number.isFinite(r.lengthFt)||r.lengthFt<=0)throw Error("Invalid simulated runway");
+ let wind=null;if(r.wind!=null){const w=r.wind;if(!(w.direction===null||Number.isFinite(w.direction)&&w.direction>=0&&w.direction<360)||!Number.isFinite(w.speedKt)||w.speedKt<0||w.speedKt>300||!(w.gustKt===null||Number.isFinite(w.gustKt)&&w.gustKt>=0&&w.gustKt<=300)||!Number.isSafeInteger(w.observedAt)||typeof w.raw!=="string"||w.raw.length>500)throw Error("Invalid METAR snapshot");wind={direction:w.direction,speedKt:w.speedKt,gustKt:w.gustKt,observedAt:w.observedAt,raw:w.raw};}
+ const c=windComponents(r.heading,wind);return {ident:r.ident,threshold:{lat:r.threshold.lat,lng:r.threshold.lng},opposite:{lat:r.opposite.lat,lng:r.opposite.lng},heading:r.heading,lengthFt:r.lengthFt,hard:!!r.hard,wind,headwindKt:c?.headwindKt??null,crosswindKt:c?.crosswindKt??null};
+}
+export function validateRunwayPlan(p){if(!p||typeof p.departureLocked!=="boolean"||typeof p.arrivalLocked!=="boolean"||!p.departureLocked&&p.departure||!p.arrivalLocked&&p.arrival)throw Error("Invalid runway plan");return {departureLocked:p.departureLocked,arrivalLocked:p.arrivalLocked,departure:validateRunwayChoice(p.departure),arrival:validateRunwayChoice(p.arrival)};}
+export function phaseTimes(f){const duration=f.arrival-f.departure;return {climbEnd:f.departure+Math.min(5*MIN,duration*.15),approachStart:f.arrival-Math.min(20*MIN,duration*.4)};}
+export function lockRunways(f,until,env){
+ if(!f.runwayPlan)return f;let p=f.runwayPlan;
+ const select=(a,h)=>{const w=env?.winds?.[a.id];return chooseRunway(env?.runways?.[a.id],w&&env.wall-w.observedAt<=120*MIN&&env.wall>=w.observedAt-5*MIN?w:null,h);};
+ if(!p.departureLocked&&until>=f.departure)p={...p,departureLocked:true,departure:select(f.origin,bearing(f.origin,f.destination))};
+ if(!p.arrivalLocked&&until>=phaseTimes(f).approachStart)p={...p,arrivalLocked:true,arrival:select(f.destination,bearing(f.origin,f.destination))};
+ return p===f.runwayPlan?f:{...f,runwayPlan:p};
+}
+export function approachPoints(runway,entry){
+ const h=runway.heading,t=runway.threshold,final=offset(t,h+180,12),roll=interpolate(t,runway.opposite,.55);
+ const candidates=[-1,1].map(side=>{const start=offset(offset(t,h,1),h+side*90,4),base=offset(final,h+side*90,4);return {start,base,side};});
+ candidates.sort((a,b)=>distance(entry,a.start)-distance(entry,b.start));
+ const {start,base,side}=candidates[0];return {entry,start,base,final,threshold:t,roll,side};
+}
+// Segment time proportional to distance / illustrative phase speed, constrained by existing block time.
+function pathAt(segments,t){
+ const weights=segments.map(s=>Math.max(.0001,distance(s.a,s.b)/s.speed)),total=weights.reduce((a,b)=>a+b,0);let remaining=clamp(t,0,1)*total;
+ for(let i=0;i<segments.length;i++){const s=segments[i];if(remaining<=weights[i]||i===segments.length-1){const p=interpolate(s.a,s.b,remaining/weights[i]);return {...p,heading:distance(p,s.b)>.00001?bearing(p,s.b):bearing(s.a,s.b),phase:s.phase,runway:s.runway};}remaining-=weights[i];}
+}
+export function plannedPosition(f,now){
+ const p=f.runwayPlan,{climbEnd,approachStart}=phaseTimes(f),dep=p.departure,arr=p.arrival;
+ const exit=dep?offset(dep.opposite,dep.heading,5):f.origin;
+ const cruiseDistance=distance(exit,f.destination),entry=interpolate(exit,f.destination,cruiseDistance>0?1-Math.min(32,cruiseDistance*.45)/cruiseDistance:1);
+ const segment=(a,b,speed,phase,runway)=>({a,b,speed,phase,runway});
+ if(now<climbEnd&&dep)return pathAt([segment(dep.threshold,dep.opposite,110,"Takeoff",dep.ident),segment(dep.opposite,exit,220,"Climb",dep.ident)],(now-f.departure)/(climbEnd-f.departure));
+ if(now<approachStart){const start=dep?climbEnd:f.departure;return pathAt([segment(exit,entry,400,"En route",null)],(now-start)/(approachStart-start));}
+ if(!arr)return pathAt([segment(entry,f.destination,180,"Approach",null)],(now-approachStart)/(f.arrival-approachStart));
+ const a=approachPoints(arr,entry),r=arr.ident;
+ return pathAt([segment(entry,a.start,230,"Approach",r),segment(a.start,a.base,190,"Downwind",r),segment(a.base,a.final,170,"Base",r),segment(a.final,a.threshold,140,"Final",r),segment(a.threshold,a.roll,70,"Landing",r)],(now-approachStart)/(f.arrival-approachStart));
+}
