@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-04 · v0.0.5h.5b (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-04 · v0.0.5h.5b.1 (deployment fix; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -379,3 +379,8 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 
 ## v0.0.5h.5b — independent EDDF stand-size reference
 - AP-11 partial progress: independent GPL-2.0 FlightGear scenery https://github.com/D-Sven/Frankfurt/blob/1055fa46ce21d9304492690c6adf5e9f09c35682/NavData/apt/EDDF.dat; ramp size 1301 metadata (not official real-world approval), 192 classed source rows, 123 unambiguous exact name and geographic (<=40 m) matches to the existing EDDF OSM pack, 62 E/F. Separate data extract, original source, attribution and GPL license retained. Runtime requires exact feature ID, name and nearby geometry; no inference for unmatched aliases. Source is older scenery (README Dec 2021); full Terminal 3 and current airport verification incomplete. Published package facts, explicit max wingspan and manual overrides retain priority; no relaxation of geometry/occupancy checks. Existing caches use the supplementary reference without download. A62 class F in this source; A69 E. Counts are matched metadata, not necessarily currently selectable stands. AP-12 overlapping alternate stands remains open. CI/device acceptance pending. No IFATC database copied. Future work: prepare licensed per-airport supplements on demand rather than bundling worldwide data.
+
+
+## v0.0.5h.5b.1 — deployment regression and geometry audit
+- Run 47411448674 failed 1/275 tests because the new capacity test used a position with no valid mapped lead-in, correctly rejected by suitable(). Replace with connected synthetic geometry fixture anchored to the reference coordinates; add explicit missing-geometry rejection. Runtime compatibility unchanged. Version bump for device verification.
+- AP-13 | OPEN | Origin 0.0.5h.5b.1 | Target before full Frankfurt stand availability. Audit of legacy EDDF pack: 39 of 123 matched reference positions satisfy existing connected parking-geometry checks, including 15 of 62 E/F positions (before occupancy). A54/A58/A62/A69 lead-in endpoints near N8 ORANGE but not joined to graph (roughly 4–6 m gap); A50 roughly 10 m. These are geometry gaps, not code mismatches. Do not invent taxi links or relax validation merely to allow purchases. Investigate current regional package and independently mapped connectivity, alternate stand constraints, safe graph repair with evidence, and regression tests before enabling. Coverage varies with downloaded pack. Owner requested realistic stand availability; capacity data already integrated in catalog, purchase and dispatch paths.
