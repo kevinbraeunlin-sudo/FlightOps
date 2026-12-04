@@ -234,3 +234,6 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 - 281 screenshot names and PNG paths; optional local ZIP import (IndexedDB) or static deployment at public/liveries/images. No binary assets committed by this change. Preserve existing livery IDs and save schema. Only the current airline and Generic are purchasable; other names are reference entries.
 - Visible row controls and schematic individual-seat map; existing seat-unit pricing/capacity retained. Economy fills unused capacity including partial rows. Airline-specific verified seat maps, row pitch geometry, blocked seats and deck allocation remain future work.
 - Consolidated weight information, direct template controls, top schedule alerts.
+
+## v0.0.4m — directional route planning sandbox
+- Route Planner accessible from existing route groups and draft editor; manual demand by weekday/direction, scheduled frequency or hypothetical frequency, default/owned/template/custom cabins, market comparisons and route-scoped W&B using manual fuel. No save mutation. Published range is a screening reference only. Future: persistent demand, class mix, seasonality, learned fuel, mixed assignments, operational costs, fleet availability, airport suitability and dispatch integration.
