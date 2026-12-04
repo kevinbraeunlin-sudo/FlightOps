@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-04 · v0.0.5h.5 (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-04 · v0.0.5h.5a (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -363,3 +363,9 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 - IDEA-01 | OPEN | Origin owner 2026-12-04 | Target ongoing. Maintain a persistent idea register here: capture every owner proposal even if deferred, stable ID or existing ID reference, origin, intent, dependencies, target milestone (or TBD), acceptance criteria; never mark an idea implemented merely because discussed. Review before each release and record implementation, CI and owner acceptance separately. Existing ideas remain preserved in their sections.
 - DUTY-03 | DEFERRED | Target later dispatcher/crew milestone. Persist per-flight actual simulated service intervals, individual turnaround task execution, separate historical off/on-block vs takeoff/landing times and change tracking; support accurate historical duty rather than reconstructed estimates. Add conflict resolution and manual assignment only through validated dispatcher actions, not from the read-only board.
 - Next after DUTY-01 acceptance: audit v0.0.6 real-time/catch-up, then v0.0.7 map completeness; preserve other open items and parallel airport data work. No unrelated feature changes.
+
+
+## v0.0.5h.5a — touch delivery stand picker and Frankfurt owner-reported capacity
+- Owner requested two-finger pinch zoom rather than +/- buttons. Delivery map now tracks pointer IDs, pinch focal point and one-finger pan, rebaselines on pointer-count changes, suppresses selection after pan/pinch, removes zoom/reset buttons; keyboard stand selection and existing dropdown remain. Grey stand tap reports capacity vs missing mapped lead-in, occupied/reserved status. Model code shown. iPhone gesture test pending.
+- AP-11: exact EDDF A62 and A69 reported by owner as Code E, registered as provisional simulation owner reports, not official stand authorization; no guesses for suffixes or additional A stands. Published package code and numeric limits/manual overrides still apply; mapped geometry and occupancy restrictions retained. Applies to existing locally cached packs on catalog rebuild; no new download required for this fallback. Full Frankfurt and worldwide stand code inventory, source authorization, alternate overlapping stands and physical clearance still open. User report mentions additional gates without exact refs: research independently before adding, do not blanket-classify terminal area.
+- Duty board practical acceptance still pending; no changes to duty logic, aircraft performance or save schema. CI pending.

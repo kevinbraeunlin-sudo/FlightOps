@@ -4,8 +4,9 @@ export function aircraftCode(span){return Number.isFinite(span)&&span>0?Object.k
 export function normalizeStandRef(ref){const s=String(ref||"").toUpperCase().replace(/\s+/g,"");const m=s.match(/^([A-Z]*)(\d+)([A-Z]*)$/);return m?m[1]+Number(m[2])+m[3]:null;}
 export function standCapacity(airport,ref,span,entry=null){
  const ident=String(airport||"").toUpperCase(),key=normalizeStandRef(ref);
- // Owner-supplied Stuttgart 9A example; no scraped third-party database.
- const code=entry?.code||(ident==="EDDS"&&key==="9A"?"E":null);
+ // Exact owner-reported simulation stand refs; no scraped third-party database.
+ const reported=(ident==="EDDS"&&key==="9A"||ident==="EDDF"&&["A62","A69"].includes(key))?"E":null;
+ const code=entry?.code||reported;
  const exact=[span,entry?.maxWingspanM].filter(v=>Number.isFinite(v)&&v>0);
  return {maxWingspanM:exact.length?Math.min(...exact):null,...(code?{standCode:code,capacitySource:entry?.code?"published-pack":"owner-reported"}:{}),...(entry?.source?{capacityReference:entry.source}:{}),...(code||exact.length?{capacityCatalog:true}:{})};
 }
