@@ -87,3 +87,14 @@ export function turnaroundPrediction(airportId,modelIds,history=[],profiles=[]){
  const sources=new Set(values.map(v=>v.source));
  return {minutes:Math.max(...values.map(x=>x.minutes)),boarding:Math.max(...values.map(x=>x.boarding)),source:sources.size===1?values[0].source:"mixed",samples:values.reduce((s,x)=>s+x.samples,0)};
 }
+
+ // Arrival-only service keeps the configured unloading and cleaning tasks.
+ // Later departure tasks are conservatively rebased as a separate preparation window.
+export function arrivalServiceTiming(profile,modelId,fullMinutes){
+ const tasks=getGroundProfile(profile,modelId).tasks.filter(t=>t.duration>0);
+ const arrival=tasks.filter(t=>["deboard","unload","clean"].includes(t.id));
+ const prep=tasks.filter(t=>!["deboard","unload","clean"].includes(t.id));
+ const cleanupMinutes=Math.max(0,...arrival.map(t=>t.start+t.duration));
+ const preparationMinutes=prep.length?Math.max(1,Math.max(...prep.map(t=>t.start+t.duration))-Math.min(...prep.map(t=>t.start)),fullMinutes-cleanupMinutes):0;
+ return {cleanupMinutes,preparationMinutes};
+}

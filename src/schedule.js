@@ -46,7 +46,8 @@ export function validateSchedule(raw){
  if(rotationTurnaroundMinutes!==null&&(!Number.isInteger(rotationTurnaroundMinutes)||rotationTurnaroundMinutes<0||rotationTurnaroundMinutes>1440))throw Error("Planned turnaround must be 0–1440 minutes");
  const returnOfId=raw.returnOfId??null;
  if(returnOfId!==null&&(!Number.isSafeInteger(returnOfId)||returnOfId<=0||returnOfId===raw.id))throw Error("Invalid outbound flight link");
- return {id:raw.id,operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+ if(raw.configuredAt!=null&&(!Number.isSafeInteger(raw.configuredAt)||raw.configuredAt<Date.UTC(2000,0,1)||raw.configuredAt>Date.UTC(2100,0,3)))throw Error("Invalid schedule configuration time");
+ return {id:raw.id,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
 }
 export function validateSchedules(value){
  if(value==null)return [];
@@ -68,14 +69,14 @@ export function saveSchedule(profile,action,revision,now=Date.now()){
  if(edit!=null&&!list.some(r=>r.id===edit))throw Error("Schedule not found");
  if(edit==null&&list.length>=MAX_SCHEDULES)throw Error("Schedule limit reached");
  const id=edit??Math.max(revision,...list.map(r=>r.id),0)+1;
- const r=validateOperationsRoute(profile,validateSchedule({...action.route,id}));
+ const r=validateOperationsRoute(profile,validateSchedule({...action.route,id,configuredAt:now}));
  let result=edit==null?[...list,r]:list.map(x=>x.id===id?r:x);
  if(action.returnRoute){
   if(effectiveOperations(profile,r)!=="hub"||r.returnOfId!=null)throw Error("A hub outbound rotation is required");
   const linked=list.filter(x=>x.returnOfId===id);
   if(edit!=null&&(linked.length!==1||action.returnRoute.id!==linked[0].id))throw Error("Linked return flight not found");
   if(edit==null&&result.length>=MAX_SCHEDULES)throw Error("Schedule limit reached");
-  const ret=validateOperationsRoute(profile,validateSchedule({...action.returnRoute,id:edit==null?id+1:linked[0].id,returnOfId:id}));
+  const ret=validateOperationsRoute(profile,validateSchedule({...action.returnRoute,id:edit==null?id+1:linked[0].id,returnOfId:id,configuredAt:now}));
   if(ret.enabled)validateReturnTiming(profile,r,ret,now);
   result=edit==null?[...result,ret]:result.map(x=>x.id===ret.id?ret:x);
  }

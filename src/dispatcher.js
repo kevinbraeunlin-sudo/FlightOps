@@ -6,7 +6,8 @@ import {flightTelemetry} from "./flightTelemetry.js";
 import {validateRunwayPlan,lockRunways,plannedPosition} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {distanceNm,blockTimePrediction,localDepartureUtc,scheduleLocalParts,scheduleZone} from "./schedule.js";
-import {turnaroundPrediction} from "./groundTiming.js";
+import {turnaroundCountdown} from "./turnaroundCountdown.js";
+import {turnaroundPrediction,arrivalServiceTiming} from "./groundTiming.js";
 import {validateHomebase} from "./homebase.js";
 const MIN=60000,DAY=86400000,MAX_DAYS=7,HISTORY=500,DELAY=45*MIN;
 const time=n=>Number.isSafeInteger(n)&&n>=Date.UTC(2000,0,1)-1&&n<=Date.UTC(2100,0,3);
@@ -28,7 +29,7 @@ export function validateDispatch(d,fleet){
  if(d==null)return null;
  if(!time(d.startedAt)||!time(d.cursor)||d.cursor<d.startedAt-1||!Array.isArray(d.tails)||d.tails.length>500||!Array.isArray(d.flights)||d.flights.length>HISTORY)throw Error("Invalid dispatcher state");
  const ids=new Set(fleet.map(a=>a.id)),seen=new Set();
- const tails=d.tails.map(t=>{if(!ids.has(t.id)||seen.has(t.id)||!time(t.readyAt))throw Error("Invalid dispatch tail");seen.add(t.id);const last=t.last==null?null:validateFlight(t.last,ids);if(last&&(last.aircraftId!==t.id||last.scheduled>d.cursor||last.destination.id!==t.location?.id||t.readyAt<last.arrival))throw Error("Invalid tail rotation");return {id:t.id,location:airport(t.location),readyAt:t.readyAt,last};});
+ const tails=d.tails.map(t=>{if(!ids.has(t.id)||seen.has(t.id)||!time(t.readyAt))throw Error("Invalid dispatch tail");seen.add(t.id);const last=t.last==null?null:validateFlight(t.last,ids);if(last&&(last.aircraftId!==t.id||last.scheduled>d.cursor||last.destination.id!==t.location?.id||t.readyAt<last.arrival))throw Error("Invalid tail rotation");const service=t.service;if(service!=null&&(!last||service.mode!=="arrival"||!Number.isInteger(service.preparationMinutes)||service.preparationMinutes<0||service.preparationMinutes>720||!time(service.cleanupReadyAt)||service.cleanupReadyAt<last.arrival||service.cleanupReadyAt!==t.readyAt))throw Error("Invalid arrival service");return {id:t.id,location:airport(t.location),readyAt:t.readyAt,last,...(service?{service:{mode:"arrival",cleanupReadyAt:service.cleanupReadyAt,preparationMinutes:service.preparationMinutes}}:{})};});
  const flights=d.flights.map(x=>validateFlight(x,ids));if(flights.some(x=>x.scheduled>d.cursor)||new Set(flights.map(x=>x.routeId+":"+x.scheduled)).size!==flights.length)throw Error("Invalid dispatcher history");
  return {startedAt:d.startedAt,cursor:d.cursor,tails,flights,...(d.gateState?{gateState:validateGateState(d.gateState,fleet)}:{})};
 }
@@ -41,11 +42,29 @@ export function departuresBetween(routes,from,to){
  }}
  return events.sort((a,b)=>a.scheduled-b.scheduled||a.r.id-b.r.id);
 }
+// A near-term compatible departure is a provisional planning signal, not a tail reservation.
+const SERVICE_WINDOW=4*60*MIN;
+function onwardPossible(profile,aircraft,flight){
+ const routes=(profile.routes||[]).filter(r=>r.enabled&&r.origin.id===flight.destination.id&&r.modelIds.includes(aircraft.modelId)&&(!Number.isFinite(getAircraft(aircraft.modelId)?.rangeNm)||distanceNm(r.origin,r.destination)<=getAircraft(aircraft.modelId).rangeNm));
+ return departuresBetween(routes,flight.arrival-1,flight.arrival+SERVICE_WINDOW).length>0;
+}
+function setArrivalService(profile,t,a,fullMinutes){
+ if(!t.last||t.last.groundArrival?.blocked||t.service||onwardPossible(profile,a,t.last))return;
+ const timing=arrivalServiceTiming(profile,a.modelId,fullMinutes);
+ const cleanupReadyAt=t.last.arrival+Math.min(fullMinutes,timing.cleanupMinutes)*MIN;
+ t.readyAt=cleanupReadyAt;t.service={mode:"arrival",cleanupReadyAt,preparationMinutes:timing.preparationMinutes};
+}
+function readyForRoute(t,r){
+ if(!t.service)return t.readyAt;
+ return Math.max(t.readyAt,r.configuredAt??t.last.arrival)+t.service.preparationMinutes*MIN;
+}
 export function advanceDispatch(profile,d,target,environment=null,skipGates=false){
  if(!d||target<d.cursor)return d;
  const until=Math.min(Math.floor(target),d.cursor+MAX_DAYS*DAY),fleet=profile.fleet||[],byId=new Map(fleet.map(a=>[a.id,a]));
  const tails=new Map(d.tails.map(t=>[t.id,{...t}]));
  for(const a of fleet)if(!tails.has(a.id))tails.set(a.id,{id:a.id,location:a.location,readyAt:Math.max(a.acquiredAt,d.cursor+1),last:null});
+ // Recover older last-flight tails without altering immutable flight records or active departures.
+ for(const t of tails.values())if(t.last&&t.last.arrival<=d.cursor&&!t.service&&byId.has(t.id))setArrivalService(profile,t,byId.get(t.id),Math.round((t.readyAt-t.last.arrival)/MIN));
  let flights=[...d.flights],gateState=d.gateState,gateCursor=d.cursor;
  const groundEnabled=!!environment?.stands&&Object.keys(environment?.ground||{}).length>0;
  const syncGroundGates=at=>{const g=advanceGates(profile,{...d,cursor:gateCursor,gateState,tails:[...tails.values()]},flights,at,environment.stands);gateCursor=at;gateState=g.gateState;flights=flights.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);for(const t of tails.values())if(t.last)t.last=g.byKey.get(t.last.routeId+":"+t.last.scheduled)||t.last;};
@@ -54,11 +73,11 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  const distance=distanceNm(r.origin,r.destination);
  const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&a.acquiredAt<=scheduled&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distance<=m.rangeNm);});
  const linked=r.predecessorId??r.returnOfId??null;
- const candidates=eligible.filter(t=>t.location.id===r.origin.id&&!t.last?.groundArrival?.blocked&&t.readyAt<=scheduled+DELAY&&(!t.last||t.last.arrival<=scheduled));
+ const candidates=eligible.filter(t=>t.location.id===r.origin.id&&!t.last?.groundArrival?.blocked&&readyForRoute(t,r)<=scheduled+DELAY&&(!t.last||t.last.arrival<=scheduled));
  // Prefer the previous linked leg but permit a compatible aircraft swap.
- candidates.sort((a,b)=>Math.max(scheduled,a.readyAt)-Math.max(scheduled,b.readyAt)||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
+ candidates.sort((a,b)=>Math.max(scheduled,readyForRoute(a,r))-Math.max(scheduled,readyForRoute(b,r))||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
  const t=candidates[0],a=t?byId.get(t.id):null;
- const departure=t?Math.max(scheduled,t.readyAt):scheduled;
+ const departure=t?Math.max(scheduled,readyForRoute(t,r)):scheduled;
  const block=t?(r.blockMinutes??blockTimePrediction(r.origin,r.destination,[a.modelId],profile.blockHistory||[]).minutes):0;
  let arrival=departure+block*MIN;
  let runwayPlan=t&&(r.motionMode==="performance"||(r.motionMode==null&&environment?.speedBasedDefault))?selectPerformanceRunways(r.origin,r.destination,environment):null;
@@ -85,7 +104,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   if(!inbound.blocked){gateState=gateState||{occupied:[],reservations:[]};gateState={...gateState,reservations:[...gateState.reservations,{aircraftId:t.id,airportId:r.destination.id,stand:inbound.stand,routeId:r.id,scheduled,eta:arrival}]};}
  }
  else if(!useMotion&&t&&environment)x={...x,runwayPlan:{departureLocked:false,arrivalLocked:false,departure:null,arrival:null}};
- if(t){const turn=turnaroundPrediction(r.destination.id,[a.modelId],profile.blockHistory||[],profile.groundProfiles||[]).minutes;t.location=r.destination;t.readyAt=arrival+turn*MIN;t.last=x;}
+ if(t){const turn=turnaroundPrediction(r.destination.id,[a.modelId],profile.blockHistory||[],profile.groundProfiles||[]).minutes;t.location=r.destination;t.readyAt=arrival+turn*MIN;t.last=x;delete t.service;setArrivalService(profile,t,a,turn);}
  flights.push(x);
  }
  flights=flights.map(f=>lockRunways(f,until,environment));
@@ -116,7 +135,7 @@ export function dispatchView(profile,now,computed=null){
  const d=profile.dispatch;if(!d)return {active:false,tails:[],flights:[],markers:[],catchingUp:false,rewound:false};
  const rewound=now<d.cursor;const live=rewound?d:computed||advanceDispatch(profile,d,now),catchingUp=live.cursor<Math.floor(now/60000)*60000,at=rewound?d.cursor:catchingUp?live.cursor:now,byId=new Map((profile.fleet||[]).map(a=>[a.id,a]));
  const gateState=reconcileOnBlock(live.gateState,live.tails,at);
- const tails=live.tails.map(t=>{const f=t.last,aircraft=byId.get(t.id),status=aircraft&&aircraft.acquiredAt>at?"Not delivered":f&&at<f.departure?"Delayed":f&&at<f.arrival?"En route":f?.groundArrival?.blocked?"Ground issue":at<t.readyAt?"Turnaround":"Parked";return {...t,aircraft,status,stand:gateState?.occupied.find(o=>o.aircraftId===t.id)?.stand||null,airport:status==="En route"?null:status==="Delayed"?f.origin:t.location};});
+ const tails=live.tails.map(t=>{const f=t.last,aircraft=byId.get(t.id),status=aircraft&&aircraft.acquiredAt>at?"Not delivered":f&&at<f.departure?"Delayed":f&&at<f.arrival?"En route":f?.groundArrival?.blocked?"Ground issue":at<t.readyAt?"Turnaround":"Parked";return {...t,aircraft,status,serviceLabel:status==="Turnaround"?(t.service?.mode==="arrival"?"Arrival service":"Turnaround"):status,stand:gateState?.occupied.find(o=>o.aircraftId===t.id)?.stand||null,airport:status==="En route"?null:status==="Delayed"?f.origin:t.location};});
  const markers=tails.flatMap(t=>{
  if(!t.aircraft||t.status==="Not delivered")return [];
  const common={id:t.id,registration:t.aircraft.registration,icao:getAircraft(t.aircraft.modelId)?.icao,wingtip:t.aircraft.options?.wingtip};
@@ -124,7 +143,7 @@ export function dispatchView(profile,now,computed=null){
  if(t.status==="Ground issue")return [{...common,...positionOnFlight(t.last,t.last.arrival),phase:"Ground issue",airborne:false,groundSpeedKt:0,number:t.aircraft.registration,route:t.last.destination.iata||t.last.destination.ident}];
  if(!t.stand?.position||!t.airport)return [];
  const alt=t.airport.elevationFt;
- return [{...common,...t.stand.position,heading:t.stand.heading,number:t.aircraft.registration,route:t.airport.iata||t.airport.ident,phase:t.status==="Turnaround"?"Turnaround":"Parked",standLabel:t.stand.label,parked:true,groundSpeedKt:0,altitudeFt:Number.isFinite(alt)?alt:0,altitudeReference:Number.isFinite(alt)?"MSL":"REL",altitudeEstimated:true,airborne:false,motionSource:"ground"}];
+ return [{...common,...t.stand.position,heading:t.stand.heading,number:t.aircraft.registration,route:t.airport.iata||t.airport.ident,phase:t.status==="Turnaround"?t.serviceLabel:"Parked",turnaround:turnaroundCountdown(t,at),standLabel:t.stand.label,parked:true,groundSpeedKt:0,altitudeFt:Number.isFinite(alt)?alt:0,altitudeReference:Number.isFinite(alt)?"MSL":"REL",altitudeEstimated:true,airborne:false,motionSource:"ground"}];
  });
  return {active:true,tails,flights:live.flights,markers,catchingUp,rewound,at,gateState};
 }

@@ -17,7 +17,7 @@ test("last mapped flight remains parked at the exact on-block stand, including b
  let state=advanceDispatch(profile,startDispatch(profile,t),t,env);const f=state.flights[0];assert.ok(f.groundArrival&&!f.groundArrival.blocked);
  state=advanceDispatch(profile,state,f.arrival-1000,env);
  const before=dispatchView({...profile,dispatch:state},f.arrival-1,state);assert.equal(before.markers[0].phase,"Taxi-in");
- const onblock=dispatchView({...profile,dispatch:state},f.arrival,state);assert.equal(onblock.markers.length,1);assert.equal(onblock.markers[0].phase,"Turnaround");assert.equal(onblock.markers[0].number,"D-TEST");assert.equal(onblock.gateState.occupied[0].stand.id,stand.id);assert.equal(onblock.gateState.reservations.length,0);
+ const onblock=dispatchView({...profile,dispatch:state},f.arrival,state);assert.equal(onblock.markers.length,1);assert.equal(onblock.markers[0].phase,"Arrival service");assert.ok(onblock.markers[0].turnaround.label);assert.equal(onblock.markers[0].number,"D-TEST");assert.equal(onblock.gateState.occupied[0].stand.id,stand.id);assert.equal(onblock.gateState.reservations.length,0);
  const noRoutes={...profile,routes:[]};
  state=advanceDispatch(noRoutes,state,f.arrival,env);
  const ready=state.tails[0].readyAt;
