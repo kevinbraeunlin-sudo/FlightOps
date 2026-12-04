@@ -1,4 +1,11 @@
 import {positionOnFlight} from "./dispatcher.js";
+// Ground detail threshold in equivalent 512px vector zoom; low aircraft hidden on overview.
+export function aircraftVisibleAtZoom(a,zoom,detailZoom=12){
+ if(zoom>=detailZoom)return true;
+ if(a.parked||a.airborne===false||["Parked","Turnaround","Pushback","Taxi-out","Line-up","Takeoff","Landing","Taxi-in"].includes(a.phase))return false;
+ if(a.airborne!==true)return false;
+ return Number.isFinite(a.aglFt)?a.aglFt>=1000:Number.isFinite(a.altitudeFt)&&a.altitudeReference==="REL"?a.altitudeFt>=1000:false;
+}
 // Rendering only: no dispatcher state mutations, no extrapolation across stale snapshots.
 export function motionTime(clock,wall){
  if(!clock)return null;

@@ -22,7 +22,8 @@ export function flightTelemetry(f,now,p){
  case "Landing":altitude=destination;break;
  default:altitude=f.runwayPlan?climbAlt(elapsed):Math.max(Math.min(origin,destination),Math.min(climbAlt(elapsed),destination+remaining*1800));break;
  }
- return {...p,altitudeFt:Math.round(altitude),altitudeReference:msl?"MSL":"REL",altitudeEstimated:true};
+ const ground=["Takeoff","Landing","Pushback","Taxi-out","Line-up","Taxi-in"].includes(p.phase),field=["Climb","Takeoff"].includes(p.phase)?origin:destination;
+ return {...p,airborne:!ground&&(p.airborne??true),aglFt:ground?0:Math.max(0,altitude-field),altitudeFt:Math.round(altitude),altitudeReference:msl?"MSL":"REL",altitudeEstimated:true};
 }
 export function aircraftLabel(a,zoom){
  if(a.parked)return zoom<12?"":a.registration+" · "+a.standLabel+"\n"+a.phase+" · 0 kt GS";

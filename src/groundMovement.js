@@ -1,5 +1,6 @@
 // Version 1 simulation-only outbound path. No guessed links or real-world clearance.
-import {bearing,distance,interpolate} from "./runwayPlanning.js";
+import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
+import {bearing,distance,interpolate,offset} from "./runwayPlanning.js";
 import {computeTaxiRoute,runwayConnections,selectTaxiwayNetwork,DEFAULT_TAXI_SPEED} from "./taxiRouting.js";
 import {airportPreference} from "./airportPreferences.js";
 const KT=.514444,ACC=.45,DEC=.65,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -8,8 +9,9 @@ const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs(((b-a+540)%360)-180)
 const norm=h=>((h%360)+360)%360;
 const angleLerp=(a,b,t)=>norm(a+(((b-a+540)%360)-180)*t);
 const cornerSpeed=(a,b)=>{const t=turn(a,b);return t<15?25:t<45?15:t<90?10:5;};
-export const GROUND_VERSION=1;
-export function buildGroundPlan(points,speedKt){
+export const GROUND_VERSION=2;
+export function buildGroundPlan(points,speedKt,version=1){
+ if(version===2)return buildSmoothGroundPlan(points,speedKt);
  if(!Array.isArray(points)||points.length<2||points.length>2000||points.some(p=>!point(p))||!Number.isFinite(speedKt)||speedKt<20||speedKt>25)throw Error("Invalid ground path");
  const raw=points.slice(1).map((b,i)=>({a:points[i],b,m:metres(points[i],b),heading:bearing(points[i],b)}));
  if(raw.some(l=>l.m<.05||l.m>10000)||raw.reduce((n,l)=>n+l.m,0)>50000||raw[0].m<1)throw Error("Invalid ground geometry");
@@ -57,25 +59,36 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway)
   try{
    const startNode=stand.nodeId;
    const source=startNode?{...data,graph:{...data.graph,positions:data.graph.positions.map(p=>p.featureId===stand.id?{...p,connectedNodeIds:p.connectedNodeIds.filter(n=>n===startNode)}:p)}}:data;
-   const path=computeTaxiRoute(source,{...request,routeMode:exact&&!net?"full":"network",wayIds:net?.wayIds??exact?.wayIds??[],speedKt});
+   const runwayNodes=new Set(c.rw.nodeIds);
+   const blockedNodeIds=c.rw.nodeIds.filter(n=>n!==c.node);
+   const runwayEdges=new Set((data.graph.edges||[]).filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
+   const path=computeTaxiRoute(source,{...request,routeMode:exact&&!net?"full":"network",wayIds:net?.wayIds??exact?.wayIds??[],speedKt,blockedNodeIds,blockedEdges:runwayEdges});
    const points=path.nodes.map(id=>({lat:data.graph.nodes[id].lat,lng:data.graph.nodes[id].lon}));
-   const plan=buildGroundPlan(points,speedKt);
+   const approachHeading=bearing(points.at(-2),c.entry),runwayHeading=bearing(c.entry,runway.opposite),entryAngle=turn(approachHeading,runwayHeading);
+   // No reverse-direction or near U-turn entries. Continue forward on selected runway centerline.
+   if(entryAngle>105)continue;
+   const lineUp=offset(c.entry,runwayHeading,Math.min(85,c.remaining*1852*.025)/1852);
+   const remaining=distance(lineUp,runway.opposite);
+   if(remaining<c.remaining*.95)continue;
+   points.push(lineUp);
+   const plan=buildGroundPlan(points,speedKt,GROUND_VERSION);
    const score=(path.routingCost??path.distanceM)+c.ahead*1852*3;
-   if(!best||score<best.score)best={score,ground:{version:GROUND_VERSION,standId:stand.id,points,speedKt,durationMs:plan.durationMs},runway:{...runway,threshold:c.entry,heading:bearing(c.entry,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,c.remaining/length)}};
+   if(!best||score<best.score)best={score,ground:{version:GROUND_VERSION,standId:stand.id,points,speedKt,durationMs:plan.durationMs},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
   }catch{}
  }
  return best;
 }
 export function validateGroundDeparture(raw,flight){
- if(raw?.version!==GROUND_VERSION||typeof raw.standId!=="string"||! /^(node|way)\/[1-9][0-9]{0,15}$/.test(raw.standId)||!flight.runwayPlan?.departure||!flight.motionProfile)throw Error("Invalid outbound ground profile");
- const plan=buildGroundPlan(raw.points,raw.speedKt);
+ if(![1,GROUND_VERSION].includes(raw?.version)||typeof raw.standId!=="string"||! /^(node|way)\/[1-9][0-9]{0,15}$/.test(raw.standId)||!flight.runwayPlan?.departure||!flight.motionProfile)throw Error("Invalid outbound ground profile");
+ const plan=buildGroundPlan(raw.points,raw.speedKt,raw.version);
  if(raw.durationMs!==plan.durationMs||metres(raw.points.at(-1),flight.runwayPlan.departure.threshold)>.1||flight.gates?.departure?.id!==raw.standId)throw Error("Ground path endpoint, stand or duration mismatch");
- return {version:GROUND_VERSION,standId:raw.standId,points:raw.points.map(p=>({lat:p.lat,lng:p.lng})),speedKt:raw.speedKt,durationMs:plan.durationMs};
+ return {version:raw.version,standId:raw.standId,points:raw.points.map(p=>({lat:p.lat,lng:p.lng})),speedKt:raw.speedKt,durationMs:plan.durationMs};
 }
 const memo=new WeakMap();
 export function groundDeparturePosition(f,now){
  const g=f.groundDeparture;if(!g)return null;let plan=memo.get(g);
- if(!plan){plan=buildGroundPlan(g.points,g.speedKt);memo.set(g,plan);}
+ if(!plan){plan=buildGroundPlan(g.points,g.speedKt,g.version);memo.set(g,plan);}
+ if(g.version===2){const p=smoothGroundPosition(plan,now-f.departure),alt=f.origin.elevationFt;return {...p,runway:f.runwayPlan.departure.ident,altitudeFt:Number.isFinite(alt)?alt:0,altitudeReference:Number.isFinite(alt)?"MSL":"REL",altitudeEstimated:true,aglFt:0,airborne:false,motionSource:"ground"};}
  const t=clamp((now-f.departure)/1000,0,plan.durationMs/1000),s=plan.segments.find(s=>t<s.end)||plan.segments.at(-1),u=clamp((t-s.start)/s.seconds,0,1),v=s.v0+(s.v1-s.v0)*u;
  const denom=(s.v0+s.v1)/2,frac=denom>0?(s.v0*u+(s.v1-s.v0)*u*u/2)/denom:u;
  const p=interpolate(s.a,s.b,frac),alt=f.origin.elevationFt;

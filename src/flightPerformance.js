@@ -116,8 +116,8 @@ export function performancePosition(f,now){
  const t=clamp((now-f.departure-(f.groundDeparture?.durationMs||0))/1000,0,plan.durationMs/1000),s=plan.segments.find(s=>t<s.end)||plan.segments.at(-1),u=clamp((t-s.start)/s.seconds,0,1),v=lerp(s.v0,s.v1,u);
  const frac=s.accel?(s.v0*u+(s.v1-s.v0)*u*u/2)/((s.v0+s.v1)/2):u;
  const pt=s.path?atDistance(s.path,lerp(s.d0,s.d1,frac)):interpolate(s.a,s.b,frac);
- const alt=lerp(s.h0,s.h1,u);
- return {...pt,heading:pt.heading??bearing(s.a,s.b),phase:s.phase,...(s.stage?{approachStage:s.stage}:{}),runway:s.runway??null,groundSpeedKt:v,indicatedSpeedKt:tasToCas(v,alt),altitudeFt:Math.round(alt),altitudeReference:plan.reference,altitudeEstimated:true,airborne:s.phase!=="Takeoff"&&s.phase!=="Landing"};
+ const alt=lerp(s.h0,s.h1,u),field=["Takeoff","Climb"].includes(s.phase)?elevation(f.origin):elevation(f.destination);
+ return {...pt,heading:pt.heading??bearing(s.a,s.b),phase:s.phase,...(s.stage?{approachStage:s.stage}:{}),runway:s.runway??null,groundSpeedKt:v,indicatedSpeedKt:tasToCas(v,alt),altitudeFt:Math.round(alt),aglFt:Math.max(0,alt-field),altitudeReference:plan.reference,altitudeEstimated:true,airborne:s.phase!=="Takeoff"&&s.phase!=="Landing"};
 }
 export function validateMotionProfile(raw,flight){
  if(![1,PERFORMANCE_VERSION].includes(raw.version)||!performanceProfile(raw.modelId)||!Number.isInteger(raw.cruiseFt))throw Error("Invalid performance flight profile");

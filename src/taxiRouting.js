@@ -27,6 +27,7 @@ function heapPop(h){const first=h[0],last=h.pop();if(h.length){let i=0;while(i*2
 export function computeTaxiRoute(data,route){
  const network=route.routeMode==="network",preferred=new Set(network?route.wayIds||[]:[]),blocked=new Set(route.blockedWayIds||[]);
  const partial=route.routeMode==="partial";
+ const blockedNodes=new Set(route.blockedNodeIds||[]),blockedEdges=new Set(route.blockedEdges||[]);
  const stand=data.features.find(f=>f.id===route.standId&&f.kind==="parking_position");
  if(!partial&&!stand)throw Error("Select a mapped aircraft parking stand (not a passenger gate).");
  if(partial&&route.direction!=="arrival")throw Error("Partial routes currently support arrivals only.");
@@ -45,13 +46,13 @@ export function computeTaxiRoute(data,route){
  if(!standNodes.length)throw Error("This stand has no shared mapped taxiway node; no connection is assumed.");
  const starts=route.direction==="arrival"?[exit]:standNodes,targets=new Set(route.direction==="arrival"?standNodes:[exit]);
  const key=(node,i)=>node+":"+i,dist=new Map(),prev=new Map(),heap=[];
- for(const node of starts){const k=key(node,0);dist.set(k,0);heapPush(heap,{node,i:0,cost:0,k});}
+ for(const node of starts){if(blockedNodes.has(node))continue;const k=key(node,0);dist.set(k,0);heapPush(heap,{node,i:0,cost:0,k});}
  let end=null,visited=0;
  while(heap.length){const cur=heapPop(heap);if(cur.cost!==dist.get(cur.k))continue;
  if(++visited>200000)throw Error("Route search limit reached. Select fewer preferred taxiways.");
  if(targets.has(cur.node)&&cur.i===vias.length){end=cur;break;}
  for(const e of adj.get(cur.node)||[]){
- if(network&&blocked.has(e.wayId))continue;
+ if(network&&blocked.has(e.wayId)||blockedNodes.has(e.to)||blockedEdges.has(e.from+":"+e.to))continue;
  const i=cur.i<vias.length&&vias[cur.i]===e.wayId?cur.i+1:cur.i;
  // A partial route must arrive at the handoff along its final specified taxiway.
  if(partial&&e.to===route.handoffNodeId&&(i!==vias.length||e.wayId!==route.handoffWayId))continue;

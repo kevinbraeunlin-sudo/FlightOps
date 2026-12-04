@@ -1,0 +1,11 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {buildSmoothGroundPlan,smoothGroundPosition} from "../src/smoothGroundMotion.js";
+import {aircraftVisibleAtZoom} from "../src/aircraftMotion.js";
+import {computeTaxiRoute} from "../src/taxiRouting.js";
+import {bearing,offset,distance} from "../src/runwayPlanning.js";
+const a={lat:48,lng:10},b=offset(a,90,.08),c=offset(b,180,.07),d=offset(c,90,.05);
+test("rounded taxi curves and line-up move with bounded headings and continuous speeds",()=>{const p=buildSmoothGroundPlan([a,b,c,d],22.5);let last=null;for(let t=0;t<=p.durationMs;t+=100){const x=smoothGroundPosition(p,t);if(last){assert.ok(Math.abs((x.heading-last.heading+540)%360-180)<12);assert.ok(Math.abs(x.groundSpeedKt-last.groundSpeedKt)<.2);}last=x;}const end=smoothGroundPosition(p,p.durationMs+1);assert.ok(distance(end,d)<1e-5);assert.ok(Math.abs(end.heading-bearing(c,d))<.1);assert.ok(end.groundSpeedKt<.01);assert.ok(p.segments.some(x=>x.phase==="Line-up"));});
+test("reject reversals rather than snapping 160 degrees",()=>{assert.throws(()=>buildSmoothGroundPlan([a,b,offset(b,270,.05),d],22.5),/reversal/);});
+test("zoom filter distinguishes ground and height above field, not MSL",()=>{for(const phase of ["Parked","Pushback","Taxi-out","Line-up","Takeoff","Landing"])assert.equal(aircraftVisibleAtZoom({phase,airborne:false,altitudeFt:8000,aglFt:0},11),false);assert.equal(aircraftVisibleAtZoom({airborne:true,aglFt:999,altitudeFt:6000},11),false);assert.equal(aircraftVisibleAtZoom({airborne:true,aglFt:1000},11),true);assert.equal(aircraftVisibleAtZoom({parked:true,airborne:false},12),true);});
+test("selected runway nodes cannot be used as taxi shortcuts",()=>{const edges=[{from:1,to:2},{from:2,to:3},{from:1,to:4},{from:4,to:3}].map((e,i)=>({...e,kind:"taxiway",wayId:"way/"+(i+2),lengthM:i<2?10:50}));const data={features:[{id:"node/1",kind:"parking_position"},{id:"way/1",kind:"runway",nodeIds:[2,3]}],graph:{nodes:{1:{},2:{},3:{},4:{}},edges,positions:[{featureId:"node/1",connectedNodeIds:[1]}]}};const p=computeTaxiRoute(data,{direction:"departure",routeMode:"network",standId:"node/1",runwayId:"way/1",runwayNodeId:3,speedKt:22.5,blockedNodeIds:[2]});assert.deepEqual(p.nodes,[1,4,3]);});

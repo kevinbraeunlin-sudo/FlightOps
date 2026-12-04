@@ -1,7 +1,7 @@
 import React,{useEffect,useRef} from "react";
 import {aircraftIconPath,aircraftIconSize} from "./aircraftIcons.js";
 import {readLiveryImage} from "./liveryImages.js";
-import {animatedAircraft} from "./aircraftMotion.js";
+import {animatedAircraft,aircraftVisibleAtZoom} from "./aircraftMotion.js";
 import {aircraftLabel} from "./flightTelemetry.js";
 import {metersPerPixel} from "./dispatcher.js";
 import {visibleAirportsAsync} from "./airportClient.js";
@@ -53,7 +53,7 @@ export default function OnlineMap(props:Props){
    const entries=new Map<number,any>(),urls=new Map<string,string>(),loading=new Set<string>();let iconGeneration=0,frame=0,lastFrame=-Infinity;
    function update(){
     if(disposed)return;
-    const z=m.getZoom(),wall=Date.now(),list=(latest.current.aircraft||[]).map(a=>animatedAircraft(a,latest.current.motionClock,wall)),keep=new Set(list.map(a=>a.id));
+    const z=m.getZoom(),wall=Date.now(),detail=kind==="vector"?Math.max(12,m.getLayer("aeroway-taxiway")?.minzoom??12):13,list=(latest.current.aircraft||[]).map(a=>animatedAircraft(a,latest.current.motionClock,wall)).filter(a=>aircraftVisibleAtZoom(a,z,detail)),keep=new Set(list.map(a=>a.id));
     for(const [id,e] of entries)if(!keep.has(id)){e.marker.remove();entries.delete(id);}
     for(const a of list){
      let e=entries.get(a.id);
