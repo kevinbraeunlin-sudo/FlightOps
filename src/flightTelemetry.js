@@ -28,7 +28,7 @@ export function aircraftLabel(a,zoom){
  const main=zoom<4?a.number:a.number+" · "+a.route;
  if(zoom<8)return main;
  const phase=(a.phase||"En route")+(a.runway?" "+a.runway:"");
- const speed=Number.isFinite(a.groundSpeedKt)?Math.round(a.groundSpeedKt)+" kt":"— kt";
+ const speed=Number.isFinite(a.groundSpeedKt)?Math.round(a.groundSpeedKt)+(a.motionSource?" kt GS":" kt"):"— kt";
  const alt=Number.isFinite(a.altitudeFt)?"~"+Math.round(a.altitudeFt/100)*100+" ft"+(a.altitudeReference==="REL"?" rel.":""):"— ft";
- return main+"\n"+phase+" · "+speed+" · "+alt;
+ return main+"\n"+phase+" · "+speed+" · "+alt+(a.motionSource==="legacy"?" · Legacy":a.motionSource==="performance"&&Number.isFinite(a.indicatedSpeedKt)?"\n"+Math.round(a.indicatedSpeedKt)+" kt IAS · PERF":"");
 }

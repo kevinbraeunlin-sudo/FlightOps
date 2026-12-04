@@ -79,3 +79,5 @@ button.airport-map-pin.selected>.airport-pin-label{color:#fff;background:#12675e
 
 /* Compact zoom-dependent aircraft telemetry labels. */
 .dispatch-map-pin span,.dispatch-marker-inner span{white-space:pre;text-align:center;line-height:1.35;font-variant-numeric:tabular-nums;}
+
+.performance-summary{display:grid;gap:6px;margin:8px 0;padding:8px;border:1px solid #40566d;border-radius:8px}.performance-summary>div{display:grid;gap:3px;padding-top:5px;border-top:1px solid #40566d}.performance-summary small{display:block;font-size:12px}.performance-summary strong{font-size:14px}.rotation-time-row input[type=time]{box-sizing:border-box;max-width:100%;appearance:none;-webkit-appearance:none}.rotation-time-row label{white-space:nowrap;word-break:normal}.rotation-editor .rotation-delete+small{display:block;margin-top:6px}

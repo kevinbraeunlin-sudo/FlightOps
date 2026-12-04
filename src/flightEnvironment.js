@@ -5,7 +5,7 @@ import {standCatalog} from "./gatePlanning.js";
 import {parseMetar} from "./runwayPlanning.js";
 const runways={},winds={},stands={},standChecked=new Map(),requested=new Map(),pending=new Set();
 let revision=0;
-export function flightEnvironment(wall=Date.now()){return {runways:{...runways},winds:{...winds},stands:{...stands},wall};}
+export function flightEnvironment(wall=Date.now()){return {speedBasedDefault:true,runways:{...runways},winds:{...winds},stands:{...stands},wall};}
 export function environmentRevision(){return revision;}
 export async function refreshFlightEnvironment(airports,onChange=()=>{}){
  const unique=[...new Map(airports.filter(Boolean).map(a=>[a.id,a])).values()];

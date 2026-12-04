@@ -54,7 +54,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  const departure=t?Math.max(scheduled,t.readyAt):scheduled;
  const block=t?(r.blockMinutes??blockTimePrediction(r.origin,r.destination,[a.modelId],profile.blockHistory||[]).minutes):0;
  let arrival=departure+block*MIN;
- const runwayPlan=t&&r.motionMode==="performance"?selectPerformanceRunways(r.origin,r.destination,environment):null;
+ const runwayPlan=t&&(r.motionMode==="performance"||(r.motionMode==null&&environment?.speedBasedDefault))?selectPerformanceRunways(r.origin,r.destination,environment):null;
  const motion=runwayPlan?cruisePredictions(r.origin,r.destination,a.modelId,runwayPlan)[0]:null;
  if(motion&&motion.durationMs>0&&motion.durationMs<=1800*MIN)arrival=departure+motion.durationMs;
  const useMotion=!!motion&&arrival===departure+motion.durationMs;
@@ -66,7 +66,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  }
  let updated=flights.map(f=>lockRunways(f,until,environment));
  let gateState=d.gateState;
- if(!skipGates&&environment?.stands){const projection=advanceDispatch(profile,{startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:updated.slice(-HISTORY)},until+20*MIN,null,true);const g=advanceGates(profile,d,updated,until,environment.stands,projection.flights);gateState=g.gateState;updated=updated.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);}
+ if(!skipGates&&environment?.stands){const projection=advanceDispatch(profile,{startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:updated.slice(-HISTORY)},until+20*MIN,environment,true);const g=advanceGates(profile,d,updated,until,environment.stands,projection.flights);gateState=g.gateState;updated=updated.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);}
  updated=updated.slice(-HISTORY);
  const byFlight=new Map(updated.map(f=>[f.routeId+":"+f.scheduled,f]));
  for(const t of tails.values())if(t.last)t.last=byFlight.get(t.last.routeId+":"+t.last.scheduled)||lockRunways(t.last,until,environment);
@@ -76,13 +76,13 @@ export function flightStatus(f,now){return f.aircraftId===null?"Unassigned":now<
 const rad=Math.PI/180,deg=180/Math.PI;
 const vec=a=>[Math.cos(a.lat*rad)*Math.cos(a.lng*rad),Math.cos(a.lat*rad)*Math.sin(a.lng*rad),Math.sin(a.lat*rad)];
 export function positionOnFlight(f,now){
- if(f.motionProfile){const p=performancePosition(f,now);if(p)return p;}
- if(f.runwayPlan)return flightTelemetry(f,now,plannedPosition(f,now));
+ if(f.motionProfile){const p=performancePosition(f,now);if(p)return {...p,motionSource:"performance"};}
+ if(f.runwayPlan)return {...flightTelemetry(f,now,plannedPosition(f,now)),motionSource:"legacy"};
  const t=Math.max(0,Math.min(1,(now-f.departure)/(f.arrival-f.departure||1))),a=vec(f.origin),b=vec(f.destination),angle=Math.acos(Math.max(-1,Math.min(1,a.reduce((s,n,i)=>s+n*b[i],0)))),sin=Math.sin(angle);
  const point=u=>{if(Math.abs(sin)<1e-8)return {lat:f.origin.lat+(f.destination.lat-f.origin.lat)*u,lng:((f.origin.lng+(((f.destination.lng-f.origin.lng+540)%360)-180)*u+540)%360)-180};const v=a.map((n,i)=>(n*Math.sin((1-u)*angle)+b[i]*Math.sin(u*angle))/sin);return {lat:Math.atan2(v[2],Math.hypot(v[0],v[1]))*deg,lng:Math.atan2(v[1],v[0])*deg};};
  const p=point(t),q=point(Math.min(1,t+.0001)),prev=t>=.9999?point(Math.max(0,t-.0001)):p,end=t>=.9999?p:q,dl=(end.lng-prev.lng)*rad,l1=prev.lat*rad,l2=end.lat*rad;
  const heading=(Math.atan2(Math.sin(dl)*Math.cos(l2),Math.cos(l1)*Math.sin(l2)-Math.sin(l1)*Math.cos(l2)*Math.cos(dl))*deg+360)%360;
- return flightTelemetry(f,now,{...p,heading,phase:"En route",groundSpeedKt:distanceNm(f.origin,f.destination)*3600000/Math.max(1,f.arrival-f.departure)});
+ return {...flightTelemetry(f,now,{...p,heading,phase:"En route",groundSpeedKt:distanceNm(f.origin,f.destination)*3600000/Math.max(1,f.arrival-f.departure)}),motionSource:"legacy"};
 }
 export function dispatchView(profile,now,computed=null){
  const d=profile.dispatch;if(!d)return {active:false,tails:[],flights:[],markers:[],catchingUp:false,rewound:false};
