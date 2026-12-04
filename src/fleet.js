@@ -53,7 +53,7 @@ export function purchaseAircraft(profile,action,now){
  if(fleet.some(a=>registrationKey(a.registration)===registrationKey(registration)))throw Error("Registration already in use");
  if(action.liveryId!==null&&!purchaseLiveries(model,profile.airlineIcao).some(l=>l.id===action.liveryId))throw Error("Choose an indexed airline or generic livery, or leave unassigned");
  const cabin=validateCabin(model,action.cabin===undefined?defaultCabin(model):action.cabin),options=validateOptions(model.id,action.options),quote=orderQuote(model,cabin,options);
- const testFunded=profile.unlimitedTestFunds===true&&balance!==null;
+ const testFunded=profile.unlimitedTestFunds===true;
  if(!testFunded&&balance!==null&&balance<quote.total)throw Error("Insufficient funds");
  if(!validTime(now))throw Error("Invalid purchase date");
  const id=Math.max(0,...fleet.map(a=>a.id))+1;
