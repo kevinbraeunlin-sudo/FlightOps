@@ -1,4 +1,5 @@
 // Version 2: rounded centerline junctions, simulated not surveyed turn radii.
+import {groundCurveSpeed,groundSpeedProfile} from "./groundSpeedProfiles.js";
 import {bearing,distance,interpolate} from "./runwayPlanning.js";
 const KT=.514444,ACC=.45,DEC=.65,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const norm=h=>(h%360+360)%360,delta=(a,b)=>(b-a+540)%360-180;
@@ -20,7 +21,8 @@ function at(p,m){
  const h=u<1e-6?p.h0:u>1-1e-6?p.h1:heading(curvePoint(p.a,p.control,p.b,Math.max(0,u-.0001)),curvePoint(p.a,p.control,p.b,Math.min(1,u+.0001)));
  return {...pos,heading:h};
 }
-export function buildSmoothGroundPlan(points,speedKt){
+export function buildSmoothGroundPlan(points,speedKt,modelId=null){
+ if(modelId!==null&&!groundSpeedProfile(modelId))throw Error("Unknown ground speed profile");
  if(!Array.isArray(points)||points.length<3||points.length>2001||points.some(p=>!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)||Math.abs(p.lat)>90||Math.abs(p.lng)>180)||!Number.isFinite(speedKt)||speedKt<20||speedKt>25)throw Error("Invalid smooth ground path");
  const lens=points.slice(1).map((b,i)=>metres(points[i],b));
  if(lens.some(m=>m<.05||m>10000)||lens.reduce((a,b)=>a+b,0)>50000||lens[0]<1)throw Error("Invalid ground geometry");
@@ -35,7 +37,10 @@ export function buildSmoothGroundPlan(points,speedKt){
   if(angle<.5){add(cursor,b,"Taxi-out",speedKt);cursor=b;continue;}
   const cut=Math.min(last?35:25,lens[i-1]*.35,lens[i]*.35),enter=interpolate(b,a,cut/lens[i-1]),exit=interpolate(b,c,cut/lens[i]);
   add(cursor,enter,"Taxi-out",speedKt);
-  const rad=angle*Math.PI/180,approxRadius=cut/Math.max(.05,Math.tan(rad/2)),curveCap=Math.min(speedKt,angle<15?speedKt:angle<45?15:angle<90?10:5,Math.sqrt(Math.max(.1,approxRadius)*.7)/KT);
+  const rad=angle*Math.PI/180,approxRadius=cut/Math.max(.05,Math.tan(rad/2));
+  // Minimum radius of the equal-tangent quadratic at its midpoint.
+  const radiusM=cut*Math.cos(rad/2)**2/Math.max(1e-6,Math.sin(rad/2));
+  const curveCap=modelId===null?Math.min(speedKt,angle<15?speedKt:angle<45?15:angle<90?10:5,Math.sqrt(Math.max(.1,approxRadius)*.7)/KT):groundCurveSpeed(modelId,angle,radiusM,speedKt);
   add(enter,exit,last?"Line-up":"Taxi-out",curveCap,b);cursor=exit;
  }
  add(cursor,points.at(-1),"Line-up",8);
