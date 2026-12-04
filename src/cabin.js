@@ -89,3 +89,12 @@ export function migrateCabin(model,value){
  if(!limit&&model.role!=="cargo")return null;
  return validateCabin(model,fillCabinEconomy(model,next));
 }
+
+ // Strict compatibility path for cabins saved using the former public IF cap.
+export function validateStoredCabin(model,value){
+ try{return validateCabin(model,value);}catch(error){
+  if(!Number.isSafeInteger(model.publishedMaxPassengers)||model.publishedMaxPassengers>=model.maxPassengers)throw error;
+  const old=validateCabin({...model,maxPassengers:model.publishedMaxPassengers},value);
+  return validateCabin(model,fillCabinEconomy(model,old));
+ }
+}

@@ -1,5 +1,5 @@
 import {getAircraft} from "./aircraft.js";
-import {defaultCabin,validateCabin,CABIN_CLASSES} from "./cabin.js";
+import {defaultCabin,validateCabin,validateStoredCabin,CABIN_CLASSES} from "./cabin.js";
 // Historical manufacturer configurations, not a promise of availability in IF.
 // Sources: https://www.airbus.com/en/products-services/commercial-aircraft/passenger-aircraft/a320-family
 // https://build.airbus.com/2-template-a320neo/
@@ -43,7 +43,7 @@ export function validateTemplates(value){
  if(value==null)return [];
  if(!Array.isArray(value)||value.length>100)throw Error("Invalid aircraft templates");
  const keys=new Set();
- return value.map(t=>{const model=getAircraft(t?.modelId),name=typeof t?.name==="string"?t.name.trim():"";if(!model?.marketEligible||!name||name.length>60)throw Error("Invalid aircraft template");const key=model.id+"|"+name.toLowerCase();if(keys.has(key))throw Error("Duplicate aircraft template");keys.add(key);return {modelId:model.id,name,cabin:validateCabin(model,t.cabin),options:validateOptions(model.id,t.options)};});
+ return value.map(t=>{const model=getAircraft(t?.modelId),name=typeof t?.name==="string"?t.name.trim():"";if(!model?.marketEligible||!name||name.length>60)throw Error("Invalid aircraft template");const key=model.id+"|"+name.toLowerCase();if(keys.has(key))throw Error("Duplicate aircraft template");keys.add(key);return {modelId:model.id,name,cabin:validateStoredCabin(model,t.cabin),options:validateOptions(model.id,t.options)};});
 }
 export function changeTemplate(profile,action){
  const list=validateTemplates(profile.aircraftTemplates);

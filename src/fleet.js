@@ -1,4 +1,4 @@
-import {defaultCabin,validateCabin,migrateCabin} from "./cabin.js";
+import {defaultCabin,validateCabin,migrateCabin,validateStoredCabin} from "./cabin.js";
 import {getAircraft} from "./aircraft.js";
 import {validateOptions,orderQuote} from "./aircraftOrder.js";
 import {validateHomebase} from "./homebase.js";
@@ -12,7 +12,7 @@ export function normalizeRegistration(value){
 // Treat punctuation variants as the same registration.
 export const registrationKey=reg=>normalizeRegistration(reg).replaceAll("-","");
 export function purchaseLiveries(model,airline){return model.liveries.filter(l=>l.airline===airline||l.airline===null&&l.name==="Generic");}
-export function aircraftDataReady(model){return !!model&&[model.rangeNm,model.maxPassengers,model.cruiseMach,model.mtowKg,model.mlwKg,model.wingspanM,model.lengthM,model.fuelKg,model.cargoKg].every(x=>Number.isFinite(x));}
+export function aircraftDataReady(model){return !!model&&(!model.weightSource||Number.isFinite(model.structuralMzfwKg)&&model.passengerWeightVerified&&!model.fuelReadingUncertain)&&[model.rangeNm,model.maxPassengers,model.cruiseMach,model.mtowKg,model.mlwKg,model.wingspanM,model.lengthM,model.fuelKg,model.cargoKg].every(x=>Number.isFinite(x));}
 const validTime=n=>Number.isSafeInteger(n)&&n>=Date.UTC(2000,0,1)&&n<=Date.UTC(2100,0,1);
 export function validateFleet(value,airline){
  if(value==null)return [];
@@ -28,7 +28,7 @@ export function validateFleet(value,airline){
   if(!location||a.status!=="parked"||a.ownership!=="owned")throw Error("Invalid aircraft location or status");
   let order={};if(a.options!=null||a.purchaseBreakdown!=null){const options=validateOptions(model.id,a.options),b=a.purchaseBreakdown;if(!b||![b.base,b.equipment,b.cabin,b.total].every(v=>Number.isSafeInteger(v)&&v>=0)||b.base+b.equipment+b.cabin!==b.total||b.total!==a.pricePaid)throw Error("Invalid purchase breakdown");order={options,purchaseBreakdown:{base:b.base,equipment:b.equipment,cabin:b.cabin,total:b.total}};}
   ids.add(a.id);regs.add(key);
-  return {id:a.id,modelId:model.id,registration,liveryId:a.liveryId,location,status:"parked",ownership:"owned",acquiredAt:a.acquiredAt,pricePaid:a.pricePaid,cabin:a.cabin==null?null:a.cabinVersion===2?validateCabin(model,a.cabin):migrateCabin(model,a.cabin),cabinVersion:2,...order};
+  return {id:a.id,modelId:model.id,registration,liveryId:a.liveryId,location,status:"parked",ownership:"owned",acquiredAt:a.acquiredAt,pricePaid:a.pricePaid,cabin:a.cabin==null?null:a.cabinVersion===2?validateStoredCabin(model,a.cabin):migrateCabin(model,a.cabin),cabinVersion:2,...order};
  });
 }
 export function fleetInvestment(fleet){
