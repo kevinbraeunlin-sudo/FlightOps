@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {casToTas,tasToCas,cruisePredictions,performancePosition,selectPerformanceRunways,performanceProfile,targetTas,PERFORMANCE_VERSION} from "../src/flightPerformance.js";
+import {casToTas,tasToCas,cruisePredictions,performancePosition,selectPerformanceRunways,performanceProfile,targetTas,planAtLevel,validateMotionProfile,PERFORMANCE_VERSION} from "../src/flightPerformance.js";
 import {distance,offset} from "../src/runwayPlanning.js";
 import {startDispatch,advanceDispatch,validateDispatch,positionOnFlight} from "../src/dispatcher.js";
 const a={id:1,ident:"EDDF",icao:"EDDF",iata:"FRA",name:"Frankfurt",lat:50.033,lng:8.57,elevationFt:364,zone:"UTC"},b={id:2,ident:"EDDS",icao:"EDDS",iata:"STR",name:"Stuttgart",lat:48.69,lng:9.22,elevationFt:1276,zone:"UTC"},v={...b,id:3,lat:48.11,lng:16.57};
@@ -16,4 +16,17 @@ test("app environment defaults older Airbus routes to performance, preserves exp
  const old=advanceDispatch(p,start,now),legacy=advanceDispatch(p,old,now+60000,env);assert.equal(legacy.flights[0].motionProfile,undefined);assert.equal(positionOnFlight(legacy.flights[0],now+60000).motionSource,"legacy");
  const explicit={...p,routes:[{...route,motionMode:"legacy"}]};assert.equal(advanceDispatch(explicit,start,now,env).flights[0].motionProfile,undefined);
  const plan=cruisePredictions(a,v,"a321-200")[0];const climb=plan.segments.find(s=>s.phase==="Climb"&&s.h0>=10000&&s.h0<=12000);assert.ok(climb&&climb.gs>=280);
+});
+
+test("v2 approach decelerates through downwind, base and simulated ILS with continuous kinematics",()=>{
+ const row=x=>({le:"09",he:"27",lePoint:x,hePoint:offset(x,90,2),lengthFt:12152,surface:"CON"}),rp=selectPerformanceRunways(a,v,{runways:{1:[row(a)],3:[row(v)]}}),p=cruisePredictions(a,v,"a321-200",rp)[0],f={origin:a,destination:v,departure:now,arrival:now+p.durationMs,runwayPlan:rp,motionProfile:{version:PERFORMANCE_VERSION,modelId:"a321-200",cruiseFt:p.cruiseFt}};
+ const dw=p.segments.filter(s=>s.phase==="Downwind"),base=p.segments.filter(s=>s.phase==="Base"),final=p.segments.filter(s=>s.phase==="Final"),land=p.segments.find(s=>s.phase==="Landing");
+ const close=(x,y)=>assert.ok(Math.abs(x-y)<.00001,`${x} != ${y}`);
+ close(tasToCas(dw[0].v0,dw[0].h0),230);close(tasToCas(dw.at(-1).v1,dw.at(-1).h1),220);
+ close(tasToCas(base.at(-1).v1,base.at(-1).h1),200);
+ const capture=final.find(s=>s.stage==="ILS simulated"),stable=final.find(s=>s.stage==="Stabilized final");
+ close(tasToCas(capture.v0,capture.h0),180);close(tasToCas(stable.v0,stable.h0),145);close(distance(capture.a,rp.arrival.threshold),8);close(distance(stable.a,rp.arrival.threshold),3);
+ for(const [i,s] of [...dw,...base,...final].entries()){close(distance(s.a,s.b)*3600/s.seconds,(s.v0+s.v1)/2);const pos=performancePosition(f,now+(s.start+s.seconds*.5)*1000),next=performancePosition(f,now+(s.start+s.seconds*.5)*1000+100);assert.ok(Math.abs(distance(pos,next)*36000-pos.groundSpeedKt)<.1);if(i>0){const prev=[...dw,...base,...final][i-1];close(prev.v1,s.v0);close(distance(prev.b,s.a),0);}}
+ close(final.at(-1).v1,land.v0);assert.deepEqual(validateMotionProfile(f.motionProfile,f),f.motionProfile);
+ const legacy=planAtLevel(a,v,"a321-200",rp,p.cruiseFt,1),old={...f,arrival:now+legacy.durationMs,motionProfile:{...f.motionProfile,version:1}};assert.deepEqual(validateMotionProfile(old.motionProfile,old),old.motionProfile);assert.equal(legacy.segments.filter(s=>s.phase==="Final").length,1);assert.ok(performancePosition(old,now+legacy.segments.find(s=>s.phase==="Final").start*1000+100).groundSpeedKt>0);
 });

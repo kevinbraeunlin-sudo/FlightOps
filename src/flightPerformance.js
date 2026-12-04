@@ -4,7 +4,7 @@ import {AIRBUS_PROFILES} from "./airbusProfiles.js";
 import {distance,bearing,interpolate,offset,departureMotion,approachPoints,chooseRunway} from "./runwayPlanning.js";
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*t;
 const FT=.3048,KT=.514444,SEA=340.294;
-export const PERFORMANCE_VERSION=1;
+export const PERFORMANCE_VERSION=2;
 export function performanceProfile(id){
  const a=AIRBUS_PROFILES[id];if(!a)return null;
  const wide=/^a(33|35|38)/.test(id),heavy=id==="a380-800";
@@ -37,9 +37,9 @@ function track(points){
  return {legs,total};
 }
 function atDistance(t,nm){const s=clamp(nm,0,t.total),l=t.legs.find(x=>s<x.end-1e-9)||t.legs.at(-1);if(!l)return null;const p=interpolate(l.a,l.b,(s-l.start)/l.nm);return {...p,heading:distance(p,l.b)>1e-6?bearing(p,l.b):bearing(l.a,l.b)};}
-function vertical(p,a,b,phase,field){
+function vertical(p,a,b,phase,field,approach=false){
  const pieces=[];const count=Math.ceil(Math.abs(b-a)/500);let nm=0,seconds=0;
- for(let i=0;i<count;i++){const h0=lerp(a,b,i/count),h1=lerp(a,b,(i+1)/count),h=(h0+h1)/2,v=targetTas(p,phase,h,field);
+ for(let i=0;i<count;i++){const h0=lerp(a,b,i/count),h1=lerp(a,b,(i+1)/count),h=(h0+h1)/2,v=approach?casToTas(lerp(230,tasToCas(targetTas(p,phase,h,field),h),clamp((h-b)/2000,0,1)),h):targetTas(p,phase,h,field);
  const rate=phase==="Climb"?p.climbFpm*lerp(1,.48,clamp(h/40000,0,1)):Math.min(2400,v*6076.12*Math.tan(3*Math.PI/180)/60);
  const dt=Math.abs(h1-h0)/rate*60,d=v*dt/3600;pieces.push({phase,h0,h1,seconds:dt,nm:d,gs:v});nm+=d;seconds+=dt;}
  return {pieces,nm,seconds};
@@ -54,10 +54,10 @@ function geometry(origin,destination,runwayPlan){
  const path=track([start,exit,ap?ap.start:destination]);
  return {dep,arr,dm,ap,path,startAlt:elevation(origin),endAlt:elevation(destination),reference:Number.isFinite(origin.elevationFt)&&Number.isFinite(destination.elevationFt)?"MSL":"REL"};
 }
-function build(p,g,cruiseFt,minimumCruise=120){
+function build(p,g,cruiseFt,minimumCruise=120,version=PERFORMANCE_VERSION){
  const {path,dep,arr,dm,ap,startAlt,endAlt}=g,approachAlt=endAlt+(arr?4200:0);
  if(cruiseFt<Math.max(startAlt,approachAlt)||cruiseFt>p.ceilingFt||path.total<=0)return null;
- const up=vertical(p,startAlt,cruiseFt,"Climb",startAlt),down=vertical(p,cruiseFt,approachAlt,"Descent",endAlt),remaining=path.total-up.nm-down.nm;
+ const up=vertical(p,startAlt,cruiseFt,"Climb",startAlt),down=vertical(p,cruiseFt,approachAlt,"Descent",endAlt,version>=2&&!!arr),remaining=path.total-up.nm-down.nm;
  const cruiseSpeed=targetTas(p,"Cruise",cruiseFt,startAlt),cruiseSeconds=remaining/cruiseSpeed*3600;
  if(remaining<0||cruiseSeconds<minimumCruise)return null;
  let seconds=0,nm=0;const segments=[];
@@ -66,8 +66,30 @@ function build(p,g,cruiseFt,minimumCruise=120){
  const core=[...up.pieces,{phase:"Cruise",h0:cruiseFt,h1:cruiseFt,seconds:cruiseSeconds,nm:remaining,gs:cruiseSpeed},...down.pieces];
  for(const s of core){add({...s,path,d0:nm,d1:nm+s.nm,v0:s.gs,v1:s.gs});nm+=s.nm;}
  const append=(a,b,phase,h0,h1,ias)=>{const gs=casToTas(ias,(h0+h1)/2);add({phase,runway:arr.ident,a,b,h0,h1,v0:gs,v1:gs,seconds:distance(a,b)/gs*3600});};
- if(ap){append(ap.start,ap.base,"Downwind",endAlt+4200,endAlt+3800,210);append(ap.base,ap.final,"Base",endAlt+3800,endAlt+3800,180);append(ap.final,ap.threshold,"Final",endAlt+3800,endAlt,p.approachIAS);
- const rollNm=distance(ap.threshold,ap.roll),v0=p.approachIAS,v1=20;add({phase:"Landing",runway:arr.ident,a:ap.threshold,b:ap.roll,h0:endAlt,h1:endAlt,v0,v1,accel:true,seconds:rollNm*7200/(v0+v1)});}
+ if(ap){
+  if(version===1){append(ap.start,ap.base,"Downwind",endAlt+4200,endAlt+3800,210);append(ap.base,ap.final,"Base",endAlt+3800,endAlt+3800,180);append(ap.final,ap.threshold,"Final",endAlt+3800,endAlt,p.approachIAS);}
+  else {
+   // IAS targets; convert to TAS at each endpoint. Calm-wind GS is TAS.
+   // Split into short pieces so altitude-dependent speed and motion stay consistent.
+   const approachLeg=(a,b,phase,h0,h1,ias0,ias1,stage)=>{
+    const nm=distance(a,b),count=Math.max(1,Math.ceil(nm/.5));
+    for(let i=0;i<count;i++){const u=i/count,w=(i+1)/count,from=interpolate(a,b,u),to=interpolate(a,b,w),lo=lerp(h0,h1,u),hi=lerp(h0,h1,w),v0=casToTas(lerp(ias0,ias1,u),lo),v1=casToTas(lerp(ias0,ias1,w),hi);
+     add({phase,stage,runway:arr.ident,a:from,b:to,h0:lo,h1:hi,v0,v1,accel:true,seconds:distance(from,to)*7200/(v0+v1)});
+    }
+   };
+   approachLeg(ap.start,ap.base,"Downwind",endAlt+4200,endAlt+3800,230,220,"Downwind");
+   approachLeg(ap.base,ap.final,"Base",endAlt+3800,endAlt+3800,220,200,"Base");
+   // 12 NM final; 180 IAS by 10 NM, simulated ILS capture at 8 NM,
+   // VAPP reached by 3 NM (roughly 950 ft AGL). No real ILS receiver.
+   const fp=t=>interpolate(ap.final,ap.threshold,t),height=t=>endAlt+3800*(1-t);
+   const finalLeg=(u,w,i0,i1,stage)=>approachLeg(fp(u),fp(w),"Final",height(u),height(w),i0,i1,stage);
+   finalLeg(0,2/12,200,180,"Final intercept");
+   finalLeg(2/12,4/12,180,180,"Final intercept");
+   finalLeg(4/12,9/12,180,p.approachIAS,"ILS simulated");
+   finalLeg(9/12,1,p.approachIAS,p.approachIAS,"Stabilized final");
+  }
+  const rollNm=distance(ap.threshold,ap.roll),v0=version===1?p.approachIAS:casToTas(p.approachIAS,endAlt),v1=20;add({phase:"Landing",runway:arr.ident,a:ap.threshold,b:ap.roll,h0:endAlt,h1:endAlt,v0,v1,accel:true,seconds:rollNm*7200/(v0+v1)});
+ }
  return {segments,durationMs:Math.round(seconds*1000),cruiseFt,cruiseSeconds,reference:g.reference,runwayGeometry:!!dep&&!!arr};
 }
 export function cruisePredictions(origin,destination,modelId,runwayPlan=null){
@@ -80,8 +102,8 @@ export function cruisePredictions(origin,destination,modelId,runwayPlan=null){
  if(!results.length){const low=build(p,g,Math.max(g.startAlt,g.endAlt+(g.arr?4200:0)),0);if(low)results.push(low);}
  return results.sort((a,b)=>a.durationMs-b.durationMs||a.cruiseFt-b.cruiseFt);
 }
-export function planAtLevel(origin,destination,modelId,runwayPlan,cruiseFt){
- const p=performanceProfile(modelId);return p?build(p,geometry(origin,destination,runwayPlan),cruiseFt,0):null;
+export function planAtLevel(origin,destination,modelId,runwayPlan,cruiseFt,version=PERFORMANCE_VERSION){
+ const p=performanceProfile(modelId);return p?build(p,geometry(origin,destination,runwayPlan),cruiseFt,0,version):null;
 }
 export function selectPerformanceRunways(origin,destination,environment){
  const select=(a,h)=>{const w=environment?.winds?.[a.id];return chooseRunway(environment?.runways?.[a.id],w&&environment.wall-w.observedAt<=7200000&&environment.wall>=w.observedAt-300000?w:null,h);};
@@ -90,16 +112,16 @@ export function selectPerformanceRunways(origin,destination,environment){
 }
 const memo=new WeakMap();
 export function performancePosition(f,now){
- let plan=memo.get(f);if(!plan){plan=planAtLevel(f.origin,f.destination,f.motionProfile.modelId,f.runwayPlan,f.motionProfile.cruiseFt);if(!plan)return null;memo.set(f,plan);}
+ let plan=memo.get(f);if(!plan){plan=planAtLevel(f.origin,f.destination,f.motionProfile.modelId,f.runwayPlan,f.motionProfile.cruiseFt,f.motionProfile.version);if(!plan)return null;memo.set(f,plan);}
  const t=clamp((now-f.departure)/1000,0,plan.durationMs/1000),s=plan.segments.find(s=>t<s.end)||plan.segments.at(-1),u=clamp((t-s.start)/s.seconds,0,1),v=lerp(s.v0,s.v1,u);
  const frac=s.accel?(s.v0*u+(s.v1-s.v0)*u*u/2)/((s.v0+s.v1)/2):u;
  const pt=s.path?atDistance(s.path,lerp(s.d0,s.d1,frac)):interpolate(s.a,s.b,frac);
  const alt=lerp(s.h0,s.h1,u);
- return {...pt,heading:pt.heading??bearing(s.a,s.b),phase:s.phase,runway:s.runway??null,groundSpeedKt:v,indicatedSpeedKt:tasToCas(v,alt),altitudeFt:Math.round(alt),altitudeReference:plan.reference,altitudeEstimated:true,airborne:s.phase!=="Takeoff"&&s.phase!=="Landing"};
+ return {...pt,heading:pt.heading??bearing(s.a,s.b),phase:s.phase,...(s.stage?{approachStage:s.stage}:{}),runway:s.runway??null,groundSpeedKt:v,indicatedSpeedKt:tasToCas(v,alt),altitudeFt:Math.round(alt),altitudeReference:plan.reference,altitudeEstimated:true,airborne:s.phase!=="Takeoff"&&s.phase!=="Landing"};
 }
 export function validateMotionProfile(raw,flight){
- if(raw.version!==PERFORMANCE_VERSION||!performanceProfile(raw.modelId)||!Number.isInteger(raw.cruiseFt))throw Error("Invalid performance flight profile");
- const plan=planAtLevel(flight.origin,flight.destination,raw.modelId,flight.runwayPlan,raw.cruiseFt);
+ if(![1,PERFORMANCE_VERSION].includes(raw.version)||!performanceProfile(raw.modelId)||!Number.isInteger(raw.cruiseFt))throw Error("Invalid performance flight profile");
+ const plan=planAtLevel(flight.origin,flight.destination,raw.modelId,flight.runwayPlan,raw.cruiseFt,raw.version);
  if(!plan||Math.abs(plan.durationMs-(flight.arrival-flight.departure))>1)throw Error("Invalid performance flight duration");
- return {version:PERFORMANCE_VERSION,modelId:raw.modelId,cruiseFt:raw.cruiseFt};
+ return {version:raw.version,modelId:raw.modelId,cruiseFt:raw.cruiseFt};
 }
