@@ -8,7 +8,7 @@ export function standCapacity(airport,ref,span,entry=null){
  const reported=(ident==="EDDS"&&key==="9A"||ident==="EDDF"&&["A62","A69"].includes(key))?"E":null;
  const code=entry?.code||reported;
  const exact=[span,entry?.maxWingspanM].filter(v=>Number.isFinite(v)&&v>0);
- return {maxWingspanM:exact.length?Math.min(...exact):null,...(code?{standCode:code,capacitySource:entry?.code?"published-pack":"owner-reported"}:{}),...(entry?.source?{capacityReference:entry.source}:{}),...(code||exact.length?{capacityCatalog:true}:{})};
+ return {maxWingspanM:exact.length?Math.min(...exact):null,...(code?{standCode:code,capacitySource:entry?.code?(entry.sourceType==="scenery-reference"?"scenery-reference":"published-pack"):"owner-reported"}:{}),...(entry?.source?{capacityReference:entry.source}:{}),...(code||exact.length?{capacityCatalog:true}:{})};
 }
 // Optional supplemental facts in a prepared package. Match actual physical feature IDs,
 // never guess based on a terminal label. License is documented by the package maintainer.
@@ -28,4 +28,4 @@ export function applyStandCodeOverrides(stands,profile,airportId){
  return stands.map(s=>byId.has(s.id)?{...s,standCode:byId.get(s.id),capacitySource:"manual",capacityReference:"Local simulation setting",capacityCatalog:true}:s);
 }
 export function standCapacityCoverage(stands){return {total:stands.length,known:stands.filter(s=>s.standCode||s.maxWingspanM!=null).length,unknown:stands.filter(s=>!s.standCode&&s.maxWingspanM==null).length};}
-export function capacityLabel(s){return [s.standCode?"Code "+s.standCode:null,s.maxWingspanM!=null?s.maxWingspanM+" m":null,s.capacitySource==="manual"?"Manual setting":s.capacitySource==="owner-reported"?"Owner-reported":s.capacitySource?"Source supplied":null].filter(Boolean).join(" · ")||"Capacity unverified";}
+export function capacityLabel(s){return [s.standCode?"Code "+s.standCode:null,s.maxWingspanM!=null?s.maxWingspanM+" m":null,s.capacitySource==="manual"?"Manual setting":s.capacitySource==="owner-reported"?"Owner-reported":s.capacitySource==="scenery-reference"?"Scenery reference":s.capacitySource?"Source supplied":null].filter(Boolean).join(" · ")||"Capacity unverified";}

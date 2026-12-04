@@ -1,4 +1,5 @@
 import {standCapacity,CODE_LIMITS,aircraftCode,applyStandCodeOverrides} from "./standCodes.js";
+import {sceneryStandCapacity} from "./standReference.js";
 import {bearing} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {airportPreference,isPreferredStand,standDeparturePreference} from "./airportPreferences.js";
@@ -39,7 +40,7 @@ export function standCatalog(data,airportCode=data?.code||data?.icao,profile=nul
  const byLabel=new Map(),capacities=new Map((data?.standCapacities||[]).map(e=>[e.featureId,e]));
  for(const f of features){if(f.kind!=="parking_position"||!f.geometry?.length)continue;
  const label=(f.ref||f.name||f.id).slice(0,160);
- const stand={id:f.id,label,remote:f.remote===true,...standCapacity(airportCode,f.ref||f.name,f.maxWingspanM,capacities.get(f.id)),...standPosition(data,f,taxiSegments,terminalSegments)};
+ const stand={id:f.id,label,remote:f.remote===true,...standCapacity(airportCode,f.ref||f.name,f.maxWingspanM,capacities.get(f.id)||sceneryStandCapacity(airportCode,f)),...standPosition(data,f,taxiSegments,terminalSegments)};
  const old=byLabel.get(label),score=s=>Number(!!s.position)*2+Number(s.terminalNear);
  if(!old||score(stand)>score(old))byLabel.set(label,stand);
  }return applyStandCodeOverrides([...byLabel.values()],profile,data?.airportId);
@@ -48,7 +49,7 @@ export function validateStand(s){
  if(s==null)return null;
  if(typeof s.id!=="string"||! /^(?:node|way)\/[1-9][0-9]{0,15}$/.test(s.id)||typeof s.label!=="string"||!s.label||s.label.length>160||typeof s.remote!=="boolean"||!(s.maxWingspanM===null||Number.isFinite(s.maxWingspanM)&&s.maxWingspanM>0&&s.maxWingspanM<=200))throw Error("Invalid stand");
  if(s.position!=null&&(!validPoint(s.position)||!Number.isFinite(s.heading)||s.heading<0||s.heading>=360||s.nodeId!=null&&!validId(s.nodeId)))throw Error("Invalid stand position");
- if(s.standCode!=null&&!Object.hasOwn(CODE_LIMITS,s.standCode)||s.capacitySource!=null&&!["ifatc-simulation","vatsim-simulation","published-pack","owner-reported","manual"].includes(s.capacitySource)||s.capacityCatalog!=null&&typeof s.capacityCatalog!=="boolean"||s.capacityReference!=null&&(typeof s.capacityReference!=="string"||s.capacityReference.length>500))throw Error("Invalid stand capacity metadata");
+ if(s.standCode!=null&&!Object.hasOwn(CODE_LIMITS,s.standCode)||s.capacitySource!=null&&!["ifatc-simulation","vatsim-simulation","published-pack","owner-reported","manual","scenery-reference"].includes(s.capacitySource)||s.capacityCatalog!=null&&typeof s.capacityCatalog!=="boolean"||s.capacityReference!=null&&(typeof s.capacityReference!=="string"||s.capacityReference.length>500))throw Error("Invalid stand capacity metadata");
  if(s.parkingVersion!=null&&s.parkingVersion!==2)throw Error("Invalid parking geometry version");
  if(s.accessPath!=null&&(!Array.isArray(s.accessPath)||s.accessPath.length<2||s.accessPath.length>200||s.accessPath.some(p=>!validPoint(p))||!s.position||metres(s.position,s.accessPath[0])>.1||!validId(s.nodeId)))throw Error("Invalid parking lead-in");
  return {id:s.id,label:s.label,remote:s.remote,maxWingspanM:s.maxWingspanM,...(s.standCode?{standCode:s.standCode}:{}),...(s.capacitySource?{capacitySource:s.capacitySource}:{}),...(s.capacityReference?{capacityReference:s.capacityReference}:{}),...(s.capacityCatalog?{capacityCatalog:true}:{}),...(s.parkingVersion===2?{parkingVersion:2,terminalNear:!!s.terminalNear,...(s.accessPath?{accessPath:s.accessPath.map(p=>({lat:p.lat,lng:p.lng}))}:{})}:{}),...(s.position?{position:{lat:s.position.lat,lng:s.position.lng},heading:s.heading,...(s.nodeId!=null?{nodeId:s.nodeId}:{})}:{})};
