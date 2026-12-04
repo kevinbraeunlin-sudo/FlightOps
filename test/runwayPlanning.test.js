@@ -21,3 +21,18 @@ test("dispatcher persists selected runway and locks arrival with later METAR",()
  assert.equal(final.flights[0].runwayPlan.arrival.ident,"08L");assert.equal(dispatchView({...profile,dispatch:final},wall+55*min,final).markers[0].runway,"08L");
 });
 test("paved airport runway codes and stale METAR fallback",()=>{const grass={...runways[0],surface:"GRS",lengthFt:20000,le:"08R",he:"26L"};assert.equal(chooseRunway([grass,runways[0]],wind).ident,"26R");assert.equal(parseMetar("EDDM 040950Z 260999KT","EDDM",wall),null);});
+
+import {departureMotion} from "../src/runwayPlanning.js";import {animatedAircraft,motionTime} from "../src/aircraftMotion.js";
+test("takeoff accelerates, rotates within a minute and does not jump into climb",()=>{
+ const dep=chooseRunway(runways,wind),f={origin:west,destination:offset(west,270,120),departure:wall,arrival:wall+60*min,runwayPlan:{departure:dep,arrival:null}},m=departureMotion(dep);
+ const p0=plannedPosition(f,wall),p1=plannedPosition(f,wall+10000),p2=plannedPosition(f,wall+20000),p3=plannedPosition(f,wall+60000);
+ assert.equal(p0.groundSpeedKt,0);assert.ok(p2.groundSpeedKt>p1.groundSpeedKt);assert.ok(distance(p1,p2)>distance(p0,p1)*2.9);assert.equal(p3.phase,"Climb");assert.equal(p3.airborne,true);assert.ok(m.rotationDistance<distance(dep.threshold,dep.opposite));
+ assert.ok(distance(plannedPosition(f,wall+m.seconds*1000-1),plannedPosition(f,wall+m.seconds*1000+1))<.001);
+ const end=phaseTimes(f).climbEnd;assert.ok(distance(plannedPosition(f,end-1),plannedPosition(f,end+1))<.001);
+ assert.equal(plannedPosition({...f,arrival:wall+120*min},wall+60000).phase,"Climb");
+});
+test("render motion advances fractional seconds, respects pause and clamps stale snapshots",()=>{
+ const f={origin:west,destination:offset(west,270,120),departure:wall,arrival:wall+60*min,runwayPlan:{departure:chooseRunway(runways,wind),arrival:null}},a={motionFlight:f},clock={at:wall+10000,wall,running:true};
+ const p=animatedAircraft(a,clock,wall),q=animatedAircraft(a,clock,wall+250);assert.ok(distance(p,q)>0);
+ assert.deepEqual(animatedAircraft(a,{...clock,running:false},wall+900),p);assert.equal(motionTime(clock,wall+10000),clock.at+1500);
+});

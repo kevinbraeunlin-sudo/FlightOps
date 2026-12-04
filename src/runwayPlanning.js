@@ -46,7 +46,22 @@ export function validateRunwayChoice(r){
  const c=windComponents(r.heading,wind);return {ident:r.ident,threshold:{lat:r.threshold.lat,lng:r.threshold.lng},opposite:{lat:r.opposite.lat,lng:r.opposite.lng},heading:r.heading,lengthFt:r.lengthFt,hard:!!r.hard,wind,headwindKt:c?.headwindKt??null,crosswindKt:c?.crosswindKt??null};
 }
 export function validateRunwayPlan(p){if(!p||typeof p.departureLocked!=="boolean"||typeof p.arrivalLocked!=="boolean"||!p.departureLocked&&p.departure||!p.arrivalLocked&&p.arrival)throw Error("Invalid runway plan");return {departureLocked:p.departureLocked,arrivalLocked:p.arrivalLocked,departure:validateRunwayChoice(p.departure),arrival:validateRunwayChoice(p.arrival)};}
-export function phaseTimes(f){const duration=f.arrival-f.departure;return {climbEnd:f.departure+Math.min(5*MIN,duration*.15),approachStart:f.arrival-Math.min(20*MIN,duration*.4)};}
+// Provisional simulator kinematics, not aircraft performance data. Fixed timing is
+// independent of scheduled block time. No taxi model or weight-dependent V-speeds yet.
+export function departureMotion(runway){
+ const length=distance(runway.threshold,runway.opposite),targetKt=145,nominalSeconds=35;
+ const seconds=Math.min(nominalSeconds, length*.9*7200/targetKt);
+ const rotationDistance=targetKt*seconds/7200;
+ const rotation=offset(runway.threshold,runway.heading,rotationDistance);
+ const exit=offset(runway.opposite,runway.heading,5);
+ const climbSeconds=distance(rotation,exit)*3600/((targetKt+250)/2);
+ return {seconds,rotationDistance,rotation,exit,climbSeconds,targetKt};
+}
+export function phaseTimes(f){
+ const duration=f.arrival-f.departure,approachStart=f.arrival-Math.min(20*MIN,duration*.4),dep=f.runwayPlan?.departure;
+ const motion=dep?departureMotion(dep):null;
+ return {climbEnd:Math.min(approachStart,f.departure+(motion?(motion.seconds+motion.climbSeconds)*1000:Math.min(5*MIN,duration*.15))),approachStart};
+}
 export function lockRunways(f,until,env){
  if(!f.runwayPlan)return f;let p=f.runwayPlan;
  const select=(a,h)=>{const w=env?.winds?.[a.id];return chooseRunway(env?.runways?.[a.id],w&&env.wall-w.observedAt<=120*MIN&&env.wall>=w.observedAt-5*MIN?w:null,h);};
@@ -67,10 +82,16 @@ function pathAt(segments,t){
 }
 export function plannedPosition(f,now){
  const p=f.runwayPlan,{climbEnd,approachStart}=phaseTimes(f),dep=p.departure,arr=p.arrival;
- const exit=dep?offset(dep.opposite,dep.heading,5):f.origin;
+ const motion=dep?departureMotion(dep):null,exit=motion?motion.exit:f.origin;
  const cruiseDistance=distance(exit,f.destination),entry=interpolate(exit,f.destination,cruiseDistance>0?1-Math.min(32,cruiseDistance*.45)/cruiseDistance:1);
  const segment=(a,b,speed,phase,runway)=>({a,b,speed,phase,runway});
- if(now<climbEnd&&dep)return pathAt([segment(dep.threshold,dep.opposite,110,"Takeoff",dep.ident),segment(dep.opposite,exit,220,"Climb",dep.ident)],(now-f.departure)/(climbEnd-f.departure));
+ if(now<climbEnd&&dep){
+  const elapsed=Math.max(0,(now-f.departure)/1000);
+  if(elapsed<motion.seconds){const u=clamp(elapsed/motion.seconds,0,1);return {...offset(dep.threshold,dep.heading,motion.rotationDistance*u*u),heading:dep.heading,phase:"Takeoff",runway:dep.ident,groundSpeedKt:motion.targetKt*u,airborne:false};}
+  const u=clamp((elapsed-motion.seconds)/Math.max(.001,(climbEnd-f.departure)/1000-motion.seconds),0,1),v0=motion.targetKt,v1=250;
+  const fraction=(v0*u+(v1-v0)*u*u/2)/((v0+v1)/2),pos=interpolate(motion.rotation,exit,fraction);
+  return {...pos,heading:bearing(motion.rotation,exit),phase:"Climb",runway:dep.ident,groundSpeedKt:v0+(v1-v0)*u,airborne:true};
+ }
  if(now<approachStart){const start=dep?climbEnd:f.departure;return pathAt([segment(exit,entry,400,"En route",null)],(now-start)/(approachStart-start));}
  if(!arr)return pathAt([segment(entry,f.destination,180,"Approach",null)],(now-approachStart)/(f.arrival-approachStart));
  const a=approachPoints(arr,entry),r=arr.ident;
