@@ -48,7 +48,7 @@ export default function OnlineMap(props:Props){
   }
   let aircraftCleanup=()=>{};
   function installAircraft(m:any,lib:any,kind:"vector"|"raster"){
-   const entries=new Map<number,any>(),urls=new Map<string,string>(),loading=new Set<string>();
+   const entries=new Map<number,any>(),urls=new Map<string,string>(),loading=new Set<string>();let iconGeneration=0;
    function update(){
     if(disposed)return;
     const z=m.getZoom(),list=latest.current.aircraft||[],keep=new Set(list.map(a=>a.id));
@@ -63,11 +63,11 @@ export default function OnlineMap(props:Props){
      const path=aircraftIconPath(a.icao),size=aircraftIconSize(a.icao,metersPerPixel(a.lat,z,kind==="vector"?512:256),a.heading,{wingtip:a.wingtip});
      e.label.textContent=a.number+" · "+a.route;e.el.title=a.registration+" · "+a.number;e.fallback.style.transform="rotate("+(a.heading-90)+"deg)";
      if(size){e.img.style.width=size.widthPx+"px";e.img.style.height=size.heightPx+"px";e.img.style.transform="rotate("+size.rotationDeg+"deg)";}
-     if(path&&!urls.has(path)&&!loading.has(path)){loading.add(path);readLiveryImage(path).catch(()=>null).then(blob=>{if(disposed)return;urls.set(path,blob?URL.createObjectURL(blob):import.meta.env.BASE_URL+path);update();});}
+     if(path&&!urls.has(path)&&!loading.has(path)){loading.add(path);const generation=iconGeneration;readLiveryImage(path).catch(()=>null).then(blob=>{if(disposed||generation!==iconGeneration)return;urls.set(path,blob?URL.createObjectURL(blob):import.meta.env.BASE_URL+path);update();});}
      if(path&&urls.has(path)&&e.img.getAttribute("src")!==urls.get(path))e.img.src=urls.get(path)!;
     }
    }
-   function reload(){for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);urls.clear();loading.clear();update();}
+   function reload(){iconGeneration++;for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);urls.clear();loading.clear();update();}
    refreshAircraft.current=update;m.on("zoom",update);window.addEventListener("flightops-liveries",reload);update();
    aircraftCleanup=()=>{m.off("zoom",update);window.removeEventListener("flightops-liveries",reload);for(const e of entries.values())e.marker.remove();for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);refreshAircraft.current=()=>{};};
   }

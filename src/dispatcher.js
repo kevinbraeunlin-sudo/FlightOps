@@ -37,9 +37,10 @@ export function advanceDispatch(profile,d,target){
  for(const a of fleet)if(!tails.has(a.id))tails.set(a.id,{id:a.id,location:a.location,readyAt:Math.max(a.acquiredAt,d.cursor+1),last:null});
  const flights=[...d.flights];
  for(const {r,scheduled} of departuresBetween(profile.routes,d.cursor,until)){
- const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&a.acquiredAt<=scheduled&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distanceNm(r.origin,r.destination)<=m.rangeNm);});
+ const distance=distanceNm(r.origin,r.destination);
+ const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&a.acquiredAt<=scheduled&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distance<=m.rangeNm);});
  const linked=r.predecessorId??r.returnOfId??null;
- const candidates=eligible.filter(t=>t.location.id===r.origin.id&&t.readyAt<=scheduled+DELAY);
+ const candidates=eligible.filter(t=>t.location.id===r.origin.id&&t.readyAt<=scheduled+DELAY&&(!t.last||t.last.arrival<=scheduled));
  // Prefer the previous linked leg but permit a compatible aircraft swap.
  candidates.sort((a,b)=>Math.max(scheduled,a.readyAt)-Math.max(scheduled,b.readyAt)||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
  const t=candidates[0],a=t?byId.get(t.id):null;
@@ -62,12 +63,18 @@ export function positionOnFlight(f,now){
  const heading=(Math.atan2(Math.sin(dl)*Math.cos(l2),Math.cos(l1)*Math.sin(l2)-Math.sin(l1)*Math.cos(l2)*Math.cos(dl))*deg+360)%360;
  return {...p,heading};
 }
-export function dispatchView(profile,now){
+export function dispatchView(profile,now,computed=null){
  const d=profile.dispatch;if(!d)return {active:false,tails:[],flights:[],markers:[],catchingUp:false,rewound:false};
- const rewound=now<d.cursor;const live=rewound?d:advanceDispatch(profile,d,now),at=rewound?d.cursor:Math.min(now,live.cursor),byId=new Map((profile.fleet||[]).map(a=>[a.id,a]));
- const tails=live.tails.map(t=>{const f=t.last,aircraft=byId.get(t.id),status=f&&at<f.departure?"Delayed":f&&at<f.arrival?"En route":at<t.readyAt?"Turnaround":"Parked";return {...t,aircraft,status,airport:status==="En route"?null:status==="Delayed"?f.origin:t.location};});
+ const rewound=now<d.cursor;const live=rewound?d:computed||advanceDispatch(profile,d,now),catchingUp=live.cursor<Math.floor(now/60000)*60000,at=rewound?d.cursor:catchingUp?live.cursor:now,byId=new Map((profile.fleet||[]).map(a=>[a.id,a]));
+ const tails=live.tails.map(t=>{const f=t.last,aircraft=byId.get(t.id),status=aircraft&&aircraft.acquiredAt>at?"Not delivered":f&&at<f.departure?"Delayed":f&&at<f.arrival?"En route":at<t.readyAt?"Turnaround":"Parked";return {...t,aircraft,status,airport:status==="En route"?null:status==="Delayed"?f.origin:t.location};});
  const markers=tails.filter(t=>t.status==="En route"&&t.aircraft).map(t=>({...positionOnFlight(t.last,at),id:t.id,registration:t.aircraft.registration,icao:getAircraft(t.aircraft.modelId)?.icao,wingtip:t.aircraft.options?.wingtip,number:profile.airlineIcao+t.last.number,route:(t.last.origin.iata||t.last.origin.ident)+"–"+(t.last.destination.iata||t.last.destination.ident)}));
- return {active:true,tails,flights:live.flights,markers,catchingUp:live.cursor<now,rewound,at};
+ return {active:true,tails,flights:live.flights,markers,catchingUp,rewound,at};
+}
+// Forecast is read-only and never reserves aircraft or modifies the saved checkpoint.
+export function dispatchForecast(profile,checkpoint,now){
+ if(!checkpoint||now<profile.dispatch.cursor||checkpoint.cursor<Math.floor(now/MIN)*MIN)return [];
+ const end=advanceDispatch(profile,checkpoint,now+DAY);
+ return end.flights.filter(x=>x.scheduled>now);
 }
 export function needsDispatchSync(profile,now){const d=profile?.dispatch;return !!d&&now>=d.cursor+MIN;}
 export function metersPerPixel(lat,zoom,tileSize=512){return 40075016.686*Math.max(.01,Math.cos(lat*rad))/(tileSize*2**zoom);}
