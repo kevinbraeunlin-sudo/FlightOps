@@ -237,3 +237,12 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 
 ## v0.0.4m — directional route planning sandbox
 - Route Planner accessible from existing route groups and draft editor; manual demand by weekday/direction, scheduled frequency or hypothetical frequency, default/owned/template/custom cabins, market comparisons and route-scoped W&B using manual fuel. No save mutation. Published range is a screening reference only. Future: persistent demand, class mix, seasonality, learned fuel, mixed assignments, operational costs, fleet availability, airport suitability and dispatch integration.
+
+
+## Reference flight simulation (requested 2026-12-04)
+- Off-block (pushback start) to on-block (arrival at parking position) defines block time. Turnaround starts at on-block, ends at next off-block.
+- Isolated accelerated reference run: same phase/movement model and normal configured speeds as operational simulation, but ignore traffic, occupancy and random operational delays. Do not advance live game clock, change aircraft, reserve gates or earn money. No need to wait real flight duration.
+- Measure pushback, taxi-out, airborne (takeoff/climb/cruise/descent/approach/landing), taxi-in separately. Require connected taxi graph and valid runway/stand endpoints for measured references; otherwise clearly mark estimates. Reuse user preferred taxi paths where applicable.
+- Persist by directional route/navigation path, aircraft type/configuration, runway/stand or relevant taxi-path fingerprints and movement model version; invalidate on changes. Separate reference runs from actual observed operations and learning. Wind/runway scenario recorded; recompute when geometry or relevant configuration changes.
+- Scheduled block >= ideal reference + minimum 5 min planning buffer (10 min proposed default, configurable per rotation/direction). Existing manual/estimated block times remain until real reference data available; do not silently add repeated buffers to already padded values. Actual block = simulated ideal movement plus operational delays; delay vs schedule is actual arrival minus scheduled arrival, not delay vs ideal. No artificial mandatory delay.
+- Prerequisites: physical pushback/taxi-in/out routing, speed/turn model and actual airborne path timing; custom/SimBrief navigation waypoints later. Current dispatcher uses scheduled time interpolation and is NOT yet an independent physics-based reference simulator.
