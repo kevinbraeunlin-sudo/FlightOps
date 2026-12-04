@@ -18,7 +18,7 @@ export function dailyOperations(profile,view,forecast,now,planned=null,boardZone
   records.set(k,{routeId:r.id,number:r.flightNumber,scheduled,departure:scheduled,arrival:null,aircraftId:null,origin:r.origin,destination:r.destination,source:"schedule",status:scheduled<=at?"Not recorded":"Awaiting assignment",reason:"",today:localDay(scheduled,zone)===day});
  }
  const rows=[...records.values()].map(f=>({...f,scheduledArrival:planArrival(f)})).sort((a,b)=>a.scheduled-b.scheduled||a.routeId-b.routeId);
- const issues=rows.filter(f=>["Unassigned","No aircraft","Delayed","Predicted delay"].includes(f.status)||f.gates?.status==="unavailable");
+ const issues=rows.filter(f=>["Unassigned","No aircraft","Delayed","Predicted delay"].includes(f.status)||f.gates?.status==="unavailable"||hasTaxiOutIssue(f));
  return {zone,day,rows,issues,counts:{today:rows.filter(f=>f.today).length,enroute:(view?.tails||[]).filter(t=>t.status==="En route").length,ready:(view?.tails||[]).filter(t=>t.status==="Parked").length,turnaround:(view?.tails||[]).filter(t=>t.status==="Turnaround").length}};
 }
 export function aircraftRotation(view,forecast,id,now){
@@ -28,3 +28,5 @@ export function aircraftRotation(view,forecast,id,now){
  for(const f of forecast||[])if(f.aircraftId===id&&f.scheduled<=now+24*HOUR&&!rows.has(key(f)))rows.set(key(f),{...f,status:f.departure>f.scheduled?"Predicted delay":"Planned",source:"forecast"});
  return [...rows.values()].sort((a,b)=>a.scheduled-b.scheduled);
 }
+
+export function hasTaxiOutIssue(f){return typeof f?.reason==="string"&&f.reason.startsWith("Taxi-out");}
