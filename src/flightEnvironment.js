@@ -1,11 +1,12 @@
 // Browser-side airport data and real-world METAR cache. No API credentials, no server.
 import {airportDetailsAsync} from "./airportClient.js";
 import {readInfrastructure} from "./infrastructureClient.js";
+import {applyStandCodeOverrides} from "./standCodes.js";
 import {standCatalog} from "./gatePlanning.js";
 import {parseMetar} from "./runwayPlanning.js";
 const runways={},winds={},stands={},ground={},standChecked=new Map(),requested=new Map(),pending=new Set();
 let revision=0;
-export function flightEnvironment(wall=Date.now()){return {speedBasedDefault:true,runways:{...runways},winds:{...winds},stands:{...stands},ground:{...ground},wall};}
+export function flightEnvironment(wall=Date.now(),profile=null){return {speedBasedDefault:true,runways:{...runways},winds:{...winds},stands:Object.fromEntries(Object.entries(stands).map(([id,list])=>[id,applyStandCodeOverrides(list,profile,Number(id))])),ground:{...ground},wall};}
 export function environmentRevision(){return revision;}
 export async function refreshFlightEnvironment(airports,onChange=()=>{}){
  const unique=[...new Map(airports.filter(Boolean).map(a=>[a.id,a])).values()];

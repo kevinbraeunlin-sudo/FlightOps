@@ -1,19 +1,21 @@
 // Shared entry point for homebase and the future persisted route editor.
 import {airportDetailsAsync} from "./airportClient.js";
 import {publishedPackCodes,packAvailability} from "./staticInfrastructure.js";
+import {standCatalog} from "./gatePlanning.js";
+import {standCapacityCoverage} from "./standCodes.js";
 import {groundReadiness} from "./groundReadiness.js";
 import {cacheMatches} from "./airportInfrastructure.js";
 import {protectNetworkAirports,readInfrastructure,downloadInfrastructure,infrastructureWaitMs} from "./infrastructureClient.js";
 export function networkAirportIds(homebase,routes=[]){
- const ids=[homebase?.id];for(const r of routes){if(r&&r.enabled!==false)ids.push(r.originAirportId,r.destinationAirportId);}
+ const ids=[homebase?.id];for(const r of routes){if(r&&r.enabled!==false)ids.push(r.originAirportId??r.origin?.id,r.destinationAirportId??r.destination?.id);}
  return [...new Set(ids.filter(id=>Number.isSafeInteger(id)&&id>0))];
 }
 let desired=[],generation=0,running=false,timer=null,attempted=new Set(),statuses=new Map(),listeners=new Set(),waiting=new Map();let lastIndexCheck=0;
 export function networkStatus(id){return statuses.get(id)||null;}
 export function subscribeNetworkStatus(fn){listeners.add(fn);return ()=>listeners.delete(fn);}
 function update(id,state,message=""){statuses.set(id,{state,message});for(const fn of listeners)fn(id);}
-function loaded(id,data,persistent){
- const g=groundReadiness(data);update(id,g.usable?"ready":"partial",(persistent?"Stored locally":"Session only")+" · "+g.connectedStands+"/"+g.stands+" stands connected in both directions"+(g.usable?"":" · Ground routing incomplete"));
+function loaded(id,data,persistent,airport){
+ const g=groundReadiness(data),c=standCapacityCoverage(standCatalog(data,airport.icao||airport.ident));update(id,g.usable?"ready":"partial",(persistent?"Stored locally":"Session only")+" · "+g.connectedStands+"/"+g.stands+" stands connected in both directions"+(g.usable?"":" · Ground routing incomplete")+" · Capacity "+c.known+"/"+c.total+" (package)");
 }
 function later(ms){clearTimeout(timer);timer=setTimeout(pump,ms);}
 async function pump(){
@@ -27,10 +29,10 @@ async function pump(){
   if(!details){attempted.add(id);update(id,"error","Airport not found in current catalog");return;}
   const a=details.airport;airport=a;const cached=await readInfrastructure(a);
   if(token!==generation||!desired.includes(id))return;
-  if(cacheMatches(cached.data,a)){waiting.delete(id);attempted.add(id);loaded(id,cached.data,cached.persistent);return;}
+  if(cacheMatches(cached.data,a)){waiting.delete(id);attempted.add(id);loaded(id,cached.data,cached.persistent,a);return;}
   if(navigator.onLine===false||document.visibilityState==="hidden"){update(id,"queued");return;}
   update(id,"downloading");const result=await downloadInfrastructure(a,message=>{if(desired.includes(id))update(id,"downloading",message);});
-  if(desired.includes(id)){waiting.delete(id);attempted.add(id);loaded(id,result.data,result.persistent);}
+  if(desired.includes(id)){waiting.delete(id);attempted.add(id);loaded(id,result.data,result.persistent,a);}
  }catch(e){if(desired.includes(id)){if(e?.busy){update(id,"queued");}else{if(e?.unavailable&&airport)waiting.set(id,airport);attempted.add(id);update(id,e?.unavailable?"unavailable":"error",e?.message||String(e));}}}
  finally{running=false;if(desired.some(x=>!attempted.has(x)))later(Math.max(1000,infrastructureWaitMs()+100));else if(waiting.size)later(600000);}
 }

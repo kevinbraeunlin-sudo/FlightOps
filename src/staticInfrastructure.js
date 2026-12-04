@@ -1,3 +1,4 @@
+import {normalizePackStandCapacities} from "./standCodes.js";
 import {infrastructureBounds,MAX_RESPONSE,normalizeInfrastructure} from "./airportInfrastructure.js";
 // Actual availability is read from the independently published index, never inferred from ICAO.
 export const DATA_ROOT="https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/";
@@ -12,7 +13,8 @@ export function normalizeStaticPack(raw,a,now){
  if(!infrastructureBounds(a).every(b=>b[0]>=s&&b[1]>=w&&b[2]<=n&&b[3]<=e))throw Error("Static airport pack does not cover requested bounds");
  const result=normalizeInfrastructure(raw,a,now);
  if(raw.code.startsWith("OA-")){if(raw.airportId!==a.id||raw.coverage!=="regional-bbox")throw Error("Invalid regional airport identity");}else if(!result.counts.runway||!result.counts.taxiway||!result.graph.edges.length)throw Error("Static airport pack lacks runway or taxiway geometry");
- return {...result,provider:"Geofabrik / FlightOps data pack",source:raw.source,coverage:raw.coverage||"static-bbox"};
+ const standCapacities=normalizePackStandCapacities(raw.standCapacities,result.features);
+ return {...result,icao:code,...(standCapacities.length?{standCapacities}:{}),provider:"Geofabrik / FlightOps data pack",source:raw.source,coverage:raw.coverage||"static-bbox"};
 }
 export function normalizePackIndex(raw){
  if(raw?.schema!==1||!Array.isArray(raw.airports))throw Error("Invalid infrastructure index");
