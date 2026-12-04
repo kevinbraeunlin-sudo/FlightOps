@@ -10,7 +10,10 @@ regional=SourceFileLoader("flightops_regional",str(Path(__file__).with_name("pre
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--region",required=True);p.add_argument("--index",required=True);p.add_argument("--airports",required=True);p.add_argument("--data",required=True);p.add_argument("--output",required=True)
+    p.add_argument("--airport",default="")
     a=p.parse_args();root=Path(a.data);packs=root/"packs"
+    target=a.airport.strip().upper();target_found=False;target_region=""
+    if target and not re.fullmatch(r"(?:[A-Z0-9]{4}|OA-[1-9][0-9]{0,14})",target):raise ValueError("Invalid airport code")
     published={p.stem for p in packs.glob("*.json")}
     total_bytes=sum(p.stat().st_size for p in packs.glob("*.json"))
     attempts_path=root/"region-attempts.json"
@@ -36,15 +39,23 @@ def main():
             if aid<=0 or aid in seen or not x["ident"] or not x["name"] or not math.isfinite(lat) or not math.isfinite(lon) or abs(lat)>90 or abs(lon)>180:continue
             seen.add(aid);total+=1;is_scheduled=x.get("scheduled_service")=="yes";scheduled+=int(is_scheduled)
             code=next((v for v in (x.get("icao_code"),x.get("ident"),x.get("gps_code")) if v and re.fullmatch(r"[A-Z][A-Z0-9]{3}",v)),None)
+            is_target=bool(target and target in ("OA-"+str(aid),code))
+            if is_target:target_found=True
             if "OA-"+str(aid) in published or code in published:
                 ready+=1;scheduled_ready+=int(is_scheduled);continue
             b=regional.bounds(lat,lon,x["type"])
             if not b:deferred+=1;continue
             s,w,n,e=b;q=box(w,s,e,n)
+            if is_target:
+                choices=[int(i) for i in tree.query(q) if geoms[int(i)].covers(q) and (a.region=="auto" or regions[int(i)]==a.region)]
+                if not choices:raise ValueError("No fully covering region for requested airport")
+                target_region=regions[min(choices,key=lambda j:(geoms[j].area,regions[j]))]
             eligible=[int(i) for i in tree.query(q) if geoms[int(i)].covers(q) and attempts.get(regions[int(i)],{}).get("retryAfter",0)<=time.time()]
             if not eligible:deferred+=1;continue
             i=min(eligible,key=lambda j:(geoms[j].area,regions[j]));counts[regions[i]][0]+=1;counts[regions[i]][1]+=int(is_scheduled)
+    if target and not target_found:raise ValueError("Requested airport not found in catalog")
     if total_bytes>=600*1024**2: print("Publication budget reached; manual storage review required")
+    elif target:selected=target_region
     elif a.region!="auto":
         if a.region not in regions:raise ValueError("Unknown Geofabrik region ID")
         selected=a.region

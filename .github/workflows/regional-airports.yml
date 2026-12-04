@@ -12,6 +12,10 @@ on:
         description: auto or exact region ID from Geofabrik index-v1.json
         type: string
         default: auto
+      airport:
+        description: Optional ICAO or OA-ID to publish first (auto region supported)
+        type: string
+        default: ''
       limit:
         description: Maximum unpublished airports per batch (1-200)
         type: number
@@ -47,12 +51,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/flightops-data/packs" "$RUNNER_TEMP/regional-packs"
       - name: Select next region and audit worldwide coverage
         env:
-          REQUESTED: ${{ inputs.region || (github.event_name == 'push' && 'belgium') || 'auto' }}
+          REQUESTED: ${{ inputs.region || 'auto' }}
+          AIRPORT: ${{ inputs.airport || (github.event_name == 'push' && 'EDDS') || '' }}
         run: |
-          "$RUNNER_TEMP/osm-env/bin/python" scripts/plan-regional-infrastructure.py --region "$REQUESTED" --index "$RUNNER_TEMP/geofabrik-index.json" --airports "$RUNNER_TEMP/flightops-airports.csv" --data "$RUNNER_TEMP/flightops-data" --output "$RUNNER_TEMP/selected-region"
+          "$RUNNER_TEMP/osm-env/bin/python" scripts/plan-regional-infrastructure.py --region "$REQUESTED" --airport "$AIRPORT" --index "$RUNNER_TEMP/geofabrik-index.json" --airports "$RUNNER_TEMP/flightops-airports.csv" --data "$RUNNER_TEMP/flightops-data" --output "$RUNNER_TEMP/selected-region"
       - name: Extract, validate and publish one regional batch
         env:
           LIMIT: ${{ inputs.limit || 200 }}
+          AIRPORT: ${{ inputs.airport || (github.event_name == 'push' && 'EDDS') || '' }}
         run: |
           set -eu
           data="$RUNNER_TEMP/flightops-data"
@@ -60,7 +66,7 @@ jobs:
           status=0
           before="$(find "$data/packs" -name '*.json' | wc -l)"
           if [ -n "$region" ]; then
-            "$RUNNER_TEMP/osm-env/bin/python" scripts/prepare-regional-infrastructure.py --region "$region" --index "$RUNNER_TEMP/geofabrik-index.json" --airports "$RUNNER_TEMP/flightops-airports.csv" --existing "$data/packs" --out "$RUNNER_TEMP/regional-packs" --limit "$LIMIT" || status=$?
+            "$RUNNER_TEMP/osm-env/bin/python" scripts/prepare-regional-infrastructure.py --region "$region" --index "$RUNNER_TEMP/geofabrik-index.json" --airports "$RUNNER_TEMP/flightops-airports.csv" --existing "$data/packs" --out "$RUNNER_TEMP/regional-packs" --limit "$LIMIT" --airport "$AIRPORT" || status=$?
             node scripts/verify-regional-infrastructure.mjs "$RUNNER_TEMP/flightops-airports.csv" "$RUNNER_TEMP/regional-packs" "$data/packs" || status=$?
           fi
           after="$(find "$data/packs" -name '*.json' | wc -l)"
