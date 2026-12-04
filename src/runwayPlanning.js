@@ -76,9 +76,9 @@ export function approachPoints(runway,entry){
  const {start,base,side}=candidates[0];return {entry,start,base,final,threshold:t,roll,side};
 }
 // Segment time proportional to distance / illustrative phase speed, constrained by existing block time.
-function pathAt(segments,t){
+function pathAt(segments,t,durationMs){
  const weights=segments.map(s=>Math.max(.0001,distance(s.a,s.b)/s.speed)),total=weights.reduce((a,b)=>a+b,0);let remaining=clamp(t,0,1)*total;
- for(let i=0;i<segments.length;i++){const s=segments[i];if(remaining<=weights[i]||i===segments.length-1){const p=interpolate(s.a,s.b,remaining/weights[i]);return {...p,heading:distance(p,s.b)>.00001?bearing(p,s.b):bearing(s.a,s.b),phase:s.phase,runway:s.runway};}remaining-=weights[i];}
+ for(let i=0;i<segments.length;i++){const s=segments[i];if(remaining<=weights[i]||i===segments.length-1){const p=interpolate(s.a,s.b,remaining/weights[i]);return {...p,heading:distance(p,s.b)>.00001?bearing(p,s.b):bearing(s.a,s.b),phase:s.phase,runway:s.runway,phaseProgress:clamp(remaining/weights[i],0,1),groundSpeedKt:durationMs>0?distance(s.a,s.b)*total/weights[i]*3600000/durationMs:0,airborne:s.phase!=="Landing"};}remaining-=weights[i];}
 }
 export function plannedPosition(f,now){
  const p=f.runwayPlan,{climbEnd,approachStart}=phaseTimes(f),dep=p.departure,arr=p.arrival;
@@ -90,10 +90,10 @@ export function plannedPosition(f,now){
   if(elapsed<motion.seconds){const u=clamp(elapsed/motion.seconds,0,1);return {...offset(dep.threshold,dep.heading,motion.rotationDistance*u*u),heading:dep.heading,phase:"Takeoff",runway:dep.ident,groundSpeedKt:motion.targetKt*u,airborne:false};}
   const u=clamp((elapsed-motion.seconds)/Math.max(.001,(climbEnd-f.departure)/1000-motion.seconds),0,1),v0=motion.targetKt,v1=250;
   const fraction=(v0*u+(v1-v0)*u*u/2)/((v0+v1)/2),pos=interpolate(motion.rotation,exit,fraction);
-  return {...pos,heading:bearing(motion.rotation,exit),phase:"Climb",runway:dep.ident,groundSpeedKt:v0+(v1-v0)*u,airborne:true};
+  return {...pos,heading:bearing(motion.rotation,exit),phase:"Climb",runway:dep.ident,groundSpeedKt:(v0+(v1-v0)*u)*motion.climbSeconds/Math.max(.001,(climbEnd-f.departure)/1000-motion.seconds),airborne:true};
  }
- if(now<approachStart){const start=dep?climbEnd:f.departure;return pathAt([segment(exit,entry,400,"En route",null)],(now-start)/(approachStart-start));}
- if(!arr)return pathAt([segment(entry,f.destination,180,"Approach",null)],(now-approachStart)/(f.arrival-approachStart));
+ if(now<approachStart){const start=dep?climbEnd:f.departure;return pathAt([segment(exit,entry,400,"En route",null)],(now-start)/(approachStart-start),approachStart-start);}
+ if(!arr)return pathAt([segment(entry,f.destination,180,"Approach",null)],(now-approachStart)/(f.arrival-approachStart),f.arrival-approachStart);
  const a=approachPoints(arr,entry),r=arr.ident;
- return pathAt([segment(entry,a.start,230,"Approach",r),segment(a.start,a.base,190,"Downwind",r),segment(a.base,a.final,170,"Base",r),segment(a.final,a.threshold,140,"Final",r),segment(a.threshold,a.roll,70,"Landing",r)],(now-approachStart)/(f.arrival-approachStart));
+ return pathAt([segment(entry,a.start,230,"Approach",r),segment(a.start,a.base,190,"Downwind",r),segment(a.base,a.final,170,"Base",r),segment(a.final,a.threshold,140,"Final",r),segment(a.threshold,a.roll,70,"Landing",r)],(now-approachStart)/(f.arrival-approachStart),f.arrival-approachStart);
 }

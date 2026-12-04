@@ -1,4 +1,5 @@
 import {advanceGates,validateGateState,validateFlightGates} from "./gatePlanning.js";
+import {flightTelemetry} from "./flightTelemetry.js";
 import {validateRunwayPlan,lockRunways,plannedPosition} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {distanceNm,blockTimePrediction,localDepartureUtc,scheduleLocalParts,scheduleZone} from "./schedule.js";
@@ -66,12 +67,12 @@ export function flightStatus(f,now){return f.aircraftId===null?"Unassigned":now<
 const rad=Math.PI/180,deg=180/Math.PI;
 const vec=a=>[Math.cos(a.lat*rad)*Math.cos(a.lng*rad),Math.cos(a.lat*rad)*Math.sin(a.lng*rad),Math.sin(a.lat*rad)];
 export function positionOnFlight(f,now){
- if(f.runwayPlan)return plannedPosition(f,now);
+ if(f.runwayPlan)return flightTelemetry(f,now,plannedPosition(f,now));
  const t=Math.max(0,Math.min(1,(now-f.departure)/(f.arrival-f.departure||1))),a=vec(f.origin),b=vec(f.destination),angle=Math.acos(Math.max(-1,Math.min(1,a.reduce((s,n,i)=>s+n*b[i],0)))),sin=Math.sin(angle);
  const point=u=>{if(Math.abs(sin)<1e-8)return {lat:f.origin.lat+(f.destination.lat-f.origin.lat)*u,lng:((f.origin.lng+(((f.destination.lng-f.origin.lng+540)%360)-180)*u+540)%360)-180};const v=a.map((n,i)=>(n*Math.sin((1-u)*angle)+b[i]*Math.sin(u*angle))/sin);return {lat:Math.atan2(v[2],Math.hypot(v[0],v[1]))*deg,lng:Math.atan2(v[1],v[0])*deg};};
  const p=point(t),q=point(Math.min(1,t+.0001)),prev=t>=.9999?point(Math.max(0,t-.0001)):p,end=t>=.9999?p:q,dl=(end.lng-prev.lng)*rad,l1=prev.lat*rad,l2=end.lat*rad;
  const heading=(Math.atan2(Math.sin(dl)*Math.cos(l2),Math.cos(l1)*Math.sin(l2)-Math.sin(l1)*Math.cos(l2)*Math.cos(dl))*deg+360)%360;
- return {...p,heading};
+ return flightTelemetry(f,now,{...p,heading,phase:"En route",groundSpeedKt:distanceNm(f.origin,f.destination)*3600000/Math.max(1,f.arrival-f.departure)});
 }
 export function dispatchView(profile,now,computed=null){
  const d=profile.dispatch;if(!d)return {active:false,tails:[],flights:[],markers:[],catchingUp:false,rewound:false};

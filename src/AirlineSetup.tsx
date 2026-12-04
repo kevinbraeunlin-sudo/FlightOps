@@ -6,7 +6,7 @@ import {AIRLINES,getAirline,searchAirlines,flagFor} from "./airlines.js";
 import {OPERATIONS_MODES,operationsLabel} from "./operations.js";
 import {DIFFICULTIES,OPTIONS,getDifficulty,currency} from "./gameConfig.js";
 export type Draft={homebase?:Homebase|null;operationsMode?:string;airlineIcao:string;step:string;difficulty?:string;settings?:Record<string,boolean>;reputation?:number};
-export type Homebase={id:number;ident:string;name:string;icao:string;iata:string;lat:number;lng:number;zone:string|null};
+export type Homebase={elevationFt?:number;id:number;ident:string;name:string;icao:string;iata:string;lat:number;lng:number;zone:string|null};
 export type AircraftTemplate={modelId:string;name:string;cabin:Record<string,{count:number;style:string}>;options:Record<string,string>};
 export type FleetAircraft={options?:Record<string,string>;purchaseBreakdown?:{base:number;equipment:number;cabin:number;total:number};cabinVersion?:number;cabin?:Record<string,{count:number;style:string}>|null;id:number;modelId:string;registration:string;liveryId:string|null;location:Homebase;status:"parked";ownership:"owned";acquiredAt:number;pricePaid:number};
 export type FlightSchedule={timeBasis?:"utc"|"local";rotationTurnaroundMinutes?:number|null;returnOfId?:number|null;operationsMode?:string|null;predecessorId?:number|null;id:number;origin:Homebase;destination:Homebase;originAirportId:number;destinationAirportId:number;flightNumber:string;departure:string;days:number[];modelIds:string[];blockMinutes:number|null;enabled:boolean};
