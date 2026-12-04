@@ -1,7 +1,7 @@
 // Versioned, provisional simulation parameters. Not real-world flight planning data.
 // IAS is approximated by CAS; ISA atmosphere, no upper winds in version 1.
 import {AIRBUS_PROFILES} from "./airbusProfiles.js";
-import {distance,bearing,interpolate,offset,departureMotion,approachPoints,chooseRunway} from "./runwayPlanning.js";
+import {distance,bearing,interpolate,offset,departureMotion,approachPoints,airportRunwayCandidates} from "./runwayPlanning.js";
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*t;
 const FT=.3048,KT=.514444,SEA=340.294;
 export const PERFORMANCE_VERSION=2;
@@ -106,9 +106,9 @@ export function planAtLevel(origin,destination,modelId,runwayPlan,cruiseFt,versi
  const p=performanceProfile(modelId);return p?build(p,geometry(origin,destination,runwayPlan),cruiseFt,0,version,groundArrival):null;
 }
 export function selectPerformanceRunways(origin,destination,environment){
- const select=(a,h)=>{const w=environment?.winds?.[a.id];return chooseRunway(environment?.runways?.[a.id],w&&environment.wall-w.observedAt<=7200000&&environment.wall>=w.observedAt-300000?w:null,h);};
+ const select=(a,h,operation)=>airportRunwayCandidates(a,h,operation,environment)[0]||null;
  const h=bearing(origin,destination);
- return {departureLocked:true,arrivalLocked:true,departure:select(origin,h),arrival:select(destination,h)};
+ return {departureLocked:true,arrivalLocked:true,departure:select(origin,h,"departure"),arrival:select(destination,h,"arrival")};
 }
 const memo=new WeakMap();
 export function performancePosition(f,now){

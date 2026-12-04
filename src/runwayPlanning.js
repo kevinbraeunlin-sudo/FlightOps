@@ -23,12 +23,21 @@ export function parseMetar(raw,icao,wall){
  const speedKt=+w[2]*factor,gustKt=w[3]?+w[3]*factor:null;if(speedKt>300||gustKt!==null&&gustKt>300)return null;
  return {direction:direction===null?null:norm(direction),speedKt,gustKt,observedAt,raw:raw.slice(0,500)};
 }
-export function chooseRunway(runways,wind,preferredHeading=0){
+// Airport-scoped simulator runway direction restrictions, independent of wind ranking.
+export function runwayAllowed(airport,ident,operation){
+ const code=String(airport?.icao||airport?.ident||airport||"").toUpperCase();
+ if(code!=="EDDF")return true;
+ if(ident==="36")return false;
+ if(ident==="18")return operation!=="arrival";
+ if(["07L","25R"].includes(ident))return operation!=="departure";
+ return true;
+}
+export function rankedRunways(runways,wind,preferredHeading=0,{airport,operation}={}){
  const ends=[];
  for(const r of runways||[]){
   if(r.closed||!point(r.lePoint)||!point(r.hePoint)||distance(r.lePoint,r.hePoint)<.05)continue;
   for(const [ident,threshold,opposite] of [[r.le,r.lePoint,r.hePoint],[r.he,r.hePoint,r.lePoint]]){
-   if(typeof ident!=="string"||!/^(0[1-9]|[12][0-9]|3[0-6])[LRC]?$/.test(ident))continue;
+   if(typeof ident!=="string"||!/^(0[1-9]|[12][0-9]|3[0-6])[LRC]?$/.test(ident)||!runwayAllowed(airport,ident,operation))continue;
    const heading=bearing(threshold,opposite),c=windComponents(heading,wind);
    ends.push({ident,threshold,opposite,heading,lengthFt:r.lengthFt||distance(threshold,opposite)*6076.12,hard:/ASP|CON|BIT|PAV|MAC|TARM/i.test(r.surface||""),wind:wind||null,headwindKt:c?.headwindKt??null,crosswindKt:c?.crosswindKt??null});
   }
@@ -37,7 +46,11 @@ export function chooseRunway(runways,wind,preferredHeading=0){
  const pool=ends.some(r=>r.hard)?ends.filter(r=>r.hard):ends;
  const useWind=wind&&wind.speedKt>0&&wind.direction!==null;
  pool.sort((a,b)=>{const delta=useWind?b.headwindKt-a.headwindKt:0;return Math.abs(delta)>.1?delta:b.lengthFt-a.lengthFt||Math.abs(wrap(a.heading-preferredHeading))-Math.abs(wrap(b.heading-preferredHeading))||a.ident.localeCompare(b.ident);});
- return pool[0]||null;
+ return pool;
+}
+export function chooseRunway(runways,wind,preferredHeading=0,options={}){return rankedRunways(runways,wind,preferredHeading,options)[0]||null;}
+export function airportRunwayCandidates(airport,heading,operation,env){
+ const w=env?.winds?.[airport.id];return rankedRunways(env?.runways?.[airport.id],w&&env.wall-w.observedAt<=120*MIN&&env.wall>=w.observedAt-5*MIN?w:null,heading,{airport,operation});
 }
 export function validateRunwayChoice(r){
  if(r==null)return null;
@@ -64,9 +77,9 @@ export function phaseTimes(f){
 }
 export function lockRunways(f,until,env){
  if(!f.runwayPlan)return f;let p=f.runwayPlan;
- const select=(a,h)=>{const w=env?.winds?.[a.id];return chooseRunway(env?.runways?.[a.id],w&&env.wall-w.observedAt<=120*MIN&&env.wall>=w.observedAt-5*MIN?w:null,h);};
- if(!p.departureLocked&&until>=f.departure)p={...p,departureLocked:true,departure:select(f.origin,bearing(f.origin,f.destination))};
- if(!p.arrivalLocked&&until>=phaseTimes(f).approachStart)p={...p,arrivalLocked:true,arrival:select(f.destination,bearing(f.origin,f.destination))};
+ const select=(a,h,operation)=>airportRunwayCandidates(a,h,operation,env)[0]||null;
+ if(!p.departureLocked&&until>=f.departure)p={...p,departureLocked:true,departure:select(f.origin,bearing(f.origin,f.destination),"departure")};
+ if(!p.arrivalLocked&&until>=phaseTimes(f).approachStart)p={...p,arrivalLocked:true,arrival:select(f.destination,bearing(f.origin,f.destination),"arrival")};
  return p===f.runwayPlan?f:{...f,runwayPlan:p};
 }
 export function approachPoints(runway,entry){

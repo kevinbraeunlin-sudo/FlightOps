@@ -3,7 +3,7 @@ import {planGroundDeparture,validateGroundDeparture,groundDeparturePosition} fro
 import {advanceGates,validateGateState,validateFlightGates,reconcileOnBlock} from "./gatePlanning.js";
 import {cruisePredictions,selectPerformanceRunways,performancePosition,validateMotionProfile,PERFORMANCE_VERSION} from "./flightPerformance.js";
 import {flightTelemetry} from "./flightTelemetry.js";
-import {validateRunwayPlan,lockRunways,plannedPosition} from "./runwayPlanning.js";
+import {validateRunwayPlan,lockRunways,plannedPosition,airportRunwayCandidates,bearing} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {distanceNm,blockTimePrediction,localDepartureUtc,scheduleLocalParts,scheduleZone} from "./schedule.js";
 import {turnaroundCountdown} from "./turnaroundCountdown.js";
@@ -83,10 +83,22 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  let runwayPlan=t&&(r.motionMode==="performance"||(r.motionMode==null&&environment?.speedBasedDefault))?selectPerformanceRunways(r.origin,r.destination,environment):null;
  let motion=runwayPlan?cruisePredictions(r.origin,r.destination,a.modelId,runwayPlan)[0]:null,ground=null,stand=null;
  const originData=environment?.ground?.[r.origin.id];
- if(motion&&groundEnabled&&runwayPlan?.departure&&departure===scheduled){
+ if(t&&runwayPlan){
   stand=gateState?.occupied.find(o=>o.aircraftId===t.id&&o.airportId===r.origin.id)?.stand||null;
-  const planned=planGroundDeparture(environment.ground[r.origin.id],profile,r.origin.id,a.modelId,stand,runwayPlan.departure);
-  if(planned){const adjusted={...runwayPlan,departure:planned.runway},next=cruisePredictions(r.origin,r.destination,a.modelId,adjusted)[0];if(next&&next.durationMs+planned.ground.durationMs<=1800*MIN){runwayPlan=adjusted;motion=next;ground=planned.ground;}}
+  if(originData&&stand){
+   for(const runway of airportRunwayCandidates(r.origin,bearing(r.origin,r.destination),"departure",environment)){
+    const planned=planGroundDeparture(originData,profile,r.origin.id,a.modelId,stand,runway);
+    if(!planned)continue;
+    const adjusted={...runwayPlan,departure:planned.runway},next=cruisePredictions(r.origin,r.destination,a.modelId,adjusted)[0];
+    if(next&&next.durationMs+planned.ground.durationMs<=1800*MIN){runwayPlan=adjusted;motion=next;ground=planned.ground;break;}
+   }
+  }
+  // A parked physical tail must not be released or moved by an estimated runway-start fallback.
+  // Environment-free historical/weekly projections and unmapped legacy tails retain their previous behavior.
+  if(environment&&stand?.position&&!ground){
+   flights.push({routeId:r.id,number:r.flightNumber,scheduled,departure:scheduled,arrival:scheduled,aircraftId:null,origin:r.origin,destination:r.destination,reason:("Taxi-out blocked: no connected permitted departure path from "+stand.label).slice(0,120)});
+   continue;
+  }
  }
  let inbound=null;
  if(motion&&runwayPlan?.arrival&&environment?.ground){
@@ -97,6 +109,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  const duration=motion?.durationMs+(ground?.durationMs||0)+(inbound?.durationMs||0);
  if(motion&&duration>0&&duration<=1800*MIN)arrival=departure+duration;
  const useMotion=!!motion&&arrival===departure+duration;
+ if(t&&environment&&stand?.position&&runwayPlan&&!useMotion){flights.push({routeId:r.id,number:r.flightNumber,scheduled,departure:scheduled,arrival:scheduled,aircraftId:null,origin:r.origin,destination:r.destination,reason:"Taxi-out blocked: performance plan unavailable"});continue;}
  let x={routeId:r.id,number:r.flightNumber,scheduled,departure,arrival,aircraftId:t?.id??null,origin:r.origin,destination:r.destination,reason:t?"":eligible.length?"No compatible aircraft at origin within 45 min":"No eligible aircraft / range"};
  if(useMotion)x={...x,scheduledArrival:scheduled+block*MIN,runwayPlan,motionProfile:{version:PERFORMANCE_VERSION,modelId:a.modelId,cruiseFt:motion.cruiseFt},...(ground?{groundDeparture:ground,gates:{departure:stand,arrival:null,status:"pending"}}:environment?.ground?{reason:departure!==scheduled?"Taxi-out not modeled for delayed dispatch":!originData?"Taxi-out estimated: departure airport data not loaded":!runwayPlan?.departure?"Taxi-out estimated: departure runway unavailable":!stand?"Taxi-out estimated: no assigned departure stand":"Taxi-out estimated: no usable path from "+stand.label+" to RWY "+runwayPlan.departure.ident}:{})};
  if(useMotion&&inbound){
