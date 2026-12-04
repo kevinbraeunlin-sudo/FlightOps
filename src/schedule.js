@@ -39,9 +39,11 @@ export function validateSchedule(raw){
  const operationsMode=raw.operationsMode==null?null:validateOperationsMode(raw.operationsMode);
  const predecessorId=raw.predecessorId??null;
  if(predecessorId!==null&&(!Number.isSafeInteger(predecessorId)||predecessorId<=0||predecessorId===raw.id))throw Error("Invalid preceding flight");
+ const rotationTurnaroundMinutes=raw.rotationTurnaroundMinutes??null;
+ if(rotationTurnaroundMinutes!==null&&(!Number.isInteger(rotationTurnaroundMinutes)||rotationTurnaroundMinutes<0||rotationTurnaroundMinutes>1440))throw Error("Planned turnaround must be 0–1440 minutes");
  const returnOfId=raw.returnOfId??null;
  if(returnOfId!==null&&(!Number.isSafeInteger(returnOfId)||returnOfId<=0||returnOfId===raw.id))throw Error("Invalid outbound flight link");
- return {id:raw.id,operationsMode,predecessorId,...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+ return {id:raw.id,operationsMode,predecessorId,...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
 }
 export function validateSchedules(value){
  if(value==null)return [];
@@ -66,11 +68,13 @@ export function saveSchedule(profile,action,revision,now=Date.now()){
  const r=validateOperationsRoute(profile,validateSchedule({...action.route,id}));
  let result=edit==null?[...list,r]:list.map(x=>x.id===id?r:x);
  if(action.returnRoute){
-  if(edit!=null||effectiveOperations(profile,r)!=="hub")throw Error("A new hub rotation is required");
-  if(result.length>=MAX_SCHEDULES)throw Error("Schedule limit reached");
-  const ret=validateOperationsRoute(profile,validateSchedule({...action.returnRoute,id:id+1,returnOfId:id}));
-  validateReturnTiming(profile,r,ret,now);
-  result.push(ret);
+  if(effectiveOperations(profile,r)!=="hub"||r.returnOfId!=null)throw Error("A hub outbound rotation is required");
+  const linked=list.filter(x=>x.returnOfId===id);
+  if(edit!=null&&(linked.length!==1||action.returnRoute.id!==linked[0].id))throw Error("Linked return flight not found");
+  if(edit==null&&result.length>=MAX_SCHEDULES)throw Error("Schedule limit reached");
+  const ret=validateOperationsRoute(profile,validateSchedule({...action.returnRoute,id:edit==null?id+1:linked[0].id,returnOfId:id}));
+  if(ret.enabled)validateReturnTiming(profile,r,ret,now);
+  result=edit==null?[...result,ret]:result.map(x=>x.id===ret.id?ret:x);
  }
  result=validateSchedules(result);
  for(const ret of result.filter(x=>x.returnOfId===id||x.id===id&&x.returnOfId!=null)){
@@ -168,7 +172,9 @@ export function addAllowedType(ids,id){return getAircraft(id)?.marketEligible&&!
 export function validateReturnTiming(profile,previous,ret,now){
  if(previous.origin.id!==ret.destination.id||previous.destination.id!==ret.origin.id)throw Error("Return flight must reverse the outbound route");
  if(!previous.modelIds.every(id=>ret.modelIds.includes(id))||!ret.modelIds.every(id=>previous.modelIds.includes(id)))throw Error("Outbound and return must use the same allowed aircraft types");
- const history=profile.blockHistory||[],turn=turnaroundPrediction(previous.destination.id,previous.modelIds,history,profile.groundProfiles||[]).minutes;
+ const history=profile.blockHistory||[],minimum=turnaroundPrediction(previous.destination.id,previous.modelIds,history,profile.groundProfiles||[]).minutes;
+ const turn=previous.rotationTurnaroundMinutes??minimum;
+ if(turn<minimum)throw Error("Planned turnaround requires at least "+minimum+" min");
  const next=nextOccurrence({...previous,enabled:true},Math.floor(now/MIN)*MIN,history);
  if(!next)throw Error("No outbound occurrence available");
  const ready=next.arrival+turn*MIN,p=scheduleLocalParts(ready,previous.destination.zone);
@@ -185,7 +191,7 @@ export function continuationDraft(profile,previous,kind,now){
  const next=nextOccurrence({...previous,enabled:true},Math.floor(now/MIN)*MIN,profile.blockHistory||[]);
  let departure=previous.departure,days=[...previous.days];
  if(next){
-  const ready=next.arrival+turnaroundPrediction(previous.destination.id,previous.modelIds,profile.blockHistory||[],profile.groundProfiles||[]).minutes*MIN,p=scheduleLocalParts(ready,previous.destination.zone),o=scheduleLocalParts(next.departure,previous.origin.zone);
+  const ready=next.arrival+(kind==="return"&&previous.rotationTurnaroundMinutes!=null?previous.rotationTurnaroundMinutes:turnaroundPrediction(previous.destination.id,previous.modelIds,profile.blockHistory||[],profile.groundProfiles||[]).minutes)*MIN,p=scheduleLocalParts(ready,previous.destination.zone),o=scheduleLocalParts(next.departure,previous.origin.zone);
   departure=String(p.hour).padStart(2,"0")+":"+String(p.minute).padStart(2,"0");
   const shift=Math.round((Date.UTC(p.year,p.month-1,p.day)-Date.UTC(o.year,o.month-1,o.day))/DAY);
   days=days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b);

@@ -17,3 +17,6 @@ export function buildAirportDetails(data,runwayCSV,lookupZone){
  return {schema:1,runways,zones,count,unknown};
 }
 export function detailsFor(index,details,id){const airport=index.byId.get(id);return airport?{airport,zone:details.zones[id]??null,runways:details.runways[id]??[]}:null;}
+
+// Helipad records remain available in the source catalogue, but not fixed-wing runway counts.
+export function isHelipadRecord(r){return /^H(?:$|[0-9]|[-_ ])/i.test(String(r.le||""))||/^H(?:$|[0-9]|[-_ ])/i.test(String(r.he||""));}
