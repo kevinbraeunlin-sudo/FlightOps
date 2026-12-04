@@ -15,7 +15,9 @@ export const VERSION = "0.0.1";
 export const MAX_LOG = 50;
 export const validTime = n => Number.isSafeInteger(n) && n >= Date.UTC(2000,0,1) && n <= Date.UTC(2100,0,1);
 export function createState(now) { return {version:VERSION, revision:0, mode:"real", paused:false, anchorGame:now, anchorReal:now, airportZone:"America/Mexico_City", airlineName:"My Airline", airlineDraft:null, airlineProfile:null, logs:[]}; }
-export function gameTime(s, now) { return s.mode==="real"?now:s.paused?s.anchorGame:s.anchorGame+Math.max(0,now-s.anchorReal); }
+export const TIME_RATES=Object.freeze([1,2,5,10]);
+export const validRate=r=>TIME_RATES.includes(r);
+export function gameTime(s, now) { return s.mode==="real"?now:s.paused?s.anchorGame:s.anchorGame+Math.max(0,now-s.anchorReal)*(s.timeRate??1); }
 export function transition(s, action, now) {
   const t=gameTime(s,now);
   const changes=["saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand","saveTaxiPreference","removeTaxiPreference"];
@@ -32,8 +34,9 @@ export function transition(s, action, now) {
     case "startDispatcher": {if(!s.airlineProfile||s.airlineProfile.dispatch)throw Error("Dispatcher already started or no airline");n.airlineProfile=validateProfile({...s.airlineProfile,dispatch:startDispatch(s.airlineProfile,t)});break;}
     case "resetDispatcher": {if(!s.airlineProfile?.dispatch||action.confirmed!==true)throw Error("Confirm dispatcher reset");const {dispatch,...profile}=s.airlineProfile;n.airlineProfile=validateProfile(canStartDispatch(profile)?{...profile,dispatch:startDispatch(profile,t)}:profile);break;}
     case "syncDispatcher": {const p=s.airlineProfile;if(!p||!p.dispatch&&!canStartDispatch(p))throw Error("Acquire an aircraft first");n.airlineProfile=validateProfile({...p,dispatch:advanceDispatch(p,p.dispatch||startDispatch(p,t),t,flightEnvironment(now))});break;}
+    case "setTimeRate": {if(!validRate(action.rate))throw Error("Invalid simulation speed");if(s.mode==="real"&&action.rate===1)break;const {timeRate,...old}=n;n={...old,mode:"developer",paused:s.mode==="developer"&&s.paused,anchorGame:t,anchorReal:now,...(action.rate===1?{}:{timeRate:action.rate})};detail=action.rate+"x";break;}
     case "developer": if(s.mode==="developer") throw Error("Already in developer mode"); n={...n,mode:"developer",paused:true,anchorGame:t,anchorReal:now}; break;
-    case "real": n={...n,mode:"real",paused:false,anchorGame:now,anchorReal:now}; break;
+    case "real": {const {timeRate,...old}=n;n={...old,mode:"real",paused:false,anchorGame:now,anchorReal:now};break;}
     case "pause": case "resume": case "advance": case "setTime":
       if(s.mode!=="developer") throw Error("Developer mode required");
       n.anchorGame=t;n.anchorReal=now;
@@ -69,14 +72,14 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
       validateZone(action.airportZone);
       n.airlineName=s.airlineProfile?getAirline(s.airlineProfile.airlineIcao).name:action.airlineName.trim();n.airportZone=action.airportZone;break;
     case "restore":
-      {const b=action.backup;if(!b||b.version!==VERSION||!validTime(b.gameTime)||!["real","developer"].includes(b.mode)||typeof b.paused!=="boolean")throw Error("Invalid backup");
+      {const b=action.backup;if(!b||b.version!==VERSION||!validTime(b.gameTime)||!["real","developer"].includes(b.mode)||typeof b.paused!=="boolean"||b.timeRate!=null&&(!validRate(b.timeRate)||b.mode==="real"&&b.timeRate!==1))throw Error("Invalid backup");
       if(typeof b.airlineName!=="string"||!b.airlineName.trim()||b.airlineName.length>80||typeof b.airportZone!=="string"||b.airportZone.length>80)throw Error("Invalid backup settings");
       validateZone(b.airportZone);
-      n={...n,mode:b.mode,paused:b.mode==="developer"&&b.paused,anchorGame:b.mode==="real"?now:b.gameTime,anchorReal:now,airlineName:b.airlineName.trim(),airportZone:b.airportZone};break;}
+      const {timeRate,...old}=n;n={...old,...(b.mode==="developer"&&b.timeRate>1?{timeRate:b.timeRate}:{}),mode:b.mode,paused:b.mode==="developer"&&b.paused,anchorGame:b.mode==="real"?now:b.gameTime,anchorReal:now,airlineName:b.airlineName.trim(),airportZone:b.airportZone};break;}
     default: throw Error("Unknown action");
   }
   n.revision=s.revision+1;
   n.logs=action.type==="syncDispatcher"?s.logs:[{at:now,gameAt:gameTime(n,now),type:action.type,detail},...s.logs].slice(0,MAX_LOG);
   return n;
 }
-export function backup(s,now){return {version:VERSION,mode:s.mode,paused:s.paused,gameTime:gameTime(s,now),airportZone:s.airportZone,airlineName:s.airlineName};}
+export function backup(s,now){return {version:VERSION,mode:s.mode,paused:s.paused,...(s.mode==="developer"&&s.timeRate>1?{timeRate:s.timeRate}:{}),gameTime:gameTime(s,now),airportZone:s.airportZone,airlineName:s.airlineName};}

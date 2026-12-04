@@ -1,18 +1,19 @@
 import {createDatabaseConnection} from "./databaseConnection.js";
 import {validateDraft,validateProfile,getAirline} from "./airlines.js";
 import {validateZone} from "./timezone.js";
-import {VERSION,createState,transition,gameTime,validTime,MAX_LOG} from "./clock.js";
+import {VERSION,createState,transition,gameTime,validTime,validRate,MAX_LOG} from "./clock.js";
 const DB_NAME="flightops-local",STORE="saves",KEY="primary",SCHEMA=1,MAX_HISTORY=5;
 const connection=createDatabaseConnection({name:DB_NAME,version:SCHEMA,upgrade:db=>{if(!db.objectStoreNames.contains(STORE))db.createObjectStore(STORE);}});
 export function validateState(s){
  if(!s||s.version!==VERSION||!Number.isSafeInteger(s.revision)||s.revision<0||!["real","developer"].includes(s.mode)||typeof s.paused!=="boolean"||(s.mode==="real"&&s.paused)||!validTime(s.anchorReal)||!validTime(s.anchorGame))throw Error("Invalid or unsupported save.");
+ if(s.timeRate!=null&&(!validRate(s.timeRate)||s.mode==="real"&&s.timeRate!==1))throw Error("Invalid simulation speed.");
  if(typeof s.airlineName!=="string"||!s.airlineName.trim()||s.airlineName.length>80||typeof s.airportZone!=="string"||s.airportZone.length>80)throw Error("Invalid settings.");
  validateZone(s.airportZone);
  const airlineDraft=validateDraft(s.airlineDraft),airlineProfile=validateProfile(s.airlineProfile);
  if(airlineDraft&&airlineProfile)throw Error("Conflicting airline setup and profile");
  if(airlineProfile&&s.airlineName!==getAirline(airlineProfile.airlineIcao).name)throw Error("Airline identity mismatch");
  if(!Array.isArray(s.logs)||s.logs.length>MAX_LOG||s.logs.some(l=>!l||!validTime(l.at)||!validTime(l.gameAt)||typeof l.type!=="string"||l.type.length>40||typeof l.detail!=="string"||l.detail.length>200))throw Error("Invalid event log.");
- return {version:s.version,revision:s.revision,mode:s.mode,paused:s.paused,anchorReal:s.anchorReal,anchorGame:s.anchorGame,airlineName:s.airlineName.trim(),airportZone:s.airportZone,airlineDraft,airlineProfile,logs:s.logs.map(({at,gameAt,type,detail})=>({at,gameAt,type,detail}))};
+ return {version:s.version,revision:s.revision,mode:s.mode,paused:s.paused,...(s.mode==="developer"&&s.timeRate>1?{timeRate:s.timeRate}:{}),anchorReal:s.anchorReal,anchorGame:s.anchorGame,airlineName:s.airlineName.trim(),airportZone:s.airportZone,airlineDraft,airlineProfile,logs:s.logs.map(({at,gameAt,type,detail})=>({at,gameAt,type,detail}))};
 }
 export function makeExport(s,now){return {format:"flightops-save",schema:SCHEMA,exportedAt:now,state:validateState(s)};}
 export function readExport(b,now,revision){
