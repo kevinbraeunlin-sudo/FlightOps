@@ -8,7 +8,7 @@ export function dailyOperations(profile,view,forecast,now,planned=null,boardZone
  const zone=boardZone||profile.homebase?.zone||"UTC",day=localDay(now,zone),at=view?.active?view.at:now,records=new Map();
  const today=f=>localDay(f.scheduled,zone)===day;
  const routeMap=new Map((profile.routes||[]).map(r=>[r.id,r]));
- const planArrival=f=>{if(f.aircraftId!==null&&f.arrival!=null)return f.arrival-(f.departure-f.scheduled);const r=routeMap.get(f.routeId);return r?f.scheduled+(r.blockMinutes??blockTimePrediction(r.origin,r.destination,r.modelIds,profile.blockHistory||[]).minutes)*60000:null;};
+ const planArrival=f=>{if(f.scheduledArrival!=null)return f.scheduledArrival;if(f.aircraftId!==null&&f.arrival!=null)return f.arrival-(f.departure-f.scheduled);const r=routeMap.get(f.routeId);return r?f.scheduled+(r.blockMinutes??blockTimePrediction(r.origin,r.destination,r.modelIds,profile.blockHistory||[]).minutes)*60000:null;};
  const arrivesToday=f=>{const t=planArrival(f);return t!==null&&localDay(t,zone)===day;};
  for(const f of view?.flights||[])if(today(f)||arrivesToday(f)||flightStatus(f,at)==="En route"||flightStatus(f,at)==="Delayed")records.set(key(f),{...f,status:flightStatus(f,at),source:"record",today:today(f)});
  for(const t of view?.tails||[]){const f=t.last;if(f&&(t.status==="En route"||t.status==="Delayed")&&!records.has(key(f)))records.set(key(f),{...f,status:flightStatus(f,at),source:"record",today:today(f)});}

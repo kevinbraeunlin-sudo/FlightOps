@@ -36,6 +36,7 @@ export function validateSchedule(raw){
  if(typeof raw.departure!=="string"||!/^([01]\d|2[0-3]):[0-5]\d$/.test(raw.departure))throw Error("Invalid departure time");
  if(!Array.isArray(raw.days)||!raw.days.length||raw.days.length>7||raw.days.some(d=>!Number.isInteger(d)||d<0||d>6)||new Set(raw.days).size!==raw.days.length)throw Error("Choose at least one valid weekday");
  if(!Array.isArray(raw.modelIds)||!raw.modelIds.length||raw.modelIds.length>100||new Set(raw.modelIds).size!==raw.modelIds.length||raw.modelIds.some(id=>!getAircraft(id)?.marketEligible))throw Error("Choose one or more eligible aircraft types");
+ const motionMode=raw.motionMode??"legacy";if(!["legacy","performance"].includes(motionMode))throw Error("Invalid flight motion mode");
  const manual=raw.blockMinutes??null;
  if(manual!==null&&(!Number.isInteger(manual)||manual<15||manual>1800))throw Error("Block time must be 15–1800 minutes");
  const operationsMode=raw.operationsMode==null?null:validateOperationsMode(raw.operationsMode);
@@ -45,7 +46,7 @@ export function validateSchedule(raw){
  if(rotationTurnaroundMinutes!==null&&(!Number.isInteger(rotationTurnaroundMinutes)||rotationTurnaroundMinutes<0||rotationTurnaroundMinutes>1440))throw Error("Planned turnaround must be 0–1440 minutes");
  const returnOfId=raw.returnOfId??null;
  if(returnOfId!==null&&(!Number.isSafeInteger(returnOfId)||returnOfId<=0||returnOfId===raw.id))throw Error("Invalid outbound flight link");
- return {id:raw.id,operationsMode,predecessorId,...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+ return {id:raw.id,operationsMode,predecessorId,...(motionMode==="performance"?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
 }
 export function validateSchedules(value){
  if(value==null)return [];
@@ -208,5 +209,5 @@ export function continuationDraft(profile,previous,kind,now,timeBasis=previous.t
   days=days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b);
  }
  const mode=effectiveOperations(profile,previous);
- return {origin:previous.destination,destination:chain?null:previous.origin,...(timeBasis==="utc"?{timeBasis}:{}),flightNumber:number,departure,days,modelIds:[...previous.modelIds],blockMinutes:null,enabled:true,operationsMode:chain?(profile.operationsMode==="chain"?null:"chain"):(mode===profile.operationsMode?null:mode),predecessorId:chain?previous.id:null,...(!chain&&previous.id?{returnOfId:previous.id}:{})};
+ return {origin:previous.destination,destination:chain?null:previous.origin,...(previous.motionMode==="performance"?{motionMode:"performance"}:{}),...(timeBasis==="utc"?{timeBasis}:{}),flightNumber:number,departure,days,modelIds:[...previous.modelIds],blockMinutes:null,enabled:true,operationsMode:chain?(profile.operationsMode==="chain"?null:"chain"):(mode===profile.operationsMode?null:mode),predecessorId:chain?previous.id:null,...(!chain&&previous.id?{returnOfId:previous.id}:{})};
 }
