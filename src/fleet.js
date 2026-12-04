@@ -21,6 +21,7 @@ export function validateFleet(value,airline){
  return value.map(a=>{
   const model=getAircraft(a?.modelId);
   if(!a||!model?.marketEligible||!Number.isSafeInteger(a.id)||a.id<=0||ids.has(a.id)||!validTime(a.acquiredAt)||!Number.isSafeInteger(a.pricePaid)||a.pricePaid<=0)throw Error("Invalid aircraft record");
+  if(a.testFunded!=null&&typeof a.testFunded!=="boolean")throw Error("Invalid test funding");
   const registration=normalizeRegistration(a.registration),key=registrationKey(registration);
   if(regs.has(key))throw Error("Duplicate aircraft registration");
   if(a.liveryId!==null&&!purchaseLiveries(model,airline).some(l=>l.id===a.liveryId))throw Error("Invalid aircraft livery");
@@ -28,7 +29,7 @@ export function validateFleet(value,airline){
   if(!location||a.status!=="parked"||a.ownership!=="owned")throw Error("Invalid aircraft location or status");
   let order={};if(a.options!=null||a.purchaseBreakdown!=null){const options=validateOptions(model.id,a.options),b=a.purchaseBreakdown;if(!b||![b.base,b.equipment,b.cabin,b.total].every(v=>Number.isSafeInteger(v)&&v>=0)||b.base+b.equipment+b.cabin!==b.total||b.total!==a.pricePaid)throw Error("Invalid purchase breakdown");order={options,purchaseBreakdown:{base:b.base,equipment:b.equipment,cabin:b.cabin,total:b.total}};}
   ids.add(a.id);regs.add(key);
-  return {id:a.id,modelId:model.id,registration,liveryId:a.liveryId,location,status:"parked",ownership:"owned",acquiredAt:a.acquiredAt,pricePaid:a.pricePaid,cabin:a.cabin==null?null:a.cabinVersion===2?validateStoredCabin(model,a.cabin):migrateCabin(model,a.cabin),cabinVersion:2,...order};
+  return {id:a.id,modelId:model.id,registration,liveryId:a.liveryId,location,status:"parked",ownership:"owned",acquiredAt:a.acquiredAt,pricePaid:a.pricePaid,cabin:a.cabin==null?null:a.cabinVersion===2?validateStoredCabin(model,a.cabin):migrateCabin(model,a.cabin),cabinVersion:2,...(a.testFunded===true?{testFunded:true}:{}),...order};
  });
 }
 export function fleetInvestment(fleet){
@@ -37,7 +38,7 @@ export function fleetInvestment(fleet){
  return total;
 }
 export function validateFleetBalance(startingCapital,balance,fleet){
- const invested=fleetInvestment(fleet);
+ const invested=fleetInvestment(fleet.filter(a=>!a.testFunded));
  if(startingCapital===null){if(balance!==null)throw Error("Sandbox balance must be unlimited");return null;}
  if(!Number.isSafeInteger(balance)||balance<0||balance!==startingCapital-invested)throw Error("Invalid airline finances");
  return balance;
@@ -52,11 +53,12 @@ export function purchaseAircraft(profile,action,now){
  if(fleet.some(a=>registrationKey(a.registration)===registrationKey(registration)))throw Error("Registration already in use");
  if(action.liveryId!==null&&!purchaseLiveries(model,profile.airlineIcao).some(l=>l.id===action.liveryId))throw Error("Choose an indexed airline or generic livery, or leave unassigned");
  const cabin=validateCabin(model,action.cabin===undefined?defaultCabin(model):action.cabin),options=validateOptions(model.id,action.options),quote=orderQuote(model,cabin,options);
- if(balance!==null&&balance<quote.total)throw Error("Insufficient funds");
+ const testFunded=profile.unlimitedTestFunds===true&&balance!==null;
+ if(!testFunded&&balance!==null&&balance<quote.total)throw Error("Insufficient funds");
  if(!validTime(now))throw Error("Invalid purchase date");
  const id=Math.max(0,...fleet.map(a=>a.id))+1;
- const record={id,modelId:model.id,registration,liveryId:action.liveryId,location:validateHomebase(profile.homebase),status:"parked",ownership:"owned",acquiredAt:now,pricePaid:quote.total,cabin,cabinVersion:2,options,purchaseBreakdown:quote};
- return {...profile,fleet:[...fleet,record],balance:balance===null?null:balance-quote.total};
+ const record={id,modelId:model.id,registration,liveryId:action.liveryId,location:validateHomebase(profile.homebase),status:"parked",ownership:"owned",acquiredAt:now,pricePaid:quote.total,cabin,cabinVersion:2,options,purchaseBreakdown:quote,...(testFunded?{testFunded:true}:{})};
+ return {...profile,fleet:[...fleet,record],balance:balance===null?null:testFunded?balance:balance-quote.total};
 }
 export function changeAircraftLivery(profile,action){
  const fleet=validateFleet(profile.fleet,profile.airlineIcao);

@@ -22,3 +22,10 @@ export async function refreshFlightEnvironment(airports,onChange=()=>{}){
  }finally{pending.delete(a.id);}
  }}));
 }
+
+export async function loadDeliveryInfrastructure(airport){
+ const cached=await readInfrastructure(airport);
+ if(!cached.data)throw Error("Download homebase infrastructure before selecting a delivery stand.");
+ const list=standCatalog(cached.data);ground[airport.id]=cached.data;stands[airport.id]=list;standChecked.set(airport.id,Date.now());revision++;
+ return cached.data;
+}

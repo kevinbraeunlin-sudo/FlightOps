@@ -1,0 +1,9 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {purchaseAircraft,validateFleet,validateFleetBalance} from "../src/fleet.js";
+import {parkDeliveredOrder} from "../src/deliveryParking.js";
+import {validateDispatch,dispatchView} from "../src/dispatcher.js";
+const t=Date.UTC(2026,11,4,12),homebase={id:1,ident:"AAAA",icao:"AAAA",iata:"",name:"Airport A",lat:48,lng:10,zone:"UTC",country:"DE",type:"large_airport"},p={homebase,fleet:[],routes:[],airlineIcao:"DLH",startingCapital:1,balance:1,unlimitedTestFunds:true};
+const stand={id:"way/1",label:"G1",remote:false,maxWingspanM:80,parkingVersion:2,terminalNear:true,position:{lat:48,lng:10},heading:0,nodeId:1,accessPath:[{lat:48,lng:10},{lat:47.999,lng:10}]};
+const action={modelId:"a319-100",registration:"D-TEST",liveryId:null};
+test("test-funded purchases preserve normal balance after switch off",()=>{const n=purchaseAircraft(p,action,t);assert.equal(n.balance,1);assert.equal(n.fleet[0].testFunded,true);const saved=validateFleet(n.fleet,"DLH");assert.equal(validateFleetBalance(1,1,saved),1);assert.throws(()=>purchaseAircraft({...n,unlimitedTestFunds:false},{...action,registration:"D-NEW"},t),/Insufficient/);});
+test("delivery places aircraft on exact chosen stand and preserves exclusive occupancy",()=>{const n=purchaseAircraft(p,action,t),parked=parkDeliveredOrder(p,n,t,[stand.id],[stand]);assert.equal(parked.dispatch.gateState.occupied[0].stand.id,stand.id);assert.equal(dispatchView(parked,t,parked.dispatch).markers[0].standLabel,"G1");assert.deepEqual(validateDispatch(JSON.parse(JSON.stringify(parked.dispatch)),parked.fleet),parked.dispatch);const n2=purchaseAircraft(parked,{...action,registration:"D-NEW"},t);assert.throws(()=>parkDeliveredOrder(parked,n2,t,[stand.id],[stand]),/occupied/);assert.throws(()=>parkDeliveredOrder(p,n,t,[],[stand]),/different delivery stand/);});
