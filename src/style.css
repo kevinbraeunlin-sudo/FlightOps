@@ -65,3 +65,6 @@ button.airport-map-pin.selected>.airport-pin-label{color:#fff;background:#12675e
 
 /* Keep high-frequency flight actions within finger reach; date is explicit on rotations. */
 .ops-flight-time small{font-variant-numeric:tabular-nums}.flight-workspace-tabs button{font-weight:600}.ops-summary .error button{min-height:36px;font-size:12px;padding:5px 8px}
+
+/* v0.0.5b — prevent map imagery rules from constraining detailed aircraft icons. */
+.dispatch-marker-inner img,.dispatch-map-pin img{max-width:none;max-height:none;image-rendering:auto;flex-shrink:0}.maplibregl-marker.dispatch-marker-inner{z-index:5}

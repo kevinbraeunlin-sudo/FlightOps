@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {AIRCRAFT_ICON_PATHS,aircraftIconPath,aircraftIconSize} from "../src/aircraftIcons.js";
+import {AIRCRAFT_ICON_PATHS,aircraftIconPath,aircraftIconSize,airportDetailMagnification} from "../src/aircraftIcons.js";
 test("all 14 Airbus types have unique icon paths",()=>{assert.equal(AIRCRAFT_ICON_PATHS.size,14);assert.equal(aircraftIconPath("A388"),"aircraft-icons/A388.png");assert.equal(aircraftIconPath("B738"),null);});
 test("physical airport scale, readable minimum and heading",()=>{const a=aircraftIconSize("A388",.5,450);assert.equal(a.heightPx,145.14);assert.ok(Math.abs(a.widthPx-159.5)<1e-8);assert.equal(a.rotationDeg,90);assert.equal(aircraftIconSize("A318",1000,-90).heightPx,24);assert.equal(aircraftIconSize("A318",1000,-90).rotationDeg,270);assert.equal(aircraftIconSize("A318",0),null);});
+
+test("airport detail zoom preserves overview and enlarges gate-level symbols",()=>{const options={detailZoom:true};for(const mpp of [1000,20,2,.125,.0625])assert.deepEqual(aircraftIconSize("A318",mpp,0,options),aircraftIconSize("A318",mpp));assert.equal(airportDetailMagnification(.5),1.5);assert.equal(airportDetailMagnification(1),1.25);assert.equal(airportDetailMagnification(.25),1.25);const a=aircraftIconSize("A318",.5,0,options),b=aircraftIconSize("A388",.5,0,options);assert.ok(Math.abs(a.heightPx/aircraftIconSize("A318",.5).heightPx-1.5)<1e-10);assert.ok(Math.abs(b.heightPx/a.heightPx-aircraftIconSize("A388",.5).heightPx/aircraftIconSize("A318",.5).heightPx)<1e-10);let previous=0;for(let i=0;i<100;i++){const mpp=2*2**(-i/16),length=aircraftIconSize("A318",mpp,0,options).heightPx;assert.ok(length>=previous);previous=length;}});

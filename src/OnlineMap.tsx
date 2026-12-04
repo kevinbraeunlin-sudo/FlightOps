@@ -60,7 +60,7 @@ export default function OnlineMap(props:Props){
       e={el,img,label,fallback,marker};entries.set(a.id,e);
      }
      if(kind==="vector")e.marker.setLngLat([a.lng,a.lat]);else e.marker.setLatLng([a.lat,a.lng]);
-     const path=aircraftIconPath(a.icao),size=aircraftIconSize(a.icao,metersPerPixel(a.lat,z,kind==="vector"?512:256),a.heading,{wingtip:a.wingtip});
+     const path=aircraftIconPath(a.icao),size=aircraftIconSize(a.icao,metersPerPixel(a.lat,z,kind==="vector"?512:256),a.heading,{wingtip:a.wingtip,detailZoom:true});
      e.label.textContent=a.number+" · "+a.route;e.el.title=a.registration+" · "+a.number;e.fallback.style.transform="rotate("+(a.heading-90)+"deg)";
      if(size){e.img.style.width=size.widthPx+"px";e.img.style.height=size.heightPx+"px";e.img.style.transform="rotate("+size.rotationDeg+"deg)";}
      if(path&&!urls.has(path)&&!loading.has(path)){loading.add(path);const generation=iconGeneration;readLiveryImage(path).catch(()=>null).then(blob=>{if(disposed||generation!==iconGeneration)return;urls.set(path,blob?URL.createObjectURL(blob):import.meta.env.BASE_URL+path);update();});}
