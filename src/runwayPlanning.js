@@ -20,7 +20,8 @@ export function parseMetar(raw,icao,wall){
  if(!Number.isFinite(observedAt)||wall-observedAt>120*MIN)return null;
  const direction=w[1]==="VRB"?null:+w[1],factor=w[4]==="MPS"?1.943844:w[4]==="KMH"?1/1.852:1;
  if(direction!==null&&direction>360)return null;
- return {direction:direction===null?null:norm(direction),speedKt:+w[2]*factor,gustKt:w[3]?+w[3]*factor:null,observedAt,raw:raw.slice(0,500)};
+ const speedKt=+w[2]*factor,gustKt=w[3]?+w[3]*factor:null;if(speedKt>300||gustKt!==null&&gustKt>300)return null;
+ return {direction:direction===null?null:norm(direction),speedKt,gustKt,observedAt,raw:raw.slice(0,500)};
 }
 export function chooseRunway(runways,wind,preferredHeading=0){
  const ends=[];
@@ -29,7 +30,7 @@ export function chooseRunway(runways,wind,preferredHeading=0){
   for(const [ident,threshold,opposite] of [[r.le,r.lePoint,r.hePoint],[r.he,r.hePoint,r.lePoint]]){
    if(typeof ident!=="string"||!/^(0[1-9]|[12][0-9]|3[0-6])[LRC]?$/.test(ident))continue;
    const heading=bearing(threshold,opposite),c=windComponents(heading,wind);
-   ends.push({ident,threshold,opposite,heading,lengthFt:r.lengthFt||distance(threshold,opposite)*6076.12,hard:/ASPH|CONC|BIT|PAV|MAC|TARM/i.test(r.surface||""),wind:wind||null,headwindKt:c?.headwindKt??null,crosswindKt:c?.crosswindKt??null});
+   ends.push({ident,threshold,opposite,heading,lengthFt:r.lengthFt||distance(threshold,opposite)*6076.12,hard:/ASP|CON|BIT|PAV|MAC|TARM/i.test(r.surface||""),wind:wind||null,headwindKt:c?.headwindKt??null,crosswindKt:c?.crosswindKt??null});
   }
  }
  // Prefer paved runways when present; no claim of aircraft-specific performance clearance.
