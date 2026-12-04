@@ -1,6 +1,6 @@
 import test from "node:test";import assert from "node:assert/strict";
 import {purchaseAircraft,validateFleet,validateFleetBalance} from "../src/fleet.js";
-import {parkDeliveredOrder,deliveryStandState} from "../src/deliveryParking.js";
+import {parkDeliveredOrder,deliveryStandState,deliveryCandidates,deliveryDepartureReady} from "../src/deliveryParking.js";
 import {validateDispatch,dispatchView} from "../src/dispatcher.js";
 const t=Date.UTC(2026,11,4,12),homebase={id:1,ident:"AAAA",icao:"AAAA",iata:"",name:"Airport A",lat:48,lng:10,zone:"UTC",country:"DE",type:"large_airport"},p={homebase,fleet:[],routes:[],airlineIcao:"DLH",startingCapital:1,balance:1,unlimitedTestFunds:true};
 const stand={id:"way/1",label:"G1",remote:false,maxWingspanM:80,parkingVersion:2,terminalNear:true,position:{lat:48,lng:10},heading:0,nodeId:1,accessPath:[{lat:48,lng:10},{lat:47.999,lng:10}]};
@@ -9,3 +9,11 @@ test("test-funded purchases preserve normal balance after switch off",()=>{const
 test("delivery places aircraft on exact chosen stand and preserves exclusive occupancy",()=>{const n=purchaseAircraft(p,action,t),parked=parkDeliveredOrder(p,n,t,[stand.id],[stand]);assert.equal(parked.dispatch.gateState.occupied[0].stand.id,stand.id);assert.equal(dispatchView(parked,t,parked.dispatch).markers[0].standLabel,"G1");assert.deepEqual(validateDispatch(JSON.parse(JSON.stringify(parked.dispatch)),parked.fleet),parked.dispatch);const n2=purchaseAircraft(parked,{...action,registration:"D-NEW"},t);assert.throws(()=>parkDeliveredOrder(parked,n2,t,[stand.id],[stand]),/occupied/);assert.throws(()=>parkDeliveredOrder(p,n,t,[],[stand]),/different delivery stand/);});
 
 test("test mode permits unknown stand size for widebodies but not known too-small stands",()=>{const model={icao:"A388",wingspanM:79.75};const unknown={...stand,maxWingspanM:null};assert.equal(deliveryStandState(unknown,model,null,1),"incompatible");assert.equal(deliveryStandState(unknown,model,null,1,true),"free");assert.equal(deliveryStandState({...stand,maxWingspanM:40},model,null,1,true),"incompatible");assert.equal(deliveryStandState({...unknown,position:null},model,null,1,true),"unverified");});
+
+test("automatic delivery ranks known compatible free stands and excludes selected or occupied positions",()=>{
+ const model={icao:"A333",wingspanM:60.3},unknown={...stand,id:"way/2",label:"G2",maxWingspanM:null},small={...stand,id:"way/3",label:"G3",maxWingspanM:35},occupied={...stand,id:"way/4",label:"G4"};
+ const profile={...p,dispatch:{gateState:{occupied:[{airportId:1,stand:occupied}],reservations:[]}}};
+ assert.deepEqual(deliveryCandidates(profile,model,[unknown,small,occupied,stand]).map(s=>s.id),[stand.id,unknown.id]);
+ assert.deepEqual(deliveryCandidates(profile,model,[unknown,stand],[stand.id]).map(s=>s.id),[unknown.id]);
+ assert.equal(deliveryDepartureReady(null,p,"a319-100",stand,[]),false);
+});

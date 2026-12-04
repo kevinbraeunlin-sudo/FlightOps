@@ -68,18 +68,27 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  let flights=[...d.flights],gateState=d.gateState,gateCursor=d.cursor;
  const groundEnabled=!!environment?.stands&&Object.keys(environment?.ground||{}).length>0;
  const syncGroundGates=at=>{const g=advanceGates(profile,{...d,cursor:gateCursor,gateState,tails:[...tails.values()]},flights,at,environment.stands);gateCursor=at;gateState=g.gateState;flights=flights.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);for(const t of tails.values())if(t.last)t.last=g.byKey.get(t.last.routeId+":"+t.last.scheduled)||t.last;};
- for(const {r,scheduled} of departuresBetween(profile.routes,d.cursor,until)){
- if(groundEnabled)syncGroundGates(Math.max(gateCursor,scheduled-1));
+ // Retry only unresolved mapped departures within the existing 45-minute window.
+ // A retry happens at the current simulation checkpoint, never retroactively.
+ const retries=environment?flights.filter(f=>f.aircraftId===null&&f.reason.startsWith("Taxi-out blocked:")&&f.scheduled<=d.cursor&&until>d.cursor&&until<=f.scheduled+DELAY).flatMap(f=>{
+  const r=(profile.routes||[]).find(r=>r.id===f.routeId&&r.enabled&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&r.flightNumber===f.number);
+  return r&&departuresBetween([r],f.scheduled-1,f.scheduled).length?[{r,scheduled:f.scheduled,attempt:until,retry:f}]:[];
+ }):[];
+ const events=[...departuresBetween(profile.routes,d.cursor,until).map(e=>({...e,attempt:e.scheduled,retry:null})),...retries].sort((a,b)=>a.attempt-b.attempt||a.scheduled-b.scheduled||a.r.id-b.r.id);
+ for(const {r,scheduled,attempt,retry} of events){
+ if(retry)flights=flights.filter(f=>f!==retry&&!(f.routeId===retry.routeId&&f.scheduled===retry.scheduled));
+ if(groundEnabled)syncGroundGates(Math.max(gateCursor,attempt-1));
  const distance=distanceNm(r.origin,r.destination);
- const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&a.acquiredAt<=scheduled&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distance<=m.rangeNm);});
+ const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&a.acquiredAt<=attempt&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distance<=m.rangeNm);});
  const linked=r.predecessorId??r.returnOfId??null;
- const candidates=eligible.filter(t=>t.location.id===r.origin.id&&!t.last?.groundArrival?.blocked&&readyForRoute(t,r)<=scheduled+DELAY&&(!t.last||t.last.arrival<=scheduled));
+ const candidates=eligible.filter(t=>t.location.id===r.origin.id&&!t.last?.groundArrival?.blocked&&readyForRoute(t,r)<=scheduled+DELAY&&(!t.last||t.last.arrival<=attempt));
  // Prefer the previous linked leg but permit a compatible aircraft swap.
  candidates.sort((a,b)=>Math.max(scheduled,readyForRoute(a,r))-Math.max(scheduled,readyForRoute(b,r))||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
  const originData=environment?.ground?.[r.origin.id],usePerformance=r.motionMode==="performance"||(r.motionMode==null&&environment?.speedBasedDefault);
- let t=null,a=null,departure=scheduled,block=0,arrival=scheduled,runwayPlan=null,motion=null,ground=null,stand=null,inbound=null,blockedReason="";
+ let t=null,a=null,departure=scheduled,block=0,arrival=scheduled,runwayPlan=null,motion=null,ground=null,stand=null,inbound=null,blockedReason=retry?.reason||"";
  for(const candidate of candidates){
-  const model=byId.get(candidate.id),dep=Math.max(scheduled,readyForRoute(candidate,r)),minutes=r.blockMinutes??blockTimePrediction(r.origin,r.destination,[model.modelId],profile.blockHistory||[]).minutes;
+  const model=byId.get(candidate.id),dep=Math.max(attempt,readyForRoute(candidate,r)),minutes=r.blockMinutes??blockTimePrediction(r.origin,r.destination,[model.modelId],profile.blockHistory||[]).minutes;
+  if(dep>scheduled+DELAY)continue;
   let plan=usePerformance?selectPerformanceRunways(r.origin,r.destination,environment):null;
   let perf=plan?cruisePredictions(r.origin,r.destination,model.modelId,plan)[0]:null,g=null,incoming=null;
   const parked=gateState?.occupied.find(o=>o.aircraftId===candidate.id&&o.airportId===r.origin.id)?.stand||null;
@@ -92,7 +101,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    }
   }
   if(environment&&plan&&parked?.position&&!g){blockedReason=("Taxi-out blocked: no connected permitted departure path from "+parked.label).slice(0,120);continue;}
-  if(environment&&plan&&blockedReason&&!g)continue;
+  if(environment&&blockedReason&&!g)continue;
   if(perf&&plan?.arrival&&environment?.ground){
    for(const runway of airportRunwayCandidates(r.destination,bearing(r.origin,r.destination),"arrival",environment)){
     const adjusted={...plan,arrival:runway},base=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
@@ -133,7 +142,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  gateState=reconcileOnBlock(gateState,[...tails.values()],until);
  return {startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:updated,...(gateState?{gateState}:{})};
 }
-export function flightStatus(f,now){return f.aircraftId===null?"Unassigned":now<f.departure?(f.departure>f.scheduled?"Delayed":"Scheduled"):now<f.arrival?"En route":f.groundArrival?.blocked?"Ground issue":"Arrived";}
+export function flightStatus(f,now){return f.aircraftId===null?(f.reason?.startsWith("Taxi-out blocked:")?(now<f.scheduled+DELAY?"Waiting for taxi":"Cancelled"):"Unassigned"):now<f.departure?(f.departure>f.scheduled?"Delayed":"Scheduled"):now<f.arrival?"En route":f.groundArrival?.blocked?"Ground issue":"Arrived";}
 const rad=Math.PI/180,deg=180/Math.PI;
 const vec=a=>[Math.cos(a.lat*rad)*Math.cos(a.lng*rad),Math.cos(a.lat*rad)*Math.sin(a.lng*rad),Math.sin(a.lat*rad)];
 export function positionOnFlight(f,now){
