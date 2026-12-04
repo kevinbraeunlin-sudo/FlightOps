@@ -1,7 +1,7 @@
 import {advanceGates,validateGateState,validateFlightGates} from "./gatePlanning.js";
 import {validateRunwayPlan,lockRunways,plannedPosition} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
-import {distanceNm,blockTimePrediction,localDepartureUtc,scheduleLocalParts} from "./schedule.js";
+import {distanceNm,blockTimePrediction,localDepartureUtc,scheduleLocalParts,scheduleZone} from "./schedule.js";
 import {turnaroundPrediction} from "./groundTiming.js";
 import {validateHomebase} from "./homebase.js";
 const MIN=60000,DAY=86400000,MAX_DAYS=7,HISTORY=500,DELAY=45*MIN;
@@ -25,9 +25,9 @@ export function validateDispatch(d,fleet){
 }
 export function departuresBetween(routes,from,to){
  const events=[];
- for(const r of routes||[]){if(!r.enabled)continue;const p=scheduleLocalParts(from,r.origin.zone),q=scheduleLocalParts(to,r.origin.zone),start=Date.UTC(p.year,p.month-1,p.day),end=Date.UTC(q.year,q.month-1,q.day);
+ for(const r of routes||[]){if(!r.enabled)continue;const zone=scheduleZone(r),p=scheduleLocalParts(from,zone),q=scheduleLocalParts(to,zone),start=Date.UTC(p.year,p.month-1,p.day),end=Date.UTC(q.year,q.month-1,q.day);
  for(let day=start;day<=end;day+=DAY){const d=new Date(day);if(!r.days.includes((d.getUTCDay()+6)%7))continue;
- const scheduled=localDepartureUtc(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),r.departure,r.origin.zone);
+ const scheduled=localDepartureUtc(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),r.departure,zone);
  if(scheduled!==null&&scheduled>from&&scheduled<=to)events.push({r,scheduled});
  }}
  return events.sort((a,b)=>a.scheduled-b.scheduled||a.r.id-b.r.id);

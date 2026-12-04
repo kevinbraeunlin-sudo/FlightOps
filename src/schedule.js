@@ -25,13 +25,15 @@ export function estimatedBlockMinutes(distance,models){
  // Great circle + 5% distance allowance, taxi/climb/descent allowance.
  return Math.max(30,Math.ceil((distance*1.05/speed*60+35)/5)*5);
 }
+export function scheduleZone(r,airport=r.origin){return r.timeBasis==="utc"?"UTC":airport.zone;}
 export function validateSchedule(raw){
  if(!raw||!Number.isSafeInteger(raw.id)||raw.id<=0||typeof raw.enabled!=="boolean")throw Error("Invalid schedule identity");
  const origin=validateHomebase(raw.origin),destination=validateHomebase(raw.destination);
  if(!origin||!destination||origin.id===destination.id)throw Error("Select different departure and arrival airports");
  if(!origin.zone||!destination.zone)throw Error("Both airports require known time zones");
  const flightNumber=normalizeFlightNumber(raw.flightNumber);
- if(typeof raw.departure!=="string"||!/^([01]\d|2[0-3]):[0-5]\d$/.test(raw.departure))throw Error("Invalid local departure time");
+ const timeBasis=raw.timeBasis??"local";if(!["local","utc"].includes(timeBasis))throw Error("Invalid schedule time basis");
+ if(typeof raw.departure!=="string"||!/^([01]\d|2[0-3]):[0-5]\d$/.test(raw.departure))throw Error("Invalid departure time");
  if(!Array.isArray(raw.days)||!raw.days.length||raw.days.length>7||raw.days.some(d=>!Number.isInteger(d)||d<0||d>6)||new Set(raw.days).size!==raw.days.length)throw Error("Choose at least one valid weekday");
  if(!Array.isArray(raw.modelIds)||!raw.modelIds.length||raw.modelIds.length>100||new Set(raw.modelIds).size!==raw.modelIds.length||raw.modelIds.some(id=>!getAircraft(id)?.marketEligible))throw Error("Choose one or more eligible aircraft types");
  const manual=raw.blockMinutes??null;
@@ -43,7 +45,7 @@ export function validateSchedule(raw){
  if(rotationTurnaroundMinutes!==null&&(!Number.isInteger(rotationTurnaroundMinutes)||rotationTurnaroundMinutes<0||rotationTurnaroundMinutes>1440))throw Error("Planned turnaround must be 0–1440 minutes");
  const returnOfId=raw.returnOfId??null;
  if(returnOfId!==null&&(!Number.isSafeInteger(returnOfId)||returnOfId<=0||returnOfId===raw.id))throw Error("Invalid outbound flight link");
- return {id:raw.id,operationsMode,predecessorId,...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+ return {id:raw.id,operationsMode,predecessorId,...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
 }
 export function validateSchedules(value){
  if(value==null)return [];
@@ -125,15 +127,23 @@ export function localDepartureUtc(year,month,day,time,zone){
 }
 export function nextOccurrence(r,now,history=[]){
  if(!r.enabled)return null;
- const p=scheduleLocalParts(now,r.origin.zone),day0=Date.UTC(p.year,p.month-1,p.day);
+ const p=scheduleLocalParts(now,scheduleZone(r)),day0=Date.UTC(p.year,p.month-1,p.day);
  for(let i=0;i<15;i++){const d=new Date(day0+i*DAY),weekday=(d.getUTCDay()+6)%7;if(!r.days.includes(weekday))continue;
- const departure=localDepartureUtc(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),r.departure,r.origin.zone);
+ const departure=localDepartureUtc(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),r.departure,scheduleZone(r));
  if(departure===null||departure<now)continue;
  const arrival=departure+scheduleMetrics(r,[],history).blockMinutes*MIN;
- const ap=scheduleLocalParts(arrival,r.destination.zone);
+ const ap=scheduleLocalParts(arrival,scheduleZone(r,r.destination));
  const dayOffset=Math.round((Date.UTC(ap.year,ap.month-1,ap.day)-d.getTime())/DAY);
  return {departure,arrival,dayOffset};
  }return null;
+}
+// Explicit migration preserves the next occurrence and shifts weekdays at UTC midnight.
+// Legacy local schedules remain unchanged until the edited draft is saved.
+export function convertScheduleToUtc(r,now,history=[]){
+ if(r.timeBasis==="utc")return {...r};
+ const n=nextOccurrence({...r,enabled:true},Math.floor(now/MIN)*MIN,history);if(!n)throw Error("No occurrence available to convert");
+ const l=scheduleLocalParts(n.departure,r.origin.zone),u=scheduleLocalParts(n.departure,"UTC"),shift=Math.round((Date.UTC(u.year,u.month-1,u.day)-Date.UTC(l.year,l.month-1,l.day))/DAY);
+ return {...r,timeBasis:"utc",departure:String(u.hour).padStart(2,"0")+":"+String(u.minute).padStart(2,"0"),days:r.days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b)};
 }
 export function activeNetwork(profile){
  const airports=new Map(),pairs=new Map();
@@ -178,25 +188,25 @@ export function validateReturnTiming(profile,previous,ret,now){
  if(turn<minimum)throw Error("Planned turnaround requires at least "+minimum+" min");
  const next=nextOccurrence({...previous,enabled:true},Math.floor(now/MIN)*MIN,history);
  if(!next)throw Error("No outbound occurrence available");
- const ready=next.arrival+turn*MIN,p=scheduleLocalParts(ready,previous.destination.zone);
- const o=scheduleLocalParts(next.departure,previous.origin.zone),shift=Math.round((Date.UTC(p.year,p.month-1,p.day)-Date.UTC(o.year,o.month-1,o.day))/DAY);
+ const ready=next.arrival+turn*MIN,p=scheduleLocalParts(ready,scheduleZone(ret));
+ const o=scheduleLocalParts(next.departure,scheduleZone(previous)),shift=Math.round((Date.UTC(p.year,p.month-1,p.day)-Date.UTC(o.year,o.month-1,o.day))/DAY);
  const expected=previous.days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b);
  if(expected.join(",")!==[...ret.days].sort((a,b)=>a-b).join(","))throw Error("Return operating days must match the outbound rotation after turnaround");
- const departure=localDepartureUtc(p.year,p.month,p.day,ret.departure,ret.origin.zone);
+ const departure=localDepartureUtc(p.year,p.month,p.day,ret.departure,scheduleZone(ret));
  if(departure===null)throw Error("Return departure falls in a daylight-saving time gap");
- if(departure<ready)throw Error("Insufficient turnaround time — "+Math.ceil((ready-departure)/MIN)+" more min required. Earliest departure: "+String(p.hour).padStart(2,"0")+":"+String(p.minute).padStart(2,"0")+" local.");
+ if(departure<ready)throw Error("Insufficient turnaround time — "+Math.ceil((ready-departure)/MIN)+" more min required. Earliest departure: "+String(p.hour).padStart(2,"0")+":"+String(p.minute).padStart(2,"0")+(ret.timeBasis==="utc"?" UTC.":" local."));
  return {departure,ready,arrival:departure+scheduleMetrics(ret,[],history).blockMinutes*MIN};
 }
-export function continuationDraft(profile,previous,kind,now){
+export function continuationDraft(profile,previous,kind,now,timeBasis=previous.timeBasis??"local"){
  const chain=kind==="chain",number=nextFlightNumber(previous.flightNumber,profile.routes||[]);
  const next=nextOccurrence({...previous,enabled:true},Math.floor(now/MIN)*MIN,profile.blockHistory||[]);
  let departure=previous.departure,days=[...previous.days];
  if(next){
-  const ready=next.arrival+(kind==="return"&&previous.rotationTurnaroundMinutes!=null?previous.rotationTurnaroundMinutes:turnaroundPrediction(previous.destination.id,previous.modelIds,profile.blockHistory||[],profile.groundProfiles||[]).minutes)*MIN,p=scheduleLocalParts(ready,previous.destination.zone),o=scheduleLocalParts(next.departure,previous.origin.zone);
+  const ready=next.arrival+(kind==="return"&&previous.rotationTurnaroundMinutes!=null?previous.rotationTurnaroundMinutes:turnaroundPrediction(previous.destination.id,previous.modelIds,profile.blockHistory||[],profile.groundProfiles||[]).minutes)*MIN,p=scheduleLocalParts(ready,timeBasis==="utc"?"UTC":previous.destination.zone),o=scheduleLocalParts(next.departure,scheduleZone(previous));
   departure=String(p.hour).padStart(2,"0")+":"+String(p.minute).padStart(2,"0");
   const shift=Math.round((Date.UTC(p.year,p.month-1,p.day)-Date.UTC(o.year,o.month-1,o.day))/DAY);
   days=days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b);
  }
  const mode=effectiveOperations(profile,previous);
- return {origin:previous.destination,destination:chain?null:previous.origin,flightNumber:number,departure,days,modelIds:[...previous.modelIds],blockMinutes:null,enabled:true,operationsMode:chain?(profile.operationsMode==="chain"?null:"chain"):(mode===profile.operationsMode?null:mode),predecessorId:chain?previous.id:null,...(!chain&&previous.id?{returnOfId:previous.id}:{})};
+ return {origin:previous.destination,destination:chain?null:previous.origin,...(timeBasis==="utc"?{timeBasis}:{}),flightNumber:number,departure,days,modelIds:[...previous.modelIds],blockMinutes:null,enabled:true,operationsMode:chain?(profile.operationsMode==="chain"?null:"chain"):(mode===profile.operationsMode?null:mode),predecessorId:chain?previous.id:null,...(!chain&&previous.id?{returnOfId:previous.id}:{})};
 }
