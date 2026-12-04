@@ -1,10 +1,15 @@
 import {IMAGE_PATHS} from "./liveryCatalog.js";
+import {AIRCRAFT_ICON_PATHS} from "./aircraftIcons.js";
 const dbName="flightops-livery-images",store="images";
 function database(){return new Promise((resolve,reject)=>{const r=indexedDB.open(dbName,1);r.onupgradeneeded=()=>r.result.createObjectStore(store);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 async function read(path){const db=await database();try{return await new Promise((resolve,reject)=>{const s=db.transaction(store).objectStore(store),r=path?s.get(path):s.count();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{db.close();}}
 export const readLiveryImage=path=>read(path);
-export const localLiveryCount=()=>read();
-export async function importLiveryZip(file){
+async function countPaths(paths){const db=await database();try{return await new Promise((resolve,reject)=>{const r=db.transaction(store).objectStore(store).getAllKeys();r.onsuccess=()=>resolve(r.result.filter(p=>paths.has(p)).length);r.onerror=()=>reject(r.error);});}finally{db.close();}}
+export const localLiveryCount=()=>countPaths(IMAGE_PATHS);
+export const localAircraftIconCount=()=>countPaths(AIRCRAFT_ICON_PATHS);
+export async function importLiveryZip(file,kind="livery"){
+ const paths=kind==="aircraft"?AIRCRAFT_ICON_PATHS:IMAGE_PATHS;
+ const prefix=kind==="aircraft"?"aircraft-icons/":"images/";
  if(file.size>35*1024*1024||file.size<22)throw Error("Invalid ZIP size");const bytes=new Uint8Array(await file.arrayBuffer()),v=new DataView(bytes.buffer),u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true);
  let end=bytes.length-22;while(end>=Math.max(0,bytes.length-65557)&&u32(end)!==0x06054b50)end--;
  if(end<0||u32(end)!==0x06054b50)throw Error("Invalid ZIP");
@@ -13,7 +18,7 @@ export async function importLiveryZip(file){
   if(u32(pos)!==0x02014b50)throw Error("Invalid ZIP directory");
   const flags=u16(pos+8),method=u16(pos+10),size=u32(pos+20),rawSize=u32(pos+24),n=u16(pos+28),extra=u16(pos+30),comment=u16(pos+32),offset=u32(pos+42);
   const name=new TextDecoder().decode(bytes.subarray(pos+46,pos+46+n));pos+=46+n+extra+comment;
-  const path=name.replace(/^.*?(?=images\/)/,"");if(!IMAGE_PATHS.has(path))continue;
+  const index=name.indexOf(prefix);if(index<0)continue;const path=name.slice(index);if(!paths.has(path))continue;
   if(flags&1||rawSize>500000||size>500000||u32(offset)!==0x04034b50)throw Error("Invalid PNG entry");
   const start=offset+30+u16(offset+26)+u16(offset+28);if(start+size>bytes.length)throw Error("Truncated entry");
   let png=bytes.slice(start,start+size);
@@ -22,7 +27,7 @@ export async function importLiveryZip(file){
   if(png.length!==rawSize||png.length<24||![137,80,78,71,13,10,26,10].every((n,i)=>png[i]===n))throw Error("Invalid PNG data");
   out.set(path,new Blob([png],{type:"image/png"}));
  }
- if(!out.size)throw Error("No recognized livery images");
+ if(!out.size)throw Error("No recognized "+kind+" images");
  const db=await database();try{await new Promise((resolve,reject)=>{const tx=db.transaction(store,"readwrite");tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);for(const [path,blob] of out)tx.objectStore(store).put(blob,path);});}finally{db.close();}
  window.dispatchEvent(new Event("flightops-liveries"));return out.size;
 }
