@@ -109,7 +109,7 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
    const plan=buildGroundPlan(points,speedKt,version,modelId,departure);
    const score=(option.mode==="network"?path.routingCost??path.distanceM:path.distanceM)+c.ahead*1852*3;
    const fixedRank=option.rank,corridorRank=path.corridorPreserved===false?-1:0;
-   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(corridorRank>best.corridorRank||corridorRank===best.corridorRank&&score<best.score))best={score,corridorRank,fixed:option.mode==="full",fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,standId:stand.id,points,speedKt,durationMs:plan.durationMs,taxiRoute:taxiRouteInfo(path,option),...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
+   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(corridorRank>best.corridorRank||corridorRank===best.corridorRank&&score<best.score))best={score,corridorRank,fixed:option.mode==="full",fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,standId:stand.id,points,speedKt,durationMs:plan.durationMs,taxiRoute:taxiRouteInfo(path,option,options[0]),...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
    solved=true;break;
    }catch{}}
   }catch{}

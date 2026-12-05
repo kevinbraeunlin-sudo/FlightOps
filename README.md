@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.1 — exact preferred taxiway overlay
+Orange now represents only explicitly configured taxiway features, including all alternative collectors of the applicable operating profile; blue remains the committed aircraft path, including automatic connectors, pushback and lineup. New plans store selected feature IDs independently of path geometry. Existing flights lacking the new metadata may show the current applicable configuration, explicitly labelled as current and not historical. Missing geometry is reported rather than inferred. No change to pathfinding or committed movements. CI/device acceptance pending.
+
 # FlightOps v0.0.6b — Ground Traffic Management I: advisory taxi routing
 Preferred taxi routes remain the baseline. Before dispatch, overlapping predicted taxi windows on shared mapped taxi edges may trigger one bounded alternate search. Accept only a clear route with at most 25% and 90 seconds extra ground duration. All mapped direction, runway and stand constraints remain. This is advisory planning, not live ATC, collision avoidance, holding or rerouting of committed aircraft. Tap aircraft to inspect route status and taxi paths: amber preferred baseline, blue committed plan. Legacy flights without stored route metadata are labelled unknown. CI/device acceptance pending.
 

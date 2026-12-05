@@ -1,14 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {trafficAlternative,predictedTaxiTraffic,taxiOverlay,selectedTaxiRoute,validateTaxiRouteInfo,taxiRouteInfo} from "../src/groundTraffic.js";
-const points=[{lat:48,lng:11},{lat:48,lng:11.01}],plan=(edges,durationMs=300000,status="preferred")=>({points,durationMs,taxiRoute:{edges,status}});
+const points=[{lat:48,lng:11},{lat:48,lng:11.01}],plan=(edges,durationMs=300000,status="preferred")=>({points,durationMs,taxiRoute:{edges,status,preferredWayIds:status==="preferred"?["way/12"]:[]}});
 const busy=[{start:0,end:300000,edges:["1:2"]}];
 test("preference remains default without traffic; accept a short clear detour only",()=>{
  const base=plan(["1:2"]);
  assert.equal(trafficAlternative(base,[],0,()=>assert.fail()),base);
  assert.equal(trafficAlternative(base,busy,400000,()=>assert.fail()),base);
  const alternate=trafficAlternative(base,busy,0,blocked=>{assert.deepEqual(blocked,["1:2","2:1"]);return plan(["3:4"],340000,"automatic");});
- assert.equal(alternate.taxiRoute.status,"traffic-alternative");assert.deepEqual(alternate.taxiRoute.preferredPoints,points);assert.equal(base.taxiRoute.status,"preferred");
+ assert.equal(alternate.taxiRoute.status,"traffic-alternative");assert.deepEqual(alternate.taxiRoute.preferredWayIds,["way/12"]);assert.equal(base.taxiRoute.status,"preferred");
  assert.equal(trafficAlternative(base,busy,0,()=>plan(["3:4"],400000)),base);
  assert.equal(trafficAlternative(base,busy,0,()=>plan(["1:2"],300000)),base);
  assert.equal(trafficAlternative(base,busy,0,()=>null),base);
@@ -23,9 +23,29 @@ test("route info survives save validation and selected overlay distinguishes pre
  const base=plan(["1:2"]),alt=trafficAlternative(base,busy,0,()=>plan(["3:4"],320000,"automatic"));
  assert.deepEqual(validateTaxiRouteInfo(alt.taxiRoute),{taxiRoute:alt.taxiRoute});assert.deepEqual(validateTaxiRouteInfo(null),{});
  assert.throws(()=>validateTaxiRouteInfo({status:"invented",edges:[]}));
- assert.deepEqual(taxiRouteInfo({edges:[{from:2,to:1}]},{rank:1}),{status:"preferred",edges:["1:2"]});
- const route=selectedTaxiRoute({phase:"Taxi-out",motionFlight:{groundDeparture:alt}});
+ assert.deepEqual(taxiRouteInfo({edges:[{from:2,to:1}]},{rank:1,wayIds:["way/12"]}),{status:"preferred",edges:["1:2"],preferredWayIds:["way/12"]});
+ const route=selectedTaxiRoute({phase:"Taxi-out",motionFlight:{origin:{id:5},groundDeparture:alt}},null,{5:{features:[{id:"way/12",kind:"taxiway",geometry:points.map(p=>({lat:p.lat,lon:p.lng}))}]}});
  assert.equal(route.status,"traffic-alternative");assert.deepEqual(taxiOverlay(route).features.map(f=>f.properties.kind),["preferred","actual"]);
  assert.equal(selectedTaxiRoute({phase:"Climb",motionFlight:{groundDeparture:alt}}),null);
  assert.equal(selectedTaxiRoute({parked:true,phase:"Parked"}),null);
+});
+
+import {operatingTaxiOptions} from "../src/airportOperatingProfiles.js";
+test("three alternative collectors remain highlighted exactly, no automatic connector or runway is painted",()=>{
+ const profile={airportPreferences:[{airportId:5,operatingRules:[{name:"08L departure",flow:"08",direction:"departure",runwayEnd:"08L",standIds:[],collectionWayIds:["way/11","way/12","way/13"],wayIds:["way/14"]}]}]};
+ const runway={ident:"08L",operatingFlow:"08"},options=operatingTaxiOptions(profile,5,"departure",runway,"node/1");
+ const info=taxiRouteInfo({edges:[{from:2,to:1,wayId:"way/99"}]},options[1],options[0]);
+ assert.deepEqual(info.preferredWayIds,["way/11","way/12","way/13","way/14"]);
+ const features=[11,12,13,14,99].map(n=>({id:"way/"+n,kind:"taxiway",geometry:[{lat:48,lon:n/100},{lat:48.01,lon:n/100}]}));
+ const ground={5:{features}},f={origin:{id:5},runwayPlan:{departure:runway},groundDeparture:{points,durationMs:300000,taxiRoute:info}};
+ const route=selectedTaxiRoute({phase:"Taxi-out",motionFlight:f},profile,ground);
+ assert.deepEqual(route.preferred.map(l=>l.id),["way/11","way/12","way/13","way/14"]);
+ assert.equal(taxiOverlay(route).features.length,5);
+ assert.equal(taxiOverlay(route).features.at(-1).properties.kind,"actual");
+ assert.equal(selectedTaxiRoute({phase:"Taxi-out",motionFlight:f},profile,{}).preferred.length,0);
+ const old={...f,groundDeparture:{...f.groundDeparture,taxiRoute:{status:"preferred",edges:["1:2"]}}};
+ const reconstructed=selectedTaxiRoute({phase:"Taxi-out",motionFlight:old},profile,ground);
+ assert.equal(reconstructed.reference,"current");assert.equal(reconstructed.status,"unknown");assert.equal(reconstructed.preferred.length,4);
+ const unknown=selectedTaxiRoute({phase:"Taxi-out",motionFlight:old},null,ground);
+ assert.equal(unknown.preferred.length,0);
 });
