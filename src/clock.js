@@ -15,7 +15,7 @@ import {validateZone} from "./timezone.js";
 export const VERSION = "0.0.1";
 export const MAX_LOG = 50;
 export const validTime = n => Number.isSafeInteger(n) && n >= Date.UTC(2000,0,1) && n <= Date.UTC(2100,0,1);
-export function createState(now) { return {version:VERSION, revision:0, mode:"real", paused:false, anchorGame:now, anchorReal:now, airportZone:"America/Mexico_City", airlineName:"My Airline", airlineDraft:null, airlineProfile:null, logs:[]}; }
+export function createState(now) { return {version:VERSION, revision:0, mode:"real", paused:false, anchorGame:now, anchorReal:now, airportZone:"America/Mexico_City", airlineName:"My Airline", airlineDraft:null, airlineProfile:null, airportLibrary:[], logs:[]}; }
 export const TIME_RATES=Object.freeze([1,2,5,10]);
 export const validRate=r=>TIME_RATES.includes(r);
 export function gameTime(s, now) { return s.mode==="real"?now:s.paused?s.anchorGame:s.anchorGame+Math.max(0,now-s.anchorReal)*(s.timeRate??1); }
