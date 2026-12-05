@@ -7,7 +7,7 @@ import {getAirline,validateDraft,validateProfile} from "./airlines.js";
 import {changeTemplate} from "./aircraftOrder.js";
 import {purchaseAircraft,purchaseAircraftBatch,changeAircraftLivery,changeAircraftCabin} from "./fleet.js";
 import {validateOperationsMode,setOperationsMode} from "./operations.js";
-import {changeAirportPreference} from "./airportPreferences.js";
+import {changeAirportPreference,migrateAirportLibrary,sharedAirportPreferences,attachSharedAirportPreferences} from "./airportPreferences.js";
 import {saveGroundProfile,validateOwnedSchedule} from "./groundTiming.js";
 import {saveSchedule,removeSchedule} from "./schedule.js";
 import {validateHomebase} from "./homebase.js";
@@ -20,6 +20,7 @@ export const TIME_RATES=Object.freeze([1,2,5,10]);
 export const validRate=r=>TIME_RATES.includes(r);
 export function gameTime(s, now) { return s.mode==="real"?now:s.paused?s.anchorGame:s.anchorGame+Math.max(0,now-s.anchorReal)*(s.timeRate??1); }
 export function transition(s, action, now) {
+  s=migrateAirportLibrary(s);
   const t=gameTime(s,now);
   // Planning-only configuration edits use the last valid dispatch checkpoint.
   // They never run ground simulation or rewrite already assigned flights as a side effect of saving.
@@ -56,7 +57,7 @@ case "configureGame": {if(s.airlineProfile||s.airlineDraft?.step!=="settings")th
 case "selectDraftHomebase": {if(s.airlineProfile||s.airlineDraft?.step!=="homebase")throw Error("Choose game settings first");const homebase=validateHomebase(action.homebase);if(!homebase?.zone)throw Error("Choose an airport with a known time zone");n.airlineDraft=validateDraft({...s.airlineDraft,homebase,step:"review"});detail=homebase.ident;break;}
 case "setupBack": {if(s.airlineProfile||!s.airlineDraft)throw Error("No setup in progress");const step=s.airlineDraft.step;n.airlineDraft=step==="difficulty"?null:validateDraft({...s.airlineDraft,step:step==="review"?"homebase":step==="homebase"?"settings":"difficulty"});break;}
 case "newGame": {if(!s.airlineProfile||action.confirmed!==true)throw Error("Confirm new game first");detail="Previous airline: "+s.airlineProfile.airlineIcao;n.airlineProfile=null;n.airlineDraft=null;n.airlineName="My Airline";break;}
-case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw Error("Complete airline setup first");const draft=validateDraft(s.airlineDraft);if(!draft.homebase?.zone)throw Error("Select your permanent homebase first");const d=getDifficulty(draft.difficulty),a=getAirline(draft.airlineIcao);n.airlineProfile=validateProfile({...draft,createdAt:t,startingCapital:d.capital,balance:d.capital});n.airportZone=draft.homebase.zone;n.airlineDraft=null;n.airlineName=a.name;detail=a.icao+" / "+d.id;break;}
+case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw Error("Complete airline setup first");const draft=validateDraft(s.airlineDraft);if(!draft.homebase?.zone)throw Error("Select your permanent homebase first");const d=getDifficulty(draft.difficulty),a=getAirline(draft.airlineIcao);n.airlineProfile=validateProfile({...draft,createdAt:t,startingCapital:d.capital,balance:d.capital,airportPreferences:s.airportLibrary});n.airportZone=draft.homebase.zone;n.airlineDraft=null;n.airlineName=a.name;detail=a.icao+" / "+d.id;break;}
     case "setHomebase": {if(!s.airlineProfile)throw Error("Found an airline first");if(s.airlineProfile.homebase)throw Error("The founding homebase is permanent");const homebase=validateHomebase(action.homebase);if(!homebase?.zone)throw Error("Select an airport with a known time zone");n.airlineProfile=validateProfile({...s.airlineProfile,homebase});detail=homebase.ident;break;}
     case "setUnlimitedTestFunds": {if(!s.airlineProfile||typeof action.enabled!=="boolean")throw Error("Invalid test budget setting");n.airlineProfile=validateProfile({...s.airlineProfile,unlimitedTestFunds:action.enabled});detail=action.enabled?"Enabled":"Disabled";break;}
     case "purchaseAircraft": {if(!s.airlineProfile)throw Error("Found an airline first");const p=s.airlineProfile,order=purchaseAircraft(p,action,t);n.airlineProfile=validateProfile(action.deliveryStandIds!==undefined?parkDeliveredOrder(p,order,t,action.deliveryStandIds,flightEnvironment(now,s.airlineProfile).stands[p.homebase.id]):order);const a=n.airlineProfile.fleet.at(-1);detail=a.registration+" / "+a.modelId+" / USD "+a.pricePaid;break;}
@@ -82,6 +83,8 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
       const {timeRate,...old}=n;n={...old,...(b.mode==="developer"&&b.timeRate>1?{timeRate:b.timeRate}:{}),mode:b.mode,paused:b.mode==="developer"&&b.paused,anchorGame:b.mode==="real"?now:b.gameTime,anchorReal:now,airlineName:b.airlineName.trim(),airportZone:b.airportZone};break;}
     default: throw Error("Unknown action");
   }
+  n.airportLibrary=n.airlineProfile?sharedAirportPreferences(n.airlineProfile.airportPreferences):s.airportLibrary;
+  n.airlineProfile=attachSharedAirportPreferences(n.airlineProfile,n.airportLibrary);
   n.revision=s.revision+1;
   n.logs=action.type==="syncDispatcher"?s.logs:[{at:now,gameAt:gameTime(n,now),type:action.type,detail},...s.logs].slice(0,MAX_LOG);
   return n;
