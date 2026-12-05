@@ -21,3 +21,32 @@ test("new game clears fleet and backup recovers previous ownership",()=>{const s
 test("registration normalization is case-insensitive and hyphen-insensitive",()=>{assert.equal(normalizeRegistration(" xa-abc "),"XA-ABC");assert.equal(registrationKey("XA-ABC"),registrationKey("xaabc"));assert.throws(()=>normalizeRegistration("1234"));});
 
 test("batch acquisition is atomic and options and templates persist",()=>{let s=founded("sandbox");const action={type:"purchaseAircraftBatch",modelId:"a320neo",registrations:["D-TEST","D-TESA"],liveryId:null,options:{engine:"pw1100",wingtip:"sharklet"}};assert.throws(()=>transition(s,{...action,registrations:["D-TEST","DTEST"]},t));assert.equal(s.airlineProfile.fleet.length,0);assert.throws(()=>transition(s,{...action,options:{engine:"bad",wingtip:"sharklet"}},t));s=transition(s,action,t);assert.equal(s.airlineProfile.fleet.length,2);assert.equal(s.airlineProfile.fleet[0].pricePaid,58350000);const a=s.airlineProfile.fleet[0];s=transition(s,{type:"saveAircraftTemplate",modelId:a.modelId,name:"Standard neo",cabin:a.cabin,options:a.options},t);const r=readExport(makeExport(s,t),t,99);assert.equal(r.airlineProfile.aircraftTemplates[0].options.engine,"pw1100");assert.equal(r.airlineProfile.fleet[1].purchaseBreakdown.total,58350000);});
+
+test("operating configuration saves independently of dispatcher time, without changing aircraft or history",()=>{
+ let s=buy(founded("sandbox"));
+ s=transition(s,{type:"startDispatcher"},t);
+ const original=JSON.stringify(s.airlineProfile.dispatch);
+ s=transition(s,{type:"developer"},t);
+ s=transition(s,{type:"advance",minutes:-60},t);
+ const config={flow:"08",name:"East Operations",runways:[{end:"08L",departure:true,arrival:true},{end:"08R",departure:true,arrival:true},{end:"26L",departure:false,arrival:false},{end:"26R",departure:false,arrival:false}]};
+ s=transition(s,{type:"saveOperatingConfiguration",airportId:base.id,config},t);
+ assert.deepEqual(s.airlineProfile.airportPreferences[0].operatingConfigurations,[config]);
+ assert.equal(JSON.stringify(s.airlineProfile.dispatch),original);
+ const rule={name:"A320 family 08L",flow:"08",direction:"departure",runwayEnd:"08L",standIds:[],collectionWayId:null,wayIds:[],modelIds:[]};
+ s=transition(s,{type:"saveOperatingRule",airportId:base.id,rule},t);
+ assert.equal(JSON.stringify(s.airlineProfile.dispatch),original);
+ const restored=readExport(JSON.parse(JSON.stringify(makeExport(s,t))),t,99);
+ assert.deepEqual(restored.airlineProfile.airportPreferences[0].operatingConfigurations,[config]);
+ assert.deepEqual(restored.airlineProfile.airportPreferences[0].operatingRules,[rule]);
+ assert.equal(JSON.stringify(restored.airlineProfile.dispatch),original);
+ assert.throws(()=>transition(s,{type:"saveOperatingConfiguration",airportId:base.id,config:{...config,name:""}},t),/Invalid configuration name/);
+});
+test("operating profile edits do not force a seven-day dispatcher catch-up before saving",()=>{
+ let s=buy(founded("sandbox"));s=transition(s,{type:"startDispatcher"},t);
+ const config={flow:"26",name:"West",runways:[{end:"26L",departure:true,arrival:true}]};
+ const later=t+10*86400000;
+ const saved=transition(s,{type:"saveOperatingConfiguration",airportId:base.id,config},later);
+ assert.deepEqual(saved.airlineProfile.airportPreferences[0].operatingConfigurations,[config]);
+ assert.deepEqual(saved.airlineProfile.dispatch,s.airlineProfile.dispatch);
+ assert.equal(saved.revision,s.revision+1);
+});
