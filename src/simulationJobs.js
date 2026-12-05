@@ -1,0 +1,32 @@
+import {transition} from "./clockCore.js";
+import {dispatchForecast,dispatchPreparationForecast} from "./dispatcher.js";
+import {weeklyAircraftRotation} from "./weeklyRotation.js";
+// These operations are pure with respect to the local save. Only the storage
+// transaction on the UI side may commit a revision.
+export function runSimulationJob(job,environment=null){
+ switch(job.type){
+  case "action":return transition(job.state,job.action,job.wall,environment);
+  case "forecast":{
+   const p=job.profile,d=p?.dispatch;
+   if(!d||job.now<d.cursor||d.cursor<Math.floor(job.now/60000)*60000)return {preparation:[],forecast:[]};
+   const at=Math.max(d.cursor,Math.floor(job.now/60000)*60000);
+   return {preparation:dispatchPreparationForecast(p,d,at,environment),forecast:job.full?dispatchForecast(p,d,at,26,environment):[]};
+  }
+  case "week":return weeklyAircraftRotation(job.profile,job.aircraftId,job.now,{calendar:true});
+  default:throw Error("Unknown simulation job");
+ }
+}
+// Ground packages are large. Send them only on first use or replacement.
+// A job receives precisely the same set of packages as its environment.
+export function groundDelta(previous,ground){
+ const patch={},ids=Object.keys(ground||{});
+ for(const id of ids)if(previous.get(id)!==ground[id])patch[id]=ground[id];
+ return {ids,patch};
+}
+export function applyGroundDelta(cache,delta){
+ const ids=new Set(delta.ids);
+ for(const id of cache.keys())if(!ids.has(id))cache.delete(id);
+ for(const [id,data] of Object.entries(delta.patch))cache.set(id,data);
+ return Object.fromEntries([...cache].filter(([id])=>ids.has(id)));
+}
+export function rememberGround(previous,ground){previous.clear();for(const [id,data] of Object.entries(ground||{}))previous.set(id,data);}
