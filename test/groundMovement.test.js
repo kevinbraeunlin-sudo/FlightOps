@@ -23,3 +23,14 @@ test("blocked taxi departure retries within the dispatch window without duplicat
  const recovered=advanceDispatch(profile,blocked,scheduled+60000,env);assert.equal(recovered.flights.length,1);assert.equal(recovered.flights[0].aircraftId,1);assert.equal(recovered.flights[0].departure,scheduled+60000);assert.ok(recovered.flights[0].groundDeparture);assert.equal(positionOnFlight(recovered.flights[0],scheduled+60000).phase,"Pushback");assert.deepEqual(validateDispatch(JSON.parse(JSON.stringify(recovered)),fleet),recovered);
  const expired=advanceDispatch(profile,blocked,scheduled+46*60000,env);assert.equal(expired.flights[0].aircraftId,null);assert.equal(expired.gateState.occupied[0].stand.id,parked.id);
 });
+
+test("invalid saved preferred path falls back to a real connected departure path; type/flight preference wins",()=>{
+ const common={direction:"departure",standId:stand.id,runwayId:"way/1",runwayNodeId:3,runwayEnd:"09",modelId:null,speedKt:20,wayIds:["way/2"]};
+ const specific={...common,routeId:12,modelId:"a318-100",speedKt:25,wayIds:["way/2"]};
+ const profile={airportPreferences:[{airportId:1,stands:[],taxiRoutes:[common,specific]}]};
+ assert.equal(planGroundDeparture(data,profile,1,"a318-100",stand,rw,null,12).ground.speedKt,25);
+ assert.equal(planGroundDeparture(data,profile,1,"a318-100",stand,rw,null,13).ground.speedKt,20);
+ const bad={airportPreferences:[{airportId:1,stands:[],taxiRoutes:[{...specific,wayIds:["way/999"]}]}]};
+ const fallback=planGroundDeparture(data,bad,1,"a318-100",stand,rw,null,12);assert.ok(fallback);assert.equal(fallback.ground.speedKt,22.5);
+ assert.equal(planGroundDeparture({...data,graph:{...data.graph,edges:[]}},bad,1,"a318-100",stand,rw,null,12),null);
+});
