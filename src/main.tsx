@@ -8,6 +8,7 @@ import WorldMap,{type Camera} from "./WorldMap";
 import type {MapPrefs,OSMView} from "./OnlineMap";
 import {DEFAULT_OSM_VIEW,DEFAULT_MAP_PREFS} from "./osmMap.js";
 import {DEFAULT_CAMERA} from "./mapCamera.js";
+import {startupMapView} from "./startupMap.js";
 import {MANAGEMENT,MorePage,ModulePage,FlightsPage} from "./ManagementPages";
 import AirportDataStatus from "./AirportDataStatus";
 import FleetPage from "./FleetPage";
@@ -45,7 +46,10 @@ function App(){
  const [searchAirport,setSearchAirport]=useState<Airport|null>(null);
  const [prefs,setPrefs]=useState<MapPrefs>({...DEFAULT_MAP_PREFS,mode:navigator.onLine===false?"offline":"vector"} as MapPrefs);
  const initialized=useRef(false),pending=useRef(false),file=useRef<HTMLInputElement>(null);
- function adopt(n:State){if(!n.airlineProfile)setMapReady(false);if(!initialized.current){initialized.current=true;if(n.airlineProfile)setTab("Map");}if(!n.airlineProfile)setTab(old=>["Airline","Overview","Developer","Settings"].includes(old)?old:"Airline");setWall(Date.now());setS(n);setHealth("Local storage ready");}
+ const startupProfile=useRef<string|null>(null);
+ function adopt(n:State){const p=n.airlineProfile,key=p?String(p.createdAt)+":"+String(p.homebase?.id??"none"):null;
+ if(key!==startupProfile.current){startupProfile.current=key;if(p){const v=startupMapView([p.homebase],window.innerWidth,window.innerHeight);onlineView.current=v.online;setCamera(v.offline);setJumpRequest({...v.online});setSearchAirport(null);}}
+ if(!n.airlineProfile)setMapReady(false);if(!initialized.current){initialized.current=true;if(n.airlineProfile)setTab("Map");}if(!n.airlineProfile)setTab(old=>["Airline","Overview","Developer","Settings"].includes(old)?old:"Airline");setWall(Date.now());setS(n);setHealth("Local storage ready");}
  async function refresh(initial=false){try{const n=await loadState();adopt(n);if(initial){setName(n.airlineName);setZone(n.airportZone);}setError("");}catch(e){setError(String(e));setHealth("Storage unavailable");}}
  
  useEffect(()=>{refresh(true);const tick=setInterval(()=>setWall(Date.now()),250);const onVisible=()=>{if(document.visibilityState==="visible"&&!pending.current)refresh(true);};document.addEventListener("visibilitychange",onVisible);return()=>{clearInterval(tick);document.removeEventListener("visibilitychange",onVisible);};},[]);
