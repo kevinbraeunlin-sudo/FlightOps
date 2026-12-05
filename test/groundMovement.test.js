@@ -45,3 +45,10 @@ test("multiple collectors select the shortest valid departure path regardless of
  assert.deepEqual(run(["way/2","way/4"]).path.nodes,short.path.nodes);
  assert.deepEqual(run(["way/999","way/2"]).path.nodes,short.path.nodes);
 });
+
+test("ground plan reuse survives equivalent validated profile objects and invalidates on changed inputs",()=>{
+ const first=planGroundDeparture(data,{},1,"a318-100",stand,rw);
+ assert.ok(first);assert.equal(planGroundDeparture(data,{},1,"a318-100",{...stand},{...rw}),first);
+ assert.notEqual(planGroundDeparture({...data},{},1,"a318-100",stand,rw),first);
+ assert.notEqual(planGroundDeparture(data,{},1,"a319-100",stand,rw),first);
+});
