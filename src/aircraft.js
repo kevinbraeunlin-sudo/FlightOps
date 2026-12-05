@@ -20,3 +20,6 @@ export function searchAircraft({query="",role="all",airline="",confirmedOnly=fal
  const q=String(query).toLowerCase().trim().split(/\s+/).filter(Boolean);
  return AIRCRAFT.filter(a=>(role==="all"||a.role===role)&&(!marketOnly||a.marketEligible)&&(!confirmedOnly||matchingLiveries(a,airline).length>0)&&q.every(t=>[a.name,a.icao,ROLES[a.role],...a.liveries.map(l=>l.name)].join(" ").toLowerCase().includes(t)));
 }
+
+// Airport planning may target future purchases; never filter by current fleet ownership.
+export function planningAircraft(query=""){return searchAircraft({query,marketOnly:true});}
