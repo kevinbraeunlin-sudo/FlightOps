@@ -30,7 +30,8 @@ export function planGroundArrival(data,profile,airportId,modelId,stand,runway,el
  let best=null;
  for(const c of candidates.slice(0,24)){
   const request={direction:"arrival",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node,routeId};
-  for(const option of mergeOperatingTaxiOptions(taxiPreferenceOptions(pref,request),operatingTaxiOptions(profile,airportId,"arrival",runway,stand.id,modelId))){const speedKt=option.speedKt;
+  let solvedRank=null;
+  for(const option of mergeOperatingTaxiOptions(taxiPreferenceOptions(pref,request),operatingTaxiOptions(profile,airportId,"arrival",runway,stand.id,modelId))){if(solvedRank!==null&&option.rank<solvedRank)break;const speedKt=option.speedKt;
   try{
    const path=computeTaxiRoute(source,{...request,routeMode:option.mode,wayIds:option.wayIds,speedKt,blockedNodeIds:c.rw.nodeIds.filter(n=>n!==c.node),blockedEdges:runwayEdges});
    const points=path.nodes.map(id=>coord(data.graph.nodes[id]));
@@ -43,7 +44,7 @@ export function planGroundArrival(data,profile,airportId,modelId,stand,runway,el
    const score=plan.durationMs/1000+metres(runway.threshold,start)/(touchdownSpeed+plan.entrySpeedKt*KT)*2;
    const fixedRank=option.rank;
    if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(c.ahead<best.exitDistance-.005||Math.abs(c.ahead-best.exitDistance)<=.005&&score<best.score))best={score,exitDistance:c.ahead,fixed:option.mode==="full",fixedRank,ground:{version:ARRIVAL_VERSION,modelId,stand:validateStand(stand),points,speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs}};
-   break;
+   solvedRank=option.rank;
   }catch{}
   }
  }
