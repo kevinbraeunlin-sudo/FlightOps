@@ -1,6 +1,6 @@
 // Version 1 mapped arrival snapshot. Provisional game physics, not real landing performance.
 import {bearing,distance,interpolate} from "./runwayPlanning.js";
-import {computeTaxiRoute,runwayConnections,selectTaxiwayNetwork,DEFAULT_TAXI_SPEED} from "./taxiRouting.js";
+import {computeTaxiRoute,runwayConnections,taxiPreferenceOptions,DEFAULT_TAXI_SPEED} from "./taxiRouting.js";
 import {airportPreference} from "./airportPreferences.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 import {casToTas,performanceProfile} from "./flightPerformance.js";
@@ -10,7 +10,7 @@ const RUNWAY_EXIT_LEAD_M=220;
 const KT=.514444,metres=(a,b)=>distance(a,b)*1852,coord=p=>({lat:p.lat,lng:p.lon});
 const angle=(a,b)=>Math.abs((b-a+540)%360-180);
 const point=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
-export function planGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt=0){
+export function planGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt=0,routeId=null){
  if(!data||!runway||!stand?.position||!stand.accessPath?.length||!stand.nodeId||!performanceProfile(modelId))return null;
  const pref=airportPreference(profile,airportId).taxiRoutes||[],length=distance(runway.threshold,runway.opposite),candidates=[];
  if(length<=0)return null;
@@ -28,11 +28,10 @@ export function planGroundArrival(data,profile,airportId,modelId,stand,runway,el
  candidates.sort((a,b)=>a.ahead-b.ahead||a.node-b.node);
  let best=null;
  for(const c of candidates.slice(0,24)){
-  const request={direction:"arrival",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node};
-  const net=selectTaxiwayNetwork(pref,request),exact=pref.filter(p=>p.routeMode!=="network"&&p.routeMode!=="partial"&&p.direction==="arrival"&&p.standId===stand.id&&p.runwayId===c.rw.id&&p.runwayNodeId===c.node&&(!p.modelId||p.modelId===modelId)&&(!p.runwayEnd||p.runwayEnd===runway.ident)).sort((a,b)=>Number(!!b.modelId)-Number(!!a.modelId)||Number(!!b.runwayEnd)-Number(!!a.runwayEnd))[0];
-  const speedKt=exact?.speedKt??net?.speedKt??DEFAULT_TAXI_SPEED;
+  const request={direction:"arrival",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node,routeId};
+  for(const option of taxiPreferenceOptions(pref,request)){const speedKt=option.speedKt;
   try{
-   const path=computeTaxiRoute(source,{...request,routeMode:exact?"full":"network",wayIds:exact?.wayIds??net?.wayIds??[],speedKt,blockedNodeIds:c.rw.nodeIds.filter(n=>n!==c.node),blockedEdges:runwayEdges});
+   const path=computeTaxiRoute(source,{...request,routeMode:option.mode,wayIds:option.wayIds,speedKt,blockedNodeIds:c.rw.nodeIds.filter(n=>n!==c.node),blockedEdges:runwayEdges});
    const points=path.nodes.map(id=>coord(data.graph.nodes[id]));
    if(points.length<2||metres(points.at(-1),stand.accessPath.at(-1))>.2)continue;
    const start=interpolate(runway.threshold,c.entry,1-RUNWAY_EXIT_LEAD_M/(c.ahead*1852));
@@ -41,18 +40,20 @@ export function planGroundArrival(data,profile,airportId,modelId,stand,runway,el
    const plan=buildSmoothGroundPlan(points,speedKt,modelId,true,null,ARRIVAL_VERSION);
    if(plan.entrySpeedKt<29.99)continue;
    const score=plan.durationMs/1000+metres(runway.threshold,start)/(touchdownSpeed+plan.entrySpeedKt*KT)*2;
-   const fixedRank=exact?(exact.modelId?2:1):0;
-   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&score<best.score)best={score,fixed:!!exact,fixedRank,ground:{version:ARRIVAL_VERSION,modelId,stand:validateStand(stand),points,speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs}};
+   const fixedRank=option.rank;
+   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&score<best.score)best={score,fixed:option.mode==="full",fixedRank,ground:{version:ARRIVAL_VERSION,modelId,stand:validateStand(stand),points,speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs}};
+   break;
   }catch{}
+  }
  }
  return best?.ground||null;
 }
-export function chooseGroundArrival(data,profile,airport,aircraft,runway,gateState,eta){
+export function chooseGroundArrival(data,profile,airport,aircraft,runway,gateState,eta,routeId=null){
  let remaining=[...(gateState.stands||[])].filter(s=>s.position&&s.accessPath?.length);
  for(let i=0;i<Math.min(remaining.length+ i,32);i++){
-  const stand=selectStand(profile,airport.id,aircraft.id,eta,remaining,gateState.occupied||[],gateState.reservations||[]);
+  const stand=selectStand(profile,airport.id,aircraft.id,eta,remaining,gateState.occupied||[],gateState.reservations||[],[],null,eta,routeId);
   if(!stand)break;
-  const path=planGroundArrival(data,profile,airport.id,aircraft.modelId,stand,runway,airport.elevationFt);
+  const path=planGroundArrival(data,profile,airport.id,aircraft.modelId,stand,runway,airport.elevationFt,routeId);
   if(path)return path;
   remaining=remaining.filter(s=>s.id!==stand.id);
  }
