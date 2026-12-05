@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {validateOperatingConfiguration,validateOperatingRule,activeOperatingFlow,operatingTaxiOptions,operatingStandIds,operatingStandRank,mergeOperatingTaxiOptions} from "../src/airportOperatingProfiles.js";
+import {configurationRunwayEnds,configurationName,validateOperatingConfiguration,validateOperatingRule,activeOperatingFlow,operatingTaxiOptions,operatingStandIds,operatingStandRank,mergeOperatingTaxiOptions} from "../src/airportOperatingProfiles.js";
 import {airportRunwaySelection,offset,validateRunwayChoice} from "../src/runwayPlanning.js";
 import {changeAirportPreference,validateAirportPreferences} from "../src/airportPreferences.js";
 import {computeTaxiRoute,taxiPreferenceOptions} from "../src/taxiRouting.js";
@@ -68,4 +68,25 @@ test("collection path is a connected shortest path through ordered taxiways; unr
  const path=o=>computeTaxiRoute(data,{...req,routeMode:o.mode,wayIds:o.wayIds,speedKt:o.speedKt});
  assert.deepEqual(path(options[0]).nodes,[4,3,2,1]);
  assert.deepEqual(path(options.at(-1)).nodes,[4,5,1]);
+});
+
+test("configuration display name is free text and renaming preserves flow and taxi rules",()=>{
+ let p={fleet:[]};
+ p=changeAirportPreference(p,{type:"saveOperatingConfiguration",airportId:1,config:east});
+ p=changeAirportPreference(p,{type:"saveOperatingRule",airportId:1,rule:{...rule,modelIds:[]}});
+ assert.equal(configurationName(p.airportPreferences[0].operatingConfigurations[0]),"07 Operations");
+ p=changeAirportPreference(p,{type:"saveOperatingConfiguration",airportId:1,config:{...east,name:"  Ostbetrieb – Schengen  "}});
+ const saved=validateAirportPreferences(JSON.parse(JSON.stringify(p.airportPreferences)))[0];
+ assert.equal(saved.operatingConfigurations.length,1);
+ assert.equal(saved.operatingConfigurations[0].name,"Ostbetrieb – Schengen");
+ assert.equal(saved.operatingConfigurations[0].flow,"07");
+ assert.equal(saved.operatingRules[0].flow,"07");
+ assert.equal(select("departure",70,70,p).flow,"07");
+ assert.throws(()=>validateOperatingConfiguration({...east,name:"   "}));
+ assert.throws(()=>validateOperatingConfiguration({...east,name:"x".repeat(61)}));
+});
+test("runway configuration uses only unique open ends from the selected airport catalogue",()=>{
+ assert.deepEqual(configurationRunwayEnds([{le:"08L",he:"26R"},{le:"08R",he:"26L"},{le:"08L",he:"26R"},{le:"09",he:"27",closed:true},{le:"H1",he:""}]),["08L","08R","26L","26R"]);
+ assert.deepEqual(configurationRunwayEnds([{le:"07",he:"25"}]),["07","25"]);
+ assert.deepEqual(configurationRunwayEnds(null),[]);
 });
