@@ -44,3 +44,13 @@ test("arrival flight preference takes priority and invalid preference falls back
  const invalid={...p,airportPreferences:[{airportId:2,stands:[],taxiRoutes:[{...specific,wayIds:["way/999"]}]}]};
  assert.equal(planGroundArrival(data,invalid,2,"a319-100",stand,rw,100,15).speedKt,22.5);
 });
+
+test("arrival evaluates alternative collectors at the same runway exit",()=>{
+ const extra=offset(b,0,.08),extra2=offset(extra,90,.08);
+ const alternate={...data,features:[...data.features,{id:"way/4",kind:"taxiway",nodeIds:[1,7,8,3]}],graph:{...data.graph,nodes:{...data.graph.nodes,7:coord(extra),8:coord(extra2)},edges:[...data.graph.edges,{from:1,to:7,kind:"taxiway",wayId:"way/4",lengthM:333},{from:7,to:8,kind:"taxiway",wayId:"way/4",lengthM:148},{from:8,to:3,kind:"taxiway",wayId:"way/4",lengthM:148}]}};
+ const run=ids=>planGroundArrival(alternate,{...profile,airportPreferences:[{airportId:2,stands:[],taxiRoutes:[],operatingRules:[{flow:"09",direction:"arrival",runwayEnd:"09",standIds:[],modelIds:[],collectionWayIds:ids,wayIds:[]}]}]},2,"a319-100",stand,{...rw,operatingFlow:"09"},100);
+ const short=run(["way/2"]),long=run(["way/4"]);
+ assert.ok(short);assert.ok(long);assert.ok(short.durationMs<long.durationMs);
+ assert.deepEqual(run(["way/4","way/2"]).points,short.points);
+ assert.deepEqual(run(["way/999","way/2"]).points,short.points);
+});
