@@ -1,4 +1,5 @@
 import test from "node:test";
+import {AIRCRAFT,planningAircraft} from "../src/aircraft.js";
 import assert from "node:assert/strict";
 import {configurationRunwayEnds,configurationName,validateOperatingConfiguration,validateOperatingRule,activeOperatingFlow,operatingTaxiOptions,operatingStandIds,operatingStandRank,mergeOperatingTaxiOptions} from "../src/airportOperatingProfiles.js";
 import {airportRunwaySelection,offset,validateRunwayChoice} from "../src/runwayPlanning.js";
@@ -89,4 +90,23 @@ test("runway configuration uses only unique open ends from the selected airport 
  assert.deepEqual(configurationRunwayEnds([{le:"08L",he:"26R"},{le:"08R",he:"26L"},{le:"08L",he:"26R"},{le:"09",he:"27",closed:true},{le:"H1",he:""}]),["08L","08R","26L","26R"]);
  assert.deepEqual(configurationRunwayEnds([{le:"07",he:"25"}]),["07","25"]);
  assert.deepEqual(configurationRunwayEnds(null),[]);
+});
+
+test("airport planning offers the complete purchasable catalogue independent of ownership",()=>{
+ const available=planningAircraft();
+ assert.deepEqual(available.map(a=>a.id),AIRCRAFT.filter(a=>a.marketEligible).map(a=>a.id));
+ assert.ok(available.some(a=>a.id==="a380-800"));
+ assert.ok(available.some(a=>a.id==="777f"));
+ assert.ok(!available.some(a=>a.id==="fa-18e"));
+ assert.deepEqual(planningAircraft("A350").map(a=>a.id).sort(),["a350-1000","a350-900"]);
+});
+test("future fleet aircraft profiles save and restore with no aircraft owned",()=>{
+ let p={fleet:[]};
+ p=changeAirportPreference(p,{type:"saveOperatingConfiguration",airportId:1,config:east});
+ const future={...rule,name:"Future widebody fleet",modelIds:["a350-900","a380-800","777f"]};
+ p=changeAirportPreference(p,{type:"saveOperatingRule",airportId:1,rule:future});
+ const saved=validateAirportPreferences(JSON.parse(JSON.stringify(p.airportPreferences)),[]);
+ assert.deepEqual(saved[0].operatingRules[0].modelIds,future.modelIds);
+ assert.equal(p.fleet.length,0);
+ assert.throws(()=>changeAirportPreference(p,{type:"saveOperatingRule",airportId:1,rule:{...future,name:"Invalid",modelIds:["fa-18e"]}}),/Invalid aircraft type/);
 });
