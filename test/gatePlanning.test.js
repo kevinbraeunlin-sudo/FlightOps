@@ -18,3 +18,13 @@ test("dispatcher saves distinct reservations, replays and releases stand on depa
  d=advanceDispatch(profile,d,t+65*m,env);assert.equal(d.gateState.reservations.length,0);assert.equal(d.gateState.occupied.filter(o=>o.airportId===1).length,2);
  assert.deepEqual(validateDispatch(JSON.parse(JSON.stringify(d)),fleet),d);
 });
+
+test("assigned arrival gate profile ranks matching stands but never overrides occupancy or size",()=>{
+ const profile={...p,routes:[{id:9,origin:b,destination:a,arrivalGateProfile:"Schengen"}],airportPreferences:[{airportId:1,stands:[],taxiRoutes:[],gateProfiles:[{name:"Schengen",standIds:[h.id]}]}]};
+ const select=(stands,occ=[],reservations=[])=>selectStand(profile,1,2,t,stands,occ,reservations,[],null,t,9);
+ assert.equal(select([g,h]),h);
+ assert.equal(select([g,h],[{airportId:1,aircraftId:1,stand:h}]),g);
+ assert.equal(select([g,h],[],[{airportId:1,stand:h,routeId:22,scheduled:t}]),g);
+ assert.equal(select([g,{...h,maxWingspanM:10}]),g);
+ assert.equal(selectStand(profile,1,2,t,[g,h],[],[],[],null,t,10),g);
+});
