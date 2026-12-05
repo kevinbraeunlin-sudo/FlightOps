@@ -13,7 +13,8 @@ export function validateState(s){
  const airlineDraft=validateDraft(s.airlineDraft),validatedProfile=validateProfile(s.airlineProfile);
  const airportLibrary=s.airportLibrary==null?sharedAirportPreferences(validatedProfile?.airportPreferences):validateAirportPreferences(s.airportLibrary);
  if(airportLibrary.some(p=>p.taxiRoutes.some(t=>t.routeId!=null)))throw Error("Shared airport library cannot contain flight-specific taxi routes");
- const airlineProfile=validateProfile(attachSharedAirportPreferences(validatedProfile,airportLibrary));
+ const attached=attachSharedAirportPreferences(validatedProfile,airportLibrary);
+ const airlineProfile=attached?{...attached,airportPreferences:validateAirportPreferences(attached.airportPreferences,attached.fleet)}:null;
  if(airlineDraft&&airlineProfile)throw Error("Conflicting airline setup and profile");
  if(airlineProfile&&s.airlineName!==getAirline(airlineProfile.airlineIcao).name)throw Error("Airline identity mismatch");
  if(!Array.isArray(s.logs)||s.logs.length>MAX_LOG||s.logs.some(l=>!l||!validTime(l.at)||!validTime(l.gameAt)||typeof l.type!=="string"||l.type.length>40||typeof l.detail!=="string"||l.detail.length>200))throw Error("Invalid event log.");
