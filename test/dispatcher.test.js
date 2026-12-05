@@ -25,3 +25,15 @@ test("arrival too late for full turnaround is cancelled without moving the tail"
 test("disabled or rescheduled pending departures cannot be revived",()=>{const pending=advanceDispatch(lateProfile,startDispatch(lateProfile,time),pendingAt);for(const edit of [{enabled:false},{departure:"12:00"},{destination:{...a,id:3}}]){const p={...lateProfile,routes:[lateProfile.routes[0],{...lateProfile.routes[1],...edit}]};const d=advanceDispatch(p,pending,deadline);assert.equal(d.flights.find(f=>f.routeId===2).aircraftId,null);assert.equal(d.flights.length,2);}});
 test("two pending flights cannot reserve the same arriving aircraft",()=>{const p={...lateProfile,routes:[...lateProfile.routes,crjRoute(3,b,a,"07:59")]};const d=advanceDispatch(p,startDispatch(p,time),deadline);assert.equal(d.flights.find(f=>f.routeId===2).aircraftId,1);assert.equal(d.flights.find(f=>f.routeId===3).aircraftId,null);assert.equal(d.flights.filter(f=>f.aircraftId===1).length,2);});
 test("forecast can expose the recovered pending flight without changing the saved checkpoint",()=>{const pending=advanceDispatch(lateProfile,startDispatch(lateProfile,time),pendingAt),snapshot=JSON.stringify(pending),f=dispatchForecast({...lateProfile,dispatch:pending},pending,pendingAt,2).find(f=>f.routeId===2);assert.equal(f.aircraftId,1);assert.equal(f.departure,readyAt);assert.equal(JSON.stringify(pending),snapshot);});
+
+test("closed configured departure waits and retries when runway permission returns",()=>{
+ const scheduled=time+60*min,rw=a=>({le:"09",he:"27",lePoint:{lat:a.lat,lng:a.lng},hePoint:{lat:a.lat,lng:a.lng+.05},lengthFt:12000,surface:"CON",closed:false});
+ const config=departure=>[{airportId:1,stands:[],taxiRoutes:[],operatingConfigurations:[{flow:"09",runways:[{end:"09",departure,arrival:true}]}]}];
+ const p={...profile,routes:[profile.routes[0]],airportPreferences:config(false)},env={wall:scheduled,runways:{1:[rw(a)],2:[rw(b)]},winds:{}};
+ const pending=advanceDispatch(p,startDispatch(p,time),scheduled,env);
+ assert.equal(pending.flights[0].aircraftId,null);
+ assert.equal(flightStatus(pending.flights[0],scheduled),"Waiting for taxi");
+ const recovered=advanceDispatch({...p,airportPreferences:config(true)},pending,scheduled+min,env);
+ assert.equal(recovered.flights.length,1);assert.equal(recovered.flights[0].aircraftId,1);
+ assert.equal(recovered.flights[0].runwayPlan.departure.ident,"09");
+});
