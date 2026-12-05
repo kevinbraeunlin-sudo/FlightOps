@@ -34,6 +34,7 @@ import {FIXED_ZONES,formatZone,zoneOffset} from "./timezone.js";
 import {loadState,commitPreparedAction,exportSave,restoreSave,recoverPrevious} from "./storage.js";
 type State={airportLibrary?:Profile["airportPreferences"];airlineDraft?:Draft|null;airlineProfile?:Profile|null;version:string;revision:number;mode:"real"|"developer";timeRate?:number;paused:boolean;anchorGame:number;anchorReal:number;airportZone:string;airlineName:string;logs:{at:number;gameAt:number;type:string;detail:string}[]};
 const fmt=formatZone;
+const EMPTY_FORECAST:any[]=[];
 const zones=["America/Mexico_City","America/Cancun","America/New_York","America/Los_Angeles","Europe/Berlin","Europe/London","Europe/Madrid","Asia/Tokyo","Asia/Dubai"];
 
 function App(){
@@ -105,9 +106,9 @@ function App(){
   }).catch(e=>{if(live&&!String(e).includes("superseded"))setSimulationInfo(simulationDiagnostics());});
   return()=>{live=false;};
  },[s?.airlineProfile,minute,weatherRevision,fullForecast,!!checkpoint&&now<checkpoint.cursor]);
- const currentProjection=projection?.profile===s?.airlineProfile&&projection?.environment===weatherRevision&&projection?.minute===minute?projection:null;
- const preparation=currentProjection?.preparation||[];
- const forecast=fullForecast&&currentProjection?.full?currentProjection.forecast:[];
+ const currentProjection=checkpoint&&now>=checkpoint.cursor&&projection?.profile===s?.airlineProfile&&projection?.environment===weatherRevision&&projection?.minute===minute?projection:null;
+ const preparation=currentProjection?.preparation||EMPTY_FORECAST;
+ const forecast=fullForecast&&currentProjection?.full?currentProjection.forecast:EMPTY_FORECAST;
  const dispatch=useMemo(()=>s?.airlineProfile?dispatchView(s.airlineProfile,displayTime,checkpoint,preparation,getAirline(s.airlineProfile.airlineIcao)?.iata||s.airlineProfile.airlineIcao):null,[s?.airlineProfile,displayTime,checkpoint,preparation]);
  const standCatalogs=useMemo(()=>flightEnvironment(wall,s?.airlineProfile).stands,[weatherRevision,s?.airlineProfile?.airportPreferences]);
  // Automatic calculations do not lock the UI. A manual edit can supersede an
@@ -125,7 +126,7 @@ function App(){
    syncInFlight.current=new Promise<void>(resolve=>{release=resolve;});
    try{const saved=await commitPreparedAction(next,current.revision,"syncDispatcher");adopt(saved);retryAt.current=0;}
    finally{pending.current=false;syncInFlight.current=null;release();}
-  }).catch(e=>{retryAt.current=Date.now()+5000;setError("Dispatcher: "+String(e));}).finally(()=>{autoWorking.current=false;setSimulationInfo(simulationDiagnostics());});
+  }).catch(e=>{retryAt.current=Date.now()+5000;if(latestState.current===current)setError("Dispatcher: "+String(e));}).finally(()=>{autoWorking.current=false;setSimulationInfo(simulationDiagnostics());});
  },[wall,s?.revision,weatherRevision]);
  const founded=!!s?.airlineProfile,mapOpen=founded&&tab==="Map";
  const networkBase=s?.airlineProfile?.homebase||null;
