@@ -70,9 +70,9 @@ export function computeTaxiRoute(data,route){
 }
 
 // Resolve the best available profile; exact runway end and type override generic preferences.
-export function selectTaxiwayNetwork(preferences,{direction,modelId,runwayId,runwayEnd}){
- return (preferences||[]).filter(p=>p.routeMode==="network"&&p.direction===direction&&(!p.modelId||p.modelId===modelId)&&(!p.runwayId||p.runwayId===runwayId)&&(!p.runwayEnd||p.runwayEnd===runwayEnd)).sort((a,b)=>score(b)-score(a))[0]||null;
- function score(p){return (p.runwayEnd?4:0)+(p.runwayId?2:0)+(p.modelId?1:0);}
+export function selectTaxiwayNetwork(preferences,{direction,modelId,runwayId,runwayEnd,routeId}){
+ return (preferences||[]).filter(p=>p.routeMode==="network"&&p.direction===direction&&(p.routeId==null||p.routeId===routeId)&&(!p.modelId||p.modelId===modelId)&&(!p.runwayId||p.runwayId===runwayId)&&(!p.runwayEnd||p.runwayEnd===runwayEnd)).sort((a,b)=>score(b)-score(a))[0]||null;
+ function score(p){return (p.routeId!=null?100:0)+(p.modelId?16:0)+(p.runwayEnd?4:0)+(p.runwayId?2:0);}
 }
 // Caller supplies a stand and runway; try mapped connections if no exit was assigned.
 export function computePreferredTaxiRoute(data,preferences,request){
@@ -80,4 +80,12 @@ export function computePreferredTaxiRoute(data,preferences,request){
  let best=null,lastError=null;
  for(const runwayNodeId of nodes){try{const path=computeTaxiRoute(data,{...request,routeMode:"network",runwayNodeId,wayIds:profile?.wayIds||[],speedKt:request.speedKt??profile?.speedKt??DEFAULT_TAXI_SPEED});if(!best||path.routingCost<best.routingCost)best={...path,runwayNodeId};}catch(e){lastError=e;}}
  if(!best)throw lastError||Error("No mapped runway connection available.");return best;
+}
+
+// Preferences are ranked suggestions, never mandatory operating restrictions.
+// Always try a completely unrestricted mapped path after preferences fail.
+export function taxiPreferenceOptions(preferences,request){
+ const matches=(preferences||[]).filter(p=>(p.routeId==null||p.routeId===request.routeId)&&p.direction===request.direction&&(!p.modelId||p.modelId===request.modelId)&&(!p.runwayId||p.runwayId===request.runwayId)&&(!p.runwayEnd||p.runwayEnd===request.runwayEnd)&&(p.routeMode==="network"||p.routeMode!=="partial"&&p.standId===request.standId&&p.runwayNodeId===request.runwayNodeId));
+ const rank=p=>(p.routeId!=null?100:0)+(p.modelId?16:0)+(p.routeMode==="network"?0:8)+(p.runwayEnd?4:0)+(p.runwayId?2:0)+1;
+ return [...matches.sort((a,b)=>rank(b)-rank(a)).map(p=>({mode:p.routeMode==="network"?"network":"full",wayIds:p.wayIds,speedKt:p.speedKt,rank:rank(p)})),{mode:"network",wayIds:[],speedKt:DEFAULT_TAXI_SPEED,rank:0}];
 }
