@@ -4,10 +4,16 @@ const osmStand=id=>typeof id==="string"&&/^(node|way)\/[1-9][0-9]{0,15}$/.test(i
 const runwayEnd=id=>typeof id==="string"&&/^(0[1-9]|[12][0-9]|3[0-6])[LRC]?$/.test(id);
 const flowCode=id=>typeof id==="string"&&/^(0[1-9]|[12][0-9]|3[0-6])$/.test(id);
 const delta=(a,b)=>Math.abs(((a-b+540)%360)-180);
+// The airport catalogue is scoped by airport ID, unlike the rectangular OSM package.
+export function configurationRunwayEnds(runways){
+ return [...new Set((Array.isArray(runways)?runways:[]).filter(r=>r&&!r.closed).flatMap(r=>[r.le,r.he]).filter(runwayEnd))].sort();
+}
+export function configurationName(config){return config?.name||((config?.flow||"")+" Operations");}
 export function validateOperatingConfiguration(raw){
  if(!flowCode(raw?.flow)||!Array.isArray(raw.runways)||raw.runways.length>72)throw Error("Invalid runway configuration");
  const seen=new Set(),runways=raw.runways.map(r=>{if(!runwayEnd(r?.end)||seen.has(r.end)||typeof r.departure!=="boolean"||typeof r.arrival!=="boolean")throw Error("Invalid runway permission");seen.add(r.end);return {end:r.end,departure:r.departure,arrival:r.arrival};});
- return {flow:raw.flow,runways};
+ const name=raw.name==null?null:typeof raw.name==="string"?raw.name.trim():"";if(name!==null&&(!name||name.length>60))throw Error("Invalid configuration name");
+ return {flow:raw.flow,...(name!==null?{name}:{}),runways};
 }
 export function validateOperatingConfigurations(raw){
  if(raw==null)return [];
