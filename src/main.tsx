@@ -96,19 +96,32 @@ function App(){
  const second=Math.floor(now/1000)*1000;
  const displayTime=checkpoint?Math.max(second,Math.min(now,checkpoint.cursor)):second;
  const fullForecast=["Flights","Operations","Fleet"].includes(tab);
- const [projection,setProjection]=useState<{profile:Profile;environment:number;minute:number;full:boolean;preparation:any[];forecast:any[]}|null>(null);
+ type Projection={profile:Profile;environment:number;minute:number;rows:any[]};
+ const [nearProjection,setNearProjection]=useState<Projection|null>(null),[longProjection,setLongProjection]=useState<Projection|null>(null);
+ const rewound=!!checkpoint&&now<checkpoint.cursor;
+ // Preparation has its own high-priority job; a long forecast never holds
+ // its result hostage. Both are invalidated on state/environment changes.
  useEffect(()=>{
   const p=s?.airlineProfile,d=p?.dispatch;
-  if(!p||!d||now<d.cursor||d.cursor<minute){return;}
-  let live=true;const env=flightEnvironment(wall,p);
-  requestSimulation({type:"forecast",profile:p,now,full:fullForecast},env,{key:"forecast",priority:10}).then(result=>{
-   if(live&&latestState.current?.airlineProfile===p){setProjection({profile:p,environment:weatherRevision,minute,full:fullForecast,...result});setSimulationInfo(simulationDiagnostics());}
+  if(!p||!d||rewound||d.cursor<minute)return;
+  let live=true;
+  requestSimulation({type:"forecast",profile:p,now,full:false},flightEnvironment(wall,p),{key:"forecast-near",priority:30}).then(result=>{
+   if(live&&latestState.current?.airlineProfile===p){setNearProjection({profile:p,environment:weatherRevision,minute,rows:result.preparation});setSimulationInfo(simulationDiagnostics());}
   }).catch(e=>{if(live&&!String(e).includes("superseded"))setSimulationInfo(simulationDiagnostics());});
   return()=>{live=false;};
- },[s?.airlineProfile,minute,weatherRevision,fullForecast,!!checkpoint&&now<checkpoint.cursor]);
- const currentProjection=checkpoint&&now>=checkpoint.cursor&&projection?.profile===s?.airlineProfile&&projection?.environment===weatherRevision&&projection?.minute===minute?projection:null;
- const preparation=currentProjection?.preparation||EMPTY_FORECAST;
- const forecast=fullForecast&&currentProjection?.full?currentProjection.forecast:EMPTY_FORECAST;
+ },[s?.airlineProfile,minute,weatherRevision,rewound]);
+ useEffect(()=>{
+  const p=s?.airlineProfile,d=p?.dispatch;
+  if(!fullForecast||!p||!d||rewound||d.cursor<minute)return;
+  let live=true;
+  requestSimulation({type:"forecast",profile:p,now,full:true,includePreparation:false},flightEnvironment(wall,p),{key:"forecast-full",priority:10}).then(result=>{
+   if(live&&latestState.current?.airlineProfile===p){setLongProjection({profile:p,environment:weatherRevision,minute,rows:result.forecast});setSimulationInfo(simulationDiagnostics());}
+  }).catch(e=>{if(live&&!String(e).includes("superseded"))setSimulationInfo(simulationDiagnostics());});
+  return()=>{live=false;};
+ },[s?.airlineProfile,minute,weatherRevision,fullForecast,rewound]);
+ const currentRows=(p:Projection|null)=>!rewound&&p?.profile===s?.airlineProfile&&p?.environment===weatherRevision&&p?.minute===minute?p.rows:EMPTY_FORECAST;
+ const preparation=currentRows(nearProjection);
+ const forecast=fullForecast?currentRows(longProjection):EMPTY_FORECAST;
  const dispatch=useMemo(()=>s?.airlineProfile?dispatchView(s.airlineProfile,displayTime,checkpoint,preparation,getAirline(s.airlineProfile.airlineIcao)?.iata||s.airlineProfile.airlineIcao):null,[s?.airlineProfile,displayTime,checkpoint,preparation]);
  const standCatalogs=useMemo(()=>flightEnvironment(wall,s?.airlineProfile).stands,[weatherRevision,s?.airlineProfile?.airportPreferences]);
  // Automatic calculations do not lock the UI. A manual edit can supersede an
@@ -124,7 +137,7 @@ function App(){
    if(pending.current||latestState.current!==current||environmentRevision()!==envRevision)return;
    pending.current=true;let release:()=>void=()=>{};
    syncInFlight.current=new Promise<void>(resolve=>{release=resolve;});
-   try{const saved=await commitPreparedAction(next,current.revision,"syncDispatcher");adopt(saved);retryAt.current=0;}
+   try{const saved=await commitPreparedAction(next,current.revision,"syncDispatcher");adopt(saved);retryAt.current=0;setError(old=>old.startsWith("Dispatcher: ")?"" : old);}
    finally{pending.current=false;syncInFlight.current=null;release();}
   }).catch(e=>{retryAt.current=Date.now()+5000;if(latestState.current===current)setError("Dispatcher: "+String(e));}).finally(()=>{autoWorking.current=false;setSimulationInfo(simulationDiagnostics());});
  },[wall,s?.revision,weatherRevision]);
