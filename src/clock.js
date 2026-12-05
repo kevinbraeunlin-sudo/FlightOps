@@ -21,7 +21,9 @@ export const validRate=r=>TIME_RATES.includes(r);
 export function gameTime(s, now) { return s.mode==="real"?now:s.paused?s.anchorGame:s.anchorGame+Math.max(0,now-s.anchorReal)*(s.timeRate??1); }
 export function transition(s, action, now) {
   const t=gameTime(s,now);
-  const changes=["saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand","saveTaxiPreference","removeTaxiPreference","saveGateProfile","removeGateProfile","saveOperatingRule","removeOperatingRule","saveOperatingConfiguration","removeOperatingConfiguration","saveStandDeparture","setStandCode"];
+  // Planning-only configuration edits use the last valid dispatch checkpoint.
+  // They never run ground simulation or rewrite already assigned flights as a side effect of saving.
+  const changes=["saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand","saveTaxiPreference","removeTaxiPreference","saveGateProfile","removeGateProfile","saveStandDeparture","setStandCode"];
   if(s.airlineProfile?.dispatch&&changes.includes(action.type)){
    const d=s.airlineProfile.dispatch;
    if(t<d.cursor)throw Error("Return to the dispatcher time or reset the dispatcher before editing operations.");
