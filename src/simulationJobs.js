@@ -10,7 +10,7 @@ export function runSimulationJob(job,environment=null){
    const p=job.profile,d=p?.dispatch;
    if(!d||job.now<d.cursor||d.cursor<Math.floor(job.now/60000)*60000)return {preparation:[],forecast:[]};
    const at=Math.max(d.cursor,Math.floor(job.now/60000)*60000);
-   return {preparation:dispatchPreparationForecast(p,d,at,environment),forecast:job.full?dispatchForecast(p,d,at,26,environment):[]};
+   return {preparation:job.includePreparation===false?[]:dispatchPreparationForecast(p,d,at,environment),forecast:job.full?dispatchForecast(p,d,at,26,environment):[]};
   }
   case "week":return weeklyAircraftRotation(job.profile,job.aircraftId,job.now,{calendar:true});
   default:throw Error("Unknown simulation job");
