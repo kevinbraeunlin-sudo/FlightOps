@@ -2,6 +2,7 @@ import {standCapacity,CODE_LIMITS,aircraftCode,applyStandCodeOverrides} from "./
 import {sceneryStandCapacity} from "./standReference.js";
 import {bearing} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
+import {adjacentStandConflict} from "./standConflicts.js";
 import {airportPreference,isPreferredStand,standDeparturePreference,gateProfileStands} from "./airportPreferences.js";
 const MIN=60000,LEAD=20*MIN,BUFFER=2*MIN;
 const key=f=>f.routeId+":"+f.scheduled;
@@ -80,10 +81,9 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
  const aircraft=profile.fleet.find(a=>a.id===aircraftId),model=getAircraft(aircraft?.modelId),allowUnknown=profile.unlimitedTestFunds===true||aircraft?.testFunded===true,pref=airportPreference(profile,airportId);
  if(!model)return null;
  const preferred=new Set(gateProfileStands(profile,airportId,routeId,"arrival")),flowPreferred=new Set(operatingStands);
- const blocked=new Set(reservations.filter(r=>r.airportId===airportId&&key(r)!==flightKey).map(r=>r.stand.id));
- const available=(s)=>{const o=occupied.find(x=>x.airportId===airportId&&x.stand.id===s.id);if(!o||o.aircraftId===aircraftId)return true;
- return departures.some(f=>f.aircraftId===o.aircraftId&&f.origin.id===airportId&&f.departure>=now&&f.departure+BUFFER<=eta);};
- return (stands||[]).filter(s=>suitable(s,model,allowUnknown)&&!blocked.has(s.id)&&available(s)).sort((a,b)=>Number(preferred.has(b.id))-Number(preferred.has(a.id))||Number(flowPreferred.has(b.id))-Number(flowPreferred.has(a.id))||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||Number(b.maxWingspanM!=null||!!b.standCode)-Number(a.maxWingspanM!=null||!!a.standCode)||a.label.localeCompare(b.label,undefined,{numeric:true}))[0]||null;
+ const modelFor=o=>getAircraft(profile.fleet.find(a=>a.id===o.aircraftId)?.modelId);
+ const available=s=>!adjacentStandConflict(s,model,reservations,airportId,modelFor,r=>key(r)===flightKey)&&!adjacentStandConflict(s,model,occupied,airportId,modelFor,o=>o.aircraftId===aircraftId||departures.some(f=>f.aircraftId===o.aircraftId&&f.origin.id===airportId&&f.departure>=now&&f.departure+BUFFER<=eta));
+ return (stands||[]).filter(s=>suitable(s,model,allowUnknown)&&available(s)).sort((a,b)=>Number(preferred.has(b.id))-Number(preferred.has(a.id))||Number(flowPreferred.has(b.id))-Number(flowPreferred.has(a.id))||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||Number(b.maxWingspanM!=null||!!b.standCode)-Number(a.maxWingspanM!=null||!!a.standCode)||a.label.localeCompare(b.label,undefined,{numeric:true}))[0]||null;
 }
 function initialStandOrientation(profile,airportId,stand){if(stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
 export function advanceGates(profile,previous,flights,until,standsByAirport,projected=[]){
@@ -145,7 +145,8 @@ export function assignParkedStand(profile,dispatch,at,airportId,aircraftId,stand
  const stand=stands?.find(s=>s.id===standId);
  if(!stand||!stand.position||stand.parkingVersion!==2||!suitable(stand,getAircraft(a.modelId),profile.unlimitedTestFunds===true||a.testFunded===true))throw Error("Stand has no verified mapped lead-in or is incompatible");
  const state=dispatch.gateState||{occupied:[],reservations:[]};
- if(state.occupied.some(o=>o.airportId===airportId&&o.stand.id===standId&&o.aircraftId!==aircraftId)||state.reservations.some(r=>r.airportId===airportId&&r.stand.id===standId))throw Error("Stand occupied or reserved");
+ const model=getAircraft(a.modelId),modelFor=o=>getAircraft(profile.fleet.find(x=>x.id===o.aircraftId)?.modelId);
+ if(adjacentStandConflict(stand,model,state.occupied,airportId,modelFor,o=>o.aircraftId===aircraftId)||adjacentStandConflict(stand,model,state.reservations,airportId,modelFor))throw Error("Stand occupied, reserved or blocked by adjacent aircraft");
  return {...dispatch,gateState:{...state,occupied:[...state.occupied.filter(o=>o.aircraftId!==aircraftId),{aircraftId,airportId,stand:validateStand(initialStandOrientation(profile,airportId,stand))}]}};
 }
 
