@@ -4,13 +4,26 @@ const osmStand=id=>typeof id==="string"&&/^(node|way)\/[1-9][0-9]{0,15}$/.test(i
 const runwayEnd=id=>typeof id==="string"&&/^(0[1-9]|[12][0-9]|3[0-6])[LRC]?$/.test(id);
 const flowCode=id=>typeof id==="string"&&/^(0[1-9]|[12][0-9]|3[0-6])$/.test(id);
 const delta=(a,b)=>Math.abs(((a-b+540)%360)-180);
+export function validateOperatingConfiguration(raw){
+ if(!flowCode(raw?.flow)||!Array.isArray(raw.runways)||raw.runways.length>72)throw Error("Invalid runway configuration");
+ const seen=new Set(),runways=raw.runways.map(r=>{if(!runwayEnd(r?.end)||seen.has(r.end)||typeof r.departure!=="boolean"||typeof r.arrival!=="boolean")throw Error("Invalid runway permission");seen.add(r.end);return {end:r.end,departure:r.departure,arrival:r.arrival};});
+ return {flow:raw.flow,runways};
+}
+export function validateOperatingConfigurations(raw){
+ if(raw==null)return [];
+ if(!Array.isArray(raw)||raw.length>36)throw Error("Invalid runway configurations");
+ const list=raw.map(validateOperatingConfiguration);if(new Set(list.map(c=>c.flow)).size!==list.length)throw Error("Duplicate runway configuration");return list;
+}
+export function operatingConfigurations(profile,airportId){return profile?.airportPreferences?.find(p=>p.airportId===airportId)?.operatingConfigurations||[];}
 export function validateOperatingRule(raw){
  const name=typeof raw?.name==="string"?raw.name.trim():"";
  const collectionWayId=raw?.collectionWayId||null,wayIds=raw?.wayIds??[],standIds=raw?.standIds??[];
  if(!name||name.length>60||!flowCode(raw.flow)||!["arrival","departure"].includes(raw.direction)||!runwayEnd(raw.runwayEnd))throw Error("Invalid airport operating profile");
  if(!Array.isArray(standIds)||standIds.length>2000||standIds.some(id=>!osmStand(id))||new Set(standIds).size!==standIds.length)throw Error("Invalid operating profile stands");
  if(collectionWayId!==null&&!osmWay(collectionWayId)||!Array.isArray(wayIds)||wayIds.length>(collectionWayId?11:12)||wayIds.some(id=>!osmWay(id)||id===collectionWayId)||new Set(wayIds).size!==wayIds.length)throw Error("Invalid collection or common taxiways");
- return {name,flow:raw.flow,direction:raw.direction,runwayEnd:raw.runwayEnd,standIds:[...standIds],collectionWayId,wayIds:[...wayIds]};
+ const modelIds=raw.modelIds??[];
+ if(!Array.isArray(modelIds)||modelIds.length>100||modelIds.some(id=>typeof id!=="string"||!id||id.length>100)||new Set(modelIds).size!==modelIds.length)throw Error("Invalid operating profile aircraft types");
+ return {name,flow:raw.flow,direction:raw.direction,runwayEnd:raw.runwayEnd,standIds:[...standIds],collectionWayId,wayIds:[...wayIds],modelIds:[...modelIds]};
 }
 export function validateOperatingRules(raw){
  if(raw==null)return [];
@@ -33,10 +46,12 @@ export function activeOperatingFlow(rules,wind,referenceHeading,runways=[]){
  const heading=f=>runways.find(r=>r.ident.slice(0,2)===f)?.heading??Number(f)*10;
  flows.sort((a,b)=>delta(heading(a),direction)-delta(heading(b),direction)||a.localeCompare(b));
  // No matching configured direction: fall back to ordinary wind-based selection.
- return delta(heading(flows[0]),direction)<=90?flows[0]:null;
+ return flows[0];
 }
 export function operatingRunwaySelection(profile,airportId,operation,ranked,wind,referenceHeading,allEnds=ranked){
- const rules=airportOperatingRules(profile,airportId),flow=activeOperatingFlow(rules,wind,referenceHeading,allEnds);
+ const rules=airportOperatingRules(profile,airportId),configs=operatingConfigurations(profile,airportId),flow=activeOperatingFlow(configs.length?configs:rules,wind,referenceHeading,allEnds);
+ const config=configs.find(c=>c.flow===flow);
+ if(config){const allowed=new Set(config.runways.filter(r=>r[operation]).map(r=>r.end));return {flow,restricted:true,runways:ranked.filter(r=>allowed.has(r.ident)).map(r=>({...r,operatingFlow:flow}))};}
  const applicable=rules.filter(r=>r.flow===flow&&r.direction===operation);
  if(!applicable.length)return {flow,restricted:false,runways:ranked};
  const allowed=new Set(applicable.map(r=>r.runwayEnd));
@@ -46,18 +61,18 @@ export function operatingRulesForRunway(profile,airportId,operation,runway){
  if(!runway?.operatingFlow)return [];
  return airportOperatingRules(profile,airportId).filter(r=>r.flow===runway.operatingFlow&&r.direction===operation&&r.runwayEnd===runway.ident);
 }
-export function operatingStandIds(profile,airportId,operation,runway){
- return [...new Set(operatingRulesForRunway(profile,airportId,operation,runway).flatMap(r=>r.standIds))];
+export function operatingStandIds(profile,airportId,operation,runway,modelId=null){
+ return [...new Set(operatingRulesForRunway(profile,airportId,operation,runway).filter(r=>!r.modelIds?.length||modelId==null||r.modelIds.includes(modelId)).flatMap(r=>r.standIds))];
 }
-export function operatingStandRank(profile,airportId,operation,runway,standId){
- const rules=operatingRulesForRunway(profile,airportId,operation,runway);
+export function operatingStandRank(profile,airportId,operation,runway,standId,modelId=null){
+ const rules=operatingRulesForRunway(profile,airportId,operation,runway).filter(r=>!r.modelIds?.length||r.modelIds.includes(modelId));
  return rules.some(r=>r.standIds.includes(standId))?2:rules.some(r=>!r.standIds.length)?1:0;
 }
-export function operatingTaxiOptions(profile,airportId,operation,runway,standId){
- const rules=operatingRulesForRunway(profile,airportId,operation,runway).filter(r=>!r.standIds.length||r.standIds.includes(standId));
+export function operatingTaxiOptions(profile,airportId,operation,runway,standId,modelId=null){
+ const rules=operatingRulesForRunway(profile,airportId,operation,runway).filter(r=>(!r.modelIds?.length||r.modelIds.includes(modelId))&&(!r.standIds.length||r.standIds.includes(standId)));
  const result=[];
  for(const r of rules){
-  const rank=r.standIds.length?75:65;
+  const rank=(r.standIds.length?75:65)+(r.modelIds?.length?5:0);
   const ways=r.collectionWayId?(operation==="departure"?[r.collectionWayId,...r.wayIds]:[...r.wayIds,r.collectionWayId]):r.wayIds;
   result.push({mode:"full",wayIds:ways,speedKt:22.5,rank});
   if(r.collectionWayId&&r.wayIds.length)result.push({mode:"full",wayIds:[r.collectionWayId],speedKt:22.5,rank:rank-1});
