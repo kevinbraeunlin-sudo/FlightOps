@@ -46,8 +46,8 @@ test("arrival flight preference takes priority and invalid preference falls back
 });
 
 test("arrival evaluates alternative collectors at the same runway exit",()=>{
- const extra=offset(exit,0,.06),extra2=offset(extra,270,.08),extra3=offset(extra2,0,.04);
- const alternate={...data,features:[...data.features,{id:"way/4",kind:"taxiway",nodeIds:[1,7,8,9,2,3]}],graph:{...data.graph,nodes:{...data.graph.nodes,7:coord(extra),8:coord(extra2),9:coord(extra3)},edges:[...data.graph.edges,{from:1,to:7,kind:"taxiway",wayId:"way/4",lengthM:111},{from:7,to:8,kind:"taxiway",wayId:"way/4",lengthM:148},{from:8,to:9,kind:"taxiway",wayId:"way/4",lengthM:74},{from:9,to:2,kind:"taxiway",wayId:"way/4",lengthM:148}]}};
+ const extra=offset(exit,0,.18),extra2=offset(extra,90,.16),extra3=offset(extra2,180,.08);
+ const alternate={...data,features:[...data.features,{id:"way/4",kind:"taxiway",nodeIds:[1,7,8,9,3]}],graph:{...data.graph,nodes:{...data.graph.nodes,7:coord(extra),8:coord(extra2),9:coord(extra3)},edges:[...data.graph.edges.map(e=>({...e,oneway:"yes"})),{from:1,to:7,kind:"taxiway",wayId:"way/4",lengthM:333,oneway:"yes"},{from:7,to:8,kind:"taxiway",wayId:"way/4",lengthM:296,oneway:"yes"},{from:8,to:9,kind:"taxiway",wayId:"way/4",lengthM:148,oneway:"yes"},{from:9,to:3,kind:"taxiway",wayId:"way/4",lengthM:148,oneway:"yes"}]}};
  const run=ids=>planGroundArrival(alternate,{...profile,airportPreferences:[{airportId:2,stands:[],taxiRoutes:[],operatingRules:[{flow:"09",direction:"arrival",runwayEnd:"09",standIds:[],modelIds:[],collectionWayIds:ids,wayIds:[]}]}]},2,"a319-100",stand,{...rw,operatingFlow:"09"},100);
  const short=run(["way/2"]),long=run(["way/4"]);
  assert.ok(short);assert.ok(long);assert.ok(short.durationMs<long.durationMs);
