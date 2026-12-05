@@ -11,9 +11,8 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
  const adj=new Map(),add=(a,b)=>{if(!adj.has(a))adj.set(a,[]);if(!adj.get(a).includes(b))adj.get(a).push(b);};
  for(const e of data.graph.edges){if(!["taxiway","taxilane"].includes(e.kind)||!["","no","0","false"].includes(String(e.oneway||"").toLowerCase())||!nodes[e.from]||!nodes[e.to])continue;add(e.from,e.to);add(e.to,e.from);}
  const runwayNodes=new Set(data.features.filter(f=>f.kind==="runway").flatMap(f=>f.nodeIds||[]));
- // Some parking lead-ins meet a short mapped dead-end taxiway spur, not the main taxilane.
- // Reverse along that same bidirectional spur until its first junction. Never infer a missing link,
- // cross a runway, pass another branch, or push through an unsupported one-way direction.
+ // Prefer a short aligned pushback; a mapped dead-end can require a longer tug reposition.
+ // Never infer a missing link, use runway nodes, or reverse along one-way taxi edges.
  const reversePrefix=[...stand.accessPath];let index=0,spurM=0;
  function findAt(index){
  const join=routeNodes[index],forward=routeNodes[index+1],j=coord(nodes[join]),out=bearing(j,coord(nodes[forward]));
