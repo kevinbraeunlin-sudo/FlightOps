@@ -1,7 +1,7 @@
 import TimeRateControl from "./TimeRateControl";
 import {turnaroundCountdown} from "./turnaroundCountdown.js";
-import React,{useMemo,useState} from "react";
-import {weeklyAircraftRotation} from "./weeklyRotation.js";
+import React,{useMemo,useRef,useEffect,useState} from "react";
+import {requestSimulation} from "./simulationClient.js";
 import AircraftDutyBoard from "./AircraftDutyBoard";
 import {dutyIntervals,dutyRange} from "./dutyBoard.js";
 import {dailyOperations,aircraftRotation,localDay,hasTaxiOutIssue} from "./operationsOverview.js";
@@ -43,17 +43,18 @@ export default function OperationsToday({profile,view,forecast,now,paused,go,cre
 }
 export function RotationPanel({profile,view,forecast,aircraftId,now}:{profile:Profile;view:any;forecast:any[];aircraftId:number;now:number}){
  const tail=view?.tails?.find((t:any)=>t.id===aircraftId),turn=turnaroundCountdown(tail,view?.at??now);
- const [mode,setMode]=useState("today"),[week,setWeek]=useState<any>(null),zone="UTC",past=mode==="past";
+ const [mode,setMode]=useState("today"),[week,setWeek]=useState<any>(null),[weekBusy,setWeekBusy]=useState(false),[weekError,setWeekError]=useState(""),weekToken=useRef(0),zone="UTC",past=mode==="past";
+ useEffect(()=>{setWeek(null);setWeekBusy(false);setWeekError("");return()=>{weekToken.current++;};},[profile.createdAt,aircraftId]);
  const all=aircraftRotation(view,forecast,aircraftId,now),rows=all.filter(f=>past?f.source==="record":f.source==="forecast"||f.status==="En route"||f.status==="Delayed");
  const day=dutyRange(now),weekly=week?{start:week.start,end:week.end}:dutyRange(now,true);
  const todayIntervals=useMemo(()=>mode==="today"?dutyIntervals(profile,aircraftId,all,tail,day,now):[],[mode,profile,aircraftId,all,tail,day.start,now]);
  const weeklyIntervals=useMemo(()=>mode==="week"&&week?.available?dutyIntervals(profile,aircraftId,week.rows,tail,weekly,week.asOf):[],[mode,profile,aircraftId,week,tail,weekly.start]);
- const refresh=()=>{setWeek(weeklyAircraftRotation(profile,aircraftId,now,{calendar:true}));setMode("week");};
+ const refresh=()=>{const token=++weekToken.current;setMode("week");setWeekBusy(true);setWeekError("");requestSimulation({type:"week",profile,aircraftId,now},null,{key:"week",priority:5}).then(result=>{if(token===weekToken.current)setWeek(result);}).catch(e=>{if(token===weekToken.current)setWeekError(String(e));}).finally(()=>{if(token===weekToken.current)setWeekBusy(false);});};
  return <section className="ops-board"><div className="compact-title"><h3>Aircraft Duty Board</h3><small>UTC</small></div>
  {tail&&<small>{tail.serviceLabel||tail.status}{tail.airport?" · "+code(tail.airport):""}{tail.stand?" · "+tail.stand.label:""}</small>}
  {turn&&<div className="turnaround-row"><div className="compact-title"><strong>{turn.kind}</strong><strong className="turnaround-time">{turn.label}</strong></div><progress max={1} value={turn.progress}/><small>Estimated completion {hm(turn.readyAt,"UTC")} UTC</small></div>}
  {(view?.rewound||view?.catchingUp)&&<p className="hint">Operations time is not synchronized with the clock. Duty data may be incomplete.</p>}
  <div className="ops-filters duty-filters"><button className={mode==="today"?"primary":""} onClick={()=>setMode("today")}>Today</button><button className={mode==="week"?"primary":""} onClick={refresh}>Week</button><button className={mode==="next"?"primary":""} onClick={()=>setMode("next")}>Next 24h</button><button className={past?"primary":""} onClick={()=>setMode("past")}>History</button></div>
- {mode==="today"?<AircraftDutyBoard key={"day:"+day.start} profile={profile} aircraftId={aircraftId} range={day} intervals={todayIntervals} now={now} truncated={!view?.active||view?.rewound||view?.catchingUp}/>:mode==="week"?<><button onClick={refresh}>Refresh forecast</button><AircraftDutyBoard key={"week:"+week?.asOf} profile={profile} aircraftId={aircraftId} range={weekly} intervals={weeklyIntervals} now={now} asOf={week?.asOf} available={!!week?.available} truncated={week?.truncated} week/></>:rows.length?rows.slice(past?-100:0).map(f=><FlightRow key={f.routeId+":"+f.scheduled} f={f} profile={profile} zone={zone} showDate/>):<p>{past?"No recorded flights.":"No upcoming assignments."}</p>}
+ {mode==="today"?<AircraftDutyBoard key={"day:"+day.start} profile={profile} aircraftId={aircraftId} range={day} intervals={todayIntervals} now={now} truncated={!view?.active||view?.rewound||view?.catchingUp}/>:mode==="week"?<><button disabled={weekBusy} onClick={refresh}>{weekBusy?"Calculating…":"Refresh forecast"}</button>{weekBusy&&<small role="status">Calculating weekly rotation…</small>}{weekError&&<small role="alert">{weekError}</small>}<AircraftDutyBoard key={"week:"+week?.asOf} profile={profile} aircraftId={aircraftId} range={weekly} intervals={weeklyIntervals} now={now} asOf={week?.asOf} available={!!week?.available} truncated={week?.truncated} week/></>:rows.length?rows.slice(past?-100:0).map(f=><FlightRow key={f.routeId+":"+f.scheduled} f={f} profile={profile} zone={zone} showDate/>):<p>{past?"No recorded flights.":"No upcoming assignments."}</p>}
  <small>Future assignments are estimates, not reservations.</small></section>;
 }
