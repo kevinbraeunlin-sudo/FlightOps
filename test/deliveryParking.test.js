@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {purchaseAircraft,validateFleet,validateFleetBalance} from "../src/fleet.js";
+import {purchaseAircraft,purchaseAircraftBatch,validateFleet,validateFleetBalance} from "../src/fleet.js";
 import {parkDeliveredOrder,deliveryStandState,deliveryCandidates,deliveryDepartureReady} from "../src/deliveryParking.js";
 import {validateDispatch,dispatchView} from "../src/dispatcher.js";
 const t=Date.UTC(2026,11,4,12),homebase={id:1,ident:"AAAA",icao:"AAAA",iata:"",name:"Airport A",lat:48,lng:10,zone:"UTC",country:"DE",type:"large_airport"},p={homebase,fleet:[],routes:[],airlineIcao:"DLH",startingCapital:1,balance:1,unlimitedTestFunds:true};
@@ -16,4 +16,16 @@ test("automatic delivery ranks known compatible free stands and excludes selecte
  assert.deepEqual(deliveryCandidates(profile,model,[unknown,small,occupied,stand]).map(s=>s.id),[stand.id,unknown.id]);
  assert.deepEqual(deliveryCandidates(profile,model,[unknown,stand],[stand.id]).map(s=>s.id),[unknown.id]);
  assert.equal(deliveryDepartureReady(null,p,"a319-100",stand,[]),false);
+});
+
+test("batch delivery assigns every aircraft its own stand atomically",()=>{
+ const regs=["D-AAAA","D-AAAB","D-AAAC"],order=purchaseAircraftBatch(p,{...action,registrations:regs},t);
+ const stands=[stand,...[2,3].map(i=>({...stand,id:"way/"+i,label:"G"+i,position:{lat:48,lng:10+i*.001},accessPath:[{lat:48,lng:10+i*.001},{lat:47.999,lng:10+i*.001}]}))];
+ const ids=stands.map(s=>s.id),delivered=parkDeliveredOrder(p,order,t,ids,stands);
+ assert.deepEqual(delivered.fleet.map(a=>a.registration),regs);
+ assert.deepEqual(delivered.dispatch.gateState.occupied.map(o=>o.stand.id),ids);
+ assert.equal(p.fleet.length,0);
+ assert.throws(()=>parkDeliveredOrder(p,order,t,[ids[0],ids[0],ids[2]],stands),/different delivery stand/);
+ assert.throws(()=>parkDeliveredOrder(p,order,t,[ids[0],ids[1]],stands),/different delivery stand/);
+ assert.throws(()=>parkDeliveredOrder(p,order,t,[ids[0],ids[1],"way/99"],stands),/unavailable/);
 });
