@@ -54,13 +54,24 @@ export function preferredTaxiwayCorridor(data,ids){
 }
 export function computeTaxiRoute(data,route){
  const ids=route.wayIds||[],ordered=route.routeMode!=="network"&&ids.length>1;
- // Try the selected connected corridor first. If it is broken or unusable,
- // allow other mapped connectors, with a strong penalty outside the corridor.
- if(ordered){try{return {...solveTaxiRoute(data,route,true),corridorPreserved:true};}catch{}}
+ // If the runway-side selected taxiway actually connects to the selected runway,
+ // keep following its connected named corridor right up to (or from) the runway.
+ // A single traversed edge is not sufficient. Stand-side connectors remain free.
+ const runwaySide=route.direction==="departure"?ids.at(-1):ids[0];
+ let runwayCorridor=null;
+ if(route.routeMode!=="network"&&runwaySide){
+  const corridor=preferredTaxiwayCorridor(data,[runwaySide]);
+  const runwayNodes=new Set(data.features.find(f=>f.id===route.runwayId&&f.kind==="runway")?.nodeIds||[]);
+  if(data.features.some(f=>corridor.has(f.id)&&f.nodeIds?.some(n=>runwayNodes.has(n))))runwayCorridor=corridor;
+ }
+ // Only after a faithful mapped path fails may we relax the preference. Mark
+ // the deviation explicitly; caller ranks faithful paths across all entry nodes.
+ if(runwayCorridor){try{return {...solveTaxiRoute(data,route,true,runwayCorridor),corridorPreserved:true};}catch{}}
+ if(ordered){try{return {...solveTaxiRoute(data,route,true),corridorPreserved:!runwayCorridor};}catch{}}
  const path=solveTaxiRoute(data,route,false);
- return ordered?{...path,corridorPreserved:false}:path;
+ return ordered||runwayCorridor?{...path,corridorPreserved:false}:path;
 }
-function solveTaxiRoute(data,route,strictCorridor){
+function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null){
  const network=route.routeMode==="network",preferred=preferredTaxiwayCorridor(data,route.wayIds||[]),blocked=new Set(route.blockedWayIds||[]);
  const partial=route.routeMode==="partial";
  const blockedNodes=new Set(route.blockedNodeIds||[]),blockedEdges=new Set(route.blockedEdges||[]);
@@ -91,6 +102,7 @@ function solveTaxiRoute(data,route,strictCorridor){
  if(blocked.has(e.wayId)||blockedNodes.has(e.to)||blockedEdges.has(e.from+":"+e.to))continue;
  // Between ordered handoffs, do not leave a connected selected corridor merely to shorten the route.
  if(strictCorridor&&cur.i>0&&cur.i<vias.length&&!preferred.has(e.wayId))continue;
+ if(runwayCorridor&&((route.direction==="departure"&&cur.i===vias.length)||(route.direction==="arrival"&&cur.i===0))&&!runwayCorridor.has(e.wayId))continue;
  const i=cur.i<vias.length&&vias[cur.i]===e.wayId?cur.i+1:cur.i;
  // A partial route must arrive at the handoff along its final specified taxiway.
  if(partial&&e.to===route.handoffNodeId&&(i!==vias.length||e.wayId!==route.handoffWayId))continue;

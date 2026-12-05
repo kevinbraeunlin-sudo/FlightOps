@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-05 · v0.0.6b (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-05 · v0.0.6b.2 (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -527,3 +527,7 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 - Owner EDDM 08L screenshot: airport planner selected multiple taxiways (A1/A2/A3 visible); aircraft inspection painted the computed path orange, including unselected connectors and runway lineup. Root cause: v0.0.6b selectedTaxiRoute substituted actual path geometry for preference; rank alone did not identify the selected features.
 - Store exact configured taxiway feature IDs and operating profile name independently from committed path; include all alternative collectors, not just the chosen one. Orange renders exact mapped features individually without inferred connections; blue renders planned aircraft path. Distinguish lower-rank fallback and relaxed routing. Preserve original preference IDs on traffic detours. Legacy flight metadata is not reinterpreted as historical fact: current applicable profile may be shown with explicit label and unknown original preference; no orange without known selected geometry.
 - Added regression checks for three alternative collectors, unselected connector, missing geometry, legacy reconstruction and independent overlay. Routing, timing and existing save paths unchanged. CI/device acceptance pending; actual owner airport profile/save not available for replay. GO-12 dynamic traffic remains next.
+
+## v0.0.6b.2 — actual runway-side preferred route adherence (GO-10 / GO-03)
+- Owner clarified the aircraft physically followed the undesired path in the v0.0.6b EDDM example; do not close this as an overlay-only defect. Confirmed algorithm gap: ordered preference previously required only one edge per selected way, and strict corridor protection stopped once the last way was visited. When the selected runway-side way (including connected same-reference splits) touches the selected runway, try following its corridor to/from that runway before relaxed routing. Relaxed path is marked corridorPreserved=false, so existing departure/arrival ranking prefers faithful alternatives of equal profile rank. No airport-specific geometry or restrictions; stand-side connectors remain available, and traffic avoidance can still choose a legal short alternative.
+- Regression fixtures cover split A1, a shorter unselected runway connection, single selected way, arrivals, and apron-only preferences. Existing committed paths are not rewritten. Exact EDDM owner save/profile unavailable; verify new dispatch with 08L and configured alternative taxiways before declaring owner issue resolved. v0.0.6b.1 CI and Pages run 47516683897 verified successful.

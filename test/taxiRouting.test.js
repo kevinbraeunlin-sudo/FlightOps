@@ -98,3 +98,24 @@ test("preferred S to L2 stays on connected named S segments instead of a shorter
  assert.deepEqual(fallback.nodes,[1,2,6,4,5]);assert.equal(fallback.corridorPreserved,false);
  assert.deepEqual(computeTaxiRoute(d,{...req,wayIds:[]}).nodes,[1,2,6,4,5]);
 });
+
+test("runway-side preferred taxiway must reach the runway, not be checked off after one edge",()=>{
+ const f=(id,ref,nodeIds)=>({id,ref,nodeIds,kind:"taxiway",area:false});
+ // A1 is split into OSM ways; a short unselected connector branches from
+ // its middle to an alternative runway entry. No inferred geometry.
+ const d={features:[{id:"way/1",kind:"runway",nodeIds:[1,6]},f("way/2","A1",[4,3]),f("way/3","A1",[3,2,1]),f("way/4","X",[3,6]),f("way/5","A",[5,4]),{id:"node/5",kind:"parking_position",nodeIds:[5]}],graph:{nodes:Object.fromEntries(Array.from({length:6},(_,i)=>[i+1,{lat:48,lon:10+(i+1)*.001}])),edges:[e(1,6,1000,"way/1","runway"),e(5,4,50,"way/5"),e(4,3,100,"way/2"),e(3,2,1000,"way/3"),e(2,1,1000,"way/3"),e(3,6,50,"way/4")],positions:[{featureId:"node/5",connectedNodeIds:[5]}]}};
+ const req={...r,direction:"departure",standId:"node/5",wayIds:["way/5","way/2"]};
+ const preferred=computeTaxiRoute(d,req),shortcut=computeTaxiRoute(d,{...req,runwayNodeId:6});
+ assert.deepEqual(preferred.nodes,[5,4,3,2,1]);assert.equal(preferred.corridorPreserved,true);
+ assert.deepEqual(shortcut.nodes,[5,4,3,6]);assert.equal(shortcut.corridorPreserved,false);
+ const single=computeTaxiRoute(d,{...req,wayIds:["way/2"],runwayNodeId:6});
+ assert.equal(single.corridorPreserved,false);
+ const inbound=computeTaxiRoute(d,{...req,direction:"arrival",wayIds:["way/2","way/5"]});
+ assert.deepEqual(inbound.nodes,[1,2,3,4,5]);assert.equal(inbound.corridorPreserved,true);
+ const inboundShortcut=computeTaxiRoute(d,{...req,direction:"arrival",wayIds:["way/2","way/5"],runwayNodeId:6});
+ assert.deepEqual(inboundShortcut.nodes,[6,3,4,5]);assert.equal(inboundShortcut.corridorPreserved,false);
+});
+test("no unnecessary runway-side constraint when selected taxiway ends on apron",()=>{
+ const path=computeTaxiRoute(data,{...r,wayIds:["way/3"]});
+ assert.deepEqual(path.nodes,[1,2,3,4]);assert.notEqual(path.corridorPreserved,false);
+});
