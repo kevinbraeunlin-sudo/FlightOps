@@ -104,7 +104,7 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
    if(remaining<c.remaining*.95)continue;
    points.push(lineUp);
    const plan=buildGroundPlan(points,speedKt,version,modelId,departure);
-   const score=(path.routingCost??path.distanceM)+c.ahead*1852*3;
+   const score=(option.mode==="network"?path.routingCost??path.distanceM:path.distanceM)+c.ahead*1852*3;
    const fixedRank=option.rank;
    if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&score<best.score)best={score,fixed:option.mode==="full",fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,standId:stand.id,points,speedKt,durationMs:plan.durationMs,...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
    solved=true;break;
