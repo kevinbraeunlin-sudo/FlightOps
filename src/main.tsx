@@ -46,14 +46,34 @@ function App(){
  const [searchAirport,setSearchAirport]=useState<Airport|null>(null);
  const [prefs,setPrefs]=useState<MapPrefs>({...DEFAULT_MAP_PREFS,mode:navigator.onLine===false?"offline":"vector"} as MapPrefs);
  const initialized=useRef(false),pending=useRef(false),file=useRef<HTMLInputElement>(null);
+ const latestState=useRef<State|null>(null),syncInFlight=useRef<Promise<void>|null>(null);
  const startupProfile=useRef<string|null>(null);
  function adopt(n:State){const p=n.airlineProfile,key=startupProfileKey(p);
  if(key!==startupProfile.current){startupProfile.current=key;if(p){const v=startupMapView([p.homebase],window.innerWidth,window.innerHeight);onlineView.current=v.online;setCamera(v.offline);setJumpRequest({...v.online});setSearchAirport(null);}}
- if(!n.airlineProfile)setMapReady(false);if(!initialized.current){initialized.current=true;if(n.airlineProfile)setTab("Map");}if(!n.airlineProfile)setTab(old=>["Airline","Overview","Developer","Settings"].includes(old)?old:"Airline");setWall(Date.now());setS(n);setHealth("Local storage ready");}
+ if(!n.airlineProfile)setMapReady(false);if(!initialized.current){initialized.current=true;if(n.airlineProfile)setTab("Map");}if(!n.airlineProfile)setTab(old=>["Airline","Overview","Developer","Settings"].includes(old)?old:"Airline");setWall(Date.now());latestState.current=n;setS(n);setHealth("Local storage ready");}
  async function refresh(initial=false){try{const n=await loadState();adopt(n);if(initial){setName(n.airlineName);setZone(n.airportZone);}setError("");}catch(e){setError(String(e));setHealth("Storage unavailable");}}
  
  useEffect(()=>{refresh(true);const tick=setInterval(()=>setWall(Date.now()),250);const onVisible=()=>{if(document.visibilityState==="visible"&&!pending.current)refresh(true);};document.addEventListener("visibilitychange",onVisible);return()=>{clearInterval(tick);document.removeEventListener("visibilitychange",onVisible);};},[]);
- async function act(a:{type:string;[key:string]:unknown}){if(!s||pending.current)return false;pending.current=true;const silent=a.type==="syncDispatcher";setBusy(true);if(!silent){setError("");setNotice("");}try{if((a.type==="purchaseAircraft"||a.type==="purchaseAircraftBatch")&&a.deliveryStandIds!==undefined&&s.airlineProfile?.homebase){await loadDeliveryInfrastructure(s.airlineProfile.homebase);setWeatherRevision(environmentRevision());}const n=await applyAction(a,s.revision);adopt(n);if(a.type==="foundAirline"){setMapReady(false);setTab("Map");}if(a.type==="newGame"){setMapReady(false);setCamera({...DEFAULT_CAMERA});onlineView.current={...DEFAULT_OSM_VIEW};setJumpRequest(null);setSearchAirport(null);setDetailId(null);setTab("Airline");}if(!silent){setName(n.airlineName);setZone(n.airportZone);setNotice("Saved on this device");}return true;}catch(e){setError(String(e));return false;}finally{pending.current=false;setBusy(false);}}
+ async function act(a:{type:string;[key:string]:unknown},options?:{throwOnError?:boolean}){
+  const silent=a.type==="syncDispatcher",fail=(e:unknown)=>{if(!silent)setError(String(e));if(options?.throwOnError)throw e;return false;};
+  // A tap during an automatic checkpoint should not be discarded. Wait only
+  // for that checkpoint, then use its latest committed revision.
+  if(options?.throwOnError&&!silent&&pending.current&&syncInFlight.current)await syncInFlight.current;
+  const current=latestState.current;
+  if(!current)return fail(Error("Local save is not ready. Try again."));
+  if(pending.current)return silent?false:fail(Error("Another save is in progress. Try again."));
+  pending.current=true;let releaseSync:(()=>void)|undefined;
+  if(silent)syncInFlight.current=new Promise<void>(resolve=>{releaseSync=resolve;});
+  setBusy(true);if(!silent){setError("");setNotice("");}
+  try{
+   if((a.type==="purchaseAircraft"||a.type==="purchaseAircraftBatch")&&a.deliveryStandIds!==undefined&&current.airlineProfile?.homebase){await loadDeliveryInfrastructure(current.airlineProfile.homebase);setWeatherRevision(environmentRevision());}
+   const n=await applyAction(a,current.revision);adopt(n);
+   if(a.type==="foundAirline"){setMapReady(false);setTab("Map");}
+   if(a.type==="newGame"){setMapReady(false);setCamera({...DEFAULT_CAMERA});onlineView.current={...DEFAULT_OSM_VIEW};setJumpRequest(null);setSearchAirport(null);setDetailId(null);setTab("Airline");}
+   if(!silent){setName(n.airlineName);setZone(n.airportZone);setNotice("Saved on this device");}return true;
+  }catch(e){setError(String(e));if(options?.throwOnError)throw e;return false;}
+  finally{pending.current=false;setBusy(false);if(silent){syncInFlight.current=null;releaseSync?.();}}
+ }
  async function restoreLocal(b:unknown){if(!s||pending.current)return;pending.current=true;setBusy(true);try{const n=await restoreSave(b,s.revision);adopt(n);setName(n.airlineName);setZone(n.airportZone);setNotice("Backup restored");setError("");}catch(e){setError(String(e));}finally{pending.current=false;setBusy(false);}}
  async function undoSave(){if(!s||pending.current||!confirm("Restore the previous local snapshot?"))return;pending.current=true;setBusy(true);try{const n=await recoverPrevious(s.revision);adopt(n);setName(n.airlineName);setZone(n.airportZone);setNotice("Previous snapshot restored");setError("");}catch(e){setError(String(e));}finally{pending.current=false;setBusy(false);}}
  async function saveBackup(){try{const b=await exportSave();const blob=new Blob([JSON.stringify(b,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="flightops-save-v0.0.5h.11.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);setNotice("Backup requested");}catch(e){setError(String(e));}}
