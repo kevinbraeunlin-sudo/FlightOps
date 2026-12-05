@@ -41,15 +41,16 @@ export function airportOperatingRules(profile,airportId){
 export function activeOperatingFlow(rules,wind,referenceHeading,runways=[]){
  const flows=[...new Set(rules.map(r=>r.flow))];
  if(!flows.length)return null;
- const direction=Number.isFinite(wind?.direction)&&wind.speedKt>0?wind.direction:referenceHeading;
- if(!Number.isFinite(direction))return flows[0];
+ const direction=Number.isFinite(wind?.direction)&&wind.speedKt>0?wind.direction:null;
+ if(direction===null)return flows.sort()[0];
  const heading=f=>runways.find(r=>r.ident.slice(0,2)===f)?.heading??Number(f)*10;
  flows.sort((a,b)=>delta(heading(a),direction)-delta(heading(b),direction)||a.localeCompare(b));
- // No matching configured direction: fall back to ordinary wind-based selection.
- return flows[0];
+ // Never use an opposite configured flow in a headwind ranking if none matches.
+ return delta(heading(flows[0]),direction)<=90?flows[0]:null;
 }
 export function operatingRunwaySelection(profile,airportId,operation,ranked,wind,referenceHeading,allEnds=ranked){
  const rules=airportOperatingRules(profile,airportId),configs=operatingConfigurations(profile,airportId),flow=activeOperatingFlow(configs.length?configs:rules,wind,referenceHeading,allEnds);
+ if(configs.length&&!flow)return {flow:null,restricted:true,runways:[]};
  const config=configs.find(c=>c.flow===flow);
  if(config){const allowed=new Set(config.runways.filter(r=>r[operation]).map(r=>r.end));return {flow,restricted:true,runways:ranked.filter(r=>allowed.has(r.ident)).map(r=>({...r,operatingFlow:flow}))};}
  const applicable=rules.filter(r=>r.flow===flow&&r.direction===operation);
