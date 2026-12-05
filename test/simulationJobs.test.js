@@ -74,7 +74,8 @@ test("20 aircraft and 40 schedules: seven-day batch and daily checkpoints agree"
  const routes=fleet.flatMap((x,i)=>{const dest={...b,id:i+2,ident:"A"+(i+2),icao:"",iata:"",lng:8+i*.03};return [route(i*2+1,a,dest,"07:00"),route(i*2+2,dest,a,"11:00",{returnOfId:i*2+1})];});
  const p={airlineIcao:"DLH",homebase:a,fleet,routes},start=startDispatch(p,time);
  let daily=start;for(let i=1;i<=7;i++)daily=advanceDispatch(p,daily,time+i*DAY);
- const whole=advanceDispatch(p,start,time+7*DAY);
+ const first=advanceDispatch(p,start,time+7*DAY);
+ const whole=advanceDispatch(p,first,time+7*DAY);
  assert.deepEqual(daily,whole);assert.equal(whole.flights.length,280);assert.ok(whole.flights.every(f=>f.aircraftId!=null));
  assert.equal(new Set(whole.flights.map(f=>f.routeId+":"+f.scheduled)).size,280);
 });
