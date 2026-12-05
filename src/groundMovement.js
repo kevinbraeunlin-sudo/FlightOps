@@ -4,7 +4,7 @@ import {standDeparturePreference} from "./airportPreferences.js";
 import {groundSpeedProfile} from "./groundSpeedProfiles.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 import {bearing,distance,interpolate,offset} from "./runwayPlanning.js";
-import {computeTaxiRoute,runwayConnections,selectTaxiwayNetwork,DEFAULT_TAXI_SPEED} from "./taxiRouting.js";
+import {computeTaxiRoute,runwayConnections,taxiPreferenceOptions,DEFAULT_TAXI_SPEED} from "./taxiRouting.js";
 import {airportPreference} from "./airportPreferences.js";
 const KT=.514444,ACC=.45,DEC=.65,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const point=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
@@ -42,7 +42,7 @@ export function buildGroundPlan(points,speedKt,version=1,modelId=null,departure=
  const durationMs=Math.round(elapsed*1000);if(durationMs<1000||durationMs>45*60000)throw Error("Ground time outside supported range");
  return {segments,durationMs,distanceM:raw.reduce((n,l)=>n+l.m,0)};
 }
-export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride=null){
+export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride=null,routeId=null){
  if(!data||!stand||!runway)return null;
  const pref=airportPreference(profile,airportId).taxiRoutes||[],length=distance(runway.threshold,runway.opposite),candidates=[];
  for(const rw of data.features||[]){
@@ -59,16 +59,15 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,
  candidates.sort((a,b)=>a.ahead-b.ahead||a.node-b.node);
  let best=null;
  for(const c of candidates.slice(0,12)){
-  const request={direction:"departure",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node};
-  const net=selectTaxiwayNetwork(pref,request);
-  const exact=requestOverride||pref.filter(p=>p.routeMode!=="network"&&p.routeMode!=="partial"&&p.direction==="departure"&&p.standId===stand.id&&p.runwayId===c.rw.id&&p.runwayNodeId===c.node&&(!p.modelId||p.modelId===modelId)&&(!p.runwayEnd||p.runwayEnd===runway.ident)).sort((a,b)=>Number(!!b.modelId)-Number(!!a.modelId)||Number(!!b.runwayEnd)-Number(!!a.runwayEnd))[0];
-  const speedKt=exact?.speedKt??net?.speedKt??DEFAULT_TAXI_SPEED;
+  const request={direction:"departure",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node,routeId};
+  const options=requestOverride?[{mode:"full",wayIds:requestOverride.wayIds||[],speedKt:requestOverride.speedKt??DEFAULT_TAXI_SPEED,rank:1000}]:taxiPreferenceOptions(pref,request);
+  for(const option of options){const speedKt=option.speedKt;let solved=false;
   try{
    const startNode=stand.nodeId;
    const source=startNode?{...data,graph:{...data.graph,positions:data.graph.positions.map(p=>p.featureId===stand.id?{...p,connectedNodeIds:p.connectedNodeIds.filter(n=>n===startNode)}:p)}}:data;
    const blockedNodeIds=c.rw.nodeIds.filter(n=>n!==c.node);
    const runwayEdges=new Set((data.graph.edges||[]).filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
-   const routeRequest={...request,routeMode:exact?"full":"network",wayIds:exact?.wayIds??net?.wayIds??[],speedKt,blockedNodeIds,blockedEdges:runwayEdges};
+   const routeRequest={...request,routeMode:option.mode,wayIds:option.wayIds,speedKt,blockedNodeIds,blockedEdges:runwayEdges};
    const first=computeTaxiRoute(source,routeRequest);
    const attempts=[{path:first,blocked:null}];
    // A valid graph path can still lack a physically aligned pushback.
@@ -98,11 +97,13 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,
    points.push(lineUp);
    const plan=buildGroundPlan(points,speedKt,version,modelId,departure);
    const score=(path.routingCost??path.distanceM)+c.ahead*1852*3;
-   const fixedRank=exact?(exact.modelId?2:1):0;
-   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&score<best.score)best={score,fixed:!!exact,fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,standId:stand.id,points,speedKt,durationMs:plan.durationMs,...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
-   break;
+   const fixedRank=option.rank;
+   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&score<best.score)best={score,fixed:option.mode==="full",fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,standId:stand.id,points,speedKt,durationMs:plan.durationMs,...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
+   solved=true;break;
    }catch{}}
   }catch{}
+  if(solved)break;
+  }
  }
  return best;
 }
