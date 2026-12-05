@@ -2,7 +2,7 @@ import {standCapacity,CODE_LIMITS,aircraftCode,applyStandCodeOverrides} from "./
 import {sceneryStandCapacity} from "./standReference.js";
 import {bearing} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
-import {airportPreference,isPreferredStand,standDeparturePreference} from "./airportPreferences.js";
+import {airportPreference,isPreferredStand,standDeparturePreference,gateProfileStands} from "./airportPreferences.js";
 const MIN=60000,LEAD=20*MIN,BUFFER=2*MIN;
 const key=f=>f.routeId+":"+f.scheduled;
 const validId=n=>Number.isSafeInteger(n)&&n>0;
@@ -76,13 +76,14 @@ export function suitable(s,model,allowUnknown=false){
  if(s.maxWingspanM==null){if(s.standCode)return true; return allowUnknown||!["D","E","F"].includes(aircraftCode(span))&&model?.icao!=="A388"&&model?.icao!=="B748";}
  return Number.isFinite(span)&&span<=s.maxWingspanM;
 }
-export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,reservations,departures=[],flightKey=null,now=eta){
+export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,reservations,departures=[],flightKey=null,now=eta,routeId=null){
  const aircraft=profile.fleet.find(a=>a.id===aircraftId),model=getAircraft(aircraft?.modelId),allowUnknown=profile.unlimitedTestFunds===true||aircraft?.testFunded===true,pref=airportPreference(profile,airportId);
  if(!model)return null;
+ const preferred=new Set(gateProfileStands(profile,airportId,routeId,"arrival"));
  const blocked=new Set(reservations.filter(r=>r.airportId===airportId&&key(r)!==flightKey).map(r=>r.stand.id));
  const available=(s)=>{const o=occupied.find(x=>x.airportId===airportId&&x.stand.id===s.id);if(!o||o.aircraftId===aircraftId)return true;
  return departures.some(f=>f.aircraftId===o.aircraftId&&f.origin.id===airportId&&f.departure>=now&&f.departure+BUFFER<=eta);};
- return (stands||[]).filter(s=>suitable(s,model,allowUnknown)&&!blocked.has(s.id)&&available(s)).sort((a,b)=>Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||Number(b.maxWingspanM!=null||!!b.standCode)-Number(a.maxWingspanM!=null||!!a.standCode)||a.label.localeCompare(b.label,undefined,{numeric:true}))[0]||null;
+ return (stands||[]).filter(s=>suitable(s,model,allowUnknown)&&!blocked.has(s.id)&&available(s)).sort((a,b)=>Number(preferred.has(b.id))-Number(preferred.has(a.id))||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||Number(b.maxWingspanM!=null||!!b.standCode)-Number(a.maxWingspanM!=null||!!a.standCode)||a.label.localeCompare(b.label,undefined,{numeric:true}))[0]||null;
 }
 function initialStandOrientation(profile,airportId,stand){if(stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
 export function advanceGates(profile,previous,flights,until,standsByAirport,projected=[]){
@@ -99,8 +100,8 @@ export function advanceGates(profile,previous,flights,until,standsByAirport,proj
   const airportId=f.destination.id,eta=f.arrival,old=reservations.find(r=>key(r)===key(f)),stands=standsByAirport[airportId]||[];
   if(f.groundArrival){drop(f);if(f.groundArrival.blocked){f.gates.arrival=null;f.gates.status="unavailable";return;}const saved=f.groundArrival.stand;f.gates.arrival=saved;f.gates.status=actual?"occupied":"reserved";if(actual){release(f.aircraftId);occupied.push({aircraftId:f.aircraftId,airportId,stand:saved});}else reservations.push({aircraftId:f.aircraftId,airportId,stand:saved,routeId:f.routeId,scheduled:f.scheduled,eta});return;}
   // Keep the reservation unless its forecast release is no longer credible.
-  const allowed=old&&selectStand(profile,airportId,f.aircraftId,actual?at:eta,[old.stand],occupied,reservations,actual?[]:departures,key(f),at);
-  const stand=allowed||selectStand(profile,airportId,f.aircraftId,actual?at:eta,stands,occupied,reservations,actual?[]:departures,key(f),at);
+  const allowed=old&&selectStand(profile,airportId,f.aircraftId,actual?at:eta,[old.stand],occupied,reservations,actual?[]:departures,key(f),at,f.routeId);
+  const stand=allowed||selectStand(profile,airportId,f.aircraftId,actual?at:eta,stands,occupied,reservations,actual?[]:departures,key(f),at,f.routeId);
   drop(f);
   if(!stand){f.gates.arrival=null;f.gates.status="unavailable";return;}
   const saved=validateStand(stand);f.gates.arrival=saved;f.gates.status=actual?"occupied":"reserved";
