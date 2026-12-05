@@ -1,6 +1,7 @@
 // Version 1 mapped arrival snapshot. Provisional game physics, not real landing performance.
 import {bearing,distance,interpolate} from "./runwayPlanning.js";
 import {computeTaxiRoute,runwayConnections,taxiPreferenceOptions,DEFAULT_TAXI_SPEED} from "./taxiRouting.js";
+import {operatingTaxiOptions,mergeOperatingTaxiOptions,operatingStandIds} from "./airportOperatingProfiles.js";
 import {airportPreference} from "./airportPreferences.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 import {casToTas,performanceProfile} from "./flightPerformance.js";
@@ -29,7 +30,7 @@ export function planGroundArrival(data,profile,airportId,modelId,stand,runway,el
  let best=null;
  for(const c of candidates.slice(0,24)){
   const request={direction:"arrival",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node,routeId};
-  for(const option of taxiPreferenceOptions(pref,request)){const speedKt=option.speedKt;
+  for(const option of mergeOperatingTaxiOptions(taxiPreferenceOptions(pref,request),operatingTaxiOptions(profile,airportId,"arrival",runway,stand.id))){const speedKt=option.speedKt;
   try{
    const path=computeTaxiRoute(source,{...request,routeMode:option.mode,wayIds:option.wayIds,speedKt,blockedNodeIds:c.rw.nodeIds.filter(n=>n!==c.node),blockedEdges:runwayEdges});
    const points=path.nodes.map(id=>coord(data.graph.nodes[id]));
@@ -51,7 +52,7 @@ export function planGroundArrival(data,profile,airportId,modelId,stand,runway,el
 export function chooseGroundArrival(data,profile,airport,aircraft,runway,gateState,eta,routeId=null){
  let remaining=[...(gateState.stands||[])].filter(s=>s.position&&s.accessPath?.length);
  for(let i=0;i<Math.min(remaining.length+ i,32);i++){
-  const stand=selectStand(profile,airport.id,aircraft.id,eta,remaining,gateState.occupied||[],gateState.reservations||[],[],null,eta,routeId);
+  const stand=selectStand(profile,airport.id,aircraft.id,eta,remaining,gateState.occupied||[],gateState.reservations||[],[],null,eta,routeId,operatingStandIds(profile,airport.id,"arrival",runway));
   if(!stand)break;
   const path=planGroundArrival(data,profile,airport.id,aircraft.modelId,stand,runway,airport.elevationFt,routeId);
   if(path)return path;
