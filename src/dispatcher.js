@@ -1,3 +1,4 @@
+import {gateProfileStands} from "./airportPreferences.js";
 import {chooseGroundArrival,validateGroundArrival,groundArrivalPosition} from "./groundArrival.js";
 import {planGroundDeparture,validateGroundDeparture,groundDeparturePosition} from "./groundMovement.js";
 import {advanceGates,validateGateState,validateFlightGates,reconcileOnBlock} from "./gatePlanning.js";
@@ -118,7 +119,9 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  const linked=r.predecessorId??r.returnOfId??null;
  const candidates=eligible.filter(t=>t.location.id===r.origin.id&&!t.last?.groundArrival?.blocked&&readyForRoute(t,r)<=scheduled+DELAY&&(!t.last||t.last.arrival<=attempt));
  // Prefer the previous linked leg but permit a compatible aircraft swap.
- candidates.sort((a,b)=>Math.max(scheduled,readyForRoute(a,r))-Math.max(scheduled,readyForRoute(b,r))||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
+ const preferredDeparture=new Set(gateProfileStands(profile,r.origin.id,r.id,"departure"));
+ const atPreferredStand=t=>preferredDeparture.has(gateState?.occupied.find(o=>o.aircraftId===t.id&&o.airportId===r.origin.id)?.stand.id);
+ candidates.sort((a,b)=>Math.max(scheduled,readyForRoute(a,r))-Math.max(scheduled,readyForRoute(b,r))||Number(atPreferredStand(b))-Number(atPreferredStand(a))||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
  const originData=environment?.ground?.[r.origin.id],usePerformance=r.motionMode==="performance"||(r.motionMode==null&&environment?.speedBasedDefault);
  let t=null,a=null,departure=scheduled,block=0,arrival=scheduled,runwayPlan=null,motion=null,ground=null,stand=null,inbound=null,blockedReason=retry&&taxiWait(retry)?retry.reason:"";
  for(const candidate of candidates){
@@ -129,7 +132,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   const parked=gateState?.occupied.find(o=>o.aircraftId===candidate.id&&o.airportId===r.origin.id)?.stand||null;
   if(plan&&originData&&parked){
    for(const runway of airportRunwayCandidates(r.origin,bearing(r.origin,r.destination),"departure",environment)){
-    const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway);
+    const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id);
     if(!planned)continue;
     const adjusted={...plan,departure:planned.runway},next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
     if(next&&next.durationMs+planned.ground.durationMs<=1800*MIN){plan=adjusted;perf=next;g=planned.ground;break;}
@@ -141,7 +144,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    for(const runway of airportRunwayCandidates(r.destination,bearing(r.origin,r.destination),"arrival",environment)){
     const adjusted={...plan,arrival:runway},base=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
     if(!base)continue;
-    const path=chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},dep+base.durationMs+(g?.durationMs||0));
+    const path=chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},dep+base.durationMs+(g?.durationMs||0),r.id);
     const next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted,path)[0];
     if(!next||next.durationMs+(g?.durationMs||0)+(path.durationMs||0)>1800*MIN)continue;
     if(!incoming||!path.blocked){plan=adjusted;perf=next;incoming=path;}
