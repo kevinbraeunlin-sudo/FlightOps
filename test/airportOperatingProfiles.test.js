@@ -110,3 +110,18 @@ test("future fleet aircraft profiles save and restore with no aircraft owned",()
  assert.equal(p.fleet.length,0);
  assert.throws(()=>changeAirportPreference(p,{type:"saveOperatingRule",airportId:1,rule:{...future,name:"Invalid",modelIds:["fa-18e"]}}),/Invalid aircraft type/);
 });
+
+test("multiple collectors are equal ranked alternatives, not sequential waypoints; legacy saves persist",()=>{
+ const multi={...rule,collectionWayIds:["way/3","way/5"]};
+ const stored=validateOperatingRule(multi);
+ assert.deepEqual(stored.collectionWayIds,["way/3","way/5"]);
+ assert.deepEqual(validateOperatingRule(JSON.parse(JSON.stringify(stored))),stored);
+ const prof={...profile,airportPreferences:[{...profile.airportPreferences[0],operatingRules:[stored,{...stored,direction:"arrival",runwayEnd:"07R"}]}]};
+ const out=operatingTaxiOptions(prof,1,"departure",{ident:"07C",operatingFlow:"07"},"node/4","a320-200");
+ assert.deepEqual(out.map(x=>x.wayIds),[["way/3","way/2"],["way/5","way/2"],["way/3"],["way/5"]]);
+ assert.equal(out[0].rank,out[1].rank);
+ assert.deepEqual(operatingTaxiOptions(prof,1,"arrival",{ident:"07R",operatingFlow:"07"},"node/4","a320-200").slice(0,2).map(x=>x.wayIds),[["way/2","way/3"],["way/2","way/5"]]);
+ assert.throws(()=>validateOperatingRule({...multi,collectionWayIds:["way/3","way/3"]}));
+ assert.throws(()=>validateOperatingRule({...multi,wayIds:["way/5"]}));
+ assert.equal(validateOperatingRule(rule).collectionWayIds,undefined);
+});
