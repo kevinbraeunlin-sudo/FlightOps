@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-05 · v0.0.6a (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-05 · v0.0.6b (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -516,3 +516,9 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 - ROT-01 | VERIFY | Origin: v0.0.6 | Target: foundation stabilization. Add 100-aircraft / 200-schedule deterministic seven-day regression (1,400 legs), checking no duplicate flight identity, compatible location continuity, nonoverlap, return to base, bounded 500-flight persisted history and batch vs daily checkpoints. Synthetic legacy-route scenario is not a mapped-ground stress benchmark or iPhone performance measurement; those remain OPEN. Native CI/device acceptance pending.
 - v0.0.6 Pages workflow 47510916252 verified successful, including npm test, production build, EDDM package validation and deploy. v0.0.6 owner acceptance not yet recorded in full.
 - Next: verify mapped ground rotations under load and device responsiveness; profile storage/render costs and consider cooperative forecasts. Ground conflicts, reference-flight predictions and financial/crew milestones remain open.
+
+## v0.0.6b — Ground Traffic Management I: advisory routes and inspection
+- GO-10 | VERIFY | Owner: preferred taxi routes are recommendations, not mandatory; avoid queues via near-equivalent alternate legal taxi paths. Implemented pre-dispatch advisory prediction using same-airport overlapping taxi windows and shared undirected mapped graph edges from new plans. Baseline retained without predicted conflict. One bounded alternate search excludes predicted busy edges; accept only clear path with at most 25% and 90 seconds extra ground duration. These thresholds are provisional game defaults. Old flights without edge metadata are not assumed to occupy edges. Arrival start prediction approximate. No live separation, wait simulation, actual runway reservation or mid-taxi rerouting yet.
+- GO-11 | VERIFY | Owner: tap ground aircraft; show registration, flight, phase, speed, planned taxi duration and preferred status; amber preferred baseline and blue committed taxi path (overlap visible as amber border). Preserve actual path and optional preferred baseline in validated optional metadata, no migration of prior paths. Old flights explicitly unknown. Vector, raster and coarse offline map support; iPhone touch/overlay acceptance pending.
+- GO-12 | OPEN | Next ground milestone: time-resolved segment/intersection occupancy, aircraft separation, wait/hold/resume, runway occupancy, deadlock recovery and dynamic safe replanning from actual current position. Propagate waits into ETA/turnaround/rotation without teleportation or invalidating saved geometry. Add tests for converging, head-on, crossing and congestion scenarios with mapped packages. Current advisory route choice is not collision protection.
+- v0.0.6a CI/Pages run 47512223132 completed successfully; owner device acceptance pending.

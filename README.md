@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b — Ground Traffic Management I: advisory taxi routing
+Preferred taxi routes remain the baseline. Before dispatch, overlapping predicted taxi windows on shared mapped taxi edges may trigger one bounded alternate search. Accept only a clear route with at most 25% and 90 seconds extra ground duration. All mapped direction, runway and stand constraints remain. This is advisory planning, not live ATC, collision avoidance, holding or rerouting of committed aircraft. Tap aircraft to inspect route status and taxi paths: amber preferred baseline, blue committed plan. Legacy flights without stored route metadata are labelled unknown. CI/device acceptance pending.
+
 # FlightOps v0.0.6a — Aircraft Rotation & Operational Stability
 
 Aircraft icons now blend from the airborne size to the physical ground scale between 1000 ft AGL and touchdown. The physical ground scale and imported artwork remain unchanged. The bounded worker queue can evict lower-priority waiting forecasts rather than reject an important dispatcher checkpoint or manual edit. Active work is still not preempted. Added native regression tests for touchdown scaling, both map renderers, queue saturation and a 100-aircraft / 200-schedule seven-day rotation replay (1,400 legs, bounded retained history). CI and iPhone acceptance pending.

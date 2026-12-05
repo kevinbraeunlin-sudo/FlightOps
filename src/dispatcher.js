@@ -1,3 +1,4 @@
+import {predictedTaxiTraffic} from "./groundTraffic.js";
 import {operatingStandIds,operatingStandRank} from "./airportOperatingProfiles.js";
 import {gateProfileStands} from "./airportPreferences.js";
 import {chooseGroundArrival,validateGroundArrival,groundArrivalPosition} from "./groundArrival.js";
@@ -136,7 +137,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   const parked=gateState?.occupied.find(o=>o.aircraftId===candidate.id&&o.airportId===r.origin.id)?.stand||null;
   if(plan&&originData&&parked){
    for(const runway of [...departureSelection.runways].sort((a,b)=>operatingStandRank(profile,r.origin.id,"departure",b,parked.id,model.modelId)-operatingStandRank(profile,r.origin.id,"departure",a,parked.id,model.modelId))){
-    const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id);
+    const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id,predictedTaxiTraffic(flights,r.origin.id,model.id),dep);
     if(!planned)continue;
     const adjusted={...plan,departure:planned.runway},next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
     if(next&&next.durationMs+planned.ground.durationMs<=1800*MIN){plan=adjusted;perf=next;g=planned.ground;break;}
@@ -148,7 +149,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    for(const runway of arrivalSelection.runways){
     const adjusted={...plan,arrival:runway},base=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
     if(!base)continue;
-    const path=chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},dep+base.durationMs+(g?.durationMs||0),r.id);
+    const path=chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},dep+base.durationMs+(g?.durationMs||0),r.id,predictedTaxiTraffic(flights,r.destination.id,model.id));
     const next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted,path)[0];
     if(!next||next.durationMs+(g?.durationMs||0)+(path.durationMs||0)>1800*MIN)continue;
     if(!incoming||!path.blocked){plan=adjusted;perf=next;incoming=path;}

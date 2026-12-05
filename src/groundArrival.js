@@ -1,3 +1,4 @@
+import {taxiRouteInfo,validateTaxiRouteInfo,trafficAlternative} from "./groundTraffic.js";
 // Version 1 mapped arrival snapshot. Provisional game physics, not real landing performance.
 import {bearing,distance,interpolate} from "./runwayPlanning.js";
 import {computeTaxiRoute,runwayConnections,taxiPreferenceOptions,DEFAULT_TAXI_SPEED} from "./taxiRouting.js";
@@ -13,16 +14,18 @@ const KT=.514444,metres=(a,b)=>distance(a,b)*1852,coord=p=>({lat:p.lat,lng:p.lon
 const angle=(a,b)=>Math.abs((b-a+540)%360-180);
 const point=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
 const arrivalCache=createGroundPlanCache();
-export function planGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt=0,routeId=null){
+export function planGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt=0,routeId=null,traffic=null,start=null){
  if(!data||!stand||!runway)return null;
- return arrivalCache.get(data,[airportId,modelId,stand,runway,elevationFt,routeId,airportPreference(profile,airportId)],()=>solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt,routeId));
+ const base=arrivalCache.get(data,[airportId,modelId,stand,runway,elevationFt,routeId,airportPreference(profile,airportId)],()=>solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt,routeId));
+ return trafficAlternative(base,traffic,start,blocked=>solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt,routeId,blocked));
 }
-function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt,routeId){
+function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt,routeId,trafficBlocks=[]){
  if(!data||!runway||!stand?.position||!stand.accessPath?.length||!stand.nodeId||!performanceProfile(modelId))return null;
  const pref=airportPreference(profile,airportId).taxiRoutes||[],length=distance(runway.threshold,runway.opposite),candidates=[];
  if(length<=0)return null;
  const touchdownSpeed=casToTas(performanceProfile(modelId).approachIAS,elevationFt||0)*KT;
  const runwayEdges=new Set(data.graph.edges.filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
+ for(const edge of trafficBlocks)runwayEdges.add(edge);
  const source={...data,graph:{...data.graph,positions:data.graph.positions.map(p=>p.featureId===stand.id?{...p,connectedNodeIds:p.connectedNodeIds.filter(n=>n===stand.nodeId)}:p)}};
  for(const rw of data.features||[]){
   if(rw.kind!=="runway"||rw.area||!String(rw.ref||"").toUpperCase().split(/[\s/;,]+/).includes(runway.ident))continue;
@@ -49,19 +52,19 @@ function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevatio
    if(plan.entrySpeedKt<29.99)continue;
    const score=plan.durationMs/1000+metres(runway.threshold,start)/(touchdownSpeed+plan.entrySpeedKt*KT)*2;
    const fixedRank=option.rank,corridorRank=path.corridorPreserved===false?-1:0;
-   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(corridorRank>best.corridorRank||corridorRank===best.corridorRank&&(c.ahead<best.exitDistance-.005||Math.abs(c.ahead-best.exitDistance)<=.005&&score<best.score)))best={score,corridorRank,exitDistance:c.ahead,fixed:option.mode==="full",fixedRank,ground:{version:ARRIVAL_VERSION,modelId,stand:validateStand(stand),points,speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs}};
+   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(corridorRank>best.corridorRank||corridorRank===best.corridorRank&&(c.ahead<best.exitDistance-.005||Math.abs(c.ahead-best.exitDistance)<=.005&&score<best.score)))best={score,corridorRank,exitDistance:c.ahead,fixed:option.mode==="full",fixedRank,ground:{version:ARRIVAL_VERSION,modelId,stand:validateStand(stand),points,speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs,taxiRoute:taxiRouteInfo(path,option)}};
    solvedRank=option.rank;
   }catch{}
   }
  }
  return best?.ground||null;
 }
-export function chooseGroundArrival(data,profile,airport,aircraft,runway,gateState,eta,routeId=null){
+export function chooseGroundArrival(data,profile,airport,aircraft,runway,gateState,eta,routeId=null,traffic=null){
  let remaining=[...(gateState.stands||[])].filter(s=>s.position&&s.accessPath?.length);
  for(let i=0;i<Math.min(remaining.length+ i,32);i++){
   const stand=selectStand(profile,airport.id,aircraft.id,eta,remaining,gateState.occupied||[],gateState.reservations||[],[],null,eta,routeId,operatingStandIds(profile,airport.id,"arrival",runway,aircraft.modelId));
   if(!stand)break;
-  const path=planGroundArrival(data,profile,airport.id,aircraft.modelId,stand,runway,airport.elevationFt,routeId);
+  const path=planGroundArrival(data,profile,airport.id,aircraft.modelId,stand,runway,airport.elevationFt,routeId,traffic,eta);
   if(path)return path;
   remaining=remaining.filter(s=>s.id!==stand.id);
  }
@@ -76,7 +79,7 @@ export function validateGroundArrival(raw,flight){
  const start=raw.points[0],d=distance(rw.threshold,start),len=distance(rw.threshold,rw.opposite);
  if(d<=0||d>=len||d+distance(start,rw.opposite)-len>.0001||angle(bearing(rw.threshold,start),bearing(start,raw.points[1]))>.1||metres(raw.points.at(-1),stand.position)>.1||raw.durationMs!==plan.durationMs||Math.abs(raw.entrySpeedKt-plan.entrySpeedKt)>1e-8||!Number.isFinite(raw.entrySpeedKt))throw Error("Arrival geometry, speed or duration mismatch");
  if(flight.gates?.arrival?.id!==stand.id&&flight.gates?.status!=="unavailable")throw Error("Arrival stand mismatch");
- return {version:raw.version,modelId:raw.modelId,stand,points:raw.points.map(p=>({lat:p.lat,lng:p.lng})),speedKt:raw.speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs};
+ return {version:raw.version,modelId:raw.modelId,...validateTaxiRouteInfo(raw.taxiRoute),stand,points:raw.points.map(p=>({lat:p.lat,lng:p.lng})),speedKt:raw.speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs};
 }
 const memo=new WeakMap();
 export function groundArrivalPosition(f,now){
