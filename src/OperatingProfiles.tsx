@@ -56,7 +56,7 @@ export default function OperatingProfiles({profile,airport,features,stands,picke
  const canNext=plannerCanAdvance(step,draft,rules,original,draft?allowed(draft.direction):[]);
  function goNext(){setStep(plannerNext(step,draft,rules,original,draft?allowed(draft.direction):[]));}
  
- if(!active)return <div className="homebase-summary"><strong>Airport operating planner</strong><small>{configs.length} runway configurations · {rules.length} taxi profiles</small><button className="primary" disabled={busy} onClick={()=>{setStep(0);setDraft(null);setNotice("");onActive(true);}}>Start planning →</button></div>;
+ if(!active)return <div className="homebase-summary"><strong>Airport operating planner</strong><small>Shared on this device · retained when changing airlines.</small><small>{configs.length} runway configurations · {rules.length} taxi profiles</small><button className="primary" disabled={busy} onClick={()=>{setStep(0);setDraft(null);setNotice("");onActive(true);}}>Start planning →</button></div>;
  return <div ref={panel} className="homebase-summary" style={{scrollMarginTop:12}} aria-label="Airport operating planner">
  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}><small>PLAN MODE · {airport.icao||airport.ident||"Airport"}</small><button disabled={locked} onClick={exit}>Exit planner</button></div>
  <h3>{titles[step]}</h3>
