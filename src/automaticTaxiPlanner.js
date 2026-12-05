@@ -1,10 +1,11 @@
 // Simulation preview using mapped nodes; not operational runway clearance.
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
 import {bearing,distance} from "./runwayPlanning.js";
+import {planGroundDeparture} from "./groundMovement.js";
 const coord=p=>({lat:p.lat,lng:p.lon});
 const angle=(a,b)=>Math.abs((b-a+540)%360-180);
 export function runwayEnds(feature){return String(feature?.ref||"").toUpperCase().split(/[\s/;,]+/).filter(x=>/^(?:0[1-9]|[12][0-9]|3[0-6])[LCR]?$/.test(x));}
-export function automaticTaxiPath(data,route,stand=null){
+export function automaticTaxiPath(data,route,stand=null,profile=null,airportId=null){
  const rw=data.features.find(f=>f.id===route.runwayId&&f.kind==="runway"&&!f.area);
  if(!rw||!runwayEnds(rw).includes(route.runwayEnd)||rw.geometry?.length<2)throw Error("Choose a runway direction.");
  if(stand?.parkingVersion===2&&!stand.position)throw Error("This parking position has no unambiguous mapped lead-in.");
@@ -12,6 +13,13 @@ export function automaticTaxiPath(data,route,stand=null){
  if(angle(h,want)>90)[a,b]=[b,a];
  h=bearing(a,b);const len=distance(a,b);
  if(angle(h,want)>45||len<=0)throw Error("Runway direction cannot be resolved from mapped geometry.");
+ // The typed departure preview must pass the same physical pushback and line-up checks as dispatch.
+ if(route.direction==="departure"&&route.modelId&&stand?.parkingVersion===2&&profile){
+  const runway={ident:route.runwayEnd,threshold:a,opposite:b,heading:h,lengthFt:len*6076.12};
+  const plan=planGroundDeparture(data,profile,airportId,route.modelId,stand,runway,route);
+  if(!plan)throw Error("Connected taxiways may exist, but no usable pushback and departure path was found for this aircraft type.");
+  return {...plan.path,runwayNodeId:plan.runwayNodeId,score:plan.score,operational:true};
+ }
  const source=stand?.nodeId?{...data,graph:{...data.graph,positions:data.graph.positions.map(p=>p.featureId===route.standId?{...p,connectedNodeIds:p.connectedNodeIds.filter(n=>n===stand.nodeId)}:p)}}:data;
  const runwayEdges=new Set(data.graph.edges.filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
  const candidates=runwayConnections(data,rw.id).filter(n=>route.runwayNodeId==null||route.runwayNodeId===n).map(n=>({n,p:coord(data.graph.nodes[n])})).map(x=>({...x,from:distance(a,x.p),remaining:distance(x.p,b)})).filter(x=>route.direction==="arrival"||x.from<=Math.min(.25,len*.15)&&x.remaining>=len*.85&&x.remaining<=len+.015&&x.from+x.remaining-len<=.025).sort((a,b)=>route.direction==="departure"?a.from-b.from:b.from-a.from);
