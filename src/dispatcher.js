@@ -200,14 +200,14 @@ export function positionOnFlight(f,now){
  const heading=(Math.atan2(Math.sin(dl)*Math.cos(l2),Math.cos(l1)*Math.sin(l2)-Math.sin(l1)*Math.cos(l2)*Math.cos(dl))*deg+360)%360;
  return {...flightTelemetry(f,now,{...p,heading,phase:"En route",groundSpeedKt:distanceNm(f.origin,f.destination)*3600000/Math.max(1,f.arrival-f.departure)}),motionSource:"legacy"};
 }
-export function dispatchView(profile,now,computed=null,prepared=[]){
+export function dispatchView(profile,now,computed=null,prepared=[],flightPrefix=profile.airlineIcao){
  const d=profile.dispatch;if(!d)return {active:false,tails:[],flights:[],markers:[],catchingUp:false,rewound:false};
  const rewound=now<d.cursor;const live=rewound?d:computed||advanceDispatch(profile,d,now),catchingUp=live.cursor<Math.floor(now/60000)*60000,at=rewound?d.cursor:catchingUp?live.cursor:now,byId=new Map((profile.fleet||[]).map(a=>[a.id,a]));
  const gateState=reconcileOnBlock(live.gateState,live.tails,at);
  const nextByTail=new Map();
  for(const f of [...live.flights,...prepared].filter(f=>f.aircraftId!=null&&f.departure>at&&f.departure<=at+DEPARTURE_PREPARATION_MS).sort((a,b)=>a.departure-b.departure||a.routeId-b.routeId))if(!nextByTail.has(f.aircraftId))nextByTail.set(f.aircraftId,f);
  const committed=new Set(live.flights.filter(f=>f.aircraftId!=null).map(flightKey));
- const tails=live.tails.map(t=>{const f=t.last,aircraft=byId.get(t.id),status=aircraft&&aircraft.acquiredAt>at?"Not delivered":f&&at<f.departure?"Delayed":f&&at<f.arrival?"En route":f?.groundArrival?.blocked?"Ground issue":at<t.readyAt?"Turnaround":"Parked";const airport=status==="En route"?null:status==="Delayed"?f.origin:t.location,upcoming=nextByTail.get(t.id),preparation=airport&&["Parked","Turnaround","Delayed"].includes(status)&&upcoming?.origin.id===airport.id?departureCountdown(upcoming,at,profile.airlineIcao,!committed.has(flightKey(upcoming))):null;return {...t,aircraft,status,preparation,serviceLabel:status==="Turnaround"?(t.service?.mode==="arrival"?"Arrival service":"Turnaround"):preparation?"Departure prep":status,stand:gateState?.occupied.find(o=>o.aircraftId===t.id)?.stand||null,airport};});
+ const tails=live.tails.map(t=>{const f=t.last,aircraft=byId.get(t.id),status=aircraft&&aircraft.acquiredAt>at?"Not delivered":f&&at<f.departure?"Delayed":f&&at<f.arrival?"En route":f?.groundArrival?.blocked?"Ground issue":at<t.readyAt?"Turnaround":"Parked";const airport=status==="En route"?null:status==="Delayed"?f.origin:t.location,upcoming=nextByTail.get(t.id),preparation=airport&&["Parked","Turnaround","Delayed"].includes(status)&&upcoming?.origin.id===airport.id?departureCountdown(upcoming,at,flightPrefix,!committed.has(flightKey(upcoming))):null;return {...t,aircraft,status,preparation,serviceLabel:status==="Turnaround"?(t.service?.mode==="arrival"?"Arrival service":"Turnaround"):preparation?"Departure prep":status,stand:gateState?.occupied.find(o=>o.aircraftId===t.id)?.stand||null,airport};});
  const markers=tails.flatMap(t=>{
  if(!t.aircraft||t.status==="Not delivered")return [];
  const common={id:t.id,registration:t.aircraft.registration,icao:getAircraft(t.aircraft.modelId)?.icao,wingtip:t.aircraft.options?.wingtip};
