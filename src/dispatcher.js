@@ -122,8 +122,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  // Prefer the previous linked leg but permit a compatible aircraft swap.
  const departureSelection=airportRunwaySelection(r.origin,bearing(r.origin,r.destination),"departure",environment,profile),arrivalSelection=airportRunwaySelection(r.destination,bearing(r.origin,r.destination),"arrival",environment,profile);
  const preferredDeparture=new Set(gateProfileStands(profile,r.origin.id,r.id,"departure"));
- const flowDeparture=new Set(departureSelection.runways.flatMap(rw=>operatingStandIds(profile,r.origin.id,"departure",rw)));
- const atFlowStand=t=>flowDeparture.has(gateState?.occupied.find(o=>o.aircraftId===t.id&&o.airportId===r.origin.id)?.stand.id);
+ const atFlowStand=t=>{const standId=gateState?.occupied.find(o=>o.aircraftId===t.id&&o.airportId===r.origin.id)?.stand.id;return departureSelection.runways.some(rw=>operatingStandIds(profile,r.origin.id,"departure",rw,byId.get(t.id)?.modelId).includes(standId));};
  const atPreferredStand=t=>preferredDeparture.has(gateState?.occupied.find(o=>o.aircraftId===t.id&&o.airportId===r.origin.id)?.stand.id);
  candidates.sort((a,b)=>Math.max(scheduled,readyForRoute(a,r))-Math.max(scheduled,readyForRoute(b,r))||Number(atPreferredStand(b))-Number(atPreferredStand(a))||Number(atFlowStand(b))-Number(atFlowStand(a))||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
  const originData=environment?.ground?.[r.origin.id],usePerformance=r.motionMode==="performance"||(r.motionMode==null&&environment?.speedBasedDefault);
@@ -136,7 +135,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   let perf=plan?cruisePredictions(r.origin,r.destination,model.modelId,plan)[0]:null,g=null,incoming=null;
   const parked=gateState?.occupied.find(o=>o.aircraftId===candidate.id&&o.airportId===r.origin.id)?.stand||null;
   if(plan&&originData&&parked){
-   for(const runway of [...departureSelection.runways].sort((a,b)=>operatingStandRank(profile,r.origin.id,"departure",b,parked.id)-operatingStandRank(profile,r.origin.id,"departure",a,parked.id))){
+   for(const runway of [...departureSelection.runways].sort((a,b)=>operatingStandRank(profile,r.origin.id,"departure",b,parked.id,model.modelId)-operatingStandRank(profile,r.origin.id,"departure",a,parked.id,model.modelId))){
     const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id);
     if(!planned)continue;
     const adjusted={...plan,departure:planned.runway},next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
