@@ -56,8 +56,9 @@ export function computeTaxiRoute(data,route){
  const ids=route.wayIds||[],ordered=route.routeMode!=="network"&&ids.length>1;
  // Try the selected connected corridor first. If it is broken or unusable,
  // allow other mapped connectors, with a strong penalty outside the corridor.
- if(ordered){try{return solveTaxiRoute(data,route,true);}catch{}}
- return solveTaxiRoute(data,route,false);
+ if(ordered){try{return {...solveTaxiRoute(data,route,true),corridorPreserved:true};}catch{}}
+ const path=solveTaxiRoute(data,route,false);
+ return ordered?{...path,corridorPreserved:false}:path;
 }
 function solveTaxiRoute(data,route,strictCorridor){
  const network=route.routeMode==="network",preferred=preferredTaxiwayCorridor(data,route.wayIds||[]),blocked=new Set(route.blockedWayIds||[]);
