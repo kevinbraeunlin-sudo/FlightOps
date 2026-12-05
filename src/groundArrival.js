@@ -3,6 +3,7 @@ import {bearing,distance,interpolate} from "./runwayPlanning.js";
 import {computeTaxiRoute,runwayConnections,taxiPreferenceOptions,DEFAULT_TAXI_SPEED} from "./taxiRouting.js";
 import {operatingTaxiOptions,mergeOperatingTaxiOptions,operatingStandIds} from "./airportOperatingProfiles.js";
 import {airportPreference} from "./airportPreferences.js";
+import {createGroundPlanCache} from "./groundPlanCache.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 import {casToTas,performanceProfile} from "./flightPerformance.js";
 import {selectStand,validateStand} from "./gatePlanning.js";
@@ -11,7 +12,12 @@ const RUNWAY_EXIT_LEAD_M=220;
 const KT=.514444,metres=(a,b)=>distance(a,b)*1852,coord=p=>({lat:p.lat,lng:p.lon});
 const angle=(a,b)=>Math.abs((b-a+540)%360-180);
 const point=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
+const arrivalCache=createGroundPlanCache();
 export function planGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt=0,routeId=null){
+ if(!data||!stand||!runway)return null;
+ return arrivalCache.get(data,[airportId,modelId,stand,runway,elevationFt,routeId,airportPreference(profile,airportId)],()=>solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt,routeId));
+}
+function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt,routeId){
  if(!data||!runway||!stand?.position||!stand.accessPath?.length||!stand.nodeId||!performanceProfile(modelId))return null;
  const pref=airportPreference(profile,airportId).taxiRoutes||[],length=distance(runway.threshold,runway.opposite),candidates=[];
  if(length<=0)return null;
