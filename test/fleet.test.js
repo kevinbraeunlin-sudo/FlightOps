@@ -50,3 +50,41 @@ test("operating profile edits do not force a seven-day dispatcher catch-up befor
  assert.deepEqual(saved.airlineProfile.dispatch,s.airlineProfile.dispatch);
  assert.equal(saved.revision,s.revision+1);
 });
+
+test("global airport profiles survive airline deletion, JSON roundtrip and founding a different airline",()=>{
+ let s=buy(founded("sandbox"));
+ const config={flow:"08",name:"East",runways:[{end:"08L",departure:true,arrival:true}]};
+ const rule={name:"Future widebody",flow:"08",direction:"departure",runwayEnd:"08L",standIds:["node/4"],collectionWayId:"way/3",wayIds:[],modelIds:["a350-900"]};
+ const taxi={routeMode:"network",direction:"departure",modelId:"a350-900",wayIds:["way/3"],speedKt:22.5};
+ for(const a of [{type:"saveOperatingConfiguration",config},{type:"saveOperatingRule",rule},{type:"saveGateProfile",group:{name:"Schengen",standIds:["node/4"]}},{type:"saveTaxiPreference",route:taxi},{type:"setStandCode",featureId:"node/4",code:"E"}])s=transition(s,{...a,airportId:base.id},t);
+ const expected=s.airportLibrary;
+ assert.equal(expected.length,1);assert.equal(expected[0].taxiRoutes[0].modelId,"a350-900");
+ s=transition(s,{type:"newGame",confirmed:true},t);
+ assert.equal(s.airlineProfile,null);assert.deepEqual(s.airportLibrary,expected);
+ s=readExport(JSON.parse(JSON.stringify(makeExport(s,t))),t,99);
+ assert.deepEqual(s.airportLibrary,expected);
+ for(const a of [{type:"selectAirline",airlineIcao:"DLH"},{type:"selectDifficulty",difficulty:"sandbox"}])s=transition(s,a,t);
+ s=transition(s,{type:"configureGame",settings:s.airlineDraft.settings,reputation:s.airlineDraft.reputation},t);
+ s=transition(s,{type:"selectDraftHomebase",homebase:other},t);
+ s=transition(s,{type:"foundAirline"},t);
+ assert.equal(s.airlineProfile.airlineIcao,"DLH");assert.equal(s.airlineProfile.fleet.length,0);assert.equal(s.airlineProfile.routes.length,0);
+ assert.deepEqual(s.airlineProfile.airportPreferences,expected);
+ s=transition(s,{type:"removeOperatingRule",airportId:base.id,name:rule.name,confirmed:true},t);
+ assert.equal(s.airportLibrary[0].operatingRules,undefined);
+ assert.equal(validateState(s).airlineProfile.airportPreferences[0].operatingRules,undefined);
+});
+test("legacy save migration keeps reusable airport rules but never transfers flight IDs",()=>{
+ let s=buy(founded("sandbox"));
+ const taxi={routeMode:"network",direction:"departure",modelId:"737-800",wayIds:["way/3"],speedKt:22.5};
+ const legacy={...s,airlineProfile:{...s.airlineProfile,airportPreferences:[{airportId:base.id,stands:[],taxiRoutes:[taxi,{...taxi,routeId:44}]}]}};
+ delete legacy.airportLibrary;
+ const migrated=validateState(legacy);
+ assert.equal(migrated.airportLibrary[0].taxiRoutes.length,1);
+ assert.equal(migrated.airlineProfile.airportPreferences[0].taxiRoutes.length,2);
+ const cleared=transition(migrated,{type:"newGame",confirmed:true},t);
+ assert.equal(cleared.airportLibrary[0].taxiRoutes[0].routeId,undefined);
+ assert.equal(cleared.airlineProfile,null);
+ const noGlobal=validateState({...migrated,airportLibrary:[]});
+ assert.equal(noGlobal.airlineProfile.airportPreferences[0].taxiRoutes.length,1);
+ assert.equal(noGlobal.airlineProfile.airportPreferences[0].taxiRoutes[0].routeId,44);
+});
