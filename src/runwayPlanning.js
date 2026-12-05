@@ -53,8 +53,8 @@ export function chooseRunway(runways,wind,preferredHeading=0,options={}){return 
 export function airportRunwaySelection(airport,heading,operation,env,profile=null){
  const w=env?.winds?.[airport.id],wind=w&&env.wall-w.observedAt<=120*MIN&&env.wall>=w.observedAt-5*MIN?w:null;
  const runways=env?.runways?.[airport.id],ranked=rankedRunways(runways,wind,heading,{airport,operation});
- if(!profile?.airportPreferences?.some(p=>p.airportId===airport.id&&p.operatingRules?.length))return {flow:null,restricted:false,runways:ranked};
- const all=rankedRunways(runways,wind,heading,{airport}),reference=all[0]?.heading??heading;
+ if(!profile?.airportPreferences?.some(p=>p.airportId===airport.id&&(p.operatingRules?.length||p.operatingConfigurations?.length)))return {flow:null,restricted:false,runways:ranked};
+ const all=rankedRunways(runways,wind,0,{airport}),reference=all[0]?.heading??0;
  return operatingRunwaySelection(profile,airport.id,operation,ranked,wind,reference,all);
 }
 export function airportRunwayCandidates(airport,heading,operation,env,profile=null){return airportRunwaySelection(airport,heading,operation,env,profile).runways;}
