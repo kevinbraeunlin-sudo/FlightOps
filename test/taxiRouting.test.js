@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {computeTaxiRoute,runwayConnections,taxiMinutes,computePreferredTaxiRoute,selectTaxiwayNetwork,taxiPreferenceOptions} from "../src/taxiRouting.js";
+import {computeTaxiRoute,preferredTaxiwayCorridor,runwayConnections,taxiMinutes,computePreferredTaxiRoute,selectTaxiwayNetwork,taxiPreferenceOptions} from "../src/taxiRouting.js";
 import {sharedAirportPreferences,attachSharedAirportPreferences,migrateAirportLibrary,mergeAirportLibraries,airportPreference,changeAirportPreference,validateAirportPreferences,taxiPreferenceKey,effectiveStandPolicy,isPreferredStand} from "../src/airportPreferences.js";
 const nodes=Object.fromEntries([1,2,3,4,5,6].map(id=>[id,{lat:48,lon:11+id*.001}]));
 const e=(from,to,lengthM,wayId,kind="taxiway",oneway="")=>({from,to,lengthM,wayId,kind,oneway});
@@ -83,4 +83,18 @@ test("shared airport settings preserve reusable profiles and isolate flight-spec
 test("backup library merge keeps local airport edits and adds previously unknown airports",()=>{
  const local=[{airportId:1,stands:[],taxiRoutes:[r]}],backup=[{airportId:1,stands:[],taxiRoutes:[]},{airportId:2,stands:[],taxiRoutes:[r]}];
  assert.deepEqual(mergeAirportLibraries(local,backup),[local[0],backup[1]]);
+});
+
+test("preferred S to L2 stays on connected named S segments instead of a shorter N shortcut",()=>{
+ const f=(id,ref,nodeIds)=>({id,ref,nodeIds,kind:"taxiway",area:false});
+ const d={features:[{id:"way/1",kind:"runway",nodeIds:[1,9]},f("way/2","S",[1,2]),f("way/3","S",[2,3,4]),f("way/4","L2",[4,5]),f("way/5","N",[2,6,4]),f("way/6","S",[7,8]),{id:"node/5",kind:"parking_position",nodeIds:[5]}],graph:{nodes:Object.fromEntries(Array.from({length:9},(_,i)=>[i+1,{lat:48,lon:10+(i+1)*.001}])),edges:[e(1,9,1000,"way/1","runway"),e(1,2,100,"way/2"),e(2,3,500,"way/3"),e(3,4,500,"way/3"),e(4,5,100,"way/4"),e(2,6,50,"way/5"),e(6,4,50,"way/5"),e(7,8,50,"way/6")],positions:[{featureId:"node/5",connectedNodeIds:[5]}]}};
+ const req={...r,standId:"node/5",wayIds:["way/2","way/4"]};
+ assert.deepEqual([...preferredTaxiwayCorridor(d,req.wayIds)].sort(),["way/2","way/3","way/4"]);
+ const path=computeTaxiRoute(d,req);
+ assert.deepEqual(path.nodes,[1,2,3,4,5]);assert.equal(path.corridorPreserved,true);
+ const reverse=computeTaxiRoute(d,{...req,direction:"departure",wayIds:[...req.wayIds].reverse()});
+ assert.deepEqual(reverse.nodes,[5,4,3,2,1]);
+ const fallback=computeTaxiRoute(d,{...req,blockedWayIds:["way/3"]});
+ assert.deepEqual(fallback.nodes,[1,2,6,4,5]);assert.equal(fallback.corridorPreserved,false);
+ assert.deepEqual(computeTaxiRoute(d,{...req,wayIds:[]}).nodes,[1,2,6,4,5]);
 });
