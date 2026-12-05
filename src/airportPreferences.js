@@ -1,3 +1,4 @@
+import {validateOperatingRule,validateOperatingRules} from "./airportOperatingProfiles.js";
 import {getAircraft} from "./aircraft.js";
 const osmId=x=>typeof x==="string"&&/^(?:node|way)\/[1-9][0-9]{0,15}$/.test(x);
 const positive=x=>Number.isSafeInteger(x)&&x>0;
@@ -55,7 +56,8 @@ export function validateAirportPreferences(value,fleet=[]){
  const raw=p.standDepartures??[];if(!Array.isArray(raw)||raw.length>18000)throw Error("Invalid stand departure list");const standDepartures=raw.map(validateStandDeparture);if(new Set(standDepartures.map(s=>s.featureId)).size!==standDepartures.length)throw Error("Duplicate stand departure");
  const codeRules=p.standCodes??[];if(!Array.isArray(codeRules)||codeRules.length>18000||codeRules.some(r=>!r||!osmId(r.featureId)||!/^[A-F]$/.test(r.code))||new Set(codeRules.map(r=>r.featureId)).size!==codeRules.length)throw Error("Invalid local stand codes");
  const rawGroups=p.gateProfiles??[];if(!Array.isArray(rawGroups)||rawGroups.length>50)throw Error("Invalid gate profiles");const gateProfiles=rawGroups.map(validateGateProfile);if(new Set(gateProfiles.map(g=>g.name)).size!==gateProfiles.length)throw Error("Duplicate gate profile");
- return {airportId:p.airportId,stands,taxiRoutes,...(gateProfiles.length?{gateProfiles}:{}),...(codeRules.length?{standCodes:codeRules.map(r=>({featureId:r.featureId,code:r.code}))}:{}),...(standDepartures.length?{standDepartures}:{}),...(standPolicy!=="auto"?{standPolicy}:{}),...(excluded.length?{excluded:[...excluded]}:{})};
+ const operatingRules=validateOperatingRules(p.operatingRules);
+ return {airportId:p.airportId,stands,taxiRoutes,...(operatingRules.length?{operatingRules}:{}),...(gateProfiles.length?{gateProfiles}:{}),...(codeRules.length?{standCodes:codeRules.map(r=>({featureId:r.featureId,code:r.code}))}:{}),...(standDepartures.length?{standDepartures}:{}),...(standPolicy!=="auto"?{standPolicy}:{}),...(excluded.length?{excluded:[...excluded]}:{})};
  });
 }
 export function airportPreference(profile,airportId){return (profile?.airportPreferences||[]).find(p=>p.airportId===airportId)||{airportId,stands:[],taxiRoutes:[]};}
@@ -70,10 +72,12 @@ export function effectiveStandPolicy(profile,airportId,p=airportPreference(profi
  else if(action.type==="togglePreferredStand"){const id=action.featureId;if(!osmId(id)||typeof action.label!=="string"||action.label.length>160)throw Error("Invalid parking stand");next.stands=p.stands.some(s=>s.featureId===id)?p.stands.filter(s=>s.featureId!==id):[...p.stands,{featureId:id,label:action.label}];}
  else if(action.type==="setStandCode"){if(!osmId(action.featureId)||action.code!==null&&!/^[A-F]$/.test(action.code))throw Error("Invalid stand code");next.standCodes=[...(p.standCodes||[]).filter(s=>s.featureId!==action.featureId),...(action.code?[{featureId:action.featureId,code:action.code}]:[])];}
  else if(action.type==="saveStandDeparture"){const v=validateStandDeparture(action.config);next.standDepartures=[...(p.standDepartures||[]).filter(s=>s.featureId!==v.featureId),...(v.mode==="auto"&&!v.directions.length?[]:[v])];}
+ else if(action.type==="saveOperatingRule"){const rule=validateOperatingRule(action.rule);const original=action.originalName??rule.name;if(original!==rule.name&&(p.operatingRules||[]).some(x=>x.name===rule.name))throw Error("Operating profile name already exists");next.operatingRules=[...(p.operatingRules||[]).filter(x=>x.name!==original),rule];}
+ else if(action.type==="removeOperatingRule"){if(action.confirmed!==true)throw Error("Confirm removal");next.operatingRules=(p.operatingRules||[]).filter(x=>x.name!==action.name);}
  else if(action.type==="saveGateProfile"){const group=validateGateProfile(action.group);next.gateProfiles=[...(p.gateProfiles||[]).filter(g=>g.name!==group.name),group];}
  else if(action.type==="removeGateProfile"){if(action.confirmed!==true)throw Error("Confirm removal");if((profile.routes||[]).some(r=>r.origin.id===p.airportId&&r.departureGateProfile===action.name||r.destination.id===p.airportId&&r.arrivalGateProfile===action.name))throw Error("Remove flight assignments first");next.gateProfiles=(p.gateProfiles||[]).filter(g=>g.name!==action.name);}
  else if(action.type==="saveTaxiPreference"){const route=validateTaxiPreference(action.route,profile.fleet),key=taxiPreferenceKey(route);if(route.routeId!=null){const flight=(profile.routes||[]).find(r=>r.id===route.routeId);if(!flight||(route.direction==="arrival"?flight.destination.id:flight.origin.id)!==p.airportId||route.modelId&&!flight.modelIds.includes(route.modelId))throw Error("Taxi preference does not match the flight, airport or aircraft type");}next.taxiRoutes=[...p.taxiRoutes.filter(r=>taxiPreferenceKey(r)!==key),route];}
  else if(action.type==="removeTaxiPreference"){if(action.confirmed!==true)throw Error("Confirm removal");next.taxiRoutes=p.taxiRoutes.filter(r=>taxiPreferenceKey(r)!==action.key);}
  else throw Error("Unknown airport preference action");
- return {...profile,airportPreferences:validateAirportPreferences([...list.filter(x=>x.airportId!==p.airportId),...((next.stands.length||next.taxiRoutes.length||next.gateProfiles?.length||next.excluded?.length||next.standDepartures?.length||next.standCodes?.length||next.standPolicy&&next.standPolicy!=="auto")?[next]:[])],profile.fleet)};
+ return {...profile,airportPreferences:validateAirportPreferences([...list.filter(x=>x.airportId!==p.airportId),...((next.stands.length||next.taxiRoutes.length||next.gateProfiles?.length||next.operatingRules?.length||next.excluded?.length||next.standDepartures?.length||next.standCodes?.length||next.standPolicy&&next.standPolicy!=="auto")?[next]:[])],profile.fleet)};
 }
