@@ -92,7 +92,16 @@ function build(p,g,cruiseFt,minimumCruise=120,version=PERFORMANCE_VERSION,ground
  }
  return {segments,durationMs:Math.round(seconds*1000),cruiseFt,cruiseSeconds,reference:g.reference,runwayGeometry:!!dep&&!!arr};
 }
+// Flight performance is deterministic for the same route, aircraft and runway/arrival geometry.
+const predictionCache=new Map();
 export function cruisePredictions(origin,destination,modelId,runwayPlan=null,groundArrival=null){
+ const key=JSON.stringify([origin,destination,modelId,runwayPlan,groundArrival]);
+ if(predictionCache.has(key)){const value=predictionCache.get(key);predictionCache.delete(key);predictionCache.set(key,value);return value;}
+ const value=solveCruisePredictions(origin,destination,modelId,runwayPlan,groundArrival);predictionCache.set(key,value);
+ if(predictionCache.size>64)predictionCache.delete(predictionCache.keys().next().value);
+ return value;
+}
+function solveCruisePredictions(origin,destination,modelId,runwayPlan,groundArrival){
  const p=performanceProfile(modelId);if(!p)return [];
  const g=geometry(origin,destination,runwayPlan),min=Math.ceil(Math.max(g.startAlt,g.endAlt+(g.arr?4200:0),6000)/1000)*1000,levels=candidates(distance(origin,destination),p,min);
  // Try the usual levels first, then lower levels only if none is feasible.
