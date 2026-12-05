@@ -5,6 +5,7 @@ import {groundSpeedProfile} from "./groundSpeedProfiles.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 import {bearing,distance,interpolate,offset} from "./runwayPlanning.js";
 import {computeTaxiRoute,runwayConnections,taxiPreferenceOptions,DEFAULT_TAXI_SPEED} from "./taxiRouting.js";
+import {operatingTaxiOptions,mergeOperatingTaxiOptions} from "./airportOperatingProfiles.js";
 import {airportPreference} from "./airportPreferences.js";
 const KT=.514444,ACC=.45,DEC=.65,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const point=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
@@ -60,7 +61,7 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,
  let best=null;
  for(const c of candidates.slice(0,12)){
   const request={direction:"departure",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node,routeId};
-  const options=requestOverride?[{mode:"full",wayIds:requestOverride.wayIds||[],speedKt:requestOverride.speedKt??DEFAULT_TAXI_SPEED,rank:1000}]:taxiPreferenceOptions(pref,request);
+  const options=requestOverride?[{mode:"full",wayIds:requestOverride.wayIds||[],speedKt:requestOverride.speedKt??DEFAULT_TAXI_SPEED,rank:1000}]:mergeOperatingTaxiOptions(taxiPreferenceOptions(pref,request),operatingTaxiOptions(profile,airportId,"departure",runway,stand.id));
   for(const option of options){const speedKt=option.speedKt;let solved=false;
   try{
    const startNode=stand.nodeId;
