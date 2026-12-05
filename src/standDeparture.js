@@ -3,7 +3,7 @@ import {bearing,distance,interpolate} from "./runwayPlanning.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 const metres=(a,b)=>distance(a,b)*1852,delta=(a,b)=>(b-a+540)%360-180,turn=(a,b)=>Math.abs(delta(a,b)),coord=n=>({lat:n.lat,lng:n.lon});
 export function pushbackSide(nose,heading){const d=delta(nose,heading);return Math.abs(d)<15||Math.abs(d)>165?"straight":d<0?"left":"right";}
-export function mappedPushback(data,stand,routeNodes,runwayEnd,config){
+export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=null){
  const origin=stand.nodeId,nodes=data.graph.nodes;
  if(!stand.accessPath?.length||routeNodes[0]!==origin||!nodes[routeNodes[1]])return null;
  const nose=bearing(stand.accessPath[0],stand.accessPath[1])+180;
@@ -15,17 +15,7 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config){
  // Reverse along that same bidirectional spur until its first junction. Never infer a missing link,
  // cross a runway, pass another branch, or push through an unsupported one-way direction.
  const reversePrefix=[...stand.accessPath];let index=0,spurM=0;
- while(index<routeNodes.length-2&&index<12){
-  const n=routeNodes[index],next=routeNodes[index+1],previous=routeNodes[index-1],neighbors=(adj.get(n)||[]).filter(k=>k!==previous);
-  if(neighbors.length!==1||neighbors[0]!==next||runwayNodes.has(n)||runwayNodes.has(next))break;
-  // Do not skip a junction with a directed taxiway or another edge absent from the two-way graph.
-  const all=new Set(data.graph.edges.filter(e=>["taxiway","taxilane"].includes(e.kind)&&(e.from===n||e.to===n)).map(e=>e.from===n?e.to:e.from));
-  if([...all].some(k=>k!==previous&&k!==next))break;
-  const from=coord(nodes[n]),to=coord(nodes[next]),heading=bearing(from,to),last=reversePrefix.length-1;
-  if(turn(bearing(reversePrefix[last-1],reversePrefix[last]),heading)>35)break;
-  spurM+=metres(from,to);if(spurM>180)break;
-  reversePrefix.push(to);index++;
- }
+ function findAt(index){
  const join=routeNodes[index],forward=routeNodes[index+1],j=coord(nodes[join]),out=bearing(j,coord(nodes[forward]));
  if(required&&pushbackSide(nose,out)!==required)return null;
  const forwardNodes=routeNodes.slice(index),forbidden=new Set(routeNodes.filter((_,i)=>i!==index));
@@ -41,6 +31,20 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config){
    const h=bearing(a,b),next=(adj.get(current)||[]).filter(k=>!seen.has(k)&&!forbidden.has(k)&&!runwayNodes.has(k)).map(k=>({k,error:turn(h,bearing(b,coord(nodes[k])))})).filter(x=>x.error<=25).sort((a,b)=>a.error-b.error||a.k-b.k)[0];
    if(!next)break;previous=current;current=next.k;
   }
+ }
+ return null;
+ }
+ // Only a dead-end stand may require an extended mapped tug reposition.
+ // Check each junction in order; no inferred link, runway, or one-way reverse.
+ const extended=(adj.get(origin)||[]).length===1;
+ for(;index<routeNodes.length-1&&index<=64;index++){
+  const result=findAt(index);
+  if(result){try{if(modelId)buildStandDeparturePlan(result.forward,22.5,modelId,{mode:"pushback",side:result.side,reverse:result.reverse});else buildSmoothGroundPlan(result.reverse,22.5,null,false,"reverse");return result;}catch{}}
+  if(!extended)break;
+  const n=routeNodes[index],next=routeNodes[index+1];if(!(adj.get(n)||[]).includes(next)||runwayNodes.has(n)||runwayNodes.has(next))break;
+  const from=coord(nodes[n]),to=coord(nodes[next]),last=reversePrefix.length-1;
+  if(turn(bearing(reversePrefix[last-1],reversePrefix[last]),bearing(from,to))>100)break;
+  spurM+=metres(from,to);if(spurM>650)break;reversePrefix.push(to);
  }
  return null;
 }
