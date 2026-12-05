@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {computeTaxiRoute,runwayConnections,taxiMinutes,computePreferredTaxiRoute,selectTaxiwayNetwork} from "../src/taxiRouting.js";
+import {computeTaxiRoute,runwayConnections,taxiMinutes,computePreferredTaxiRoute,selectTaxiwayNetwork,taxiPreferenceOptions} from "../src/taxiRouting.js";
 import {airportPreference,changeAirportPreference,validateAirportPreferences,taxiPreferenceKey,effectiveStandPolicy,isPreferredStand} from "../src/airportPreferences.js";
 const nodes=Object.fromEntries([1,2,3,4,5,6].map(id=>[id,{lat:48,lon:11+id*.001}]));
 const e=(from,to,lengthM,wayId,kind="taxiway",oneway="")=>({from,to,lengthM,wayId,kind,oneway});
@@ -49,4 +49,24 @@ test("branching taxiway network is a soft preference, not an ordered list",()=>{
  assert.deepEqual(computePreferredTaxiRoute(data,profiles,{...r,runwayEnd:"08L"}).nodes,[1,5,4]);
  assert.deepEqual(computePreferredTaxiRoute(data,[],{...r,direction:"departure"}).nodes,[4,5,1]);
  assert.equal(profiles[0].runwayNodeId,null);
+});
+
+test("flight and type specific taxi preferences override defaults without affecting another flight",()=>{
+ const base={...r,direction:"arrival",modelId:null,wayIds:["way/5"]},typed={...base,modelId:"a350-900",wayIds:["way/2"]},specific={...typed,routeId:44,wayIds:["way/3"]};
+ const list=[base,typed,specific];
+ assert.deepEqual(taxiPreferenceOptions(list,{...r,routeId:44}).map(x=>x.wayIds),[["way/3"],["way/2"],["way/5"],[]]);
+ assert.deepEqual(taxiPreferenceOptions(list,{...r,routeId:45}).map(x=>x.wayIds),[["way/2"],["way/5"],[]]);
+ assert.deepEqual(taxiPreferenceOptions(list,{...r,routeId:44,modelId:"a318-100"}).map(x=>x.wayIds),[["way/5"],[]]);
+ let p={fleet:[{modelId:"a350-900"}],routes:[{id:44,origin:{id:2},destination:{id:1},modelIds:["a350-900"]}]};
+ for(const route of list)p=changeAirportPreference(p,{type:"saveTaxiPreference",airportId:1,route});
+ const saved=validateAirportPreferences(JSON.parse(JSON.stringify(p.airportPreferences)),p.fleet);
+ assert.equal(saved[0].taxiRoutes.length,3);assert.equal(saved[0].taxiRoutes.at(-1).routeId,44);
+ assert.throws(()=>changeAirportPreference(p,{type:"saveTaxiPreference",airportId:2,route:specific}));
+});
+test("gate group persists named stand IDs without modifying airport defaults",()=>{
+ const p=changeAirportPreference({fleet:[]},{type:"saveGateProfile",airportId:1,group:{name:" Schengen ",standIds:["node/4","way/5"]}});
+ assert.deepEqual(airportPreference(p,1).gateProfiles,[{name:"Schengen",standIds:["node/4","way/5"]}]);
+ assert.equal(airportPreference(p,1).stands.length,0);
+ assert.deepEqual(validateAirportPreferences(JSON.parse(JSON.stringify(p.airportPreferences)),[]),p.airportPreferences);
+ assert.throws(()=>changeAirportPreference({...p,routes:[{origin:{id:2},destination:{id:1},arrivalGateProfile:"Schengen"}]},{type:"removeGateProfile",airportId:1,name:"Schengen",confirmed:true}));
 });
