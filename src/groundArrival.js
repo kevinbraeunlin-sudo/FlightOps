@@ -42,7 +42,7 @@ export function planGroundArrival(data,profile,airportId,modelId,stand,runway,el
    if(plan.entrySpeedKt<29.99)continue;
    const score=plan.durationMs/1000+metres(runway.threshold,start)/(touchdownSpeed+plan.entrySpeedKt*KT)*2;
    const fixedRank=option.rank;
-   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&score<best.score)best={score,fixed:option.mode==="full",fixedRank,ground:{version:ARRIVAL_VERSION,modelId,stand:validateStand(stand),points,speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs}};
+   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(c.ahead<best.exitDistance-.005||Math.abs(c.ahead-best.exitDistance)<=.005&&score<best.score))best={score,exitDistance:c.ahead,fixed:option.mode==="full",fixedRank,ground:{version:ARRIVAL_VERSION,modelId,stand:validateStand(stand),points,speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs}};
    break;
   }catch{}
   }
