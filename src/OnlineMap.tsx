@@ -60,7 +60,7 @@ export default function OnlineMap(props:Props){
      if(!e){const el=document.createElement("button");el.type="button";el.className="stand-map-pin";el.addEventListener("pointerdown",ev=>ev.stopPropagation());el.addEventListener("click",ev=>{ev.stopPropagation();const current=(latest.current.stands||[]).find(x=>key(x)===id);if(current)latest.current.onStand?.(current);});
       const marker=kind==="vector"?new lib.Marker({element:el,anchor:"center"}).setLngLat([p.lng,p.lat]).addTo(m):lib.marker([p.lat,p.lng],{icon:lib.divIcon({className:"stand-leaflet-pin",html:el,iconSize:[24,18],iconAnchor:[12,9]}),keyboard:false,zIndexOffset:80}).addTo(m);e={el,marker};entries.set(id,e);}
      if(kind==="vector")e.marker.setLngLat([p.lng,p.lat]);else e.marker.setLatLng([p.lat,p.lng]);
-     e.el.textContent=s.label;e.el.title="Stand "+s.label;e.el.dataset.state=!s.position?"unknown":s.occupied!=null?"occupied":s.reserved!=null?"reserved":"free";
+     e.el.textContent=s.label;e.el.title="Stand "+s.label;e.el.dataset.state=!s.position?"unknown":s.occupied!=null?"occupied":s.reserved!=null?"reserved":s.adjacentConflict?"reserved":"free";
     }
    };
    refreshStands.current=update;m.on("moveend",update);m.on("zoom",update);update();
