@@ -57,3 +57,17 @@ test("30 minute preparation forecasts the next tail without changing the saved r
  assert.equal(dispatched.flights.length,1);assert.equal(dispatched.flights[0].aircraftId,1);
  assert.equal(dispatchView({...p,dispatch:dispatched},time+60*min,dispatched,prepared).tails[0].preparation,null);
 });
+
+test("turnaround suppresses departure countdown even after a short post-service gap",()=>{
+ const last={routeId:1,number:"1",scheduled:time,departure:time,arrival:time+60*min,aircraftId:1,origin:a,destination:b,reason:""};
+ const at=time+90*min,upcoming={routeId:2,number:"2",scheduled:at+30*min,departure:at+30*min,arrival:at+90*min,aircraftId:1,origin:b,destination:a,reason:""};
+ const p={...profile,dispatch:{startedAt:time,cursor:at,tails:[{id:1,location:b,readyAt:at+25*min,last}],flights:[last]}};
+ const during=dispatchView(p,at,p.dispatch,[upcoming]);
+ assert.equal(during.tails[0].status,"Turnaround");assert.equal(during.tails[0].preparation,null);
+ const after={...p.dispatch,cursor:at+26*min};
+ assert.equal(dispatchView({...p,dispatch:after},at+26*min,after,[upcoming]).tails[0].preparation,null);
+ const later={...upcoming,scheduled:at+90*min,departure:at+90*min,arrival:at+150*min};
+ const idle={...after,cursor:at+60*min};
+ const v=dispatchView({...p,dispatch:idle},at+60*min,idle,[later]);
+ assert.equal(v.tails[0].preparation.label,"30:00");
+});
