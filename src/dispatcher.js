@@ -143,7 +143,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    }
   }
   if(environment&&plan&&parked?.position&&!g){blockedReason=("Taxi-out blocked: no connected permitted departure path from "+parked.label).slice(0,120);continue;}
-  if(environment&&blockedReason&&!g)continue;
+  if(environment&&blockedReason&&!g&&!blockedReason.startsWith("Taxi-out blocked: no available runway in configured "))continue;
   if(perf&&plan?.arrival&&environment?.ground){
    for(const runway of arrivalSelection.runways){
     const adjusted={...plan,arrival:runway},base=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
