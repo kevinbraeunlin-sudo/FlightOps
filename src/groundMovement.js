@@ -62,7 +62,8 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,
  for(const c of candidates.slice(0,12)){
   const request={direction:"departure",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node,routeId};
   const options=requestOverride?[{mode:"full",wayIds:requestOverride.wayIds||[],speedKt:requestOverride.speedKt??DEFAULT_TAXI_SPEED,rank:1000}]:mergeOperatingTaxiOptions(taxiPreferenceOptions(pref,request),operatingTaxiOptions(profile,airportId,"departure",runway,stand.id,modelId));
-  for(const option of options){const speedKt=option.speedKt;let solved=false;
+  let solvedRank=null;
+  for(const option of options){if(solvedRank!==null&&option.rank<solvedRank)break;const speedKt=option.speedKt;let solved=false;
   try{
    const startNode=stand.nodeId;
    const source=startNode?{...data,graph:{...data.graph,positions:data.graph.positions.map(p=>p.featureId===stand.id?{...p,connectedNodeIds:p.connectedNodeIds.filter(n=>n===startNode)}:p)}}:data;
@@ -103,7 +104,7 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,
    solved=true;break;
    }catch{}}
   }catch{}
-  if(solved)break;
+  if(solved)solvedRank=option.rank;
   }
  }
  return best;
