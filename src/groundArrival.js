@@ -29,7 +29,7 @@ export function planGroundArrival(data,profile,airportId,modelId,stand,runway,el
  let best=null;
  for(const c of candidates.slice(0,24)){
   const request={direction:"arrival",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node};
-  const net=selectTaxiwayNetwork(pref,request),exact=pref.find(p=>p.routeMode!=="network"&&p.routeMode!=="partial"&&p.direction==="arrival"&&p.standId===stand.id&&p.runwayId===c.rw.id&&p.runwayNodeId===c.node&&(!p.modelId||p.modelId===modelId)&&(!p.runwayEnd||p.runwayEnd===runway.ident));
+  const net=selectTaxiwayNetwork(pref,request),exact=pref.filter(p=>p.routeMode!=="network"&&p.routeMode!=="partial"&&p.direction==="arrival"&&p.standId===stand.id&&p.runwayId===c.rw.id&&p.runwayNodeId===c.node&&(!p.modelId||p.modelId===modelId)&&(!p.runwayEnd||p.runwayEnd===runway.ident)).sort((a,b)=>Number(!!b.modelId)-Number(!!a.modelId)||Number(!!b.runwayEnd)-Number(!!a.runwayEnd))[0];
   const speedKt=exact?.speedKt??net?.speedKt??DEFAULT_TAXI_SPEED;
   try{
    const path=computeTaxiRoute(source,{...request,routeMode:exact?"full":"network",wayIds:exact?.wayIds??net?.wayIds??[],speedKt,blockedNodeIds:c.rw.nodeIds.filter(n=>n!==c.node),blockedEdges:runwayEdges});
@@ -41,7 +41,8 @@ export function planGroundArrival(data,profile,airportId,modelId,stand,runway,el
    const plan=buildSmoothGroundPlan(points,speedKt,modelId,true,null,ARRIVAL_VERSION);
    if(plan.entrySpeedKt<29.99)continue;
    const score=plan.durationMs/1000+metres(runway.threshold,start)/(touchdownSpeed+plan.entrySpeedKt*KT)*2;
-   if(!best||Number(!!exact)>Number(best.fixed)||!!exact===best.fixed&&score<best.score)best={score,fixed:!!exact,ground:{version:ARRIVAL_VERSION,modelId,stand:validateStand(stand),points,speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs}};
+   const fixedRank=exact?(exact.modelId?2:1):0;
+   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&score<best.score)best={score,fixed:!!exact,fixedRank,ground:{version:ARRIVAL_VERSION,modelId,stand:validateStand(stand),points,speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs}};
   }catch{}
  }
  return best?.ground||null;
