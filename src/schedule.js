@@ -47,7 +47,8 @@ export function validateSchedule(raw){
  const returnOfId=raw.returnOfId??null;
  if(returnOfId!==null&&(!Number.isSafeInteger(returnOfId)||returnOfId<=0||returnOfId===raw.id))throw Error("Invalid outbound flight link");
  if(raw.configuredAt!=null&&(!Number.isSafeInteger(raw.configuredAt)||raw.configuredAt<Date.UTC(2000,0,1)||raw.configuredAt>Date.UTC(2100,0,3)))throw Error("Invalid schedule configuration time");
- return {id:raw.id,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+ const gateNames={};for(const k of ["departureGateProfile","arrivalGateProfile"]){const v=raw[k];if(v!=null&&v!==""){if(typeof v!=="string"||!v.trim()||v.length>60)throw Error("Invalid gate profile name");gateNames[k]=v.trim();}}
+ return {id:raw.id,...gateNames,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
 }
 export function validateSchedules(value){
  if(value==null)return [];
@@ -91,10 +92,10 @@ export function saveSchedule(profile,action,revision,now=Date.now()){
 export function removeSchedule(profile,action){
  const list=validateSchedules(profile.routes);
  if(action.confirmed!==true||!list.some(r=>r.id===action.id))throw Error("Confirm a valid schedule deletion");
- if(action.rotation===true){const ids=new Set([action.id,...list.filter(r=>r.returnOfId===action.id).map(r=>r.id)]);if(ids.size!==2||list.find(r=>r.id===action.id)?.returnOfId!=null)throw Error("Select an outbound rotation");if(list.some(r=>!ids.has(r.id)&&(ids.has(r.predecessorId)||ids.has(r.returnOfId))))throw Error("Unlink the following flight first");return {...profile,routes:list.filter(r=>!ids.has(r.id))};}
+ if(action.rotation===true){const ids=new Set([action.id,...list.filter(r=>r.returnOfId===action.id).map(r=>r.id)]);if(ids.size!==2||list.find(r=>r.id===action.id)?.returnOfId!=null)throw Error("Select an outbound rotation");if(list.some(r=>!ids.has(r.id)&&(ids.has(r.predecessorId)||ids.has(r.returnOfId))))throw Error("Unlink the following flight first");return {...profile,routes:list.filter(r=>!ids.has(r.id)),...(profile.airportPreferences?{airportPreferences:profile.airportPreferences.map(p=>({...p,taxiRoutes:p.taxiRoutes.filter(t=>!ids.has(t.routeId))}))}:{})};}
  if(list.some(r=>r.predecessorId===action.id))throw Error("Unlink or delete the following chain leg first");
  if(list.some(r=>r.returnOfId===action.id))throw Error("Delete the linked return flight first");
- return {...profile,routes:list.filter(r=>r.id!==action.id)};
+ return {...profile,routes:list.filter(r=>r.id!==action.id),...(profile.airportPreferences?{airportPreferences:profile.airportPreferences.map(p=>({...p,taxiRoutes:p.taxiRoutes.filter(t=>t.routeId!==action.id)}))}:{})};
 }
 export function blockTimePrediction(origin,destination,modelIds,history=[]){
  const distance=distanceNm(origin,destination);
