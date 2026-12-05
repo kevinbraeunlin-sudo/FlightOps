@@ -60,7 +60,7 @@ function readyForRoute(t,r){
 }
 const flightKey=f=>f.routeId+":"+f.scheduled;
 const aircraftWait=f=>f.aircraftId===null&&["No compatible aircraft at origin within 45 min","No eligible aircraft / range"].includes(f.reason);
-const taxiWait=f=>f.aircraftId===null&&f.reason.startsWith("Taxi-out blocked:");
+const taxiWait=f=>f.aircraftId===null&&typeof f.reason==="string"&&f.reason.startsWith("Taxi-out blocked:");
 const nextMinute=at=>(Math.floor(at/MIN)+1)*MIN;
 function retryRoute(profile,f){
  const r=(profile.routes||[]).find(r=>r.id===f.routeId&&r.enabled&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&r.flightNumber===f.number);
