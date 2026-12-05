@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {computeTaxiRoute,runwayConnections,taxiMinutes,computePreferredTaxiRoute,selectTaxiwayNetwork,taxiPreferenceOptions} from "../src/taxiRouting.js";
-import {airportPreference,changeAirportPreference,validateAirportPreferences,taxiPreferenceKey,effectiveStandPolicy,isPreferredStand} from "../src/airportPreferences.js";
+import {sharedAirportPreferences,attachSharedAirportPreferences,migrateAirportLibrary,mergeAirportLibraries,airportPreference,changeAirportPreference,validateAirportPreferences,taxiPreferenceKey,effectiveStandPolicy,isPreferredStand} from "../src/airportPreferences.js";
 const nodes=Object.fromEntries([1,2,3,4,5,6].map(id=>[id,{lat:48,lon:11+id*.001}]));
 const e=(from,to,lengthM,wayId,kind="taxiway",oneway="")=>({from,to,lengthM,wayId,kind,oneway});
 const data={features:[{id:"way/1",kind:"runway",nodeIds:[1,6],area:false},{id:"way/2",kind:"taxiway",nodeIds:[1,2],area:false},{id:"way/3",kind:"taxiway",nodeIds:[2,3],area:false},{id:"way/4",kind:"taxilane",nodeIds:[3,4],area:false},{id:"way/5",kind:"taxiway",nodeIds:[1,5,4],area:false},{id:"node/4",kind:"parking_position",nodeIds:[4]},{id:"node/5",kind:"gate",nodeIds:[5]}],graph:{nodes,edges:[e(1,6,1,"way/1","runway"),e(1,2,300,"way/2","taxiway","yes"),e(2,3,600,"way/3"),e(3,4,300,"way/4","taxilane"),e(1,5,1000,"way/5"),e(5,4,1000,"way/5")],positions:[{featureId:"node/4",connectedNodeIds:[4]},{featureId:"node/5",connectedNodeIds:[5]}]}};
@@ -69,4 +69,18 @@ test("gate group persists named stand IDs without modifying airport defaults",()
  assert.equal(airportPreference(p,1).stands.length,0);
  assert.deepEqual(validateAirportPreferences(JSON.parse(JSON.stringify(p.airportPreferences)),[]),p.airportPreferences);
  assert.throws(()=>changeAirportPreference({...p,routes:[{origin:{id:2},destination:{id:1},arrivalGateProfile:"Schengen"}]},{type:"removeGateProfile",airportId:1,name:"Schengen",confirmed:true}));
+});
+
+test("shared airport settings preserve reusable profiles and isolate flight-specific taxi IDs",()=>{
+ const record={airportId:1,stands:[{featureId:"node/4",label:"B26"}],taxiRoutes:[r,{...r,routeId:44}],gateProfiles:[{name:"Schengen",standIds:["node/4"]}]};
+ const state=migrateAirportLibrary({airlineProfile:{airportPreferences:[record]}});
+ assert.deepEqual(state.airportLibrary,[{...record,taxiRoutes:[r]}]);
+ assert.deepEqual(state.airlineProfile.airportPreferences,[record]);
+ assert.deepEqual(attachSharedAirportPreferences({fleet:[],routes:[{id:44}]},state.airportLibrary).airportPreferences,state.airportLibrary);
+ assert.deepEqual(sharedAirportPreferences([{airportId:2,stands:[],taxiRoutes:[{...r,routeId:44}]}]),[]);
+ assert.deepEqual(migrateAirportLibrary({...state,airportLibrary:[]}).airlineProfile.airportPreferences,[{airportId:1,stands:[],taxiRoutes:[{...r,routeId:44}]}]);
+});
+test("backup library merge keeps local airport edits and adds previously unknown airports",()=>{
+ const local=[{airportId:1,stands:[],taxiRoutes:[r]}],backup=[{airportId:1,stands:[],taxiRoutes:[]},{airportId:2,stands:[],taxiRoutes:[r]}];
+ assert.deepEqual(mergeAirportLibraries(local,backup),[local[0],backup[1]]);
 });
