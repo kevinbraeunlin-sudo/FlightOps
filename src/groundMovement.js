@@ -42,12 +42,13 @@ export function buildGroundPlan(points,speedKt,version=1,modelId=null,departure=
  const durationMs=Math.round(elapsed*1000);if(durationMs<1000||durationMs>45*60000)throw Error("Ground time outside supported range");
  return {segments,durationMs,distanceM:raw.reduce((n,l)=>n+l.m,0)};
 }
-export function planGroundDeparture(data,profile,airportId,modelId,stand,runway){
+export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride=null){
  if(!data||!stand||!runway)return null;
  const pref=airportPreference(profile,airportId).taxiRoutes||[],length=distance(runway.threshold,runway.opposite),candidates=[];
  for(const rw of data.features||[]){
-  if(rw.kind!=="runway"||rw.area||!String(rw.ref||"").toUpperCase().split(/[\s/;,]+/).includes(runway.ident))continue;
+  if(requestOverride?.runwayId&&rw.id!==requestOverride.runwayId||rw.kind!=="runway"||rw.area||!String(rw.ref||"").toUpperCase().split(/[\s/;,]+/).includes(runway.ident))continue;
   for(const node of runwayConnections(data,rw.id)){
+   if(requestOverride?.runwayNodeId!=null&&node!==requestOverride.runwayNodeId)continue;
    const n=data.graph.nodes[node];if(!n)continue;const entry={lat:n.lat,lng:n.lon};
    const ahead=distance(runway.threshold,entry),remaining=distance(entry,runway.opposite);
    // Near the departure threshold and aligned with the selected runway. No shortcut across pavement.
@@ -60,20 +61,33 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway)
  for(const c of candidates.slice(0,12)){
   const request={direction:"departure",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node};
   const net=selectTaxiwayNetwork(pref,request);
-  const exact=pref.find(p=>p.routeMode!=="network"&&p.routeMode!=="partial"&&p.direction==="departure"&&p.standId===stand.id&&p.runwayId===c.rw.id&&p.runwayNodeId===c.node&&(!p.modelId||p.modelId===modelId)&&(!p.runwayEnd||p.runwayEnd===runway.ident));
+  const exact=requestOverride||pref.filter(p=>p.routeMode!=="network"&&p.routeMode!=="partial"&&p.direction==="departure"&&p.standId===stand.id&&p.runwayId===c.rw.id&&p.runwayNodeId===c.node&&(!p.modelId||p.modelId===modelId)&&(!p.runwayEnd||p.runwayEnd===runway.ident)).sort((a,b)=>Number(!!b.modelId)-Number(!!a.modelId)||Number(!!b.runwayEnd)-Number(!!a.runwayEnd))[0];
   const speedKt=exact?.speedKt??net?.speedKt??DEFAULT_TAXI_SPEED;
   try{
    const startNode=stand.nodeId;
    const source=startNode?{...data,graph:{...data.graph,positions:data.graph.positions.map(p=>p.featureId===stand.id?{...p,connectedNodeIds:p.connectedNodeIds.filter(n=>n===startNode)}:p)}}:data;
-   const runwayNodes=new Set(c.rw.nodeIds);
    const blockedNodeIds=c.rw.nodeIds.filter(n=>n!==c.node);
    const runwayEdges=new Set((data.graph.edges||[]).filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
-   const path=computeTaxiRoute(source,{...request,routeMode:exact?"full":"network",wayIds:exact?.wayIds??net?.wayIds??[],speedKt,blockedNodeIds,blockedEdges:runwayEdges});
+   const routeRequest={...request,routeMode:exact?"full":"network",wayIds:exact?.wayIds??net?.wayIds??[],speedKt,blockedNodeIds,blockedEdges:runwayEdges};
+   const first=computeTaxiRoute(source,routeRequest);
+   const attempts=[{path:first,blocked:null}];
+   // A valid graph path can still lack a physically aligned pushback.
+   // Try a bounded number of alternate branches near the stand, preserving
+   // mandatory taxiways, direction restrictions and the selected runway entry.
+   const degree=new Map();
+   for(const e of data.graph.edges||[])if(["taxiway","taxilane"].includes(e.kind)){if(!degree.has(e.from))degree.set(e.from,new Set());if(!degree.has(e.to))degree.set(e.to,new Set());degree.get(e.from).add(e.to);degree.get(e.to).add(e.from);}
+   if(stand.parkingVersion===2){let covered=0;
+    for(const e of first.edges.slice(0,64)){if(covered>650||attempts.length>=9)break;covered+=e.lengthM;
+     if((degree.get(e.from)?.size||0)>=3)attempts.push({path:null,blocked:e.from+":"+e.to});
+    }
+   }
+   for(const attempt of attempts){try{
+   const path=attempt.path||computeTaxiRoute(source,{...routeRequest,blockedEdges:new Set([...runwayEdges,attempt.blocked])});
    const points=path.nodes.map(id=>({lat:data.graph.nodes[id].lat,lng:data.graph.nodes[id].lon}));
    let version=3,departure=null;
    if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2)continue;version=GROUND_VERSION;const config=standDeparturePreference(profile,airportId,stand.id);
     if(config.mode==="rollout"){points.unshift(...stand.accessPath.slice(0,-1));if(turn(stand.heading,bearing(points[0],points[1]))>5)continue;departure={mode:"rollout"};}
-    else{const push=mappedPushback(data,stand,path.nodes,runway.ident,config);if(!push)continue;departure={mode:"pushback",side:push.side,reverse:push.reverse};points.splice(0,points.length,...push.forward);}
+    else{const push=mappedPushback(data,stand,path.nodes,runway.ident,config,modelId);if(!push)continue;departure={mode:"pushback",side:push.side,reverse:push.reverse};points.splice(0,points.length,...push.forward);}
    }
    const approachHeading=bearing(points.at(-2),c.entry),runwayHeading=bearing(c.entry,runway.opposite),entryAngle=turn(approachHeading,runwayHeading);
    // No reverse-direction or near U-turn entries. Continue forward on selected runway centerline.
@@ -84,7 +98,10 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway)
    points.push(lineUp);
    const plan=buildGroundPlan(points,speedKt,version,modelId,departure);
    const score=(path.routingCost??path.distanceM)+c.ahead*1852*3;
-   if(!best||Number(!!exact)>Number(best.fixed)||!!exact===best.fixed&&score<best.score)best={score,fixed:!!exact,ground:{version,modelId,standId:stand.id,points,speedKt,durationMs:plan.durationMs,...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
+   const fixedRank=exact?(exact.modelId?2:1):0;
+   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&score<best.score)best={score,fixed:!!exact,fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,standId:stand.id,points,speedKt,durationMs:plan.durationMs,...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
+   break;
+   }catch{}}
   }catch{}
  }
  return best;
