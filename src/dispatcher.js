@@ -44,12 +44,12 @@ export function departuresBetween(routes,from,to){
 }
 // A near-term compatible departure is a provisional planning signal, not a tail reservation.
 const SERVICE_WINDOW=4*60*MIN;
-export function onwardPossible(profile,aircraft,flight){
+export function onwardPossible(profile,aircraft,flight,fullMinutes=0){
  const routes=(profile.routes||[]).filter(r=>r.enabled&&r.origin.id===flight.destination.id&&r.modelIds.includes(aircraft.modelId)&&(!Number.isFinite(getAircraft(aircraft.modelId)?.rangeNm)||distanceNm(r.origin,r.destination)<=getAircraft(aircraft.modelId).rangeNm));
- return departuresBetween(routes,flight.arrival-1,flight.arrival+SERVICE_WINDOW).length>0;
+ return departuresBetween(routes,flight.arrival-DELAY-1,flight.arrival+SERVICE_WINDOW).some(({scheduled})=>scheduled>=flight.arrival||scheduled+DELAY>=flight.arrival+fullMinutes*MIN);
 }
 function setArrivalService(profile,t,a,fullMinutes){
- if(!t.last||t.last.groundArrival?.blocked||t.service||onwardPossible(profile,a,t.last))return;
+ if(!t.last||t.last.groundArrival?.blocked||t.service||onwardPossible(profile,a,t.last,fullMinutes))return;
  const timing=arrivalServiceTiming(profile,a.modelId,fullMinutes);
  const cleanupReadyAt=t.last.arrival+Math.min(fullMinutes,timing.cleanupMinutes)*MIN;
  t.readyAt=cleanupReadyAt;t.service={mode:"arrival",cleanupReadyAt,preparationMinutes:timing.preparationMinutes};
@@ -57,6 +57,14 @@ function setArrivalService(profile,t,a,fullMinutes){
 function readyForRoute(t,r){
  if(!t.service)return t.readyAt;
  return Math.max(t.readyAt,r.configuredAt??t.last.arrival)+t.service.preparationMinutes*MIN;
+}
+const flightKey=f=>f.routeId+":"+f.scheduled;
+const aircraftWait=f=>f.aircraftId===null&&["No compatible aircraft at origin within 45 min","No eligible aircraft / range"].includes(f.reason);
+const taxiWait=f=>f.aircraftId===null&&f.reason.startsWith("Taxi-out blocked:");
+const nextMinute=at=>(Math.floor(at/MIN)+1)*MIN;
+function retryRoute(profile,f){
+ const r=(profile.routes||[]).find(r=>r.id===f.routeId&&r.enabled&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&r.flightNumber===f.number);
+ return r&&departuresBetween([r],f.scheduled-1,f.scheduled).length?r:null;
 }
 export function advanceDispatch(profile,d,target,environment=null,skipGates=false){
  if(!d||target<d.cursor)return d;
@@ -68,15 +76,42 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  let flights=[...d.flights],gateState=d.gateState,gateCursor=d.cursor;
  const groundEnabled=!!environment?.stands&&Object.keys(environment?.ground||{}).length>0;
  const syncGroundGates=at=>{const g=advanceGates(profile,{...d,cursor:gateCursor,gateState,tails:[...tails.values()]},flights,at,environment.stands);gateCursor=at;gateState=g.gateState;flights=flights.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);for(const t of tails.values())if(t.last)t.last=g.byKey.get(t.last.routeId+":"+t.last.scheduled)||t.last;};
- // Retry only unresolved mapped departures within the existing 45-minute window.
- // A retry happens at the current simulation checkpoint, never retroactively.
- const retries=environment?flights.filter(f=>f.aircraftId===null&&f.reason.startsWith("Taxi-out blocked:")&&f.scheduled<=d.cursor&&until>d.cursor&&until<=f.scheduled+DELAY).flatMap(f=>{
-  const r=(profile.routes||[]).find(r=>r.id===f.routeId&&r.enabled&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&r.flightNumber===f.number);
-  return r&&departuresBetween([r],f.scheduled-1,f.scheduled).length?[{r,scheduled:f.scheduled,attempt:until,retry:f}]:[];
- }):[];
- const events=[...departuresBetween(profile.routes,d.cursor,until).map(e=>({...e,attempt:e.scheduled,retry:null})),...retries].sort((a,b)=>a.attempt-b.attempt||a.scheduled-b.scheduled||a.r.id-b.r.id);
- for(const {r,scheduled,attempt,retry} of events){
- if(retry)flights=flights.filter(f=>f!==retry&&!(f.routeId===retry.routeId&&f.scheduled===retry.scheduled));
+ // Keep unassigned flights pending until the existing dispatch deadline.
+ // Aircraft recovery is event-driven: retry when an eligible tail can actually
+ // be on the ground, including during multi-day catch-up. Taxi-data recovery
+ // remains bounded to the current checkpoint, since cache changes have no history.
+ const compare=(a,b)=>a.attempt-b.attempt||a.scheduled-b.scheduled||a.r.id-b.r.id;
+ const events=departuresBetween(profile.routes,d.cursor,until).map(e=>({...e,attempt:e.scheduled,retryKey:null})).sort(compare);
+ const waiting=new Map(),queued=new Map();let eventIndex=-1;
+ function enqueue(f,r,attempt){
+  const k=flightKey(f);
+  if(attempt>until||attempt>f.scheduled+DELAY||queued.has(k)&&queued.get(k)<=attempt)return;
+  queued.set(k,attempt);
+  const event={r,scheduled:f.scheduled,attempt,retryKey:k};
+  let lo=eventIndex+1,hi=events.length;while(lo<hi){const mid=(lo+hi)>>1;if(compare(events[mid],event)<=0)lo=mid+1;else hi=mid;}events.splice(lo,0,event);
+ }
+ function planAircraftRetry(f,r,after){
+  if(after>=f.scheduled+DELAY)return;
+  const distance=distanceNm(r.origin,r.destination);let wake=Infinity;
+  for(const t of tails.values()){
+   const a=byId.get(t.id),m=getAircraft(a?.modelId);
+   if(!a||!m||!r.modelIds.includes(a.modelId)||Number.isFinite(m.rangeNm)&&distance>m.rangeNm||t.location.id!==r.origin.id||t.last?.groundArrival?.blocked)continue;
+   const at=Math.max(nextMinute(after),Math.ceil(a.acquiredAt/MIN)*MIN,t.last?nextMinute(t.last.arrival):0);
+   if(Math.max(at,readyForRoute(t,r))<=f.scheduled+DELAY)wake=Math.min(wake,at);
+  }
+  if(Number.isFinite(wake))enqueue(f,r,wake);
+ }
+ for(const f of flights){
+  if(f.scheduled>d.cursor||until<=d.cursor||d.cursor>=f.scheduled+DELAY||!aircraftWait(f)&&!taxiWait(f))continue;
+  const r=retryRoute(profile,f);if(!r)continue;
+  waiting.set(flightKey(f),{f,r});
+  if(aircraftWait(f))planAircraftRetry(f,r,d.cursor);
+  else if(environment&&until<=f.scheduled+DELAY)enqueue(f,r,until);
+ }
+ for(eventIndex=0;eventIndex<events.length;eventIndex++){
+ const {r,scheduled,attempt,retryKey}=events[eventIndex];let retry=null;
+ if(retryKey){if(queued.get(retryKey)!==attempt)continue;queued.delete(retryKey);retry=waiting.get(retryKey)?.f;if(!retry)continue;waiting.delete(retryKey);flights=flights.filter(f=>flightKey(f)!==retryKey);}
+
  if(groundEnabled)syncGroundGates(Math.max(gateCursor,attempt-1));
  const distance=distanceNm(r.origin,r.destination);
  const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&a.acquiredAt<=attempt&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distance<=m.rangeNm);});
@@ -85,7 +120,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  // Prefer the previous linked leg but permit a compatible aircraft swap.
  candidates.sort((a,b)=>Math.max(scheduled,readyForRoute(a,r))-Math.max(scheduled,readyForRoute(b,r))||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
  const originData=environment?.ground?.[r.origin.id],usePerformance=r.motionMode==="performance"||(r.motionMode==null&&environment?.speedBasedDefault);
- let t=null,a=null,departure=scheduled,block=0,arrival=scheduled,runwayPlan=null,motion=null,ground=null,stand=null,inbound=null,blockedReason=retry?.reason||"";
+ let t=null,a=null,departure=scheduled,block=0,arrival=scheduled,runwayPlan=null,motion=null,ground=null,stand=null,inbound=null,blockedReason=retry&&taxiWait(retry)?retry.reason:"";
  for(const candidate of candidates){
   const model=byId.get(candidate.id),dep=Math.max(attempt,readyForRoute(candidate,r)),minutes=r.blockMinutes??blockTimePrediction(r.origin,r.destination,[model.modelId],profile.blockHistory||[]).minutes;
   if(dep>scheduled+DELAY)continue;
@@ -131,18 +166,20 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  else if(!useMotion&&t&&environment)x={...x,runwayPlan:{departureLocked:false,arrivalLocked:false,departure:null,arrival:null}};
  if(t){const turn=turnaroundPrediction(r.destination.id,[a.modelId],profile.blockHistory||[],profile.groundProfiles||[]).minutes;t.location=r.destination;t.readyAt=arrival+turn*MIN;t.last=x;delete t.service;setArrivalService(profile,t,a,turn);}
  flights.push(x);
+ if(aircraftWait(x)&&attempt<scheduled+DELAY){waiting.set(flightKey(x),{f:x,r});planAircraftRetry(x,r,attempt);}
+ if(t)for(const {f:pending,r:pendingRoute} of waiting.values())if(aircraftWait(pending)&&pendingRoute.origin.id===t.location.id)planAircraftRetry(pending,pendingRoute,attempt);
  }
  flights=flights.map(f=>lockRunways(f,until,environment));
  if(groundEnabled)syncGroundGates(until);
  let updated=flights;
  if(!groundEnabled&&!skipGates&&environment?.stands){const projection=advanceDispatch(profile,{startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:updated.slice(-HISTORY)},until+20*MIN,environment,true);const g=advanceGates(profile,d,updated,until,environment.stands,projection.flights);gateState=g.gateState;updated=updated.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);}
- updated=updated.slice(-HISTORY);
+ updated=updated.sort((a,b)=>a.scheduled-b.scheduled||a.routeId-b.routeId).slice(-HISTORY);
  const byFlight=new Map(updated.map(f=>[f.routeId+":"+f.scheduled,f]));
  for(const t of tails.values())if(t.last)t.last=byFlight.get(t.last.routeId+":"+t.last.scheduled)||lockRunways(t.last,until,environment);
  gateState=reconcileOnBlock(gateState,[...tails.values()],until);
  return {startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:updated,...(gateState?{gateState}:{})};
 }
-export function flightStatus(f,now){return f.aircraftId===null?(f.reason?.startsWith("Taxi-out blocked:")?(now<f.scheduled+DELAY?"Waiting for taxi":"Cancelled"):"Unassigned"):now<f.departure?(f.departure>f.scheduled?"Delayed":"Scheduled"):now<f.arrival?"En route":f.groundArrival?.blocked?"Ground issue":"Arrived";}
+export function flightStatus(f,now){return f.aircraftId===null?(taxiWait(f)?(now<f.scheduled+DELAY?"Waiting for taxi":"Cancelled"):aircraftWait(f)?(now<f.scheduled+DELAY?"Waiting for aircraft":"Cancelled"):"Unassigned"):now<f.departure?(f.departure>f.scheduled?"Delayed":"Scheduled"):now<f.arrival?"En route":f.groundArrival?.blocked?"Ground issue":"Arrived";}
 const rad=Math.PI/180,deg=180/Math.PI;
 const vec=a=>[Math.cos(a.lat*rad)*Math.cos(a.lng*rad),Math.cos(a.lat*rad)*Math.sin(a.lng*rad),Math.sin(a.lat*rad)];
 export function positionOnFlight(f,now){
@@ -176,7 +213,8 @@ export function dispatchView(profile,now,computed=null){
 export function dispatchForecast(profile,checkpoint,now,hours=24,environment=null){
  if(!checkpoint||now<profile.dispatch.cursor||checkpoint.cursor<Math.floor(now/MIN)*MIN)return [];
  const end=advanceDispatch(profile,checkpoint,now+Math.max(1,Math.min(26,hours))*60*MIN,environment,true);
- return end.flights.filter(x=>x.scheduled>now);
+ const unresolved=new Set(checkpoint.flights.filter(aircraftWait).map(flightKey));
+ return end.flights.filter(x=>x.scheduled>now||x.aircraftId!==null&&x.departure>now&&unresolved.has(flightKey(x)));
 }
 export function canStartDispatch(profile){return !!profile?.fleet?.length;}
 export function needsDispatchSync(profile,now){const d=profile?.dispatch;return d?now>=d.cursor+MIN||profile.fleet.some(a=>!d.tails.some(t=>t.id===a.id)):canStartDispatch(profile); }
