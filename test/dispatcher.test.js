@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {startDispatch,advanceDispatch,dispatchView,dispatchForecast,validateDispatch,positionOnFlight,departuresBetween,metersPerPixel,flightStatus} from "../src/dispatcher.js";
+import {startDispatch,advanceDispatch,dispatchView,dispatchForecast,dispatchPreparationForecast,validateDispatch,positionOnFlight,departuresBetween,metersPerPixel,flightStatus} from "../src/dispatcher.js";
 const time=Date.UTC(2026,11,7,6),min=60000;
 const airport=(id,lng)=>({id,ident:"A"+id,name:"Airport "+id,icao:"",iata:"",lat:48,lng,zone:"UTC"});
 const a=airport(1,10),b=airport(2,15);
@@ -36,4 +36,24 @@ test("closed configured departure waits and retries when runway permission retur
  const recovered=advanceDispatch({...p,airportPreferences:config(true)},pending,scheduled+min,env);
  assert.equal(recovered.flights.length,1);assert.equal(recovered.flights[0].aircraftId,1);
  assert.equal(recovered.flights[0].runwayPlan.departure.ident,"09");
+});
+
+test("30 minute preparation forecasts the next tail without changing the saved rotation",()=>{
+ const p={...profile,routes:[{...profile.routes[0],origin:{...a,iata:"MUC"},destination:{...b,iata:"STR"}},profile.routes[2]]};
+ const stand={id:"way/1",label:"201A",remote:false,maxWingspanM:40,position:{lat:a.lat,lng:a.lng},heading:90};
+ const start={...startDispatch(p,time),gateState:{occupied:[{airportId:1,aircraftId:1,stand}],reservations:[]}};
+ const at=time+30*min,checkpoint=advanceDispatch(p,start,at),active={...p,dispatch:checkpoint},snapshot=JSON.stringify(checkpoint);
+ assert.deepEqual(dispatchPreparationForecast(active,checkpoint,at-min),[]);
+ const prepared=dispatchPreparationForecast(active,checkpoint,at);
+ assert.equal(prepared.length,1);assert.equal(prepared[0].aircraftId,1);
+ const view=dispatchView(active,at,checkpoint,prepared,"LH");
+ assert.equal(view.tails[0].status,"Parked");
+ assert.equal(view.markers[0].preparation.label,"30:00");
+ assert.equal(view.markers[0].preparation.number,"LH1");assert.equal(view.markers[0].preparation.route,"MUC–STR");
+ assert.equal(view.markers[0].preparation.provisional,true);
+ assert.equal(dispatchView(active,at+1000,checkpoint,prepared).tails[0].preparation.label,"29:59");
+ assert.equal(JSON.stringify(checkpoint),snapshot);
+ const dispatched=advanceDispatch(p,checkpoint,time+60*min);
+ assert.equal(dispatched.flights.length,1);assert.equal(dispatched.flights[0].aircraftId,1);
+ assert.equal(dispatchView({...p,dispatch:dispatched},time+60*min,dispatched,prepared).tails[0].preparation,null);
 });
