@@ -21,11 +21,12 @@ function at(p,m){
  const h=u<1e-6?p.h0:u>1-1e-6?p.h1:heading(curvePoint(p.a,p.control,p.b,Math.max(0,u-.0001)),curvePoint(p.a,p.control,p.b,Math.min(1,u+.0001)));
  return {...pos,heading:h};
 }
-export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,departureMode=null){
+export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,departureMode=null,arrivalVersion=1){
  if(modelId!==null&&!groundSpeedProfile(modelId))throw Error("Unknown ground speed profile");
  if(!Array.isArray(points)||points.length<(departureMode?2:3)||points.length>2001||points.some(p=>!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)||Math.abs(p.lat)>90||Math.abs(p.lng)>180)||!Number.isFinite(speedKt)||speedKt<20||speedKt>25)throw Error("Invalid smooth ground path");
  const lens=points.slice(1).map((b,i)=>metres(points[i],b));
  if(lens.some(m=>m<.05||m>10000)||lens.reduce((a,b)=>a+b,0)>50000||lens[0]<1)throw Error("Invalid ground geometry");
+ const fasterRoll=arrival&&arrivalVersion===2;
  const parts=[];let cursor=points[0];
  const add=(a,b,phase,cap,c=null)=>{if(metres(a,b)>.015)parts.push(primitive(a,b,phase,departureMode==="reverse"?Math.min(4,cap):cap,c));};
  // Approximate tug movement remains on the first mapped edge. Explicit group-specific pushback follows later.
@@ -34,9 +35,9 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
  for(let i=1;i<points.length-1;i++){
   const a=points[i-1],b=points[i],c=points[i+1],angle=Math.abs(delta(heading(a,b),heading(b,c))),last=i===points.length-2;
   if(angle>135)throw Error("Ground route requires a reversal");
-  if(angle<.5){add(cursor,b,taxiPhase,speedKt);cursor=b;continue;}
+  if(angle<.5){add(cursor,b,taxiPhase,fasterRoll&&i===1?40:speedKt);cursor=b;continue;}
   const cut=Math.min(last?35:25,lens[i-1]*.35,lens[i]*.35),enter=interpolate(b,a,cut/lens[i-1]),exit=interpolate(b,c,cut/lens[i]);
-  add(cursor,enter,taxiPhase,arrival&&i===1?20:speedKt);
+  add(cursor,enter,taxiPhase,arrival&&i===1?(fasterRoll?40:20):speedKt);
   const rad=angle*Math.PI/180,approxRadius=cut/Math.max(.05,Math.tan(rad/2));
   // Minimum radius of the equal-tangent quadratic at its midpoint.
   const radiusM=cut*Math.cos(rad/2)**2/Math.max(1e-6,Math.sin(rad/2));
@@ -45,7 +46,7 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
  }
  add(cursor,points.at(-1),reverse?"Pushback":arrival?"Taxi-in":"Line-up",arrival?5:8);
  const v=Array(parts.length+1).fill(0);
- if(arrival)v[0]=Math.min(12*KT,parts[0].cap);
+ if(arrival)v[0]=Math.min((fasterRoll?35:12)*KT,parts[0].cap);
  for(let i=1;i<parts.length;i++)v[i]=parts[i-1].phase==="Pushback"&&!reverse?0:Math.min(parts[i-1].cap,parts[i].cap);
  for(let i=0;i<parts.length;i++)v[i+1]=Math.min(v[i+1],Math.sqrt(v[i]**2+2*ACC*parts[i].length));
  for(let i=parts.length-1;i>=0;i--)v[i]=Math.min(v[i],Math.sqrt(v[i+1]**2+2*DEC*parts[i].length));
