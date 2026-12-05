@@ -17,3 +17,21 @@ test("imported A380 PNG overrides built-in SVG",async()=>{const p=aircraftIconPa
 test("A380 falls back to bundled SVG when import is missing or unreadable",async()=>{const p=aircraftIconPath("A388");for(const read of [async()=>null,async()=>{throw Error("storage");}])assert.equal(await resolveAircraftIcon(p,read,"/FlightOps/"),"/FlightOps/aircraft-icons/A388-v2.svg");});
 test("other imported icons retain priority and missing ones keep their original path",async()=>{const p=aircraftIconPath("A333");assert.equal(await resolveAircraftIcon(p,async()=>new Blob(["custom"]),"/",()=> "blob:a333"),"blob:a333");assert.equal(await resolveAircraftIcon(p,async()=>null,"/"),"/"+p);assert.equal(await resolveAircraftIcon(null,()=>{throw Error("must not read");},"/"),"");});
 test("both icon renderers use shared source resolver and invalidate on import",()=>{for(const name of ["OnlineMap.tsx","AircraftMapIcon.tsx"]){const code=readFileSync(new URL("../src/"+name,import.meta.url),"utf8");assert.match(code,/resolveAircraftIcon\(path,readLiveryImage,import\.meta\.env\.BASE_URL\)/);assert.match(code,/addEventListener\("flightops-liveries"/);assert.doesNotMatch(code,/bundledAircraftIcon\(path\)/);}});
+
+test("icon scale converges smoothly before touchdown and matches ground at zero AGL",()=>{
+ for(const icao of ["A318","A21N","A333","A359","A388"])for(const mpp of [12,3,1,.5,.125]){
+  const opts={detailZoom:true},ground=aircraftIconSize(icao,mpp,0,{...opts,ground:true});
+  assert.deepEqual(aircraftIconSize(icao,mpp,0,{...opts,aglFt:0}),ground);
+  assert.deepEqual(aircraftIconSize(icao,mpp,0,{...opts,aglFt:1000}),aircraftIconSize(icao,mpp,0,opts));
+  const near=aircraftIconSize(icao,mpp,0,{...opts,aglFt:1});
+  assert.ok(Math.abs(near.heightPx-ground.heightPx)<.01);
+  const mid=aircraftIconSize(icao,mpp,0,{...opts,aglFt:500}),air=aircraftIconSize(icao,mpp,0,opts);
+  assert.ok(Math.abs(mid.heightPx-(air.heightPx+ground.heightPx)/2)<1e-8);
+  assert.deepEqual(aircraftIconSize(icao,mpp,0,{...opts,ground:true,aglFt:500}),ground);
+ }
+});
+test("online and offline renderers forward height above ground",()=>{
+ for(const name of ["OnlineMap.tsx","WorldMap.tsx","AircraftMapIcon.tsx"]){
+  const code=readFileSync(new URL("../src/"+name,import.meta.url),"utf8");assert.match(code,/aglFt/);
+ }
+});

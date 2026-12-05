@@ -1,3 +1,13 @@
+# FlightOps v0.0.6a — Aircraft Rotation & Operational Stability
+
+Aircraft icons now blend from the airborne size to the physical ground scale between 1000 ft AGL and touchdown. The physical ground scale and imported artwork remain unchanged. The bounded worker queue can evict lower-priority waiting forecasts rather than reject an important dispatcher checkpoint or manual edit. Active work is still not preempted. Added native regression tests for touchdown scaling, both map renderers, queue saturation and a 100-aircraft / 200-schedule seven-day rotation replay (1,400 legs, bounded retained history). CI and iPhone acceptance pending.
+
+### iPhone acceptance — v0.0.6a
+1. At a fixed airport-detail zoom, observe A318/A321/A350 approach, touchdown and taxi-in: no abrupt size change at touchdown; ground scale remains proportional.
+2. Repeat on raster map and during takeoff; zoom/pan while aircraft move.
+3. At 1x and 10x, open weekly rotation and edit a schedule while automatic dispatch advances. Check no missing edits, duplicate assignments or stranded tails.
+4. Verify dispatcher diagnostics, reload and offline save/restore as in v0.0.6.
+
 # FlightOps v0.0.6 — Foundation & Performance
 
 This release moves automatic dispatch, manual game transitions, near-term departure preparation, 26-hour forecasts and on-demand weekly rotations to a dedicated local simulation worker. Airport graph packages are transferred only when added or replaced. A bounded priority queue coalesces obsolete waiting requests. IndexedDB commits continue to validate the prepared state and reject stale save revisions; the save schema remains unchanged.

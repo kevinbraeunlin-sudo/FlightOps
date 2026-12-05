@@ -18,12 +18,17 @@ export function airportDetailMagnification(mpp){
  if(!Number.isFinite(mpp)||mpp<=0)return 1;
  return 1+0.5*Math.max(0,1-Math.abs(Math.log2(mpp/0.5))/2);
 }
-export function aircraftIconSize(icao,metersPerPixel,heading=0,{minLengthPx=24,wingtip,detailZoom=false,ground=false}={}){
+export function aircraftIconSize(icao,metersPerPixel,heading=0,{minLengthPx=24,wingtip,detailZoom=false,ground=false,aglFt}={}){
  const a=AIRBUS_PROFILES[types[icao]];if(!a||!Number.isFinite(metersPerPixel)||metersPerPixel<=0)return null;
  const span=a.geometryNote&&wingtip==="sharklet"?35.8:a.wingspanM;
  // Ground symbols share a scale floor referenced to the A321, rather than a per-type length floor.
  // Ground aircraft must match airport geometry at detail zoom; magnification would create artificial wing overlaps.
- const physicalScale=(detailZoom&&!ground?airportDetailMagnification(metersPerPixel):1)/metersPerPixel;
- const lengthPx=ground?a.lengthM*Math.max(minLengthPx/AIRBUS_PROFILES["a321-200"].lengthM,physicalScale):Math.max(minLengthPx,a.lengthM*physicalScale);
+ const groundLength=a.lengthM*Math.max(minLengthPx/AIRBUS_PROFILES["a321-200"].lengthM,1/metersPerPixel);
+ const airLength=Math.max(minLengthPx,a.lengthM*(detailZoom?airportDetailMagnification(metersPerPixel):1)/metersPerPixel);
+ // Blend to the ground scale during the last 1000 ft AGL, rather than snapping
+ // at the airborne flag change. Never apply artificial magnification on the ground.
+ const t=ground?0:Number.isFinite(aglFt)?Math.max(0,Math.min(1,aglFt/1000)):1;
+ const blend=t*t*(3-2*t);
+ const lengthPx=groundLength+(airLength-groundLength)*blend;
  return {widthPx:lengthPx*span/a.lengthM,heightPx:lengthPx,rotationDeg:Number.isFinite(heading)?((heading%360)+360)%360:0};
 }

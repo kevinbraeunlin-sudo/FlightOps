@@ -1,8 +1,8 @@
 import React,{useEffect,useState} from "react";
 import {aircraftIconPath,aircraftIconSize,resolveAircraftIcon} from "./aircraftIcons.js";
 import {readLiveryImage,importLiveryZip,localAircraftIconCount} from "./liveryImages.js";
-export function AircraftMapIcon({icao,metersPerPixel=1,heading=0,wingtip,detailZoom=false,ground=false}:{ground?:boolean;detailZoom?:boolean;icao:string;metersPerPixel?:number;heading?:number;wingtip?:string}){
- const path=aircraftIconPath(icao),size=aircraftIconSize(icao,metersPerPixel,heading,{wingtip,detailZoom,ground}),[url,setUrl]=useState(""),[failed,setFailed]=useState(false);
+export function AircraftMapIcon({icao,metersPerPixel=1,heading=0,wingtip,detailZoom=false,ground=false,aglFt}:{aglFt?:number;ground?:boolean;detailZoom?:boolean;icao:string;metersPerPixel?:number;heading?:number;wingtip?:string}){
+ const path=aircraftIconPath(icao),size=aircraftIconSize(icao,metersPerPixel,heading,{wingtip,detailZoom,ground,aglFt}),[url,setUrl]=useState(""),[failed,setFailed]=useState(false);
  useEffect(()=>{let active=true,object="",generation=0;const load=()=>{const token=++generation;setUrl("");setFailed(false);if(object){URL.revokeObjectURL(object);object="";}if(path)resolveAircraftIcon(path,readLiveryImage,import.meta.env.BASE_URL).then(url=>{if(!active||token!==generation){if(url.startsWith("blob:"))URL.revokeObjectURL(url);return;}if(url.startsWith("blob:"))object=url;setUrl(url);});};load();window.addEventListener("flightops-liveries",load);return()=>{active=false;window.removeEventListener("flightops-liveries",load);if(object)URL.revokeObjectURL(object);};},[path]);
  if(!size||!path||!url||failed)return null;
  return <img src={url} alt={icao+" map symbol"} onError={()=>setFailed(true)} style={{width:size.widthPx,height:size.heightPx,objectFit:"fill",transform:"rotate("+size.rotationDeg+"deg)",display:"inline-block",flexShrink:0,verticalAlign:"middle",pointerEvents:"none"}}/>;

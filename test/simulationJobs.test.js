@@ -79,3 +79,34 @@ test("20 aircraft and 40 schedules: seven-day batch and daily checkpoints agree"
  assert.deepEqual(daily,whole);assert.equal(whole.flights.length,280);assert.ok(whole.flights.every(f=>f.aircraftId!=null));
  assert.equal(new Set(whole.flights.map(f=>f.routeId+":"+f.scheduled)).size,280);
 });
+
+test("full waiting queue admits manual and automatic checkpoints before forecasts",()=>{
+ const q=createSimulationQueue(2),rejected=[];
+ const job=(key,priority,label)=>({key,priority,label,reject:e=>rejected.push([label,e.message])});
+ q.add(job("near",30,"near"));q.add(job("week",5,"week"));
+ q.add(job("sync",80,"sync"));q.add(job("edit",100,"edit"));
+ q.add(job("forecast",10,"late forecast"));
+ assert.equal(q.size(),2);assert.equal(q.take().label,"edit");assert.equal(q.take().label,"sync");assert.equal(q.take(),null);
+ assert.deepEqual(rejected.map(x=>x[0]),["week","near","late forecast"]);
+ assert.match(rejected[0][1],/superseded/);
+});
+test("100 aircraft and 200 schedules: daily rotations remain continuous and history stays bounded",()=>{
+ const fleet=Array.from({length:100},(_,i)=>({id:i+1,modelId:"a320-200",location:a,acquiredAt:time,registration:"D-"+String(i+1)}));
+ const routes=fleet.flatMap((x,i)=>{const dest={...b,id:i+2,ident:"A"+(i+2),icao:"",iata:"",lng:8+i*.01};return [route(i*2+1,a,dest,"07:00"),route(i*2+2,dest,a,"11:00",{returnOfId:i*2+1})];});
+ const p={airlineIcao:"DLH",homebase:a,fleet,routes},start=startDispatch(p,time);
+ let state=start;const seen=new Set(),last=new Map();
+ for(let i=1;i<=7;i++){
+  const before=state.cursor;state=advanceDispatch(p,state,time+i*DAY);
+  assert.ok(state.flights.length<=500);const daily=state.flights.filter(f=>f.scheduled>before);
+  assert.equal(daily.length,200);
+  for(const f of daily){
+   assert.ok(f.aircraftId!=null);const key=f.routeId+":"+f.scheduled;assert.ok(!seen.has(key));seen.add(key);
+   const previous=last.get(f.aircraftId);if(previous){assert.equal(previous.destination.id,f.origin.id);assert.ok(previous.arrival<=f.departure);}
+   last.set(f.aircraftId,f);
+  }
+  assert.ok(state.tails.every(t=>t.location.id===a.id));
+ }
+ assert.equal(seen.size,1400);
+ const partial=advanceDispatch(p,start,time+7*DAY),whole=advanceDispatch(p,partial,time+7*DAY);
+ assert.deepEqual(state,whole);
+});
