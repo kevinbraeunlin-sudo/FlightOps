@@ -6,14 +6,28 @@ export function taxiMinutes(distanceM,speedKt=DEFAULT_TAXI_SPEED){
 }
 const isTaxi=e=>["taxiway","taxilane"].includes(e.kind)&&Number.isSafeInteger(e.from)&&Number.isSafeInteger(e.to)&&e.from!==e.to&&Number.isFinite(e.lengthM)&&e.lengthM>0;
 const permitted=e=>["","no","0","false","yes","1","true","-1"].includes(String(e.oneway||"").toLowerCase());
+const connectionCache=new WeakMap();
 export function runwayConnections(data,runwayId){
+ // The loaded graph and feature array are immutable; stand-specific graph wrappers share them.
+ let byFeatures=connectionCache.get(data.graph.edges);if(!byFeatures){byFeatures=new WeakMap();connectionCache.set(data.graph.edges,byFeatures);}
+ let byRunway=byFeatures.get(data.features);if(!byRunway){byRunway=new Map();byFeatures.set(data.features,byRunway);}
+ if(byRunway.has(runwayId))return [...byRunway.get(runwayId)];
+ const result=calculateRunwayConnections(data,runwayId);byRunway.set(runwayId,result);return [...result];
+}
+function calculateRunwayConnections(data,runwayId){
  const runway=data.features.find(f=>f.id===runwayId&&f.kind==="runway"&&!f.area);
  if(!runway)return [];
  const runwayNodes=new Set(runway.nodeIds),connected=new Set();
  for(const e of data.graph.edges)if(isTaxi(e)&&permitted(e)){if(runwayNodes.has(e.from))connected.add(e.from);if(runwayNodes.has(e.to))connected.add(e.to);}
  return runway.nodeIds.filter((n,i,a)=>connected.has(n)&&a.indexOf(n)===i);
 }
+const adjacencyCache=new WeakMap();
 function adjacency(data){
+ let byNodes=adjacencyCache.get(data.graph.edges);if(!byNodes){byNodes=new WeakMap();adjacencyCache.set(data.graph.edges,byNodes);}
+ if(byNodes.has(data.graph.nodes))return byNodes.get(data.graph.nodes);
+ const result=buildAdjacency(data);byNodes.set(data.graph.nodes,result);return result;
+}
+function buildAdjacency(data){
  const adj=new Map();
  function add(from,to,e){if(!adj.has(from))adj.set(from,[]);adj.get(from).push({from,to,lengthM:e.lengthM,wayId:e.wayId});}
  for(const e of data.graph.edges){if(!isTaxi(e)||!permitted(e)||!data.graph.nodes[e.from]||!data.graph.nodes[e.to])continue;
