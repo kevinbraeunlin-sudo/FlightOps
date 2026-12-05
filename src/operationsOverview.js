@@ -18,7 +18,7 @@ export function dailyOperations(profile,view,forecast,now,planned=null,boardZone
   records.set(k,{routeId:r.id,number:r.flightNumber,scheduled,departure:scheduled,arrival:null,aircraftId:null,origin:r.origin,destination:r.destination,source:"schedule",status:scheduled<=at?"Not recorded":"Awaiting assignment",reason:"",today:localDay(scheduled,zone)===day});
  }
  const rows=[...records.values()].map(f=>({...f,scheduledArrival:planArrival(f)})).sort((a,b)=>a.scheduled-b.scheduled||a.routeId-b.routeId);
- const issues=rows.filter(f=>["Unassigned","No aircraft","Delayed","Predicted delay","Ground issue","Waiting for taxi","Cancelled","Taxi unavailable"].includes(f.status)||f.gates?.status==="unavailable"||hasTaxiOutIssue(f));
+ const issues=rows.filter(f=>["Unassigned","No aircraft","Delayed","Predicted delay","Ground issue","Waiting for taxi","Waiting for aircraft","Cancelled","Taxi unavailable"].includes(f.status)||f.gates?.status==="unavailable"||hasTaxiOutIssue(f));
  return {zone,day,rows,issues,counts:{today:rows.filter(f=>f.today).length,enroute:(view?.tails||[]).filter(t=>t.status==="En route").length,ready:(view?.tails||[]).filter(t=>t.status==="Parked").length,turnaround:(view?.tails||[]).filter(t=>t.status==="Turnaround").length}};
 }
 export function aircraftRotation(view,forecast,id,now){
