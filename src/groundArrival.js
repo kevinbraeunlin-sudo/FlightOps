@@ -48,8 +48,8 @@ function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevatio
    const plan=buildSmoothGroundPlan(points,speedKt,modelId,true,null,ARRIVAL_VERSION);
    if(plan.entrySpeedKt<29.99)continue;
    const score=plan.durationMs/1000+metres(runway.threshold,start)/(touchdownSpeed+plan.entrySpeedKt*KT)*2;
-   const fixedRank=option.rank;
-   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(c.ahead<best.exitDistance-.005||Math.abs(c.ahead-best.exitDistance)<=.005&&score<best.score))best={score,exitDistance:c.ahead,fixed:option.mode==="full",fixedRank,ground:{version:ARRIVAL_VERSION,modelId,stand:validateStand(stand),points,speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs}};
+   const fixedRank=option.rank,corridorRank=path.corridorPreserved===false?-1:0;
+   if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(corridorRank>best.corridorRank||corridorRank===best.corridorRank&&(c.ahead<best.exitDistance-.005||Math.abs(c.ahead-best.exitDistance)<=.005&&score<best.score)))best={score,corridorRank,exitDistance:c.ahead,fixed:option.mode==="full",fixedRank,ground:{version:ARRIVAL_VERSION,modelId,stand:validateStand(stand),points,speedKt,entrySpeedKt:plan.entrySpeedKt,durationMs:plan.durationMs}};
    solvedRank=option.rank;
   }catch{}
   }
