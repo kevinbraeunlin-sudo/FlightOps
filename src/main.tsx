@@ -30,7 +30,7 @@ import {gameTime} from "./clock.js";
 import TimeRateControl from "./TimeRateControl";
 import {FIXED_ZONES,formatZone,zoneOffset} from "./timezone.js";
 import {loadState,applyAction,exportSave,restoreSave,recoverPrevious} from "./storage.js";
-type State={airlineDraft?:Draft|null;airlineProfile?:Profile|null;version:string;revision:number;mode:"real"|"developer";timeRate?:number;paused:boolean;anchorGame:number;anchorReal:number;airportZone:string;airlineName:string;logs:{at:number;gameAt:number;type:string;detail:string}[]};
+type State={airportLibrary?:Profile["airportPreferences"];airlineDraft?:Draft|null;airlineProfile?:Profile|null;version:string;revision:number;mode:"real"|"developer";timeRate?:number;paused:boolean;anchorGame:number;anchorReal:number;airportZone:string;airlineName:string;logs:{at:number;gameAt:number;type:string;detail:string}[]};
 const fmt=formatZone;
 const zones=["America/Mexico_City","America/Cancun","America/New_York","America/Los_Angeles","Europe/Berlin","Europe/London","Europe/Madrid","Asia/Tokyo","Asia/Dubai"];
 
