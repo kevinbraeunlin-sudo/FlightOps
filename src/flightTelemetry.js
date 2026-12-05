@@ -26,7 +26,7 @@ export function flightTelemetry(f,now,p){
  return {...p,airborne:!ground&&(p.airborne??true),aglFt:ground?0:Math.max(0,altitude-field),altitudeFt:Math.round(altitude),altitudeReference:msl?"MSL":"REL",altitudeEstimated:true};
 }
 export function aircraftLabel(a,zoom){
- if(a.parked)return zoom<12?"":a.registration+" · "+a.standLabel+(a.preparation?"\n"+a.preparation.number+" · "+a.preparation.route+"\n"+(a.preparation.provisional?"Planned ":"Dep ")+a.preparation.label:"")+(a.turnaround?"\n"+a.turnaround.label+" "+(a.preparation?"service":""):"");
+ if(a.parked)return zoom<12?"":a.registration+" · "+a.standLabel+(a.preparation?"\n"+a.preparation.number+" · "+a.preparation.route+"\n"+(a.preparation.provisional?"Planned ":"Dep ")+a.preparation.label:"")+(a.turnaround?"\n"+a.turnaround.label+(a.preparation?" service":""):"");
  const main=zoom<4?a.number:a.number+" · "+a.route;
  if(zoom<8)return main;
  const phase=(a.phase||"En route")+(a.runway?" "+a.runway:"");
