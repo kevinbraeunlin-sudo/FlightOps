@@ -11,12 +11,12 @@ export function validateTaxiPreference(r,fleet=[]){
  if(r?.routeMode==="network"){
   const modelId=r.modelId??null,runwayId=r.runwayId||"",runwayEnd=r.runwayEnd||"";
   if(!["arrival","departure"].includes(r.direction)||runwayId&&!osmId(runwayId)||runwayEnd&&(!runwayId||!/^(?:0[1-9]|[12][0-9]|3[0-6])[LCR]?$/.test(runwayEnd))||!Array.isArray(r.wayIds)||!r.wayIds.length||r.wayIds.length>2000||r.wayIds.some(id=>!osmId(id))||new Set(r.wayIds).size!==r.wayIds.length||!Number.isFinite(r.speedKt)||r.speedKt<20||r.speedKt>25)throw Error("Invalid preferred taxiway network");
-  if(modelId!==null&&(!getAircraft(modelId)?.marketEligible||!fleet.some(a=>a.modelId===modelId)))throw Error("Taxi preference type must be owned");
+  if(modelId!==null&&(!getAircraft(modelId)?.marketEligible||routeId!==null&&!fleet.some(a=>a.modelId===modelId)))throw Error("Invalid taxi preference type or unowned flight-specific type");
   return {...scope,routeMode:"network",direction:r.direction,modelId,standId:"",runwayId,runwayNodeId:null,runwayEnd,wayIds:[...r.wayIds],speedKt:r.speedKt};
  }
  if(!r||!["arrival","departure"].includes(r.direction)||![undefined,null,"full","partial"].includes(r.routeMode)||(partial?(r.direction!=="arrival"||!osmId(r.handoffWayId)||!positive(r.handoffNodeId)||r.handoffNodeId===r.runwayNodeId):!osmId(r.standId))||!osmId(r.runwayId)||!positive(r.runwayNodeId)||!Array.isArray(r.wayIds)||r.wayIds.length>12||r.wayIds.some(id=>!osmId(id))||new Set(r.wayIds).size!==r.wayIds.length||!Number.isFinite(r.speedKt)||r.speedKt<20||r.speedKt>25)throw Error("Invalid taxi preference");
  const modelId=r.modelId??null;
- if(modelId!==null&&(!getAircraft(modelId)?.marketEligible||!fleet.some(a=>a.modelId===modelId)))throw Error("Taxi preference type must be owned");
+ if(modelId!==null&&(!getAircraft(modelId)?.marketEligible||routeId!==null&&!fleet.some(a=>a.modelId===modelId)))throw Error("Invalid taxi preference type or unowned flight-specific type");
  const runwayEnd=r.runwayEnd??"";
  if(typeof runwayEnd!=="string"||runwayEnd!==""&&!/^(?:0[1-9]|[12][0-9]|3[0-6])[LCR]?$/.test(runwayEnd))throw Error("Invalid runway direction label");
  if(partial&&r.wayIds.at(-1)!==r.handoffWayId)throw Error("Handoff taxiway must be the final preferred taxiway");
@@ -82,4 +82,31 @@ export function effectiveStandPolicy(profile,airportId,p=airportPreference(profi
  else if(action.type==="removeTaxiPreference"){if(action.confirmed!==true)throw Error("Confirm removal");next.taxiRoutes=p.taxiRoutes.filter(r=>taxiPreferenceKey(r)!==action.key);}
  else throw Error("Unknown airport preference action");
  return {...profile,airportPreferences:validateAirportPreferences([...list.filter(x=>x.airportId!==p.airportId),...((next.stands.length||next.taxiRoutes.length||next.gateProfiles?.length||next.operatingRules?.length||next.operatingConfigurations?.length||next.excluded?.length||next.standDepartures?.length||next.standCodes?.length||next.standPolicy&&next.standPolicy!=="auto")?[next]:[])],profile.fleet)};
+}
+
+// Reusable airport settings are device-wide. Flight-scoped rules must never
+// cross airline boundaries: numeric schedule IDs can be reused by new airlines.
+const hasReusableSettings=p=>p.stands.length||p.taxiRoutes.length||p.operatingRules?.length||p.operatingConfigurations?.length||p.gateProfiles?.length||p.standCodes?.length||p.standDepartures?.length||p.excluded?.length||p.standPolicy&&p.standPolicy!=="auto";
+export function sharedAirportPreferences(preferences){
+ return (preferences||[]).map(p=>({...p,taxiRoutes:p.taxiRoutes.filter(t=>t.routeId==null)})).filter(hasReusableSettings);
+}
+export function attachSharedAirportPreferences(profile,library){
+ if(!profile)return null;
+ const records=new Map(library.map(p=>[p.airportId,{...p,taxiRoutes:[...p.taxiRoutes]}]));
+ for(const p of profile.airportPreferences||[]){
+  const local=p.taxiRoutes.filter(t=>t.routeId!=null);if(!local.length)continue;
+  const shared=records.get(p.airportId)||{airportId:p.airportId,stands:[],taxiRoutes:[]};
+  records.set(p.airportId,{...shared,taxiRoutes:[...shared.taxiRoutes,...local]});
+ }
+ return {...profile,airportPreferences:[...records.values()]};
+}
+export function migrateAirportLibrary(state){
+ // Missing field identifies old saves. An explicitly empty library is authoritative.
+ const library=state.airportLibrary??sharedAirportPreferences(state.airlineProfile?.airportPreferences);
+ return {...state,airportLibrary:library,airlineProfile:attachSharedAirportPreferences(state.airlineProfile,library)};
+}
+export function mergeAirportLibraries(local,incoming){
+ // Keep existing device configurations at an airport; bring in airports not yet configured.
+ const known=new Set(local.map(p=>p.airportId));
+ return [...local,...incoming.filter(p=>!known.has(p.airportId))];
 }
