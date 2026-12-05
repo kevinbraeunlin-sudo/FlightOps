@@ -35,3 +35,12 @@ test("last mapped flight remains parked at the exact on-block stand, including b
 });
 
 test("new arrivals start runway exit at 30 kt; legacy snapshots retain original motion",()=>{const g=planGroundArrival(data,profile,2,"a319-100",stand,rw,100);assert.ok(g);const plan=buildSmoothGroundPlan(g.points,g.speedKt,g.modelId,true,null,g.version);const legacy=buildSmoothGroundPlan(g.points,g.speedKt,g.modelId,true);assert.equal(g.version,2);assert.ok(Math.abs(smoothGroundPosition(plan,0).groundSpeedKt-30)<1e-8);assert.ok(legacy.entrySpeedKt<=12);assert.ok(plan.segments.some(s=>s.p.cap>25*.514444));assert.equal(plan.segments.at(-1).v1,0);assert.ok(Math.abs(distance(g.points[0],g.points[1])*1852-220)<.01);const old={...g,version:1,entrySpeedKt:legacy.entrySpeedKt,durationMs:legacy.durationMs};const f={runwayPlan:{arrival:rw},motionProfile:{modelId:g.modelId},gates:{arrival:stand,status:"reserved"}};assert.deepEqual(validateGroundArrival(old,f),old);});
+
+test("arrival flight preference takes priority and invalid preference falls back",()=>{
+ const common={direction:"arrival",standId:stand.id,runwayId:"way/1",runwayNodeId:1,runwayEnd:"09",modelId:null,speedKt:20,wayIds:["way/2"]},specific={...common,routeId:15,modelId:"a319-100",speedKt:25};
+ const p={...profile,airportPreferences:[{airportId:2,stands:[],taxiRoutes:[common,specific]}]};
+ assert.equal(planGroundArrival(data,p,2,"a319-100",stand,rw,100,15).speedKt,25);
+ assert.equal(planGroundArrival(data,p,2,"a319-100",stand,rw,100,16).speedKt,20);
+ const invalid={...p,airportPreferences:[{airportId:2,stands:[],taxiRoutes:[{...specific,wayIds:["way/999"]}]}]};
+ assert.equal(planGroundArrival(data,invalid,2,"a319-100",stand,rw,100,15).speedKt,22.5);
+});
