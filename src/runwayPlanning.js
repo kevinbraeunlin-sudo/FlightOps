@@ -1,4 +1,5 @@
 // Simplified FlightOps simulation geometry only — not operational navigation.
+import {operatingRunwaySelection} from "./airportOperatingProfiles.js";
 const R=3440.065,rad=Math.PI/180,deg=180/Math.PI,MIN=60000;
 const wrap=n=>((n+540)%360+360)%360-180;
 const norm=n=>((n%360)+360)%360;
@@ -49,14 +50,20 @@ export function rankedRunways(runways,wind,preferredHeading=0,{airport,operation
  return pool;
 }
 export function chooseRunway(runways,wind,preferredHeading=0,options={}){return rankedRunways(runways,wind,preferredHeading,options)[0]||null;}
-export function airportRunwayCandidates(airport,heading,operation,env){
- const w=env?.winds?.[airport.id];return rankedRunways(env?.runways?.[airport.id],w&&env.wall-w.observedAt<=120*MIN&&env.wall>=w.observedAt-5*MIN?w:null,heading,{airport,operation});
+export function airportRunwaySelection(airport,heading,operation,env,profile=null){
+ const w=env?.winds?.[airport.id],wind=w&&env.wall-w.observedAt<=120*MIN&&env.wall>=w.observedAt-5*MIN?w:null;
+ const runways=env?.runways?.[airport.id],ranked=rankedRunways(runways,wind,heading,{airport,operation});
+ if(!profile?.airportPreferences?.some(p=>p.airportId===airport.id&&p.operatingRules?.length))return {flow:null,restricted:false,runways:ranked};
+ const all=rankedRunways(runways,wind,heading,{airport}),reference=all[0]?.heading??heading;
+ return operatingRunwaySelection(profile,airport.id,operation,ranked,wind,reference,all);
 }
+export function airportRunwayCandidates(airport,heading,operation,env,profile=null){return airportRunwaySelection(airport,heading,operation,env,profile).runways;}
 export function validateRunwayChoice(r){
  if(r==null)return null;
  if(!/^(0[1-9]|[12][0-9]|3[0-6])[LRC]?$/.test(r.ident)||!point(r.threshold)||!point(r.opposite)||!Number.isFinite(r.heading)||r.heading<0||r.heading>=360||distance(r.threshold,r.opposite)<.05||!Number.isFinite(r.lengthFt)||r.lengthFt<=0)throw Error("Invalid simulated runway");
  let wind=null;if(r.wind!=null){const w=r.wind;if(!(w.direction===null||Number.isFinite(w.direction)&&w.direction>=0&&w.direction<360)||!Number.isFinite(w.speedKt)||w.speedKt<0||w.speedKt>300||!(w.gustKt===null||Number.isFinite(w.gustKt)&&w.gustKt>=0&&w.gustKt<=300)||!Number.isSafeInteger(w.observedAt)||typeof w.raw!=="string"||w.raw.length>500)throw Error("Invalid METAR snapshot");wind={direction:w.direction,speedKt:w.speedKt,gustKt:w.gustKt,observedAt:w.observedAt,raw:w.raw};}
- const c=windComponents(r.heading,wind);return {ident:r.ident,threshold:{lat:r.threshold.lat,lng:r.threshold.lng},opposite:{lat:r.opposite.lat,lng:r.opposite.lng},heading:r.heading,lengthFt:r.lengthFt,hard:!!r.hard,wind,headwindKt:c?.headwindKt??null,crosswindKt:c?.crosswindKt??null};
+ if(r.operatingFlow!=null&&!/^(0[1-9]|[12][0-9]|3[0-6])$/.test(r.operatingFlow))throw Error("Invalid runway operating flow");
+ const c=windComponents(r.heading,wind);return {...(r.operatingFlow?{operatingFlow:r.operatingFlow}:{}),ident:r.ident,threshold:{lat:r.threshold.lat,lng:r.threshold.lng},opposite:{lat:r.opposite.lat,lng:r.opposite.lng},heading:r.heading,lengthFt:r.lengthFt,hard:!!r.hard,wind,headwindKt:c?.headwindKt??null,crosswindKt:c?.crosswindKt??null};
 }
 export function validateRunwayPlan(p){if(!p||typeof p.departureLocked!=="boolean"||typeof p.arrivalLocked!=="boolean"||!p.departureLocked&&p.departure||!p.arrivalLocked&&p.arrival)throw Error("Invalid runway plan");return {departureLocked:p.departureLocked,arrivalLocked:p.arrivalLocked,departure:validateRunwayChoice(p.departure),arrival:validateRunwayChoice(p.arrival)};}
 // Provisional simulator kinematics, not aircraft performance data. Fixed timing is
@@ -75,9 +82,9 @@ export function phaseTimes(f){
  const motion=dep?departureMotion(dep):null;
  return {climbEnd:Math.min(approachStart,f.departure+(motion?(motion.seconds+motion.climbSeconds)*1000:Math.min(5*MIN,duration*.15))),approachStart};
 }
-export function lockRunways(f,until,env){
+export function lockRunways(f,until,env,profile=null){
  if(!f.runwayPlan)return f;let p=f.runwayPlan;
- const select=(a,h,operation)=>airportRunwayCandidates(a,h,operation,env)[0]||null;
+ const select=(a,h,operation)=>airportRunwayCandidates(a,h,operation,env,profile)[0]||null;
  if(!p.departureLocked&&until>=f.departure)p={...p,departureLocked:true,departure:select(f.origin,bearing(f.origin,f.destination),"departure")};
  if(!p.arrivalLocked&&until>=phaseTimes(f).approachStart)p={...p,arrivalLocked:true,arrival:select(f.destination,bearing(f.origin,f.destination),"arrival")};
  return p===f.runwayPlan?f:{...f,runwayPlan:p};
