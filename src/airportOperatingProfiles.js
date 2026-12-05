@@ -37,7 +37,7 @@ export function airportOperatingRules(profile,airportId){
 }
 // Select a shared direction for BOTH arrivals and departures using the same wind.
 // Use the actual runway bearing when available, otherwise the runway designator.
-// Missing/calm/variable wind uses the established default ranked direction.
+// Missing/calm/variable wind uses the lowest configured direction consistently.
 export function activeOperatingFlow(rules,wind,referenceHeading,runways=[]){
  const flows=[...new Set(rules.map(r=>r.flow))];
  if(!flows.length)return null;
