@@ -31,8 +31,8 @@ test("collection and ordered common taxiways are independent, unique and removab
  assert.deepEqual(d.wayIds,["way/2","way/3"]);
  assert.equal(plannerMapPick(d,6,"common","way/1",features),d);
  d=plannerMapPick(d,6,"collection","way/2",features);
- assert.equal(d.collectionWayId,"way/2");assert.deepEqual(d.wayIds,["way/3"]);
- d=plannerMapPick(d,6,"collection","way/2",features);assert.equal(d.collectionWayId,null);
+ assert.deepEqual(d.collectionWayIds,["way/1","way/2"]);assert.deepEqual(d.wayIds,["way/3"]);
+ d=plannerMapPick(d,6,"collection","way/2",features);assert.equal(d.collectionWayId,"way/1");assert.deepEqual(d.collectionWayIds,["way/1"]);
  d=plannerMapPick(d,6,"common","way/3",features);assert.deepEqual(d.wayIds,[]);
 });
 test("selection limits prevent invalid stored preferences",()=>{
@@ -42,4 +42,14 @@ test("selection limits prevent invalid stored preferences",()=>{
  assert.equal(plannerCanAdvance(6,{...d,collectionWayId:"way/1"}),false);
  const s={...draft,standIds:Array.from({length:2000},(_,i)=>"node/"+(i+10))};
  assert.equal(plannerMapPick(s,5,"collection","node/1",features),s);
+});
+
+test("collector selection is independent, bounded and preserves legacy selection",()=>{
+ let d={...draft,collectionWayId:"way/1"};
+ d=plannerMapPick(d,6,"collection","way/2",features);
+ assert.deepEqual(d.collectionWayIds,["way/1","way/2"]);
+ d=plannerMapPick(d,6,"collection","way/1",features);
+ assert.deepEqual(d.collectionWayIds,["way/2"]);
+ const full={...draft,collectionWayIds:Array.from({length:8},(_,i)=>"way/"+(i+10))};
+ assert.equal(plannerMapPick(full,6,"collection","way/1",features),full);
 });
