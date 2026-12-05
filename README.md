@@ -1,4 +1,18 @@
-# FlightOps v0.0.4e
+# FlightOps v0.0.6 — Foundation & Performance
+
+This release moves automatic dispatch, manual game transitions, near-term departure preparation, 26-hour forecasts and on-demand weekly rotations to a dedicated local simulation worker. Airport graph packages are transferred only when added or replaced. A bounded priority queue coalesces obsolete waiting requests. IndexedDB commits continue to validate the prepared state and reject stale save revisions; the save schema remains unchanged.
+
+### iPhone acceptance — v0.0.6
+1. Open an existing save and verify Map, fleet, airport library and current rotations.
+2. Settings → Automatic operations → Dispatcher diagnostics: confirm Calculation engine: Web Worker; completed calculations should increase as simulation advances.
+3. Observe scheduled pushback, taxi-out, arrival, stand occupancy and the idle-aircraft departure countdown. Pan/zoom during route planning and at 1×/10× speed.
+4. Open Fleet → aircraft → View rotation → Week. Verify the asynchronous result and refresh; check no duplicate flight assignments.
+5. Edit an airport profile or schedule during automatic calculation. Verify the latest edit is retained and old worker results cannot overwrite it.
+6. Reload and verify persisted checkpoint; export a JSON backup; after online installation, test airplane mode.
+7. Record any visible stalls and diagnostic calculation times. The Worker does not eliminate main-thread rendering, IndexedDB validation, interactive taxi editor or package loading costs. Compatibility mode is explicitly shown if worker initialization is unavailable.
+
+### Previous release notes
+## FlightOps v0.0.4e
  
 ## Time zone update
 Fixed UTC offsets from UTC-12:00 to UTC+14:00, including currently used fractional offsets, are selectable. Existing named airport zones remain compatible and follow daylight saving. The save format remains v0.0.1 / schema 1. UTC clock shows time and date separately.
