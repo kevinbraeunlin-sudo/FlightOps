@@ -21,15 +21,19 @@ export function validateOperatingConfigurations(raw){
  const list=raw.map(validateOperatingConfiguration);if(new Set(list.map(c=>c.flow)).size!==list.length)throw Error("Duplicate runway configuration");return list;
 }
 export function operatingConfigurations(profile,airportId){return profile?.airportPreferences?.find(p=>p.airportId===airportId)?.operatingConfigurations||[];}
+export const MAX_COLLECTORS=8;
+export function collectionWayIds(rule){return rule?.collectionWayIds??(rule?.collectionWayId?[rule.collectionWayId]:[]);}
 export function validateOperatingRule(raw){
  const name=typeof raw?.name==="string"?raw.name.trim():"";
- const collectionWayId=raw?.collectionWayId||null,wayIds=raw?.wayIds??[],standIds=raw?.standIds??[];
+ const collectors=collectionWayIds(raw),wayIds=raw?.wayIds??[],standIds=raw?.standIds??[];
+ if(!Array.isArray(collectors)||collectors.length>MAX_COLLECTORS||collectors.some(id=>!osmWay(id))||new Set(collectors).size!==collectors.length)throw Error("Invalid collection taxiways");
+ const collectionWayId=collectors[0]||null;
  if(!name||name.length>60||!flowCode(raw.flow)||!["arrival","departure"].includes(raw.direction)||!runwayEnd(raw.runwayEnd))throw Error("Invalid airport operating profile");
  if(!Array.isArray(standIds)||standIds.length>2000||standIds.some(id=>!osmStand(id))||new Set(standIds).size!==standIds.length)throw Error("Invalid operating profile stands");
- if(collectionWayId!==null&&!osmWay(collectionWayId)||!Array.isArray(wayIds)||wayIds.length>(collectionWayId?11:12)||wayIds.some(id=>!osmWay(id)||id===collectionWayId)||new Set(wayIds).size!==wayIds.length)throw Error("Invalid collection or common taxiways");
+ if(!Array.isArray(wayIds)||wayIds.length>(collectors.length?11:12)||wayIds.some(id=>!osmWay(id)||collectors.includes(id))||new Set(wayIds).size!==wayIds.length)throw Error("Invalid collection or common taxiways");
  const modelIds=raw.modelIds??[];
  if(!Array.isArray(modelIds)||modelIds.length>100||modelIds.some(id=>typeof id!=="string"||!id||id.length>100)||new Set(modelIds).size!==modelIds.length)throw Error("Invalid operating profile aircraft types");
- return {name,flow:raw.flow,direction:raw.direction,runwayEnd:raw.runwayEnd,standIds:[...standIds],collectionWayId,wayIds:[...wayIds],modelIds:[...modelIds]};
+ return {name,flow:raw.flow,direction:raw.direction,runwayEnd:raw.runwayEnd,standIds:[...standIds],collectionWayId,...(collectors.length>1?{collectionWayIds:[...collectors]}:{}),wayIds:[...wayIds],modelIds:[...modelIds]};
 }
 export function validateOperatingRules(raw){
  if(raw==null)return [];
@@ -80,9 +84,12 @@ export function operatingTaxiOptions(profile,airportId,operation,runway,standId,
  const result=[];
  for(const r of rules){
   const rank=(r.standIds.length?75:65)+(r.modelIds?.length?5:0);
-  const ways=r.collectionWayId?(operation==="departure"?[r.collectionWayId,...r.wayIds]:[...r.wayIds,r.collectionWayId]):r.wayIds;
-  result.push({mode:"full",wayIds:ways,speedKt:22.5,rank});
-  if(r.collectionWayId&&r.wayIds.length)result.push({mode:"full",wayIds:[r.collectionWayId],speedKt:22.5,rank:rank-1});
+  const collectors=collectionWayIds(r);
+  for(const id of collectors.length?collectors:[null]){
+   const ways=id?(operation==="departure"?[id,...r.wayIds]:[...r.wayIds,id]):r.wayIds;
+   result.push({mode:"full",wayIds:ways,speedKt:22.5,rank});
+   if(id&&r.wayIds.length)result.push({mode:"full",wayIds:[id],speedKt:22.5,rank:rank-1});
+  }
  }
  return result.sort((a,b)=>b.rank-a.rank);
 }
