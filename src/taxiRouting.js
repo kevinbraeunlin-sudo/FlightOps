@@ -38,8 +38,29 @@ function buildAdjacency(data){
 }
 function heapPush(h,item){let i=h.length;h.push(item);while(i>0){const p=(i-1)>>1;if(h[p].cost<=item.cost)break;h[i]=h[p];i=p;}h[i]=item;}
 function heapPop(h){const first=h[0],last=h.pop();if(h.length){let i=0;while(i*2+1<h.length){let c=i*2+1;if(c+1<h.length&&h[c+1].cost<h[c].cost)c++;if(h[c].cost>=last.cost)break;h[i]=h[c];i=c;}h[i]=last;}return first;}
+// OSM often splits a named taxiway into many ways at intersections.
+const corridorCache=new WeakMap();
+export function preferredTaxiwayCorridor(data,ids){
+ let cache=corridorCache.get(data.features);if(!cache){cache=new Map();corridorCache.set(data.features,cache);}
+ const key=JSON.stringify(ids);if(cache.has(key))return new Set(cache.get(key));
+ const features=data.features.filter(f=>["taxiway","taxilane"].includes(f.kind)&&!f.area);
+ const byId=new Map(features.map(f=>[f.id,f])),byNode=new Map();
+ const ref=f=>String(f?.ref||"").trim().toUpperCase();
+ for(const f of features)if(ref(f))for(const n of f.nodeIds||[]){if(!byNode.has(n))byNode.set(n,[]);byNode.get(n).push(f);}
+ const result=new Set(ids),queue=ids.map(id=>byId.get(id)).filter(Boolean);
+ for(let i=0;i<queue.length;i++){const f=queue[i];if(!ref(f))continue;for(const n of f.nodeIds||[])for(const other of byNode.get(n)||[]){if(ref(other)!==ref(f)||result.has(other.id))continue;result.add(other.id);queue.push(other);}}
+ cache.set(key,[...result]);if(cache.size>128)cache.delete(cache.keys().next().value);
+ return result;
+}
 export function computeTaxiRoute(data,route){
- const network=route.routeMode==="network",preferred=new Set(network?route.wayIds||[]:[]),blocked=new Set(route.blockedWayIds||[]);
+ const ids=route.wayIds||[],ordered=route.routeMode!=="network"&&ids.length>1;
+ // Try the selected connected corridor first. If it is broken or unusable,
+ // allow other mapped connectors, with a strong penalty outside the corridor.
+ if(ordered){try{return solveTaxiRoute(data,route,true);}catch{}}
+ return solveTaxiRoute(data,route,false);
+}
+function solveTaxiRoute(data,route,strictCorridor){
+ const network=route.routeMode==="network",preferred=preferredTaxiwayCorridor(data,route.wayIds||[]),blocked=new Set(route.blockedWayIds||[]);
  const partial=route.routeMode==="partial";
  const blockedNodes=new Set(route.blockedNodeIds||[]),blockedEdges=new Set(route.blockedEdges||[]);
  const stand=data.features.find(f=>f.id===route.standId&&f.kind==="parking_position");
@@ -66,12 +87,14 @@ export function computeTaxiRoute(data,route){
  if(++visited>200000)throw Error("Route search limit reached. Select fewer preferred taxiways.");
  if(targets.has(cur.node)&&cur.i===vias.length){end=cur;break;}
  for(const e of adj.get(cur.node)||[]){
- if(network&&blocked.has(e.wayId)||blockedNodes.has(e.to)||blockedEdges.has(e.from+":"+e.to))continue;
+ if(blocked.has(e.wayId)||blockedNodes.has(e.to)||blockedEdges.has(e.from+":"+e.to))continue;
+ // Between ordered handoffs, do not leave a connected selected corridor merely to shorten the route.
+ if(strictCorridor&&cur.i>0&&cur.i<vias.length&&!preferred.has(e.wayId))continue;
  const i=cur.i<vias.length&&vias[cur.i]===e.wayId?cur.i+1:cur.i;
  // A partial route must arrive at the handoff along its final specified taxiway.
  if(partial&&e.to===route.handoffNodeId&&(i!==vias.length||e.wayId!==route.handoffWayId))continue;
- const k=key(e.to,i),cost=cur.cost+e.lengthM*(network&&preferred.size&&!preferred.has(e.wayId)?2:1);
- if(cost>100000||cost>=(dist.get(k)??Infinity))continue;
+ const k=key(e.to,i),cost=cur.cost+e.lengthM*(preferred.size&&!preferred.has(e.wayId)?8:1);
+ if(cost>800000||cost>=(dist.get(k)??Infinity))continue;
  dist.set(k,cost);prev.set(k,{key:cur.k,edge:e});heapPush(heap,{node:e.to,i,cost,k});
  }}
  if(!end)throw Error("No connected taxi route satisfies this selection and mapped directions.");
@@ -80,7 +103,7 @@ export function computeTaxiRoute(data,route){
  const path=[edges[0].from,...edges.map(e=>e.to)];
  if(new Set(path).size!==path.length)throw Error("Preferred taxiways require a loop; change their order or selection.");
  const distanceM=edges.reduce((s,e)=>s+e.lengthM,0);
- return {nodes:path,edges,distanceM,minutes:taxiMinutes(distanceM,route.speedKt),...(network?{routingCost:end.cost,preferredDistanceM:edges.filter(e=>preferred.has(e.wayId)).reduce((sum,e)=>sum+e.lengthM,0)}:{})};
+ return {nodes:path,edges,distanceM,minutes:taxiMinutes(distanceM,route.speedKt),...((network||preferred.size)?{routingCost:end.cost,preferredDistanceM:edges.filter(e=>preferred.has(e.wayId)).reduce((sum,e)=>sum+e.lengthM,0)}:{})};
 }
 
 // Resolve the best available profile; exact runway end and type override generic preferences.
