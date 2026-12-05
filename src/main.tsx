@@ -4,6 +4,7 @@ import "./style.css";
 import OperationsToday from "./OperationsToday";
 import {refreshFlightEnvironment,flightEnvironment,environmentRevision,loadDeliveryInfrastructure} from "./flightEnvironment.js";
 import {advanceDispatch,dispatchView,dispatchForecast,dispatchPreparationForecast,needsDispatchSync} from "./dispatcher.js";
+import {getAirline} from "./airlines.js";
 import WorldMap,{type Camera} from "./WorldMap";
 import type {MapPrefs,OSMView} from "./OnlineMap";
 import {DEFAULT_OSM_VIEW,DEFAULT_MAP_PREFS} from "./osmMap.js";
@@ -88,8 +89,8 @@ function App(){
  const checkpoint=useMemo(()=>{const p=s?.airlineProfile;return p?.dispatch?advanceDispatch(p,p.dispatch,Math.max(minute,p.dispatch.cursor),flightEnvironment(wall,s?.airlineProfile)):null;},[s?.airlineProfile,minute,weatherRevision]);
  const second=Math.floor(now/1000)*1000;
  const displayTime=s?.airlineProfile?.dispatch?Math.max(second,Math.min(now,s.airlineProfile.dispatch.cursor)):second;
- const preparation=useMemo(()=>s?.airlineProfile&&checkpoint?dispatchPreparationForecast(s.airlineProfile,checkpoint,minute,flightEnvironment(wall,s.airlineProfile)):[],[s?.airlineProfile,checkpoint,minute,weatherRevision]);
- const dispatch=useMemo(()=>s?.airlineProfile?dispatchView(s.airlineProfile,displayTime,checkpoint,preparation):null,[s?.airlineProfile,displayTime,checkpoint,preparation]);
+ const preparation=useMemo(()=>s?.airlineProfile&&checkpoint&&now>=s.airlineProfile.dispatch?.cursor?dispatchPreparationForecast(s.airlineProfile,checkpoint,Math.max(minute,checkpoint.cursor),flightEnvironment(wall,s.airlineProfile)):[],[s?.airlineProfile,checkpoint,minute,weatherRevision,now>= (s?.airlineProfile?.dispatch?.cursor??0)]);
+ const dispatch=useMemo(()=>s?.airlineProfile?dispatchView(s.airlineProfile,displayTime,checkpoint,preparation,getAirline(s.airlineProfile.airlineIcao)?.iata||s.airlineProfile.airlineIcao):null,[s?.airlineProfile,displayTime,checkpoint,preparation]);
  const standCatalogs=useMemo(()=>flightEnvironment(wall,s?.airlineProfile).stands,[weatherRevision,s?.airlineProfile?.airportPreferences]);
  const forecast=useMemo(()=>["Flights","Operations","Fleet"].includes(tab)&&s?.airlineProfile&&checkpoint?dispatchForecast(s.airlineProfile,checkpoint,Math.max(minute,Math.min(now,checkpoint.cursor)),26,flightEnvironment(wall,s?.airlineProfile)):[],[tab,s?.airlineProfile,checkpoint,minute,weatherRevision]);
  useEffect(()=>{if(s?.airlineProfile&&needsDispatchSync(s.airlineProfile,now)&&!pending.current){void act({type:"syncDispatcher"});}},[s?.revision,minute]);
