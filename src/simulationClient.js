@@ -1,6 +1,6 @@
 import {runSimulationJob,groundDelta,rememberGround} from "./simulationJobs.js";
 import {createSimulationQueue} from "./simulationQueue.js";
-const queue=createSimulationQueue(),sentGround=new Map();
+const queue=createSimulationQueue(5),sentGround=new Map();
 let worker=null,active=null,serial=0,mode="idle",completed=0,lastMs=null,lastError=null;
 export function simulationDiagnostics(){return {mode,completed,lastMs,lastError,queued:queue.size(),active:active?.job.type||null};}
 function finish(error,value,ms){
@@ -12,10 +12,10 @@ function resetWorker(){if(worker)worker.terminate();worker=null;sentGround.clear
 function createWorker(){
  if(mode==="local")return false;
  try{
-  worker=new Worker(new URL("./simulationWorker.js",import.meta.url),{type:"module"});mode="worker";
+  worker=new Worker(new URL("./simulationWorker.js",import.meta.url),{type:"module"});const instance=worker;mode="worker";
   worker.onmessage=({data:m})=>{if(!active||m.id!==active.id)return;m.ok?finish(null,m.value,m.ms):finish(Error(m.error));};
-  worker.onerror=e=>{const error=Error(e.message||"Simulation worker failed");resetWorker();if(!completed)mode="local";finish(error);};
-  worker.onmessageerror=()=>{resetWorker();finish(Error("Simulation response could not be decoded"));};
+  worker.onerror=e=>{if(worker!==instance)return;const error=Error(e.message||"Simulation worker failed");resetWorker();if(!completed)mode="local";finish(error);};
+  worker.onmessageerror=()=>{if(worker!==instance)return;resetWorker();finish(Error("Simulation response could not be decoded"));};
   return true;
  }catch(e){resetWorker();mode="local";lastError=String(e);return false;}
 }
