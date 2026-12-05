@@ -92,10 +92,10 @@ export function saveSchedule(profile,action,revision,now=Date.now()){
 export function removeSchedule(profile,action){
  const list=validateSchedules(profile.routes);
  if(action.confirmed!==true||!list.some(r=>r.id===action.id))throw Error("Confirm a valid schedule deletion");
- if(action.rotation===true){const ids=new Set([action.id,...list.filter(r=>r.returnOfId===action.id).map(r=>r.id)]);if(ids.size!==2||list.find(r=>r.id===action.id)?.returnOfId!=null)throw Error("Select an outbound rotation");if(list.some(r=>!ids.has(r.id)&&(ids.has(r.predecessorId)||ids.has(r.returnOfId))))throw Error("Unlink the following flight first");return {...profile,routes:list.filter(r=>!ids.has(r.id))};}
+ if(action.rotation===true){const ids=new Set([action.id,...list.filter(r=>r.returnOfId===action.id).map(r=>r.id)]);if(ids.size!==2||list.find(r=>r.id===action.id)?.returnOfId!=null)throw Error("Select an outbound rotation");if(list.some(r=>!ids.has(r.id)&&(ids.has(r.predecessorId)||ids.has(r.returnOfId))))throw Error("Unlink the following flight first");return {...profile,routes:list.filter(r=>!ids.has(r.id)),airportPreferences:(profile.airportPreferences||[]).map(p=>({...p,taxiRoutes:p.taxiRoutes.filter(t=>!ids.has(t.routeId))}))};}
  if(list.some(r=>r.predecessorId===action.id))throw Error("Unlink or delete the following chain leg first");
  if(list.some(r=>r.returnOfId===action.id))throw Error("Delete the linked return flight first");
- return {...profile,routes:list.filter(r=>r.id!==action.id)};
+ return {...profile,routes:list.filter(r=>r.id!==action.id),airportPreferences:(profile.airportPreferences||[]).map(p=>({...p,taxiRoutes:p.taxiRoutes.filter(t=>t.routeId!==action.id)}))};
 }
 export function blockTimePrediction(origin,destination,modelIds,history=[]){
  const distance=distanceNm(origin,destination);
