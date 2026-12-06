@@ -147,3 +147,14 @@ test("type restrictions are operation-specific, preferences rank eligible runway
  assert.throws(()=>validateOperatingConfiguration({flow:"07",runways:[{end:"07L",departure:false,arrival:true,arrivalExcluded:["bad"]}]}));
  assert.throws(()=>validateOperatingConfiguration({flow:"07",runways:[{end:"07L",departure:false,arrival:true,arrivalExcluded:["a320-200"],arrivalPreferred:["a320-200"]}]}));
 });
+
+test("opposite flow template uses paired runway records, retains cross runway and aircraft rules",async()=>{
+ const {copyOperatingPermissions}=await import("../src/airportOperatingProfiles.js");
+ const source={...east,runways:[...east.runways,{end:"07L",departure:false,arrival:true,arrivalExcluded:["a320-200"]}]};
+ const rows=copyOperatingPermissions(source,"25",runways);
+ assert.equal(rows.find(r=>r.end==="25C").departure,true);
+ assert.equal(rows.find(r=>r.end==="25L").arrival,true);
+ assert.deepEqual(rows.find(r=>r.end==="25R").arrivalExcluded,["a320-200"]);
+ assert.equal(rows.find(r=>r.end==="18").departure,true);
+ assert.equal(rows.find(r=>r.end==="07C").departure,false);
+});

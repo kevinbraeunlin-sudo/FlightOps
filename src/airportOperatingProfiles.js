@@ -108,3 +108,11 @@ export function operatingTaxiOptions(profile,airportId,operation,runway,standId,
 export function mergeOperatingTaxiOptions(ordinary,operating){
  return [...ordinary,...operating].sort((a,b)=>b.rank-a.rank);
 }
+
+export function copyOperatingPermissions(source,targetFlow,runways){
+ const pairs=new Map();for(const r of runways||[]){if(r.closed||!runwayEnd(r.le)||!runwayEnd(r.he))continue;pairs.set(r.le,r.he);pairs.set(r.he,r.le);}
+ const ends=configurationRunwayEnds(runways),result=new Map(ends.map(end=>[end,{end,departure:false,arrival:false}]));
+ for(const r of source.runways){const opposite=pairs.get(r.end),end=r.end.slice(0,2)===source.flow&&opposite?.slice(0,2)===targetFlow?opposite:r.end.slice(0,2)===targetFlow&&opposite?.slice(0,2)===source.flow?opposite:r.end;
+ if(result.has(end))result.set(end,{...r,end});}
+ return validateOperatingConfiguration({flow:targetFlow,runways:[...result.values()]}).runways;
+}

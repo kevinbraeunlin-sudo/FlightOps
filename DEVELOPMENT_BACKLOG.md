@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-06 · v0.0.6b.9 (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-06 · v0.0.6b.10 (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -579,3 +579,9 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 - LIB-01 VERIFY: separate flightops-airports JSON backup, merge only new airports, existing device airport preferences retained; no flight-scoped routes; shared configuration persists across airline changes. No cloud sync; geometry downloads separate. 
 - UX-12 VERIFY: fix map clock width/nowrap by independent responsive bottom sheet; test small iPhone viewports. 
 - UX-13 OPEN: map-based founding hub selection, automatic airport overview, optional guided airport setup and existing configuration reuse. Gate map picker, reverse-flow template and broader flight UI cleanup next. Do not force setup. Preserve local save schema.
+
+## v0.0.6b.10 — map-first startup / UX review II
+- UX-13 VERIFY: airline setup routes to existing map for hub selection, search remains available, draft state remains validated; airport details before confirmation and again after founding, optional configuration or direct aircraft acquisition. No hub purchase fee, no forced configuration. Existing airline unaffected. Cached parking count only; no fabricated airport size maximum. Expand hub runway details. Full airport workspace separation remains open.
+- UX-14 VERIFY: gate picker uses existing projection and gesture math, cached geometry, tap to toggle, pinch/pan, fit/zoom, selected highlights, searchable optional list. Selection is a preference; actual occupancy and size checked during dispatch, not presented as live availability. Missing infrastructure still requires download separately. 
+- RWY-02 VERIFY: opposite flow template from actual runway pairs, independent runway 18 retained, restrictions copied and hard operation limits applied. User reviews before save; taxi profiles not mirrored. 
+- UI cleanup: trim redundant flight editor/issue text, hide search for <=5 schedules, make help less prominent. Full audit and airport/fleet redesign remain open, particularly follow-up flow after acquisition, separate airline-specific airport overrides and map preview validation. 
