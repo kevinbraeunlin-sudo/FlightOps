@@ -80,9 +80,9 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  const groundEnabled=!!environment?.stands&&Object.keys(environment?.ground||{}).length>0;
  const syncGroundGates=at=>{const g=advanceGates(profile,{...d,cursor:gateCursor,gateState,tails:[...tails.values()]},flights,at,environment.stands);gateCursor=at;gateState=g.gateState;flights=flights.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);for(const t of tails.values())if(t.last)t.last=g.byKey.get(t.last.routeId+":"+t.last.scheduled)||t.last;};
  // Keep unassigned flights pending until the existing dispatch deadline.
- // Aircraft recovery is event-driven: retry when an eligible tail can actually
- // be on the ground, including during multi-day catch-up. Taxi-data recovery
- // remains bounded to the current checkpoint, since cache changes have no history.
+ // Aircraft recovery is event-driven. Taxi retries are replayed in chronological
+ // order within the same 45-minute window, using the loaded environment snapshot.
+ // Never skip the window just because the next checkpoint is much later.
  const compare=(a,b)=>a.attempt-b.attempt||a.scheduled-b.scheduled||a.r.id-b.r.id;
  const events=departuresBetween(profile.routes,d.cursor,until).map(e=>({...e,attempt:e.scheduled,retryKey:null})).sort(compare);
  const waiting=new Map(),queued=new Map();let eventIndex=-1;
@@ -104,12 +104,19 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   }
   if(Number.isFinite(wake))enqueue(f,r,wake);
  }
+ function planTaxiRetry(f,r,after){
+  if(environment&&after<f.scheduled+DELAY)enqueue(f,r,nextMinute(after));
+ }
+ function recordTaxiWait(r,scheduled,attempt,reason){
+  const f={routeId:r.id,number:r.flightNumber,scheduled,departure:scheduled,arrival:scheduled,aircraftId:null,origin:r.origin,destination:r.destination,reason};
+  flights.push(f);waiting.set(flightKey(f),{f,r});planTaxiRetry(f,r,attempt);
+ }
  for(const f of flights){
   if(f.scheduled>d.cursor||until<=d.cursor||d.cursor>=f.scheduled+DELAY||!aircraftWait(f)&&!taxiWait(f))continue;
   const r=retryRoute(profile,f);if(!r)continue;
   waiting.set(flightKey(f),{f,r});
   if(aircraftWait(f))planAircraftRetry(f,r,d.cursor);
-  else if(environment&&until<=f.scheduled+DELAY)enqueue(f,r,until);
+  else planTaxiRetry(f,r,d.cursor);
  }
  for(eventIndex=0;eventIndex<events.length;eventIndex++){
  const {r,scheduled,attempt,retryKey}=events[eventIndex];let retry=null;
@@ -127,7 +134,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  const atPreferredStand=t=>preferredDeparture.has(gateState?.occupied.find(o=>o.aircraftId===t.id&&o.airportId===r.origin.id)?.stand.id);
  candidates.sort((a,b)=>Math.max(scheduled,readyForRoute(a,r))-Math.max(scheduled,readyForRoute(b,r))||Number(atPreferredStand(b))-Number(atPreferredStand(a))||Number(atFlowStand(b))-Number(atFlowStand(a))||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
  const originData=environment?.ground?.[r.origin.id],usePerformance=r.motionMode==="performance"||(r.motionMode==null&&environment?.speedBasedDefault);
- let t=null,a=null,departure=scheduled,block=0,arrival=scheduled,runwayPlan=null,motion=null,ground=null,stand=null,inbound=null,blockedReason=retry&&taxiWait(retry)?retry.reason:"";
+ let t=null,a=null,departure=scheduled,block=0,arrival=scheduled,runwayPlan=null,motion=null,ground=null,stand=null,inbound=null,blockedReason="";
  for(const candidate of candidates){
   const model=byId.get(candidate.id),dep=Math.max(attempt,readyForRoute(candidate,r)),minutes=r.blockMinutes??blockTimePrediction(r.origin,r.destination,[model.modelId],profile.blockHistory||[]).minutes;
   if(dep>scheduled+DELAY)continue;
@@ -143,8 +150,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
     if(next&&next.durationMs+planned.ground.durationMs<=1800*MIN){plan=adjusted;perf=next;g=planned.ground;break;}
    }
   }
-  if(environment&&plan&&parked?.position&&!g){blockedReason=("Taxi-out blocked: no connected permitted departure path from "+parked.label).slice(0,120);continue;}
-  if(environment&&blockedReason&&!g&&!blockedReason.startsWith("Taxi-out blocked: no available runway in configured "))continue;
+  if(environment&&plan&&parked?.position&&!g){blockedReason=(!originData?"Taxi-out blocked: local infrastructure missing at "+r.origin.ident:"Taxi-out blocked: no connected permitted departure path from "+parked.label).slice(0,120);continue;}
   if(perf&&plan?.arrival&&environment?.ground){
    for(const runway of arrivalSelection.runways){
     const adjusted={...plan,arrival:runway},base=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
@@ -160,11 +166,11 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   if(environment&&parked?.position&&plan&&!(total>0&&total<=1800*MIN)){blockedReason="Taxi-out blocked: performance plan unavailable";continue;}
   t=candidate;a=model;departure=dep;block=minutes;arrival=departure+block*MIN;runwayPlan=plan;motion=perf;ground=g;stand=parked;inbound=incoming;break;
  }
- if(!t&&blockedReason){flights.push({routeId:r.id,number:r.flightNumber,scheduled,departure:scheduled,arrival:scheduled,aircraftId:null,origin:r.origin,destination:r.destination,reason:blockedReason});continue;}
+ if(!t&&blockedReason){recordTaxiWait(r,scheduled,attempt,blockedReason);continue;}
  const duration=motion?.durationMs+(ground?.durationMs||0)+(inbound?.durationMs||0);
  if(motion&&duration>0&&duration<=1800*MIN)arrival=departure+duration;
  const useMotion=!!motion&&arrival===departure+duration;
- if(t&&environment&&stand?.position&&runwayPlan&&!useMotion){flights.push({routeId:r.id,number:r.flightNumber,scheduled,departure:scheduled,arrival:scheduled,aircraftId:null,origin:r.origin,destination:r.destination,reason:"Taxi-out blocked: performance plan unavailable"});continue;}
+ if(t&&environment&&stand?.position&&runwayPlan&&!useMotion){recordTaxiWait(r,scheduled,attempt,"Taxi-out blocked: performance plan unavailable");continue;}
  let x={routeId:r.id,number:r.flightNumber,scheduled,departure,arrival,aircraftId:t?.id??null,origin:r.origin,destination:r.destination,reason:t?"":eligible.length?"No compatible aircraft at origin within 45 min":"No eligible aircraft / range"};
  if(useMotion)x={...x,scheduledArrival:scheduled+block*MIN,runwayPlan,motionProfile:{version:PERFORMANCE_VERSION,modelId:a.modelId,cruiseFt:motion.cruiseFt},...(ground?{groundDeparture:ground,gates:{departure:stand,arrival:null,status:"pending"}}:environment?.ground?{reason:departure!==scheduled?"Taxi-out not modeled for delayed dispatch":!originData?"Taxi-out estimated: departure airport data not loaded":!runwayPlan?.departure?"Taxi-out estimated: departure runway unavailable":!stand?"Taxi-out estimated: no assigned departure stand":"Taxi-out estimated: no usable path from "+stand.label+" to RWY "+runwayPlan.departure.ident}:{})};
  if(useMotion&&inbound){
@@ -232,7 +238,7 @@ export function dispatchPreparationForecast(profile,checkpoint,now,environment=n
 export function dispatchForecast(profile,checkpoint,now,hours=24,environment=null){
  if(!checkpoint||now<profile.dispatch.cursor||checkpoint.cursor<Math.floor(now/MIN)*MIN)return [];
  const end=advanceDispatch(profile,checkpoint,now+Math.max(1,Math.min(26,hours))*60*MIN,environment,true);
- const unresolved=new Set(checkpoint.flights.filter(aircraftWait).map(flightKey));
+ const unresolved=new Set(checkpoint.flights.filter(f=>aircraftWait(f)||taxiWait(f)).map(flightKey));
  return end.flights.filter(x=>x.scheduled>now||x.aircraftId!==null&&x.departure>now&&unresolved.has(flightKey(x)));
 }
 export function canStartDispatch(profile){return !!profile?.fleet?.length;}

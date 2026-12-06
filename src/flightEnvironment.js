@@ -4,10 +4,34 @@ import {readInfrastructure} from "./infrastructureClient.js";
 import {applyStandCodeOverrides} from "./standCodes.js";
 import {standCatalog} from "./gatePlanning.js";
 import {parseMetar} from "./runwayPlanning.js";
+import {createLocalDispatchLoader,dispatchAirports} from "./localDispatchEnvironment.js";
 const runways={},winds={},stands={},ground={},standChecked=new Map(),requested=new Map(),pending=new Set();
 let revision=0;
 export function flightEnvironment(wall=Date.now(),profile=null){return {speedBasedDefault:true,runways:{...runways},winds:{...winds},stands:Object.fromEntries(Object.entries(stands).map(([id,list])=>[id,applyStandCodeOverrides(list,profile,Number(id))])),ground:{...ground},wall};}
 export function environmentRevision(){return revision;}
+const local=createLocalDispatchLoader({
+ ready:a=>standChecked.has(a.id)&&Object.hasOwn(runways,a.id),
+ load:async a=>{
+  const [cached,details]=await Promise.all([readInfrastructure(a),Object.hasOwn(runways,a.id)?Promise.resolve(null):airportDetailsAsync(a.id)]);
+  // A failed IndexedDB read is different from a confirmed absent package.
+  // Never consume an elapsed flight on the basis of an unread cache.
+  if(!cached.data&&!cached.persistent)throw Error("Cannot read local infrastructure for "+(a.icao||a.ident));
+  if(!Object.hasOwn(runways,a.id)&&!details)throw Error("Cannot load runway catalogue for "+(a.icao||a.ident));
+  let changed=!standChecked.has(a.id);
+  if(cached.data){
+   const list=standCatalog(cached.data,a.icao||a.ident);
+   changed=changed||ground[a.id]?.fetchedAt!==cached.data.fetchedAt||JSON.stringify(stands[a.id])!==JSON.stringify(list);
+   if(changed||!ground[a.id]){ground[a.id]=cached.data;stands[a.id]=list;}
+  }else if(ground[a.id]){delete ground[a.id];delete stands[a.id];changed=true;}
+  if(details){runways[a.id]=details.runways||[];changed=true;}
+  standChecked.set(a.id,Date.now());
+  if(changed)revision++;
+ }
+});
+export function localFlightEnvironmentReady(profile){return local.ready(dispatchAirports(profile));}
+export async function ensureLocalFlightEnvironment(profile,onChange=()=>{}){
+ try{await local.ensure(dispatchAirports(profile));}finally{onChange(revision);}
+}
 export async function refreshFlightEnvironment(airports,onChange=()=>{}){
  const unique=[...new Map(airports.filter(Boolean).map(a=>[a.id,a])).values()];
  const due=a=>Date.now()-(standChecked.get(a.id)||0)>=(Object.hasOwn(stands,a.id)?10*60000:60000);
@@ -15,8 +39,7 @@ export async function refreshFlightEnvironment(airports,onChange=()=>{}){
  // Three concurrent requests at most within each refresh; the app does not run overlapping refreshes.
  await Promise.all(Array.from({length:Math.min(3,queue.length)},async()=>{while(queue.length){
  const a=queue.shift();if(!a||pending.has(a.id))continue;pending.add(a.id);try{
- if(due(a)){standChecked.set(a.id,Date.now());try{const cached=await readInfrastructure(a);if(cached.data){const list=standCatalog(cached.data,a.icao||a.ident);const changed=ground[a.id]?.fetchedAt!==cached.data.fetchedAt||JSON.stringify(stands[a.id])!==JSON.stringify(list);ground[a.id]=cached.data;stands[a.id]=list;if(changed){revision++;onChange(revision);}}else if(ground[a.id]){delete ground[a.id];delete stands[a.id];revision++;onChange(revision);}}catch{}}
- if(!Object.hasOwn(runways,a.id)){try{const d=await airportDetailsAsync(a.id);if(d){runways[a.id]=d.runways||[];revision++;onChange(revision);}}catch{}}
+ try{await local.one(a,due(a));onChange(revision);}catch{continue;}
  if(Date.now()-(requested.get(a.id)||0)>=10*60000){requested.set(a.id,Date.now());const icao=(a.icao||a.ident||"").toUpperCase();if(/^[A-Z]{4}$/.test(icao)&&globalThis.navigator?.onLine!==false){
  try{const response=await fetch("https://datamask.org/api/v1/metar/"+icao,{signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error("METAR unavailable");const data=await response.json(),wind=parseMetar(data.raw,icao,Date.now());if(wind){winds[a.id]=wind;revision++;onChange(revision);}}catch{}
  }}

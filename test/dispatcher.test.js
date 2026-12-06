@@ -71,3 +71,25 @@ test("turnaround suppresses departure countdown even after a short post-service 
  const v=dispatchView({...p,dispatch:idle},at+60*min,idle,[later]);
  assert.equal(v.tails[0].preparation.label,"30:00");
 });
+
+test("elapsed taxi retry window is replayed rather than skipped when reopening hours later",()=>{
+ const scheduled=time+60*min,rw=a=>({le:"09",he:"27",lePoint:{lat:a.lat,lng:a.lng},hePoint:{lat:a.lat,lng:a.lng+.05},lengthFt:12000,surface:"CON",closed:false});
+ const config=departure=>[{airportId:1,stands:[],taxiRoutes:[],operatingConfigurations:[{flow:"09",runways:[{end:"09",departure,arrival:true}]}]}];
+ const p={...profile,routes:[profile.routes[0],route(2,b,a,"10:30")],airportPreferences:config(false)};
+ const env={wall:scheduled,runways:{1:[rw(a)],2:[rw(b)]},winds:{}};
+ const pending=advanceDispatch(p,startDispatch(p,time),scheduled,env);
+ assert.equal(pending.flights[0].aircraftId,null);
+ const ready={...p,airportPreferences:config(true)};
+ const late=advanceDispatch(ready,pending,scheduled+6*60*min,env);
+ const first=advanceDispatch(ready,pending,scheduled+min,env);
+ const incremental=advanceDispatch(ready,first,scheduled+6*60*min,env);
+ assert.deepEqual(late,incremental);
+ assert.equal(late.flights[0].aircraftId,1);
+ assert.equal(late.flights[0].departure,scheduled+min);
+ assert.equal(late.flights[1].aircraftId,1);
+ assert.equal(late.tails[0].location.id,a.id);
+ const blocked=advanceDispatch(p,pending,scheduled+6*60*min,env);
+ assert.equal(blocked.flights[0].aircraftId,null);
+ assert.equal(flightStatus(blocked.flights[0],scheduled+6*60*min),"Cancelled");
+ assert.equal(blocked.tails[0].location.id,a.id);
+});
