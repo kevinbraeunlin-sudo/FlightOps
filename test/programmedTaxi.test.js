@@ -1,0 +1,33 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {computeTaxiSegment,computeTaxiRoute} from "../src/taxiRouting.js";
+import {validateProgrammedSegment} from "../src/programmedTaxi.js";
+import {validateOperatingRule,operatingTaxiOptions} from "../src/airportOperatingProfiles.js";
+import {taxiRouteInfo,selectedTaxiRoute,validateTaxiRouteInfo} from "../src/groundTraffic.js";
+const f=(id,nodeIds,kind="taxiway")=>({id:"way/"+id,kind,nodeIds,area:false});
+const e=(from,to,wayId,lengthM,oneway="")=>({from,to,wayId:"way/"+wayId,lengthM,kind:"taxiway",oneway});
+const data={features:[f(1,[1,2]),f(2,[2,3]),f(3,[3,4]),f(4,[2,5,3]),f(5,[6,1]),f(6,[4,7]),f(7,[7,8],"runway"),{id:"node/6",kind:"parking_position",nodeIds:[6]}],graph:{nodes:Object.fromEntries(Array.from({length:8},(_,i)=>[i+1,{lat:48,lon:10+(i+1)*.001}])),edges:[e(1,2,1,100),e(2,3,2,20),e(3,4,3,100),e(2,5,4,100),e(5,3,4,100),e(6,1,5,100),e(4,7,6,100)],positions:[{featureId:"node/6",connectedNodeIds:[6]}]}};
+const req={direction:"departure",standId:"node/6",runwayId:"way/7",runwayNodeId:7,speedKt:22.5,wayIds:[]};
+test("preview chooses shortest continuous directed route between two ways; via adjusts exact geometry",()=>{
+ const a=computeTaxiSegment(data,{fromWayId:"way/1",toWayId:"way/3",fromNodeId:1,toNodeId:4});
+ assert.deepEqual(a.nodes,[1,2,3,4]);
+ const b=computeTaxiSegment(data,{fromWayId:"way/1",toWayId:"way/3",viaWayId:"way/4",fromNodeId:1,toNodeId:4});
+ assert.deepEqual(b.nodes,[1,2,5,3,4]);
+ assert.deepEqual(computeTaxiRoute(data,{...req,programmedSegment:b.segment}).nodes,[6,1,2,5,3,4,7]);
+ assert.deepEqual(computeTaxiRoute(data,req).nodes,[6,1,2,3,4,7]);
+ assert.throws(()=>computeTaxiRoute(data,{...req,programmedSegment:b.segment,blockedEdges:["2:5"]}));
+ assert.throws(()=>validateProgrammedSegment([b.segment[0],b.segment.at(-1)]));
+ assert.throws(()=>computeTaxiSegment({...data,graph:{...data.graph,edges:data.graph.edges.map(x=>({...x,oneway:"yes"}))}},{fromWayId:"way/3",toWayId:"way/1",fromNodeId:4,toNodeId:1}));
+});
+test("operating profile persists segment and overlay preserves exact reference, not whole taxiways",()=>{
+ const seg=computeTaxiSegment(data,{fromWayId:"way/1",toWayId:"way/3",fromNodeId:1,toNodeId:4});
+ const rule=validateOperatingRule({name:"Exact",flow:"09",direction:"departure",runwayEnd:"09",programmedSegment:seg.segment});
+ assert.deepEqual(validateOperatingRule(JSON.parse(JSON.stringify(rule))),rule);
+ const profile={airportPreferences:[{airportId:1,operatingRules:[rule]}]};
+ const option=operatingTaxiOptions(profile,1,"departure",{ident:"09",operatingFlow:"09"},"node/6")[0];
+ const path=computeTaxiRoute(data,{...req,programmedSegment:option.programmedSegment}),info=taxiRouteInfo(path,option,option,data);
+ assert.equal(info.status,"preferred");assert.equal(info.preferredPoints.length,4);assert.deepEqual(validateTaxiRouteInfo(info),{taxiRoute:info});
+ const display=selectedTaxiRoute({phase:"Taxi-out",motionFlight:{origin:{id:1},groundDeparture:{points:info.preferredPoints,durationMs:60000,taxiRoute:info}}});
+ assert.equal(display.preferred.length,1);assert.deepEqual(display.preferred[0].points,info.preferredPoints);
+ const fallback=taxiRouteInfo(computeTaxiRoute(data,req),{rank:0,wayIds:[]},option,data);
+ assert.equal(fallback.status,"fallback");assert.deepEqual(fallback.preferredPoints,info.preferredPoints);
+});

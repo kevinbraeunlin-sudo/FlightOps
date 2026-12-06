@@ -1,3 +1,4 @@
+import {programmedSegmentNodes} from "./programmedTaxi.js";
 import {airportPreference} from "./airportPreferences.js";
 import {operatingTaxiOptions,mergeOperatingTaxiOptions} from "./airportOperatingProfiles.js";
 import {taxiPreferenceOptions} from "./taxiRouting.js";
@@ -8,12 +9,14 @@ const validPoint=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(
 const validEdge=e=>typeof e==="string"&&/^\d{1,16}:\d{1,16}$/.test(e);
 const edgeKey=(a,b)=>a<b?a+":"+b:b+":"+a;
 const validWay=id=>typeof id==="string"&&/^way\/[1-9][0-9]{0,15}$/.test(id);
-export function taxiRouteInfo(path,option,baseline=option){
+export function taxiRouteInfo(path,option,baseline=option,data=null){
  const source=option.rank===baseline.rank?option:baseline;
  const preferredWayIds=[...new Set(source.preferredWayIds||source.wayIds||[])].filter(validWay);
- const preferred=preferredWayIds.length>0;
+ const nodes=programmedSegmentNodes(source.programmedSegment),points=nodes.map(id=>data?.graph?.nodes?.[id]);
+ const preferredPoints=points.length>1&&points.every(p=>Number.isFinite(p?.lat)&&Number.isFinite(p?.lon))?points.map(p=>({lat:p.lat,lng:p.lon})):null;
+ const preferred=preferredWayIds.length>0||nodes.length>1;
  const status=preferred?(option.rank<=0?"fallback":option.rank<baseline.rank||path.corridorPreserved===false?"relaxed":"preferred"):"automatic";
- return {status,edges:[...new Set(path.edges.map(e=>edgeKey(e.from,e.to)))],preferredWayIds,...(source.preferenceName?{preferenceName:source.preferenceName}:{})};
+ return {status,edges:[...new Set(path.edges.map(e=>edgeKey(e.from,e.to)))],preferredWayIds,...(preferredPoints?{preferredPoints}:{}),...(source.preferenceName?{preferenceName:source.preferenceName}:{})};
 }
 export function validateTaxiRouteInfo(raw){
  if(raw==null)return {};
@@ -58,7 +61,7 @@ export function trafficAlternative(base,traffic,start,solve,unwrap=x=>x){
  if(!alt?.taxiRoute?.edges?.length||alt.durationMs>g.durationMs+Math.min(MAX_EXTRA_TAXI_MS,g.durationMs*MAX_EXTRA_TAXI_RATIO))return base;
  const altBusy=congestedEdges(traffic,start,alt.durationMs);
  if(alt.taxiRoute.edges.some(e=>altBusy.has(e)))return base;
- alt.taxiRoute={...alt.taxiRoute,status:"traffic-alternative",preferredWayIds:g.taxiRoute.preferredWayIds||[],...(g.taxiRoute.preferenceName?{preferenceName:g.taxiRoute.preferenceName}:{})};
+ alt.taxiRoute={...alt.taxiRoute,status:"traffic-alternative",preferredWayIds:g.taxiRoute.preferredWayIds||[],...(g.taxiRoute.preferredPoints?{preferredPoints:g.taxiRoute.preferredPoints}:{}),...(g.taxiRoute.preferenceName?{preferenceName:g.taxiRoute.preferenceName}:{})};
  return alternative;
 }
 // Resolve exact configured feature geometry; do not connect separate selected ways
@@ -89,8 +92,8 @@ export function selectedTaxiRoute(a,profile=null,ground={}){
  const data=ground[(arrival?f.destination:f.origin)?.id];
  const recorded=Array.isArray(info?.preferredWayIds),current=recorded?null:currentPreference(profile,data,f,g,direction);
  const ids=recorded?info.preferredWayIds:current?.ids||[];
- const preferred=preferredTaxiLines(data,ids);
- return {actual,preferred,preferenceName:recorded?info.preferenceName:current?.name,reference:recorded?"recorded":current?"current":"unknown",missingPreferred:ids.length-preferred.length,status:recorded?info.status:"unknown",durationMs:g.durationMs,direction};
+ const preferred=recorded&&info.preferredPoints?.length>1?[{id:"programmed-segment",points:info.preferredPoints}]:preferredTaxiLines(data,ids);
+ return {actual,preferred,preferenceName:recorded?info.preferenceName:current?.name,reference:recorded?"recorded":current?"current":"unknown",missingPreferred:Math.max(0,ids.length-preferred.length),status:recorded?info.status:"unknown",durationMs:g.durationMs,direction};
 }
 export function taxiOverlay(route){
  const feature=(points,kind,id)=>({type:"Feature",properties:{kind,id},geometry:{type:"LineString",coordinates:points.map(p=>[p.lng,p.lat])}});

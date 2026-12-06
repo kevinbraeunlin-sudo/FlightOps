@@ -1,3 +1,4 @@
+import {validateProgrammedSegment,programmedSegmentNodes} from "./programmedTaxi.js";
 // Simulation-only routes on shared OSM nodes. Never infer geometric links.
 export const DEFAULT_TAXI_SPEED=22.5;
 export function taxiMinutes(distanceM,speedKt=DEFAULT_TAXI_SPEED){
@@ -53,6 +54,7 @@ export function preferredTaxiwayCorridor(data,ids){
  return result;
 }
 export function computeTaxiRoute(data,route){
+ if(route.programmedSegment?.length)return {...solveTaxiRoute(data,{...route,routeMode:"programmed",wayIds:[]},false),corridorPreserved:true};
  const ids=route.wayIds||[],ordered=route.routeMode!=="network"&&ids.length>1;
  // Airport operating profiles describe a branching corridor, not an ordered
  // tour of every highlighted OSM way (A1/A2/A3, N1/N2 etc. are alternatives).
@@ -81,7 +83,8 @@ export function computeTaxiRoute(data,route){
  return ordered||runwayCorridor?{...path,corridorPreserved:false}:path;
 }
 function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null){
- const corridor=route.routeMode==="corridor",network=route.routeMode==="network"||corridor,preferred=preferredTaxiwayCorridor(data,route.wayIds||[]),blocked=new Set(route.blockedWayIds||[]);
+ const fixed=route.routeMode==="programmed"?validateProgrammedSegment(route.programmedSegment):null,fixedNodes=new Set(programmedSegmentNodes(fixed));
+ const corridor=route.routeMode==="corridor",network=route.routeMode==="network"||corridor||!!fixed,preferred=preferredTaxiwayCorridor(data,route.wayIds||[]),blocked=new Set(route.blockedWayIds||[]);
  const partial=route.routeMode==="partial";
  const blockedNodes=new Set(route.blockedNodeIds||[]),blockedEdges=new Set(route.blockedEdges||[]);
  const stand=data.features.find(f=>f.id===route.standId&&f.kind==="parking_position");
@@ -102,17 +105,24 @@ function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null){
  if(!standNodes.length)throw Error("This stand has no shared mapped taxiway node; no connection is assumed.");
  const starts=route.direction==="arrival"?[exit]:standNodes,targets=new Set(route.direction==="arrival"?standNodes:[exit]);
  const key=(node,i)=>node+":"+i,dist=new Map(),prev=new Map(),heap=[];
- for(const node of starts){if(blockedNodes.has(node))continue;const k=key(node,0);dist.set(k,0);heapPush(heap,{node,i:0,cost:0,k});}
+ for(const node of starts){if(blockedNodes.has(node)||fixed&&fixedNodes.has(node)&&node!==fixed[0].from)continue;const k=key(node,0);dist.set(k,0);heapPush(heap,{node,i:0,cost:0,k});}
  let end=null,visited=0;
  while(heap.length){const cur=heapPop(heap);if(cur.cost!==dist.get(cur.k))continue;
  if(++visited>200000)throw Error("Route search limit reached. Select fewer preferred taxiways.");
- if(targets.has(cur.node)&&(corridor?cur.i>0:cur.i===vias.length)){end=cur;break;}
+ if(targets.has(cur.node)&&(fixed?cur.i===fixed.length:corridor?cur.i>0:cur.i===vias.length)){end=cur;break;}
  for(const e of adj.get(cur.node)||[]){
  if(blocked.has(e.wayId)||blockedNodes.has(e.to)||blockedEdges.has(e.from+":"+e.to))continue;
  // Between ordered handoffs, do not leave a connected selected corridor merely to shorten the route.
  if(strictCorridor&&cur.i>0&&cur.i<vias.length&&!preferred.has(e.wayId))continue;
  if(runwayCorridor&&((route.direction==="departure"&&cur.i===vias.length)||(route.direction==="arrival"&&cur.i===0))&&!runwayCorridor.has(e.wayId))continue;
  let i=cur.i<vias.length&&vias[cur.i]===e.wayId?cur.i+1:cur.i;
+ if(fixed){
+  const required=fixed[cur.i],matches=required&&e.from===required.from&&e.to===required.to&&e.wayId===required.wayId;
+  if(matches)i=cur.i+1;
+  else if(cur.i===0){if(cur.node===fixed[0].from||fixedNodes.has(e.to)&&e.to!==fixed[0].from)continue;i=0;}
+  else if(cur.i<fixed.length||fixedNodes.has(e.to))continue;
+  else i=cur.i;
+ }
  if(corridor){
   const on=preferred.has(e.wayId);
   if(route.direction==="departure"){
@@ -159,4 +169,32 @@ export function taxiPreferenceOptions(preferences,request){
  const matches=(preferences||[]).filter(p=>(p.routeId==null||p.routeId===request.routeId)&&p.direction===request.direction&&(!p.modelId||p.modelId===request.modelId)&&(!p.runwayId||p.runwayId===request.runwayId)&&(!p.runwayEnd||p.runwayEnd===request.runwayEnd)&&(p.routeMode==="network"||p.routeMode!=="partial"&&p.standId===request.standId&&p.runwayNodeId===request.runwayNodeId));
  const rank=p=>(p.routeId!=null?100:0)+(p.modelId?16:0)+(p.routeMode==="network"?0:8)+(p.runwayEnd?4:0)+(p.runwayId?2:0)+1;
  return [...matches.sort((a,b)=>rank(b)-rank(a)).map(p=>({mode:p.routeMode==="network"?"network":"full",wayIds:p.wayIds,speedKt:p.speedKt,rank:rank(p)})),{mode:"network",wayIds:[],speedKt:DEFAULT_TAXI_SPEED,rank:0}];
+}
+
+export function computeTaxiSegment(data,{fromWayId,toWayId,viaWayId=null,fromNodeId=null,toNodeId=null}){
+ const find=id=>data.features.find(f=>f.id===id&&!f.area&&["taxiway","taxilane"].includes(f.kind));
+ const from=find(fromWayId),to=find(toWayId),via=viaWayId?find(viaWayId):null;
+ if(!from||!to||from.id===to.id||viaWayId&&(!via||via.id===from.id||via.id===to.id))throw Error("Choose different mapped taxiways");
+ if(fromNodeId!=null&&!from.nodeIds.includes(fromNodeId)||toNodeId!=null&&!to.nodeIds.includes(toNodeId))throw Error("Choose a node on the selected taxiway");
+ const adj=adjacency(data),runwayNodes=new Set(data.features.filter(f=>f.kind==="runway"&&!f.area).flatMap(f=>f.nodeIds||[])),starts=fromNodeId==null?from.nodeIds:[fromNodeId],targets=new Set(toNodeId==null?to.nodeIds:[toNodeId]);
+ const key=(n,i)=>n+":"+i,dist=new Map(),prev=new Map(),heap=[];
+ for(const n of starts)if(!runwayNodes.has(n)){const k=key(n,0);dist.set(k,0);heapPush(heap,{node:n,i:0,cost:0,k});}
+ let end=null,visited=0;
+ while(heap.length){const cur=heapPop(heap);if(cur.cost!==dist.get(cur.k))continue;if(++visited>200000)throw Error("Segment search limit reached");
+  if(cur.i===3&&targets.has(cur.node)){end=cur;break;}
+  if(cur.i===3)continue;
+  for(const e of adj.get(cur.node)||[]){
+   if(runwayNodes.has(e.to)||cur.i===0&&e.wayId!==from.id)continue;
+   let i=cur.i;
+   if(i===0)i=via?1:2;
+   else if(i===1&&e.wayId===via?.id)i=2;
+   else if(i===2&&e.wayId===to.id&&targets.has(e.to))i=3;
+   const k=key(e.to,i),cost=cur.cost+e.lengthM;
+   if(cost>800000||cost>=(dist.get(k)??Infinity))continue;dist.set(k,cost);prev.set(k,{key:cur.k,edge:e});heapPush(heap,{node:e.to,i,cost,k});
+  }
+ }
+ if(!end)throw Error("No connected directed taxi segment found");
+ const edges=[];let k=end.k;while(prev.has(k)){const p=prev.get(k);edges.push(p.edge);k=p.key;}edges.reverse();
+ const segment=validateProgrammedSegment(edges),distanceM=edges.reduce((s,e)=>s+e.lengthM,0);
+ return {segment,nodes:programmedSegmentNodes(segment),distanceM,minutes:taxiMinutes(distanceM)};
 }
