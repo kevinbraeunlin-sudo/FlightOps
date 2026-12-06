@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.12 — guided flight creation
+New flights use a five-step editor: Route, Aircraft, Schedule, optional Airport operations, Review. Reuses existing schedule/rotation validation, return suggestions, route planning and gate maps. Back preserves draft; final save remains one transaction. Global airport configuration changes are saved explicitly as separate actions, not rolled back with an abandoned flight draft. Existing flights retain the prior editor for now. Flight gate map filters to stands allowed for at least one selected type; per-type hard eligibility applies at dispatch. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.11 — global aircraft gate profiles
 Optional aircraft-type allowed stand lists stored in the shared airport library. Automatic (no rule) differs from an explicitly empty rule. New stand assignment, delivery and manual parking respect eligibility and known limits; existing parked and committed movements are not relocated. Dispatcher waits before new flights to configured destinations when no eligible arrival stand is available in the loaded environment. Map editor supports copying and applying to multiple types. Existing route gate choices remain soft preferences within allowed stands. CI/device acceptance pending; broader airport workspace and separation of legacy shared airline preferences remain open.
 

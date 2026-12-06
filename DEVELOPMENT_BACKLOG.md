@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-06 · v0.0.6b.11 (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-06 · v0.0.6b.12 (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -596,3 +596,7 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 ## v0.0.6b.11 — GATE-03 aircraft gate rules
 - Global optional model-to-stand allowlists (including explicit empty restriction), validated and retained by shared library and backup. Existing capacity facts still constrain assignment. Aircraft & Gates editor uses shared map, search/list, copy, multi-type apply; stale IDs shown. Arrival allocation, initial parking, manual parking and delivery use the hard rule before preference ranking. Already parked aircraft may leave and committed arrivals remain unchanged. New flight with configured destination and no eligible available stand waits under existing 45-minute retry rule. Legacy non-mapped arrival availability is prechecked, not a new reservation algorithm; dispatcher integration and recovery need further testing. No new external capacity database. 
 - Existing airline-level preferences still use legacy shared storage; separation requires migration design. Airport workspace redesign remains open. UX-15 guided flight creation next. Tests added for hard rule, fallback, empty vs automatic and shared roundtrip; CI/device acceptance pending.
+
+## v0.0.6b.12 — UX-15 guided new-flight wizard
+- New flight/rotation only: Route → Aircraft → Schedule → Airport operations → Review, back preserves draft, existing airport search and default hub, owned aircraft, weekly timing, paired return and chain logic reused. Optional airport operations summaries, configure shared airport from either endpoint, individual gate map and taxi links; global edits persist immediately when explicitly saved, flight-specific taxi preferences after flight creation. Existing editor remains for existing schedules; unify after acceptance. Gate picker shows union of eligible stands for selected types; actual allocation uses individual hard type rules. Validation uses existing atomic save. No new map airport picker inside the wizard yet; existing airport search remains. 
+- Open: mobile flow acceptance, unified airport workspace and existing-flight editor, full automated browser walkthrough, airline-specific preferences migration, dispatcher recovery and legacy arrivals reservation improvements. No claim of complete code cleanup.
