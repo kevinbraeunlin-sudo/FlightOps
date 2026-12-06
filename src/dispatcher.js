@@ -82,7 +82,8 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  // Keep unassigned flights pending until the existing dispatch deadline.
  // Aircraft recovery is event-driven. Taxi retries are replayed in chronological
  // order within the same 45-minute window, using the loaded environment snapshot.
- // Never skip the window just because the next checkpoint is much later.
+ // Newly encountered departures replay the window; already recorded failures
+ // only retry at a new observed checkpoint within their original deadline.
  const compare=(a,b)=>a.attempt-b.attempt||a.scheduled-b.scheduled||a.r.id-b.r.id;
  const events=departuresBetween(profile.routes,d.cursor,until).map(e=>({...e,attempt:e.scheduled,retryKey:null})).sort(compare);
  const waiting=new Map(),queued=new Map();let eventIndex=-1;
@@ -116,7 +117,9 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   const r=retryRoute(profile,f);if(!r)continue;
   waiting.set(flightKey(f),{f,r});
   if(aircraftWait(f))planAircraftRetry(f,r,d.cursor);
-  else planTaxiRetry(f,r,d.cursor);
+  // A failure already recorded at a previous checkpoint is historical evidence.
+  // A new environment cannot prove it was cleared before the current observation.
+  else if(environment&&until<=f.scheduled+DELAY)enqueue(f,r,until);
  }
  for(eventIndex=0;eventIndex<events.length;eventIndex++){
  const {r,scheduled,attempt,retryKey}=events[eventIndex];let retry=null;
@@ -138,7 +141,10 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  for(const candidate of candidates){
   const model=byId.get(candidate.id),dep=Math.max(attempt,readyForRoute(candidate,r)),minutes=r.blockMinutes??blockTimePrediction(r.origin,r.destination,[model.modelId],profile.blockHistory||[]).minutes;
   if(dep>scheduled+DELAY)continue;
-  if(environment&&(departureSelection.restricted&&!departureSelection.runways.length||arrivalSelection.restricted&&!arrivalSelection.runways.length)){blockedReason="Taxi-out blocked: no available runway in configured "+(departureSelection.restricted&&!departureSelection.runways.length?"departure":"arrival")+" flow";continue;}
+  if(environment&&(departureSelection.restricted&&!departureSelection.runways.length||arrivalSelection.restricted&&!arrivalSelection.runways.length)){const isDeparture=departureSelection.restricted&&!departureSelection.runways.length,s=isDeparture?departureSelection:arrivalSelection,airport=isDeparture?r.origin:r.destination,op=isDeparture?"DEP":"ARR";
+   const wind=s.wind?.direction!=null?" wind "+s.wind.direction+"/"+Math.round(s.wind.speedKt)+"kt":"";
+   const allowed=s.allowedEnds?.length?" allowed "+s.allowedEnds.join(","):s.configuredFlows?.length?" profiles "+s.configuredFlows.join(","):"";
+   blockedReason=("Taxi-out blocked: "+(airport.icao||airport.iata||airport.ident)+" "+op+" flow "+(s.flow||"none")+": "+(s.block||"runway unavailable")+wind+allowed).slice(0,120);continue;}
   let plan=usePerformance?selectPerformanceRunways(r.origin,r.destination,environment,profile):null;
   let perf=plan?cruisePredictions(r.origin,r.destination,model.modelId,plan)[0]:null,g=null,incoming=null;
   const parked=gateState?.occupied.find(o=>o.aircraftId===candidate.id&&o.airportId===r.origin.id)?.stand||null;

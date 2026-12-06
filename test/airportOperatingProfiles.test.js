@@ -125,3 +125,14 @@ test("multiple collectors are equal ranked alternatives, not sequential waypoint
  assert.throws(()=>validateOperatingRule({...multi,wayIds:["way/5"]}));
  assert.equal(validateOperatingRule(rule).collectionWayIds,undefined);
 });
+
+test("runway failure distinguishes missing catalogue, explicit disabled permission and unavailable flow",()=>{
+ const closed={...profile,airportPreferences:[{...profile.airportPreferences[0],operatingConfigurations:[config("07",[["07C",false,true]])]}]};
+ assert.equal(select("departure",70,70,closed).block,"no runway enabled");
+ const opposite=select("departure",250,70,closed);
+ assert.equal(opposite.block,"no wind-compatible configured flow");assert.deepEqual(opposite.configuredFlows,["07"]);
+ const missing=airportRunwaySelection(airport,70,"departure",{...environment(70),runways:{}},profile);
+ assert.equal(missing.block,"runway catalogue not loaded");
+ const invalid={...profile,airportPreferences:[{...profile.airportPreferences[0],operatingConfigurations:[config("07",[["07L",true,false]])]}]};
+ assert.equal(select("departure",70,70,invalid).block,"permitted runway unavailable");assert.deepEqual(select("departure",70,70,invalid).allowedEnds,["07L"]);
+});

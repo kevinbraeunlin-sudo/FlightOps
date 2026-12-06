@@ -60,13 +60,13 @@ export function activeOperatingFlow(rules,wind,referenceHeading,runways=[]){
 }
 export function operatingRunwaySelection(profile,airportId,operation,ranked,wind,referenceHeading,allEnds=ranked){
  const rules=airportOperatingRules(profile,airportId),configs=operatingConfigurations(profile,airportId),flow=activeOperatingFlow(configs.length?configs:rules,wind,referenceHeading,allEnds);
- if(configs.length&&!flow)return {flow:null,restricted:true,runways:[]};
+ if(configs.length&&!flow)return {flow:null,restricted:true,runways:[],block:"no wind-compatible configured flow",configuredFlows:configs.map(c=>c.flow)};
  const config=configs.find(c=>c.flow===flow);
- if(config){const allowed=new Set(config.runways.filter(r=>r[operation]).map(r=>r.end));return {flow,restricted:true,runways:ranked.filter(r=>allowed.has(r.ident)).map(r=>({...r,operatingFlow:flow}))};}
+ if(config){const allowed=new Set(config.runways.filter(r=>r[operation]).map(r=>r.end)),runways=ranked.filter(r=>allowed.has(r.ident)).map(r=>({...r,operatingFlow:flow}));return {flow,restricted:true,runways,...(!runways.length?{block:allowed.size?"permitted runway unavailable":"no runway enabled",allowedEnds:[...allowed]}:{})};}
  const applicable=rules.filter(r=>r.flow===flow&&r.direction===operation);
  if(!applicable.length)return {flow,restricted:false,runways:ranked};
  const allowed=new Set(applicable.map(r=>r.runwayEnd));
- return {flow,restricted:true,runways:ranked.filter(r=>allowed.has(r.ident)).map(r=>({...r,operatingFlow:flow}))};
+ const runways=ranked.filter(r=>allowed.has(r.ident)).map(r=>({...r,operatingFlow:flow}));return {flow,restricted:true,runways,...(!runways.length?{block:"preferred profile runway unavailable",allowedEnds:[...allowed]}:{})};
 }
 export function operatingRulesForRunway(profile,airportId,operation,runway){
  if(!runway?.operatingFlow)return [];

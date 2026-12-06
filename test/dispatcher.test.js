@@ -72,7 +72,7 @@ test("turnaround suppresses departure countdown even after a short post-service 
  assert.equal(v.tails[0].preparation.label,"30:00");
 });
 
-test("elapsed taxi retry window is replayed rather than skipped when reopening hours later",()=>{
+test("recorded taxi failure retries within deadline but cannot be retroactively cleared by a later snapshot",()=>{
  const scheduled=time+60*min,rw=a=>({le:"09",he:"27",lePoint:{lat:a.lat,lng:a.lng},hePoint:{lat:a.lat,lng:a.lng+.05},lengthFt:12000,surface:"CON",closed:false});
  const config=departure=>[{airportId:1,stands:[],taxiRoutes:[],operatingConfigurations:[{flow:"09",runways:[{end:"09",departure,arrival:true}]}]}];
  const p={...profile,routes:[profile.routes[0],route(2,b,a,"10:30")],airportPreferences:config(false)};
@@ -83,11 +83,14 @@ test("elapsed taxi retry window is replayed rather than skipped when reopening h
  const late=advanceDispatch(ready,pending,scheduled+6*60*min,env);
  const first=advanceDispatch(ready,pending,scheduled+min,env);
  const incremental=advanceDispatch(ready,first,scheduled+6*60*min,env);
- assert.deepEqual(late,incremental);
- assert.equal(late.flights[0].aircraftId,1);
- assert.equal(late.flights[0].departure,scheduled+min);
- assert.equal(late.flights[1].aircraftId,1);
- assert.equal(late.tails[0].location.id,a.id);
+ assert.equal(late.flights[0].aircraftId,null);
+ assert.equal(flightStatus(late.flights[0],scheduled+6*60*min),"Cancelled");
+ assert.equal(incremental.flights[0].aircraftId,1);
+ assert.equal(incremental.flights[0].departure,scheduled+min);
+ assert.equal(incremental.flights[1].aircraftId,1);
+ assert.equal(incremental.tails[0].location.id,a.id);
+ const replay=advanceDispatch(ready,startDispatch(ready,time),scheduled+6*60*min,env);
+ assert.equal(replay.flights[0].aircraftId,1);assert.equal(replay.flights[1].aircraftId,1);
  const blocked=advanceDispatch(p,pending,scheduled+6*60*min,env);
  assert.equal(blocked.flights[0].aircraftId,null);
  assert.equal(flightStatus(blocked.flights[0],scheduled+6*60*min),"Cancelled");
