@@ -6,7 +6,7 @@ import {getAirline,validateDraft,validateProfile} from "./airlines.js";
 import {changeTemplate} from "./aircraftOrder.js";
 import {purchaseAircraft,purchaseAircraftBatch,changeAircraftLivery,changeAircraftCabin} from "./fleet.js";
 import {validateOperationsMode,setOperationsMode} from "./operations.js";
-import {changeAirportPreference,migrateAirportLibrary,sharedAirportPreferences,attachSharedAirportPreferences} from "./airportPreferences.js";
+import {changeAirportPreference,migrateAirportLibrary,sharedAirportPreferences,attachSharedAirportPreferences,validateAirportPreferences,mergeAirportLibraries} from "./airportPreferences.js";
 import {saveGroundProfile,validateOwnedSchedule} from "./groundTiming.js";
 import {saveSchedule,removeSchedule} from "./schedule.js";
 import {validateHomebase} from "./homebase.js";
@@ -70,6 +70,11 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     case "assignParkedStand": {const p=s.airlineProfile;if(!p?.dispatch)throw Error("No dispatcher");const dispatch=assignParkedStand(p,p.dispatch,t,action.airportId,action.aircraftId,action.standId,environment?.stands?.[action.airportId]);n.airlineProfile=validateProfile({...p,dispatch});detail=String(action.standId);break;}
     case "saveGroundProfile": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(saveGroundProfile(s.airlineProfile,action.profile));detail=action.profile.modelId;break;}
     case "setStandCode": case "saveStandDeparture": case "setStandPolicy": case "toggleStandExclusion": case "togglePreferredStand": case "saveTaxiPreference": case "removeTaxiPreference": case "saveGateProfile": case "removeGateProfile": case "saveOperatingRule": case "removeOperatingRule": case "saveOperatingConfiguration": case "removeOperatingConfiguration": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAirportPreference(s.airlineProfile,action));detail="Airport "+action.airportId;break;}
+    case "importAirportLibrary": {
+      if(action.backup?.format!=="flightops-airports"||action.backup.schema!==1)throw Error("Invalid airport library backup");
+      const incoming=validateAirportPreferences(action.backup.airports);
+      if(incoming.some(p=>p.taxiRoutes.some(t=>t.routeId!=null)))throw Error("Airport library cannot contain flight-specific routes");
+      n.airportLibrary=validateAirportPreferences(mergeAirportLibraries(s.airportLibrary,incoming));n.airlineProfile=attachSharedAirportPreferences(s.airlineProfile,n.airportLibrary);detail="Shared airports imported";break;}
     case "settings":
       if(typeof action.airlineName!=="string"||!action.airlineName.trim()||action.airlineName.length>80)throw Error("Invalid airline name");
       if(typeof action.airportZone!=="string"||action.airportZone.length>80)throw Error("Invalid time zone");
@@ -82,7 +87,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
       const {timeRate,...old}=n;n={...old,...(b.mode==="developer"&&b.timeRate>1?{timeRate:b.timeRate}:{}),mode:b.mode,paused:b.mode==="developer"&&b.paused,anchorGame:b.mode==="real"?now:b.gameTime,anchorReal:now,airlineName:b.airlineName.trim(),airportZone:b.airportZone};break;}
     default: throw Error("Unknown action");
   }
-  n.airportLibrary=n.airlineProfile?sharedAirportPreferences(n.airlineProfile.airportPreferences):s.airportLibrary;
+  n.airportLibrary=action.type==="importAirportLibrary"?n.airportLibrary:n.airlineProfile?sharedAirportPreferences(n.airlineProfile.airportPreferences):s.airportLibrary;
   n.airlineProfile=attachSharedAirportPreferences(n.airlineProfile,n.airportLibrary);
   n.revision=s.revision+1;
   n.logs=action.type==="syncDispatcher"?s.logs:[{at:now,gameAt:gameTime(n,now),type:action.type,detail},...s.logs].slice(0,MAX_LOG);

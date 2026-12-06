@@ -38,6 +38,6 @@ export function deliveryCandidates(profile,model,stands,selected=[]){
 export function deliveryDepartureReady(data,profile,modelId,stand,runways){
  const airport=profile.homebase;
  const oriented=standDeparturePreference(profile,airport.id,stand.id).mode==="rollout"?{...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])}:stand;
- const candidates=rankedRunways(runways,null,0,{airport,operation:"departure"});
+ const candidates=rankedRunways(runways,null,0,{airport,operation:"departure",modelId});
  return candidates.some(runway=>!!planGroundDeparture(data,profile,airport.id,modelId,oriented,runway));
 }

@@ -136,3 +136,14 @@ test("runway failure distinguishes missing catalogue, explicit disabled permissi
  const invalid={...profile,airportPreferences:[{...profile.airportPreferences[0],operatingConfigurations:[config("07",[["07L",true,false]])]}]};
  assert.equal(select("departure",70,70,invalid).block,"permitted runway unavailable");assert.deepEqual(select("departure",70,70,invalid).allowedEnds,["07L"]);
 });
+
+test("type restrictions are operation-specific, preferences rank eligible runways and EDDF northern restrictions apply without a profile",()=>{
+ const cfg=validateOperatingConfiguration({flow:"07",runways:[{end:"07L",departure:false,arrival:true},{end:"07R",departure:false,arrival:true,arrivalExcluded:["a320-200"]},{end:"07C",departure:true,arrival:true,arrivalPreferred:["a380-800"]},{end:"18",departure:true,arrival:false}]});
+ assert.deepEqual(validateOperatingConfiguration(JSON.parse(JSON.stringify(cfg))),cfg);
+ const prof={airportPreferences:[{airportId:1,operatingConfigurations:[cfg]}]};
+ const get=(id,p=prof)=>airportRunwaySelection(airport,70,"arrival",environment(70),p,id).runways.map(r=>r.ident);
+ assert.ok(!get("a320-200").includes("07R"));assert.equal(get("a380-800")[0],"07C");
+ for(const id of ["a380-800","747-400","md-11"]){assert.ok(!get(id).includes("07L"));assert.ok(!get(id,null).includes("07L"));}
+ assert.throws(()=>validateOperatingConfiguration({flow:"07",runways:[{end:"07L",departure:false,arrival:true,arrivalExcluded:["bad"]}]}));
+ assert.throws(()=>validateOperatingConfiguration({flow:"07",runways:[{end:"07L",departure:false,arrival:true,arrivalExcluded:["a320-200"],arrivalPreferred:["a320-200"]}]}));
+});

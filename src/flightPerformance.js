@@ -114,8 +114,8 @@ function solveCruisePredictions(origin,destination,modelId,runwayPlan,groundArri
 export function planAtLevel(origin,destination,modelId,runwayPlan,cruiseFt,version=PERFORMANCE_VERSION,groundArrival=null){
  const p=performanceProfile(modelId);return p?build(p,geometry(origin,destination,runwayPlan),cruiseFt,0,version,groundArrival):null;
 }
-export function selectPerformanceRunways(origin,destination,environment,profile=null){
- const select=(a,h,operation)=>airportRunwayCandidates(a,h,operation,environment,profile)[0]||null;
+export function selectPerformanceRunways(origin,destination,environment,profile=null,modelId=null){
+ const select=(a,h,operation)=>airportRunwayCandidates(a,h,operation,environment,profile,modelId)[0]||null;
  const h=bearing(origin,destination);
  return {departureLocked:true,arrivalLocked:true,departure:select(origin,h,"departure"),arrival:select(destination,h,"arrival")};
 }

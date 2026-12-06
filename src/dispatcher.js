@@ -141,11 +141,12 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  for(const candidate of candidates){
   const model=byId.get(candidate.id),dep=Math.max(attempt,readyForRoute(candidate,r)),minutes=r.blockMinutes??blockTimePrediction(r.origin,r.destination,[model.modelId],profile.blockHistory||[]).minutes;
   if(dep>scheduled+DELAY)continue;
+  const departureSelection=airportRunwaySelection(r.origin,bearing(r.origin,r.destination),"departure",environment,profile,model.modelId),arrivalSelection=airportRunwaySelection(r.destination,bearing(r.origin,r.destination),"arrival",environment,profile,model.modelId);
   if(environment&&(departureSelection.restricted&&!departureSelection.runways.length||arrivalSelection.restricted&&!arrivalSelection.runways.length)){const isDeparture=departureSelection.restricted&&!departureSelection.runways.length,s=isDeparture?departureSelection:arrivalSelection,airport=isDeparture?r.origin:r.destination,op=isDeparture?"DEP":"ARR";
    const wind=s.wind?.direction!=null?" wind "+s.wind.direction+"/"+Math.round(s.wind.speedKt)+"kt":"";
    const allowed=s.allowedEnds?.length?" allowed "+s.allowedEnds.join(","):s.configuredFlows?.length?" profiles "+s.configuredFlows.join(","):"";
    blockedReason=("Taxi-out blocked: "+(airport.icao||airport.iata||airport.ident)+" "+op+" flow "+(s.flow||"none")+": "+(s.block||"runway unavailable")+wind+allowed).slice(0,120);continue;}
-  let plan=usePerformance?selectPerformanceRunways(r.origin,r.destination,environment,profile):null;
+  let plan=usePerformance?selectPerformanceRunways(r.origin,r.destination,environment,profile,model.modelId):null;
   let perf=plan?cruisePredictions(r.origin,r.destination,model.modelId,plan)[0]:null,g=null,incoming=null;
   const parked=gateState?.occupied.find(o=>o.aircraftId===candidate.id&&o.airportId===r.origin.id)?.stand||null;
   if(plan&&originData&&parked){
@@ -189,13 +190,13 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  if(aircraftWait(x)&&attempt<scheduled+DELAY){waiting.set(flightKey(x),{f:x,r});planAircraftRetry(x,r,attempt);}
  if(t)for(const {f:pending,r:pendingRoute} of waiting.values())if(aircraftWait(pending)&&pendingRoute.origin.id===t.location.id)planAircraftRetry(pending,pendingRoute,attempt);
  }
- flights=flights.map(f=>lockRunways(f,until,environment,profile));
+ flights=flights.map(f=>lockRunways(f,until,environment,profile,byId.get(f.aircraftId)?.modelId));
  if(groundEnabled)syncGroundGates(until);
  let updated=flights;
  if(!groundEnabled&&!skipGates&&environment?.stands){const projection=advanceDispatch(profile,{startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:updated.slice(-HISTORY)},until+20*MIN,environment,true);const g=advanceGates(profile,d,updated,until,environment.stands,projection.flights);gateState=g.gateState;updated=updated.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);}
  updated=updated.sort((a,b)=>a.scheduled-b.scheduled||a.routeId-b.routeId).slice(-HISTORY);
  const byFlight=new Map(updated.map(f=>[f.routeId+":"+f.scheduled,f]));
- for(const t of tails.values())if(t.last)t.last=byFlight.get(t.last.routeId+":"+t.last.scheduled)||lockRunways(t.last,until,environment,profile);
+ for(const t of tails.values())if(t.last)t.last=byFlight.get(t.last.routeId+":"+t.last.scheduled)||lockRunways(t.last,until,environment,profile,byId.get(t.id)?.modelId);
  gateState=reconcileOnBlock(gateState,[...tails.values()],until);
  return {startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:updated,...(gateState?{gateState}:{})};
 }

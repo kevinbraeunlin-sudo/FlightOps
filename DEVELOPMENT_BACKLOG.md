@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-06 · v0.0.6b.8 (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-06 · v0.0.6b.9 (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -573,3 +573,9 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 - New optional mode in existing operating profile taxi path step: start/end map taxiway selection in travel direction, optional via way and advanced exact endpoint nodes, calculate and preview blue exact path, explicitly apply to draft then save. Persist validated contiguous directed edges (up to 500); old profiles unchanged. The new mode and legacy selected network are mutually exclusive. No fabricated links; segment preview avoids runway nodes, dispatcher validates actual directed graph, runway and physical movement. Saved segment becomes highest option for applicable operating profile; if unusable, mapped fallback remains. Orange inspection overlay uses saved exact segment reference even on traffic alternative. Single segment per profile, no full route fingerprint yet; graph edge identity is revalidated on use. No automatic migration.
 - Open: test actual EDDM/STR, preview full stand-to-runway route and type/stand physics before save; map drag editing of segment, multiple explicit alternatives, geometry revision policy; ensure pushback does not inadvertently skip programmed edges; clearer distinction between draft preview and applied segment; move taxi routing earlier in the next guided UX experiment. Existing manual drag planner preserved. 
 - Cleanup: reuse same graph adjacency and heap; consolidate duplicate aircraft import. Do not remove historical save support. v0.0.6b.7 build and regression suite verified successful; device acceptance pending.
+
+## v0.0.6b.9 — Airport operations review I
+- RWY-01 VERIFY: per-runway per-operation aircraft excluded/preferred lists; absent means permitted, airport hard rules take precedence; type-scoped candidates in dispatcher and legacy runway locking. EDDF 07L/25R simulated A380/747/MD-11 arrivals excluded. No certified runway performance or clearance assessment; existing assigned operations unchanged. Tests added for validation, priority, prohibition and default behavior.
+- LIB-01 VERIFY: separate flightops-airports JSON backup, merge only new airports, existing device airport preferences retained; no flight-scoped routes; shared configuration persists across airline changes. No cloud sync; geometry downloads separate. 
+- UX-12 VERIFY: fix map clock width/nowrap by independent responsive bottom sheet; test small iPhone viewports. 
+- UX-13 OPEN: map-based founding hub selection, automatic airport overview, optional guided airport setup and existing configuration reuse. Gate map picker, reverse-flow template and broader flight UI cleanup next. Do not force setup. Preserve local save schema.

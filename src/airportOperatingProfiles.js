@@ -1,3 +1,4 @@
+import {getAircraft} from "./aircraft.js";
 import {validateProgrammedSegment} from "./programmedTaxi.js";
 // FlightOps simulator airport flow rules; not real-world airport authorization.
 const osmWay=id=>typeof id==="string"&&/^way\/[1-9][0-9]{0,15}$/.test(id);
@@ -12,7 +13,9 @@ export function configurationRunwayEnds(runways){
 export function configurationName(config){return config?.name||((config?.flow||"")+" Operations");}
 export function validateOperatingConfiguration(raw){
  if(!flowCode(raw?.flow)||!Array.isArray(raw.runways)||raw.runways.length>72)throw Error("Invalid runway configuration");
- const seen=new Set(),runways=raw.runways.map(r=>{if(!runwayEnd(r?.end)||seen.has(r.end)||typeof r.departure!=="boolean"||typeof r.arrival!=="boolean")throw Error("Invalid runway permission");seen.add(r.end);return {end:r.end,departure:r.departure,arrival:r.arrival};});
+ const seen=new Set(),runways=raw.runways.map(r=>{if(!runwayEnd(r?.end)||seen.has(r.end)||typeof r.departure!=="boolean"||typeof r.arrival!=="boolean")throw Error("Invalid runway permission");seen.add(r.end);const policy={};
+ for(const op of ["departure","arrival"]){for(const suffix of ["Excluded","Preferred"]){const key=op+suffix,ids=r[key];if(ids==null)continue;if(!Array.isArray(ids)||ids.length>100||new Set(ids).size!==ids.length||ids.some(id=>!getAircraft(id)))throw Error("Invalid runway aircraft restriction");if(ids.length)policy[key]=[...ids];}if(policy[op+"Excluded"]?.some(id=>policy[op+"Preferred"]?.includes(id)))throw Error("Aircraft cannot be both excluded and preferred");}
+ return {end:r.end,departure:r.departure,arrival:r.arrival,...policy};});
  const name=raw.name==null?null:typeof raw.name==="string"?raw.name.trim():"";if(name!==null&&(!name||name.length>60))throw Error("Invalid configuration name");
  return {flow:raw.flow,...(name!==null?{name}:{}),runways};
 }
@@ -61,11 +64,13 @@ export function activeOperatingFlow(rules,wind,referenceHeading,runways=[]){
  // Never use an opposite configured flow in a headwind ranking if none matches.
  return delta(heading(flows[0]),direction)<=90?flows[0]:null;
 }
-export function operatingRunwaySelection(profile,airportId,operation,ranked,wind,referenceHeading,allEnds=ranked){
+export function operatingRunwaySelection(profile,airportId,operation,ranked,wind,referenceHeading,allEnds=ranked,modelId=null){
  const rules=airportOperatingRules(profile,airportId),configs=operatingConfigurations(profile,airportId),flow=activeOperatingFlow(configs.length?configs:rules,wind,referenceHeading,allEnds);
  if(configs.length&&!flow)return {flow:null,restricted:true,runways:[],block:"no wind-compatible configured flow",configuredFlows:configs.map(c=>c.flow)};
  const config=configs.find(c=>c.flow===flow);
- if(config){const allowed=new Set(config.runways.filter(r=>r[operation]).map(r=>r.end)),runways=ranked.filter(r=>allowed.has(r.ident)).map(r=>({...r,operatingFlow:flow}));return {flow,restricted:true,runways,...(!runways.length?{block:allowed.size?"permitted runway unavailable":"no runway enabled",allowedEnds:[...allowed]}:{})};}
+ if(config){const enabled=config.runways.filter(r=>r[operation]),eligible=enabled.filter(r=>!modelId||!r[operation+"Excluded"]?.includes(modelId)),allowed=new Set(eligible.map(r=>r.end)),preferred=new Set(eligible.filter(r=>modelId&&r[operation+"Preferred"]?.includes(modelId)).map(r=>r.end));
+ const runways=ranked.filter(r=>allowed.has(r.ident)).map(r=>({...r,operatingFlow:flow})).sort((a,b)=>Number(preferred.has(b.ident))-Number(preferred.has(a.ident)));
+ return {flow,restricted:true,runways,...(!runways.length?{block:allowed.size?"permitted runway unavailable":enabled.length?"aircraft type prohibited":"no runway enabled",allowedEnds:[...allowed]}:{})};}
  const applicable=rules.filter(r=>r.flow===flow&&r.direction===operation);
  if(!applicable.length)return {flow,restricted:false,runways:ranked};
  const allowed=new Set(applicable.map(r=>r.runwayEnd));
