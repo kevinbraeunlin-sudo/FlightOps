@@ -43,7 +43,7 @@ function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevatio
   const options=mergeOperatingTaxiOptions(taxiPreferenceOptions(pref,request),operatingTaxiOptions(profile,airportId,"arrival",runway,stand.id,modelId));
   for(const option of options){if(solvedRank!==null&&option.rank<solvedRank)break;const speedKt=option.speedKt;
   try{
-   const path=computeTaxiRoute(source,{...request,routeMode:option.mode,wayIds:option.wayIds,speedKt,blockedNodeIds:c.rw.nodeIds.filter(n=>n!==c.node),blockedEdges:runwayEdges});
+   const path=computeTaxiRoute(source,{...request,routeMode:option.mode,wayIds:option.wayIds,operatingNetwork:option.operatingNetwork,speedKt,blockedNodeIds:c.rw.nodeIds.filter(n=>n!==c.node),blockedEdges:runwayEdges});
    const points=path.nodes.map(id=>coord(data.graph.nodes[id]));
    if(points.length<2||metres(points.at(-1),stand.accessPath.at(-1))>.2)continue;
    const start=interpolate(runway.threshold,c.entry,1-RUNWAY_EXIT_LEAD_M/(c.ahead*1852));

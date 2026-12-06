@@ -87,7 +87,7 @@ export function operatingTaxiOptions(profile,airportId,operation,runway,standId,
   const collectors=collectionWayIds(r);
   for(const id of collectors.length?collectors:[null]){
    const ways=id?(operation==="departure"?[id,...r.wayIds]:[...r.wayIds,id]):r.wayIds;
-   result.push({mode:"full",wayIds:ways,speedKt:22.5,rank,preferredWayIds:[...collectors,...r.wayIds],preferenceName:r.name});
+   result.push({mode:"full",wayIds:ways,speedKt:22.5,rank,preferredWayIds:[...collectors,...r.wayIds],operatingNetwork:[...collectors,...r.wayIds],preferenceName:r.name});
    if(id&&r.wayIds.length)result.push({mode:"full",wayIds:[id],speedKt:22.5,rank:rank-1,preferredWayIds:[...collectors,...r.wayIds],preferenceName:r.name});
   }
  }

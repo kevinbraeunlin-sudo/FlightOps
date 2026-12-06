@@ -54,6 +54,15 @@ export function preferredTaxiwayCorridor(data,ids){
 }
 export function computeTaxiRoute(data,route){
  const ids=route.wayIds||[],ordered=route.routeMode!=="network"&&ids.length>1;
+ // Airport operating profiles describe a branching corridor, not an ordered
+ // tour of every highlighted OSM way (A1/A2/A3, N1/N2 etc. are alternatives).
+ // First find a continuous path in that network, allowing stand-side access.
+ if(route.operatingNetwork?.length){
+  try{return {...solveTaxiRoute(data,{...route,routeMode:"corridor",wayIds:route.operatingNetwork},false),corridorPreserved:true};}catch{}
+  // Retain legacy ordered routing only as an explicitly relaxed fallback.
+  const path=computeTaxiRoute(data,{...route,operatingNetwork:null});
+  return {...path,corridorPreserved:false};
+ }
  // If the runway-side selected taxiway actually connects to the selected runway,
  // keep following its connected named corridor right up to (or from) the runway.
  // A single traversed edge is not sufficient. Stand-side connectors remain free.
@@ -72,7 +81,7 @@ export function computeTaxiRoute(data,route){
  return ordered||runwayCorridor?{...path,corridorPreserved:false}:path;
 }
 function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null){
- const network=route.routeMode==="network",preferred=preferredTaxiwayCorridor(data,route.wayIds||[]),blocked=new Set(route.blockedWayIds||[]);
+ const corridor=route.routeMode==="corridor",network=route.routeMode==="network"||corridor,preferred=preferredTaxiwayCorridor(data,route.wayIds||[]),blocked=new Set(route.blockedWayIds||[]);
  const partial=route.routeMode==="partial";
  const blockedNodes=new Set(route.blockedNodeIds||[]),blockedEdges=new Set(route.blockedEdges||[]);
  const stand=data.features.find(f=>f.id===route.standId&&f.kind==="parking_position");
@@ -97,13 +106,25 @@ function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null){
  let end=null,visited=0;
  while(heap.length){const cur=heapPop(heap);if(cur.cost!==dist.get(cur.k))continue;
  if(++visited>200000)throw Error("Route search limit reached. Select fewer preferred taxiways.");
- if(targets.has(cur.node)&&cur.i===vias.length){end=cur;break;}
+ if(targets.has(cur.node)&&(corridor?cur.i>0:cur.i===vias.length)){end=cur;break;}
  for(const e of adj.get(cur.node)||[]){
  if(blocked.has(e.wayId)||blockedNodes.has(e.to)||blockedEdges.has(e.from+":"+e.to))continue;
  // Between ordered handoffs, do not leave a connected selected corridor merely to shorten the route.
  if(strictCorridor&&cur.i>0&&cur.i<vias.length&&!preferred.has(e.wayId))continue;
  if(runwayCorridor&&((route.direction==="departure"&&cur.i===vias.length)||(route.direction==="arrival"&&cur.i===0))&&!runwayCorridor.has(e.wayId))continue;
- const i=cur.i<vias.length&&vias[cur.i]===e.wayId?cur.i+1:cur.i;
+ let i=cur.i<vias.length&&vias[cur.i]===e.wayId?cur.i+1:cur.i;
+ if(corridor){
+  const on=preferred.has(e.wayId);
+  if(route.direction==="departure"){
+   // Once the preferred corridor is joined, remain on it to the runway.
+   if(cur.i===1&&!on)continue;
+   i=on?1:0;
+  }else{
+   // Start on the preferred runway exit; leave only for final stand access.
+   if(cur.i===0&&!on||cur.i===2&&on)continue;
+   i=on?1:2;
+  }
+ }
  // A partial route must arrive at the handoff along its final specified taxiway.
  if(partial&&e.to===route.handoffNodeId&&(i!==vias.length||e.wayId!==route.handoffWayId))continue;
  const k=key(e.to,i),cost=cur.cost+e.lengthM*(preferred.size&&!preferred.has(e.wayId)?8:1);

@@ -119,3 +119,16 @@ test("no unnecessary runway-side constraint when selected taxiway ends on apron"
  const path=computeTaxiRoute(data,{...r,wayIds:["way/3"]});
  assert.deepEqual(path.nodes,[1,2,3,4]);assert.notEqual(path.corridorPreserved,false);
 });
+
+test("operating profile follows a branching preferred network instead of visiting parallel alternatives or taking a cross-connector",()=>{
+ const f=(id,ref,nodeIds)=>({id,ref,nodeIds,kind:"taxiway",area:false});
+ // Stand 8 connects to N at 7. A1 and A2 are alternative runway entries.
+ // The unselected cross-connector X is much shorter than the selected curve.
+ const d={features:[{id:"way/1",kind:"runway",nodeIds:[1,2]},f("way/2","N",[7,6,5]),f("way/3","A1",[5,4,1]),f("way/4","A2",[6,3,2]),f("way/5","X",[6,4]),f("way/6","APRON",[8,7]),{id:"node/8",kind:"parking_position",nodeIds:[8]}],graph:{nodes:Object.fromEntries(Array.from({length:8},(_,i)=>[i+1,{lat:48,lon:10+(i+1)*.001}])),edges:[e(1,2,1000,"way/1","runway"),e(8,7,50,"way/6"),e(7,6,100,"way/2"),e(6,5,500,"way/2"),e(5,4,500,"way/3"),e(4,1,100,"way/3"),e(6,3,200,"way/4"),e(3,2,200,"way/4"),e(6,4,10,"way/5")],positions:[{featureId:"node/8",connectedNodeIds:[8]}]}};
+ const req={...r,direction:"departure",standId:"node/8",wayIds:["way/2","way/3","way/4"],operatingNetwork:["way/2","way/3","way/4"],blockedNodeIds:[2]};
+ const path=computeTaxiRoute(d,req);assert.deepEqual(path.nodes,[8,7,6,5,4,1]);assert.equal(path.corridorPreserved,true);
+ assert.deepEqual(computeTaxiRoute(d,{...req,operatingNetwork:[...req.operatingNetwork].reverse()}).nodes,path.nodes);
+ const other=computeTaxiRoute(d,{...req,runwayNodeId:2,blockedNodeIds:[1]});assert.deepEqual(other.nodes,[8,7,6,3,2]);assert.equal(other.corridorPreserved,true);
+ const arr=computeTaxiRoute(d,{...req,direction:"arrival",wayIds:[...req.wayIds].reverse()});assert.deepEqual(arr.nodes,[1,4,5,6,7,8]);assert.equal(arr.corridorPreserved,true);
+ const blocked=computeTaxiRoute(d,{...req,wayIds:["way/2","way/3"],blockedEdges:["6:5","5:6"]});assert.deepEqual(blocked.nodes,[8,7,6,4,1]);assert.equal(blocked.corridorPreserved,false);
+});

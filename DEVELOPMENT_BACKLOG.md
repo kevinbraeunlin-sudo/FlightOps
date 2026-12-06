@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-06 · v0.0.6b.4 (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-06 · v0.0.6b.5 (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -541,3 +541,8 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 - Owner screenshots 2026-12-06: LH100 16:54Z cancelled with "Taxi-out blocked: no available runway in configured departure flow"; LH101 forecast and LH103 cancelled because no compatible aircraft at origin within 45 minutes. LH102 planned 21:40Z, stand 201A estimated. Exact past airport configuration and wind not present in screenshots. v0.0.6b.3 run 47680310442 failed existing groundMovement regression and Pages skipped; v0.0.6b.2 remained last confirmed deployment.
 - Keep local hydration barrier and new-event chronological retries. Previously recorded taxi failures only retry at a new checkpoint before deadline (a newly available snapshot is not historical evidence); preserve existing expiry regression, revise contradictory new fixture to test both situations and completed return rotation. No retroactive changes to cancellations. 
 - Add structured runway failure diagnostics and display them in existing flight reason: airport, operation, active flow, missing runway catalogue vs no permission vs unavailable configured runway vs no wind-compatible profile, wind/configured runway ends when available. Explicit runway permissions and airport prohibitions unchanged. Verify exact MUC configuration if failure recurs after successful deployment. 
+
+## v0.0.6b.5 — GO-10 continuous preferred taxi corridor
+- Owner screenshot v0.0.6b.4 DLH102 D-AIXA A359 08L pushback: orange selected network, blue unselected cross-connector between selected paths, status relaxed routing. Owner confirms unnecessary deviation persists. Ordered operating profile way list requires visiting every selected ID, including parallel alternatives and potentially impossible loops; prior endpoint fix alone cannot resolve this.
+- First solve operating profile selection as a branching connected corridor, using existing same-reference expansion and mapped graph only. Departure may join from stand-side access then must stay in corridor until runway; arrival starts in corridor and may exit once for stand access. Legacy ordered path is explicitly relaxed fallback; existing manual ordered preferences, runway and pushback physical checks preserved. Prefer faithful result at same rank; traffic alternatives remain separate. Existing committed flights unchanged. Synthetic regression: N and A1/A2 alternative runway branches, short unselected X connector, reversed selection order, arrival and blocked-edge fallback. Actual owner EDDM saved IDs unavailable; acceptance requires new flight with same profile.
+- v0.0.6b.4 CI and Pages run 47681418182 verified successful. Owner confirms runway permissions checked, LH102 starts with app open. Closed-app replay still pending practical verification.

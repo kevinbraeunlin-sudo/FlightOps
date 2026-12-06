@@ -80,7 +80,7 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
   for(const option of options){if(solvedRank!==null&&option.rank<solvedRank)break;const speedKt=option.speedKt;let solved=false;
   try{
    const blockedNodeIds=c.rw.nodeIds.filter(n=>n!==c.node);
-   const routeRequest={...request,routeMode:option.mode,wayIds:option.wayIds,speedKt,blockedNodeIds,blockedEdges:runwayEdges};
+   const routeRequest={...request,routeMode:option.mode,wayIds:option.wayIds,operatingNetwork:option.operatingNetwork,speedKt,blockedNodeIds,blockedEdges:runwayEdges};
    const first=computeTaxiRoute(source,routeRequest);
    const attempts=[{path:first,blocked:null}];
    // A valid graph path can still lack a physically aligned pushback.
@@ -107,7 +107,7 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
    if(remaining<c.remaining*.95)continue;
    points.push(lineUp);
    const plan=buildGroundPlan(points,speedKt,version,modelId,departure);
-   const score=(option.mode==="network"?path.routingCost??path.distanceM:path.distanceM)+c.ahead*1852*3;
+   const score=(option.mode==="network"||option.operatingNetwork?path.routingCost??path.distanceM:path.distanceM)+c.ahead*1852*3;
    const fixedRank=option.rank,corridorRank=path.corridorPreserved===false?-1:0;
    if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(corridorRank>best.corridorRank||corridorRank===best.corridorRank&&score<best.score))best={score,corridorRank,fixed:option.mode==="full",fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,standId:stand.id,points,speedKt,durationMs:plan.durationMs,taxiRoute:taxiRouteInfo(path,option,options[0]),...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
    solved=true;break;
