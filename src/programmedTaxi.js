@@ -7,3 +7,14 @@ export function validateProgrammedSegment(raw){
  return out;
 }
 export function programmedSegmentNodes(segment){return segment?.length?[segment[0].from,...segment.map(e=>e.to)]:[];}
+
+export const MAX_TAXI_VARIANTS=60;
+export function programmedVariants(rule){return rule?.programmedSegments??(rule?.programmedSegment?.length?[rule.programmedSegment]:[]);}
+export function programmedSegmentKey(segment){return segment.map(e=>e.from+":"+e.to+":"+e.wayId).join("|");}
+export function validateProgrammedVariants(raw){
+ if(raw==null)return undefined;
+ if(!Array.isArray(raw)||!raw.length||raw.length>MAX_TAXI_VARIANTS)throw Error("Invalid programmed taxi variants");
+ const variants=raw.map(s=>{const v=validateProgrammedSegment(s);if(!v)throw Error("Invalid taxi variant");return v;});
+ if(new Set(variants.map(programmedSegmentKey)).size!==variants.length)throw Error("Duplicate taxi variant");
+ return variants;
+}

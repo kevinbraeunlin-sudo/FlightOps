@@ -31,3 +31,21 @@ test("operating profile persists segment and overlay preserves exact reference, 
  const fallback=taxiRouteInfo(computeTaxiRoute(data,req),{rank:0,wayIds:[]},option,data);
  assert.equal(fallback.status,"fallback");assert.deepEqual(fallback.preferredPoints,info.preferredPoints);
 });
+
+test("multiple saved exact variants stay in one profile, are independently usable and preserve chosen overlay",()=>{
+ const a=computeTaxiSegment(data,{fromWayId:"way/1",toWayId:"way/3",fromNodeId:1,toNodeId:4});
+ const b=computeTaxiSegment(data,{fromWayId:"way/1",toWayId:"way/3",viaWayId:"way/4",fromNodeId:1,toNodeId:4});
+ const rule=validateOperatingRule({name:"Variants",flow:"09",direction:"departure",runwayEnd:"09",programmedSegments:[a.segment,b.segment]});
+ assert.deepEqual(validateOperatingRule(JSON.parse(JSON.stringify(rule))),rule);
+ assert.throws(()=>validateOperatingRule({...rule,programmedSegments:[a.segment,a.segment]}));
+ assert.throws(()=>validateOperatingRule({...rule,programmedSegment:a.segment}));
+ assert.throws(()=>validateOperatingRule({...rule,wayIds:["way/1"]}));
+ const profile={airportPreferences:[{airportId:1,operatingRules:[rule]}]};
+ const options=operatingTaxiOptions(profile,1,"departure",{ident:"09",operatingFlow:"09"},"node/6");
+ assert.equal(options.length,2);assert.equal(options[0].rank,options[1].rank);
+ assert.throws(()=>computeTaxiRoute(data,{...req,programmedSegment:options[0].programmedSegment,blockedEdges:["2:3"]}));
+ const path=computeTaxiRoute(data,{...req,programmedSegment:options[1].programmedSegment,blockedEdges:["2:3"]});
+ assert.deepEqual(path.nodes,[6,1,2,5,3,4,7]);
+ const info=taxiRouteInfo(path,options[1],options[0],data);
+ assert.equal(info.status,"preferred");assert.equal(info.preferredPoints.length,5);
+});

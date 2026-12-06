@@ -1,5 +1,5 @@
 import {getAircraft} from "./aircraft.js";
-import {validateProgrammedSegment} from "./programmedTaxi.js";
+import {validateProgrammedSegment,validateProgrammedVariants,programmedVariants} from "./programmedTaxi.js";
 // FlightOps simulator airport flow rules; not real-world airport authorization.
 const osmWay=id=>typeof id==="string"&&/^way\/[1-9][0-9]{0,15}$/.test(id);
 const osmStand=id=>typeof id==="string"&&/^(node|way)\/[1-9][0-9]{0,15}$/.test(id);
@@ -37,9 +37,10 @@ export function validateOperatingRule(raw){
  if(!Array.isArray(wayIds)||wayIds.length>(collectors.length?11:12)||wayIds.some(id=>!osmWay(id)||collectors.includes(id))||new Set(wayIds).size!==wayIds.length)throw Error("Invalid collection or common taxiways");
  const modelIds=raw.modelIds??[];
  if(!Array.isArray(modelIds)||modelIds.length>100||modelIds.some(id=>typeof id!=="string"||!id||id.length>100)||new Set(modelIds).size!==modelIds.length)throw Error("Invalid operating profile aircraft types");
- const programmedSegment=validateProgrammedSegment(raw.programmedSegment);
- if(programmedSegment&&(collectors.length||wayIds.length))throw Error("Choose either a programmed segment or a taxiway network");
- return {name,flow:raw.flow,direction:raw.direction,runwayEnd:raw.runwayEnd,...(programmedSegment?{programmedSegment}:{}),standIds:[...standIds],collectionWayId,...(collectors.length>1?{collectionWayIds:[...collectors]}:{}),wayIds:[...wayIds],modelIds:[...modelIds]};
+ const programmedSegment=validateProgrammedSegment(raw.programmedSegment),programmedSegments=validateProgrammedVariants(raw.programmedSegments);
+ if(programmedSegment&&programmedSegments)throw Error("Choose one programmed taxi storage format");
+ if((programmedSegment||programmedSegments)&&(collectors.length||wayIds.length))throw Error("Choose either a programmed segment or a taxiway network");
+ return {name,flow:raw.flow,direction:raw.direction,runwayEnd:raw.runwayEnd,...(programmedSegment?{programmedSegment}:{}),...(programmedSegments?{programmedSegments}:{}),standIds:[...standIds],collectionWayId,...(collectors.length>1?{collectionWayIds:[...collectors]}:{}),wayIds:[...wayIds],modelIds:[...modelIds]};
 }
 export function validateOperatingRules(raw){
  if(raw==null)return [];
@@ -92,8 +93,9 @@ export function operatingTaxiOptions(profile,airportId,operation,runway,standId,
  const result=[];
  for(const r of rules){
   const rank=(r.standIds.length?75:65)+(r.modelIds?.length?5:0);
-  if(r.programmedSegment?.length){
-   result.push({mode:"full",wayIds:[],programmedSegment:r.programmedSegment,speedKt:22.5,rank,preferredWayIds:[],preferenceName:r.name});
+  const variants=programmedVariants(r);
+  if(variants.length){
+   for(const segment of variants)result.push({mode:"full",wayIds:[],programmedSegment:segment,speedKt:22.5,rank,preferredWayIds:[],preferenceName:r.name});
    continue;
   }
   const collectors=collectionWayIds(r);

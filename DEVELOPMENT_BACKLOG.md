@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-06 · v0.0.6b.12 (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-06 · v0.0.6b.13 (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -600,3 +600,8 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 ## v0.0.6b.12 — UX-15 guided new-flight wizard
 - New flight/rotation only: Route → Aircraft → Schedule → Airport operations → Review, back preserves draft, existing airport search and default hub, owned aircraft, weekly timing, paired return and chain logic reused. Optional airport operations summaries, configure shared airport from either endpoint, individual gate map and taxi links; global edits persist immediately when explicitly saved, flight-specific taxi preferences after flight creation. Existing editor remains for existing schedules; unify after acceptance. Gate picker shows union of eligible stands for selected types; actual allocation uses individual hard type rules. Validation uses existing atomic save. No new map airport picker inside the wizard yet; existing airport search remains. 
 - Open: mobile flow acceptance, unified airport workspace and existing-flight editor, full automated browser walkthrough, airline-specific preferences migration, dispatcher recovery and legacy arrivals reservation improvements. No claim of complete code cleanup.
+
+## v0.0.6b.13 — shared airport workspace / multi-route taxi profiles
+- UX-07 partial VERIFY: one pinned infrastructure map, modes Inspect / Aircraft & gates / Gate groups / Taxi & runways; same camera for all, aircraft gate editor no nested map, shared picks and highlights. Full-map view still available. Gate group editing retains existing list and selected-stand action; broader mode simplification and mobile sticky verification open.
+- GO-13 VERIFY: multiple directed exact segment variants per operating profile, max 60, save individually to shared library while staying in path step, keep anchors for next variant, view/delete saved alternatives, duplicate prevention, old single segment accepted. Yellow saved paths, blue preview. Equal rank alternatives fed to existing departure/arrival solvers; no fabricated paths, preserve physical checks and mapped fallback. Existing committed flights unchanged. Tests cover two distinct alternatives and blocked-path fallback to another configured variant. Endpoint labels derive from actual taxiway IDs, not gates. Real EDDM test pending. Drag editing for programmed segments and richer gate-group scope remain open.
+- Revised order: b.13 workspace + multi-route dispatch integration; next acceptance and deeper dispatcher review, code cleanup, remaining fleet UI and dynamic traffic. v0.0.6b.12 deployment verified. 
