@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.13a — shared workspace stabilization
+Memoize the shared stand catalogue to avoid map/editor render feedback, enable direct gate-group toggles on the same map, and retain full-screen map stacking. No save schema changes. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.13 — airport workspace and taxi variants
 Airport infrastructure now uses one pinned interactive map with Inspect, Aircraft & Gates, Gate Groups and Taxi & Runways modes. Aircraft-type gate selection uses that same map. Operating profiles can hold up to 60 separately saved directed segments, with exact preview, list, deletion and duplicate protection. Each saved variant is evaluated independently at the existing profile rank; mapped runway, stand, pushback and traffic checks still apply. Legacy single segments remain valid and migrate when adding a variant. New segment direction follows travel direction (taxiway-to-taxiway, not a gate number). Existing per-flight gate picker remains separate. Mobile acceptance pending.
 
