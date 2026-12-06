@@ -1,3 +1,4 @@
+import {compareStandLottery} from "./standAssignment.js";
 import {getAircraft} from "./aircraft.js";
 import {adjacentStandConflict,standsConflict} from "./standConflicts.js";
 import {suitable,assignParkedStand} from "./gatePlanning.js";
@@ -31,8 +32,8 @@ export function parkDeliveredOrder(previous,next,at,standIds,stands){
 
  // Automatic delivery is a recommendation before purchase, not a relocation of a parked tail.
 export function deliveryCandidates(profile,model,stands,selected=[]){
- const airportId=profile.homebase.id,pref=airportPreference(profile,airportId),used=new Set(selected.filter(Boolean));
- return (stands||[]).filter(s=>!used.has(s.id)&&deliveryStandState(s,model,profile.dispatch?.gateState,airportId,true,profile.fleet,stands.filter(x=>used.has(x.id)))==="free").sort((a,b)=>Number(!!b.standCode||b.maxWingspanM!=null)-Number(!!a.standCode||a.maxWingspanM!=null)||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||a.label.localeCompare(b.label,undefined,{numeric:true}));
+ const airportId=profile.homebase.id,pref=airportPreference(profile,airportId),used=new Set(selected.filter(Boolean)),seed=airportId+":"+profile.fleet.length+":"+model.icao+":"+[...used].sort().join(",");
+ return (stands||[]).filter(s=>!used.has(s.id)&&deliveryStandState(s,model,profile.dispatch?.gateState,airportId,true,profile.fleet,stands.filter(x=>used.has(x.id)))==="free").sort((a,b)=>Number(!!b.standCode||b.maxWingspanM!=null)-Number(!!a.standCode||a.maxWingspanM!=null)||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||compareStandLottery(a,b,seed));
 }
 export function deliveryDepartureReady(data,profile,modelId,stand,runways){
  const airport=profile.homebase;

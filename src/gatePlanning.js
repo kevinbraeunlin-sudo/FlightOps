@@ -1,3 +1,4 @@
+import {compareStandLottery,linkedDepartureStands} from "./standAssignment.js";
 import {standCapacity,CODE_LIMITS,aircraftCode,applyStandCodeOverrides} from "./standCodes.js";
 import {sceneryStandCapacity} from "./standReference.js";
 import {bearing} from "./runwayPlanning.js";
@@ -77,13 +78,14 @@ export function suitable(s,model,allowUnknown=false){
  if(s.maxWingspanM==null){if(s.standCode)return true; return allowUnknown||!["D","E","F"].includes(aircraftCode(span))&&model?.icao!=="A388"&&model?.icao!=="B748";}
  return Number.isFinite(span)&&span<=s.maxWingspanM;
 }
-export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,reservations,departures=[],flightKey=null,now=eta,routeId=null,operatingStands=[]){
+export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,reservations,departures=[],flightKey=null,now=eta,routeId=null,operatingStands=[],allocationKey=null){
  const aircraft=profile.fleet.find(a=>a.id===aircraftId),model=getAircraft(aircraft?.modelId),allowUnknown=true,pref=airportPreference(profile,airportId);
  if(!model)return null;
- const preferred=new Set(gateProfileStands(profile,airportId,routeId,"arrival")),flowPreferred=new Set(operatingStands);
+ const preferred=new Set(gateProfileStands(profile,airportId,routeId,"arrival")),flowPreferred=new Set(operatingStands),following=new Set(linkedDepartureStands(profile,airportId,routeId,aircraft.modelId,eta));
+ const seed=airportId+":"+aircraftId+":"+(allocationKey??flightKey??(routeId==null?aircraft.acquiredAt:routeId+":"+eta));
  const modelFor=o=>getAircraft(profile.fleet.find(a=>a.id===o.aircraftId)?.modelId);
  const available=s=>!adjacentStandConflict(s,model,reservations,airportId,modelFor,r=>key(r)===flightKey)&&!adjacentStandConflict(s,model,occupied,airportId,modelFor,o=>o.aircraftId===aircraftId||departures.some(f=>f.aircraftId===o.aircraftId&&f.origin.id===airportId&&f.departure>=now&&f.departure+BUFFER<=eta));
- return (stands||[]).filter(s=>suitable(s,model,allowUnknown)&&available(s)).sort((a,b)=>Number(preferred.has(b.id))-Number(preferred.has(a.id))||Number(flowPreferred.has(b.id))-Number(flowPreferred.has(a.id))||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||Number(b.maxWingspanM!=null||!!b.standCode)-Number(a.maxWingspanM!=null||!!a.standCode)||a.label.localeCompare(b.label,undefined,{numeric:true}))[0]||null;
+ return (stands||[]).filter(s=>suitable(s,model,allowUnknown)&&available(s)).sort((a,b)=>Number(preferred.has(b.id))-Number(preferred.has(a.id))||Number(following.has(b.id))-Number(following.has(a.id))||Number(flowPreferred.has(b.id))-Number(flowPreferred.has(a.id))||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||compareStandLottery(a,b,seed))[0]||null;
 }
 function initialStandOrientation(profile,airportId,stand){if(stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
 export function advanceGates(profile,previous,flights,until,standsByAirport,projected=[]){

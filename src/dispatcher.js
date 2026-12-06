@@ -161,7 +161,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    for(const runway of arrivalSelection.runways){
     const adjusted={...plan,arrival:runway},base=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
     if(!base)continue;
-    const path=chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},dep+base.durationMs+(g?.durationMs||0),r.id,predictedTaxiTraffic(flights,r.destination.id,model.id));
+    const path=chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},dep+base.durationMs+(g?.durationMs||0),r.id,predictedTaxiTraffic(flights,r.destination.id,model.id),r.id+":"+scheduled);
     const next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted,path)[0];
     if(!next||next.durationMs+(g?.durationMs||0)+(path.durationMs||0)>1800*MIN)continue;
     if(!incoming||!path.blocked){plan=adjusted;perf=next;incoming=path;}

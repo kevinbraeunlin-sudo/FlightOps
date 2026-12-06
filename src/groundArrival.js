@@ -60,10 +60,10 @@ function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevatio
  }
  return best?.ground||null;
 }
-export function chooseGroundArrival(data,profile,airport,aircraft,runway,gateState,eta,routeId=null,traffic=null){
+export function chooseGroundArrival(data,profile,airport,aircraft,runway,gateState,eta,routeId=null,traffic=null,allocationKey=null){
  let remaining=[...(gateState.stands||[])].filter(s=>s.position&&s.accessPath?.length);
- for(let i=0;i<Math.min(remaining.length+ i,32);i++){
-  const stand=selectStand(profile,airport.id,aircraft.id,eta,remaining,gateState.occupied||[],gateState.reservations||[],[],null,eta,routeId,operatingStandIds(profile,airport.id,"arrival",runway,aircraft.modelId));
+ for(let i=0;remaining.length&&i<32;i++){
+  const stand=selectStand(profile,airport.id,aircraft.id,eta,remaining,gateState.occupied||[],gateState.reservations||[],[],null,eta,routeId,operatingStandIds(profile,airport.id,"arrival",runway,aircraft.modelId),allocationKey);
   if(!stand)break;
   const path=planGroundArrival(data,profile,airport.id,aircraft.modelId,stand,runway,airport.elevationFt,routeId,traffic,eta);
   if(path)return path;
