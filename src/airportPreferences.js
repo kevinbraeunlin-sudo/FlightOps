@@ -39,6 +39,8 @@ export function gateProfileStands(profile,airportId,routeId,direction){
  if(routeId==null)return [];
  const route=(profile?.routes||[]).find(r=>r.id===routeId);
  if(!route||(direction==="arrival"?route.destination.id:route.origin.id)!==airportId)return [];
+ const selected=direction==="arrival"?route.arrivalStandIds:route.departureStandIds;
+ if(selected?.length)return selected;
  const name=direction==="arrival"?route.arrivalGateProfile:route.departureGateProfile;
  return airportPreference(profile,airportId).gateProfiles?.find(p=>p.name===name)?.standIds||[];
 }

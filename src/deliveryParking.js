@@ -23,7 +23,7 @@ export function parkDeliveredOrder(previous,next,at,standIds,stands){
  dispatch={...dispatch,tails:[...dispatch.tails,...newAircraft.map(a=>({id:a.id,location:a.location,readyAt:at,last:null}))]};
  for(let i=0;i<newAircraft.length;i++){
   const a=newAircraft[i],s=stands?.find(x=>x.id===standIds[i]);
-  if(!s||deliveryStandState(s,getAircraft(a.modelId),dispatch.gateState,airportId,next.unlimitedTestFunds===true||a.testFunded===true,next.fleet)!=="free")throw Error("Delivery stand is occupied, reserved, incompatible, blocked by adjacent aircraft or unavailable");
+  if(!s||deliveryStandState(s,getAircraft(a.modelId),dispatch.gateState,airportId,true,next.fleet)!=="free")throw Error("Delivery stand is occupied, reserved, incompatible, blocked by adjacent aircraft or unavailable");
   dispatch=assignParkedStand(next,dispatch,at,airportId,a.id,s.id,stands);
  }
  return {...next,dispatch};
@@ -32,7 +32,7 @@ export function parkDeliveredOrder(previous,next,at,standIds,stands){
  // Automatic delivery is a recommendation before purchase, not a relocation of a parked tail.
 export function deliveryCandidates(profile,model,stands,selected=[]){
  const airportId=profile.homebase.id,pref=airportPreference(profile,airportId),used=new Set(selected.filter(Boolean));
- return (stands||[]).filter(s=>!used.has(s.id)&&deliveryStandState(s,model,profile.dispatch?.gateState,airportId,profile.unlimitedTestFunds===true,profile.fleet,stands.filter(x=>used.has(x.id)))==="free").sort((a,b)=>Number(!!b.standCode||b.maxWingspanM!=null)-Number(!!a.standCode||a.maxWingspanM!=null)||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||a.label.localeCompare(b.label,undefined,{numeric:true}));
+ return (stands||[]).filter(s=>!used.has(s.id)&&deliveryStandState(s,model,profile.dispatch?.gateState,airportId,true,profile.fleet,stands.filter(x=>used.has(x.id)))==="free").sort((a,b)=>Number(!!b.standCode||b.maxWingspanM!=null)-Number(!!a.standCode||a.maxWingspanM!=null)||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||a.label.localeCompare(b.label,undefined,{numeric:true}));
 }
 export function deliveryDepartureReady(data,profile,modelId,stand,runways){
  const airport=profile.homebase;

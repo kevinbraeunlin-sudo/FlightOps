@@ -48,7 +48,13 @@ export function validateSchedule(raw){
  if(returnOfId!==null&&(!Number.isSafeInteger(returnOfId)||returnOfId<=0||returnOfId===raw.id))throw Error("Invalid outbound flight link");
  if(raw.configuredAt!=null&&(!Number.isSafeInteger(raw.configuredAt)||raw.configuredAt<Date.UTC(2000,0,1)||raw.configuredAt>Date.UTC(2100,0,3)))throw Error("Invalid schedule configuration time");
  const gateNames={};for(const k of ["departureGateProfile","arrivalGateProfile"]){const v=raw[k];if(v!=null&&v!==""){if(typeof v!=="string"||!v.trim()||v.length>60)throw Error("Invalid gate profile name");gateNames[k]=v.trim();}}
- return {id:raw.id,...gateNames,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+ const gateSelections={};
+ for(const [idsKey,nameKey] of [["departureStandIds","departureGateProfile"],["arrivalStandIds","arrivalGateProfile"]]){
+  const ids=raw[idsKey];if(ids==null)continue;
+  if(!Array.isArray(ids)||ids.length>2000||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=="string"||!/^(node|way)\/[1-9][0-9]{0,15}$/.test(id)))throw Error("Invalid flight stand selection");
+  if(ids.length){if(gateNames[nameKey])throw Error("Choose either individual gates or a saved group");gateSelections[idsKey]=[...ids];}
+ }
+ return {id:raw.id,...gateNames,...gateSelections,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
 }
 export function validateSchedules(value){
  if(value==null)return [];

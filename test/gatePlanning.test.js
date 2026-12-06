@@ -28,3 +28,12 @@ test("assigned arrival gate profile ranks matching stands but never overrides oc
  assert.equal(select([g,{...h,maxWingspanM:10}]),g);
  assert.equal(selectStand(profile,1,2,t,[g,h],[],[],[],null,t,10),g);
 });
+
+test("direct gate selections take precedence, prefer free members, allow unknown widebody capacity in normal mode",()=>{
+ const unknown={...h,maxWingspanM:null},wide={...p,fleet:[{...fleet[0],modelId:"a350-900"}],routes:[{id:9,origin:b,destination:a,arrivalStandIds:[h.id]}]};
+ const select=(stands,occ=[],reservations=[])=>selectStand(wide,1,1,t,stands,occ,reservations,[],null,t,9);
+ assert.equal(select([{...g,maxWingspanM:null},unknown]),unknown);
+ assert.equal(select([unknown],[],[{airportId:1,stand:unknown,routeId:2,scheduled:t}]),null);
+ assert.equal(select([{...g,maxWingspanM:null},unknown],[],[{airportId:1,stand:unknown,routeId:2,scheduled:t}]).id,g.id);
+ assert.equal(select([{...unknown,maxWingspanM:35}]),null);
+});

@@ -44,3 +44,16 @@ test("flight gate profiles persist through schedule validation and edits",()=>{
  assert.equal(validateSchedule({...route,arrivalGateProfile:""}).arrivalGateProfile,undefined);
  assert.throws(()=>validateSchedule({...route,arrivalGateProfile:42}));
 });
+
+test("direct flight stand selection validates identifiers and excludes named-group ambiguity",()=>{
+ // Reuse a valid schedule from the fixture-independent homebase shape.
+ const origin={id:101,ident:"AAAA",name:"Airport A",icao:"AAAA",iata:"",lat:48,lng:10,zone:"UTC"},destination={...origin,id:102,ident:"BBBB",icao:"BBBB",lng:12};
+ const raw={id:123,origin,destination,flightNumber:"123",departure:"09:00",days:[1],modelIds:["a320-200"],enabled:true,departureStandIds:["way/1","node/2"],arrivalStandIds:["way/3"]};
+ const saved=validateSchedule(raw);
+ assert.deepEqual(saved.departureStandIds,raw.departureStandIds);assert.deepEqual(saved.arrivalStandIds,raw.arrivalStandIds);
+ assert.deepEqual(validateSchedule(JSON.parse(JSON.stringify(saved))),saved);
+ assert.throws(()=>validateSchedule({...raw,departureGateProfile:"Group"}));
+ assert.throws(()=>validateSchedule({...raw,departureStandIds:["bad"]}));
+ assert.throws(()=>validateSchedule({...raw,departureStandIds:["way/1","way/1"]}));
+ assert.equal(validateSchedule({...raw,departureStandIds:[]}).departureStandIds,undefined);
+});

@@ -78,7 +78,7 @@ export function suitable(s,model,allowUnknown=false){
  return Number.isFinite(span)&&span<=s.maxWingspanM;
 }
 export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,reservations,departures=[],flightKey=null,now=eta,routeId=null,operatingStands=[]){
- const aircraft=profile.fleet.find(a=>a.id===aircraftId),model=getAircraft(aircraft?.modelId),allowUnknown=profile.unlimitedTestFunds===true||aircraft?.testFunded===true,pref=airportPreference(profile,airportId);
+ const aircraft=profile.fleet.find(a=>a.id===aircraftId),model=getAircraft(aircraft?.modelId),allowUnknown=true,pref=airportPreference(profile,airportId);
  if(!model)return null;
  const preferred=new Set(gateProfileStands(profile,airportId,routeId,"arrival")),flowPreferred=new Set(operatingStands);
  const modelFor=o=>getAircraft(profile.fleet.find(a=>a.id===o.aircraftId)?.modelId);
@@ -143,7 +143,7 @@ export function assignParkedStand(profile,dispatch,at,airportId,aircraftId,stand
  const a=profile.fleet.find(x=>x.id===aircraftId),tail=dispatch?.tails.find(x=>x.id===aircraftId),last=tail?.last;
  if(!a||!tail||a.acquiredAt>at||tail.location.id!==airportId||tail.readyAt>at||last&&(last.arrival>at||last.groundArrival?.blocked))throw Error("Aircraft must be parked and available at this airport");
  const stand=stands?.find(s=>s.id===standId);
- if(!stand||!stand.position||stand.parkingVersion!==2||!suitable(stand,getAircraft(a.modelId),profile.unlimitedTestFunds===true||a.testFunded===true))throw Error("Stand has no verified mapped lead-in or is incompatible");
+ if(!stand||!stand.position||stand.parkingVersion!==2||!suitable(stand,getAircraft(a.modelId),true))throw Error("Stand has no verified mapped lead-in or is incompatible");
  const state=dispatch.gateState||{occupied:[],reservations:[]};
  const model=getAircraft(a.modelId),modelFor=o=>getAircraft(profile.fleet.find(x=>x.id===o.aircraftId)?.modelId);
  if(adjacentStandConflict(stand,model,state.occupied,airportId,modelFor,o=>o.aircraftId===aircraftId)||adjacentStandConflict(stand,model,state.reservations,airportId,modelFor))throw Error("Stand occupied, reserved or blocked by adjacent aircraft");
