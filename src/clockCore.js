@@ -23,7 +23,7 @@ export function transition(s, action, now, environment=null) {
   const t=gameTime(s,now);
   // Planning-only configuration edits use the last valid dispatch checkpoint.
   // They never run ground simulation or rewrite already assigned flights as a side effect of saving.
-  const changes=["saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand","saveTaxiPreference","removeTaxiPreference","saveGateProfile","removeGateProfile","saveStandDeparture","setStandCode"];
+  const changes=["saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand","saveTaxiPreference","removeTaxiPreference","saveGateProfile","removeGateProfile","saveStandDeparture","setStandCode","saveAircraftGateRules"];
   if(s.airlineProfile?.dispatch&&changes.includes(action.type)){
    const d=s.airlineProfile.dispatch;
    if(t<d.cursor)throw Error("Return to the dispatcher time or reset the dispatcher before editing operations.");
@@ -69,7 +69,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     case "setOperationsMode": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(setOperationsMode(s.airlineProfile,action.operationsMode));detail=n.airlineProfile.operationsMode;break;}
     case "assignParkedStand": {const p=s.airlineProfile;if(!p?.dispatch)throw Error("No dispatcher");const dispatch=assignParkedStand(p,p.dispatch,t,action.airportId,action.aircraftId,action.standId,environment?.stands?.[action.airportId]);n.airlineProfile=validateProfile({...p,dispatch});detail=String(action.standId);break;}
     case "saveGroundProfile": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(saveGroundProfile(s.airlineProfile,action.profile));detail=action.profile.modelId;break;}
-    case "setStandCode": case "saveStandDeparture": case "setStandPolicy": case "toggleStandExclusion": case "togglePreferredStand": case "saveTaxiPreference": case "removeTaxiPreference": case "saveGateProfile": case "removeGateProfile": case "saveOperatingRule": case "removeOperatingRule": case "saveOperatingConfiguration": case "removeOperatingConfiguration": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAirportPreference(s.airlineProfile,action));detail="Airport "+action.airportId;break;}
+    case "saveAircraftGateRules": case "setStandCode": case "saveStandDeparture": case "setStandPolicy": case "toggleStandExclusion": case "togglePreferredStand": case "saveTaxiPreference": case "removeTaxiPreference": case "saveGateProfile": case "removeGateProfile": case "saveOperatingRule": case "removeOperatingRule": case "saveOperatingConfiguration": case "removeOperatingConfiguration": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAirportPreference(s.airlineProfile,action));detail="Airport "+action.airportId;break;}
     case "importAirportLibrary": {
       if(action.backup?.format!=="flightops-airports"||action.backup.schema!==1)throw Error("Invalid airport library backup");
       const incoming=validateAirportPreferences(action.backup.airports);

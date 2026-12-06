@@ -1,9 +1,9 @@
 import {predictedTaxiTraffic} from "./groundTraffic.js";
 import {operatingStandIds,operatingStandRank} from "./airportOperatingProfiles.js";
-import {gateProfileStands} from "./airportPreferences.js";
+import {gateProfileStands,aircraftGateRule} from "./airportPreferences.js";
 import {chooseGroundArrival,validateGroundArrival,groundArrivalPosition} from "./groundArrival.js";
 import {planGroundDeparture,validateGroundDeparture,groundDeparturePosition} from "./groundMovement.js";
-import {advanceGates,validateGateState,validateFlightGates,reconcileOnBlock} from "./gatePlanning.js";
+import {advanceGates,validateGateState,validateFlightGates,reconcileOnBlock,selectStand} from "./gatePlanning.js";
 import {cruisePredictions,selectPerformanceRunways,performancePosition,validateMotionProfile,PERFORMANCE_VERSION} from "./flightPerformance.js";
 import {flightTelemetry} from "./flightTelemetry.js";
 import {validateRunwayPlan,lockRunways,plannedPosition,airportRunwayCandidates,airportRunwaySelection,bearing} from "./runwayPlanning.js";
@@ -168,6 +168,12 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
     if(!incoming||!path.blocked){plan=adjusted;perf=next;incoming=path;}
     if(!path.blocked)break;
    }
+  }
+  // Do not launch a new flight into a configured airport without an eligible stand.
+  // Already committed arrivals and already parked tails retain their positions.
+  if(environment&&aircraftGateRule(profile,r.destination.id,model.modelId)){
+   const eligibleStand=incoming?!incoming.blocked:selectStand(profile,r.destination.id,model.id,dep+minutes*MIN,environment.stands?.[r.destination.id]||[],gateState?.occupied||[],gateState?.reservations||[],[],null,dep,r.id);
+   if(!eligibleStand){blockedReason=("Taxi-out blocked: no available permitted "+model.modelId+" arrival stand at "+r.destination.ident).slice(0,120);continue;}
   }
   const total=perf?.durationMs+(g?.durationMs||0)+(incoming?.durationMs||0);
   if(environment&&parked?.position&&plan&&!(total>0&&total<=1800*MIN)){blockedReason="Taxi-out blocked: performance plan unavailable";continue;}

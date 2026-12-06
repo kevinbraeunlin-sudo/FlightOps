@@ -15,7 +15,7 @@ export default function DeliveryStandPicker({profile,modelId,quantity,registrati
  const pointers=useRef(new Map<number,{x:number;y:number}>()),gesture=useRef<any>(null),moved=useRef(false),tap=useRef<string|null>(null),camera=useRef<any>(null),[inspected,setInspected]=useState<string|null>(null),[autoStatus,setAutoStatus]=useState(""),[autoBusy,setAutoBusy]=useState(false),[autoRequest,setAutoRequest]=useState(0);
  useEffect(()=>{let alive=true;setLoading(true);readInfrastructure(airport).then(r=>{if(alive){setData(r.data);setLoading(false);}}).catch(e=>{if(alive){setError(String(e));setLoading(false);}});return()=>{alive=false;};},[airport.id]);
  useEffect(()=>{if(selected.length!==quantity)onChange(resizeDeliverySelection(selected,quantity));if(index>=quantity)setIndex(0);},[quantity,selected.length,index]);
- const stands=useMemo(()=>data?standCatalog(data,airport.icao||airport.ident,profile):[],[data,airport.id,profile.airportPreferences]),state=(s:any,slot=index,selection=selected)=>deliveryStandState(s,model,profile.dispatch?.gateState,airport.id,true,profile.fleet,stands.filter(x=>selection.some((id,i)=>i!==slot&&id===x.id)));
+ const stands=useMemo(()=>data?standCatalog(data,airport.icao||airport.ident,profile):[],[data,airport.id,profile.airportPreferences]),state=(s:any,slot=index,selection=selected)=>deliveryStandState(s,model,profile.dispatch?.gateState,airport.id,true,profile.fleet,stands.filter(x=>selection.some((id,i)=>i!==slot&&id===x.id)),profile);
  // Recommend route-ready stands automatically; do not overwrite a manual selection.
  const selectionKey=selected.join("|");
  useEffect(()=>{

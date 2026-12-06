@@ -5,12 +5,12 @@ import {suitable,assignParkedStand} from "./gatePlanning.js";
 import {startDispatch} from "./dispatcher.js";
 import {rankedRunways,bearing} from "./runwayPlanning.js";
 import {planGroundDeparture} from "./groundMovement.js";
-import {isPreferredStand,airportPreference,standDeparturePreference} from "./airportPreferences.js";
-export function deliveryStandState(stand,model,gateState,airportId,allowUnknown=false,fleet=[],selectedStands=[]){
+import {isPreferredStand,airportPreference,standDeparturePreference,aircraftStandAllowed} from "./airportPreferences.js";
+export function deliveryStandState(stand,model,gateState,airportId,allowUnknown=false,fleet=[],selectedStands=[],profile=null){
  if(!stand.position||!stand.accessPath?.length||stand.parkingVersion!==2)return "unverified";
  if(gateState?.occupied?.some(o=>o.airportId===airportId&&o.stand.id===stand.id))return "occupied";
  if(gateState?.reservations?.some(o=>o.airportId===airportId&&o.stand.id===stand.id))return "reserved";
- if(!suitable(stand,model,allowUnknown))return "incompatible";
+ if(!aircraftStandAllowed(profile,airportId,model?.id,stand.id)||!suitable(stand,model,allowUnknown))return "incompatible";
  const modelFor=o=>getAircraft(fleet.find(a=>a.id===o.aircraftId)?.modelId);
  if(adjacentStandConflict(stand,model,gateState?.occupied,airportId,modelFor)||adjacentStandConflict(stand,model,gateState?.reservations,airportId,modelFor)||selectedStands.some(s=>standsConflict(stand,model,s,model)))return "blocked";
  return "free";
@@ -24,7 +24,7 @@ export function parkDeliveredOrder(previous,next,at,standIds,stands){
  dispatch={...dispatch,tails:[...dispatch.tails,...newAircraft.map(a=>({id:a.id,location:a.location,readyAt:at,last:null}))]};
  for(let i=0;i<newAircraft.length;i++){
   const a=newAircraft[i],s=stands?.find(x=>x.id===standIds[i]);
-  if(!s||deliveryStandState(s,getAircraft(a.modelId),dispatch.gateState,airportId,true,next.fleet)!=="free")throw Error("Delivery stand is occupied, reserved, incompatible, blocked by adjacent aircraft or unavailable");
+  if(!s||deliveryStandState(s,getAircraft(a.modelId),dispatch.gateState,airportId,true,next.fleet,[],next)!=="free")throw Error("Delivery stand is occupied, reserved, incompatible, blocked by adjacent aircraft or unavailable");
   dispatch=assignParkedStand(next,dispatch,at,airportId,a.id,s.id,stands);
  }
  return {...next,dispatch};
@@ -33,7 +33,7 @@ export function parkDeliveredOrder(previous,next,at,standIds,stands){
  // Automatic delivery is a recommendation before purchase, not a relocation of a parked tail.
 export function deliveryCandidates(profile,model,stands,selected=[]){
  const airportId=profile.homebase.id,pref=airportPreference(profile,airportId),used=new Set(selected.filter(Boolean)),seed=airportId+":"+profile.fleet.length+":"+model.icao+":"+[...used].sort().join(",");
- return (stands||[]).filter(s=>!used.has(s.id)&&deliveryStandState(s,model,profile.dispatch?.gateState,airportId,true,profile.fleet,stands.filter(x=>used.has(x.id)))==="free").sort((a,b)=>Number(!!b.standCode||b.maxWingspanM!=null)-Number(!!a.standCode||a.maxWingspanM!=null)||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||compareStandLottery(a,b,seed));
+ return (stands||[]).filter(s=>!used.has(s.id)&&deliveryStandState(s,model,profile.dispatch?.gateState,airportId,true,profile.fleet,stands.filter(x=>used.has(x.id)),profile)==="free").sort((a,b)=>Number(!!b.standCode||b.maxWingspanM!=null)-Number(!!a.standCode||a.maxWingspanM!=null)||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||compareStandLottery(a,b,seed));
 }
 export function deliveryDepartureReady(data,profile,modelId,stand,runways){
  const airport=profile.homebase;

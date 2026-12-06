@@ -37,3 +37,19 @@ test("direct gate selections take precedence, prefer free members, allow unknown
  assert.equal(select([{...g,maxWingspanM:null},unknown],[],[{airportId:1,stand:unknown,routeId:2,scheduled:t}]).id,g.id);
  assert.equal(select([{...unknown,maxWingspanM:35}]),null);
 });
+
+import {changeAirportPreference,sharedAirportPreferences,attachSharedAirportPreferences,validateAirportPreferences,aircraftStandAllowed} from "../src/airportPreferences.js";
+test("global aircraft allowed stands restrict all new assignments, including fallback; empty differs from automatic",()=>{
+ const base={...p,routes:[{id:9,origin:b,destination:a,arrivalStandIds:[g.id]}]};
+ const set=(profile,standIds)=>changeAirportPreference(profile,{type:"saveAircraftGateRules",airportId:1,modelIds:["a318-100"],standIds});
+ const restricted=set(base,[h.id]);
+ assert.equal(selectStand(restricted,1,1,t,[g,h],[],[],[],null,t,9),h);
+ assert.equal(selectStand(restricted,1,1,t,[g],[],[],[],null,t,9),null);
+ assert.equal(selectStand(set(base,[]),1,1,t,[g,h],[],[],[],null,t,9),null);
+ assert.equal(selectStand(set(restricted,null),1,1,t,[g,h],[],[],[],null,t,9),g);
+ const library=validateAirportPreferences(JSON.parse(JSON.stringify(sharedAirportPreferences(restricted.airportPreferences))));
+ const other=attachSharedAirportPreferences({...base,airportPreferences:[]},library);
+ assert.equal(aircraftStandAllowed(other,1,"a318-100",g.id),false);
+ assert.equal(aircraftStandAllowed(other,1,"a320-200",g.id),true);
+ assert.throws(()=>set(base,["bad"]));
+});
