@@ -1,3 +1,4 @@
+import {dynamicTaxiAlternative} from "./dynamicTaxiRouting.js";
 import {validateTaxiDynamicsVersion} from "./taxiDynamics.js";
 import {landingBrakePlan,arrivalCandidateBetter} from "./landingBrake.js";
 import {standRoutingSource} from "./standLeadIn.js";
@@ -17,10 +18,12 @@ const KT=.514444,metres=(a,b)=>distance(a,b)*1852,coord=p=>({lat:p.lat,lng:p.lon
 const angle=(a,b)=>Math.abs((b-a+540)%360-180);
 const point=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
 const arrivalCache=createGroundPlanCache();
-export function planGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt=0,routeId=null,traffic=null,start=null,dynamicsVersion=0){
+export function planGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt=0,routeId=null,traffic=null,start=null,dynamicsVersion=0,dynamicRouting=false){
  if(!data||!stand||!runway)return null;
  const base=arrivalCache.get(data,[airportId,modelId,stand,runway,elevationFt,routeId,dynamicsVersion,airportPreference(profile,airportId)],()=>solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt,routeId,[],dynamicsVersion));
- return trafficAlternative(base,traffic,start,blocked=>solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt,routeId,blocked,dynamicsVersion));
+ const solve=blocked=>solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt,routeId,blocked,dynamicsVersion);
+ if(dynamicRouting){const chosen=dynamicTaxiAlternative(base,traffic,start,solve);if(!chosen||chosen!==base)return chosen;}
+ return trafficAlternative(base,traffic,start,solve);
 }
 function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt,routeId,trafficBlocks=[],dynamicsVersion=0){
  if(!data||!runway||!stand?.position||!stand.accessPath?.length||!stand.nodeId||!performanceProfile(modelId))return null;
@@ -67,12 +70,12 @@ function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevatio
  }
  return best?.ground||null;
 }
-export function chooseGroundArrival(data,profile,airport,aircraft,runway,gateState,eta,routeId=null,traffic=null,allocationKey=null,dynamicsVersion=0){
+export function chooseGroundArrival(data,profile,airport,aircraft,runway,gateState,eta,routeId=null,traffic=null,allocationKey=null,dynamicsVersion=0,dynamicRouting=false){
  let remaining=[...(gateState.stands||[])].filter(s=>s.position&&s.accessPath?.length);
  for(let i=0;remaining.length&&i<32;i++){
   const stand=selectStand(profile,airport.id,aircraft.id,eta,remaining,gateState.occupied||[],gateState.reservations||[],[],null,eta,routeId,operatingStandIds(profile,airport.id,"arrival",runway,aircraft.modelId),allocationKey);
   if(!stand)break;
-  const path=planGroundArrival(data,profile,airport.id,aircraft.modelId,stand,runway,airport.elevationFt,routeId,traffic,eta,dynamicsVersion);
+  const path=planGroundArrival(data,profile,airport.id,aircraft.modelId,stand,runway,airport.elevationFt,routeId,traffic,eta,dynamicsVersion,dynamicRouting);
   if(path)return path;
   remaining=remaining.filter(s=>s.id!==stand.id);
  }

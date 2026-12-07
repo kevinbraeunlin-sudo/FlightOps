@@ -1,3 +1,4 @@
+import {taxiDirectionConflicts} from "./dynamicTaxiRouting.js";
 import {followingDeparture} from "./followingDeparture.js";
 import {observeTaxiOut,validateTaxiOutObservation} from "./taxiOutTiming.js";
 import {EARLY_DEPARTURE_MS,earlyTurnaroundEligible,departureAttemptTimes} from "./departurePunctuality.js";
@@ -75,7 +76,7 @@ function readyForRoute(t,r){
  return Math.max(t.readyAt,r.configuredAt??t.last.arrival)+t.service.preparationMinutes*MIN;
 }
 const flightKey=f=>f.routeId+":"+f.scheduled;
-const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1-following-v1-dynamics-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
+const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1-following-v1-dynamics-v1-directional-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
 function plannedForRoute(f,r){return !!r&&r.enabled&&r.flightNumber===f.number&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&departuresBetween([r],f.scheduled-1,f.scheduled).length>0;}
 export function savedAssignments(profile,now){
  const models=new Map((profile?.fleet||[]).map(a=>[a.id,a.modelId])),routes=new Map((profile?.routes||[]).map(r=>[r.id,r]));
@@ -178,15 +179,17 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   const parked=gateState?.occupied.find(o=>o.aircraftId===candidate.id&&o.airportId===r.origin.id)?.stand||null;
   if(plan&&originData&&parked){
    for(const runway of [...departureSelection.runways].sort((a,b)=>operatingStandRank(profile,r.origin.id,"departure",b,parked.id,model.modelId)-operatingStandRank(profile,r.origin.id,"departure",a,parked.id,model.modelId))){
-    const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id,predictedTaxiTraffic(flights,r.origin.id,model.id),dep,environment?.taxiDynamicsVersion??0);
-    if(!planned)continue;
+    const traffic=predictedTaxiTraffic(flights,r.origin.id,model.id);
+    const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id,traffic,dep,environment?.taxiDynamicsVersion??0,environment?.dynamicTaxiRouting===true);
+    if(!planned){if(environment?.dynamicTaxiRouting&&traffic.length)blockedReason="Taxi-out blocked: no available mapped route · wait at gate";continue;}
     const control=environment.followingTraffic===true?followingDeparture(planned.ground,dep,r.origin,planned.runway,model.id,flights,originData):{ground:planned.ground};
     if(!control.ground){blockedReason="Taxi-out blocked: following traffic · wait at gate";continue;}
+    if(environment?.dynamicTaxiRouting&&taxiDirectionConflicts(control.ground,traffic,dep).length){blockedReason="Taxi-out blocked: opposing or unknown-direction traffic · wait at gate";continue;}
     const adjusted={...plan,departure:planned.runway},next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
     if(next&&next.durationMs+control.ground.durationMs<=1800*MIN){plan=adjusted;perf=next;g=control.ground;break;}
    }
   }
-  if(environment&&plan&&parked?.position&&!g){if(!blockedReason.includes("following traffic"))blockedReason=(!originData?"Taxi-out blocked: local infrastructure missing at "+r.origin.ident:"Taxi-out blocked: no connected permitted departure path from "+parked.label).slice(0,120);continue;}
+  if(environment&&plan&&parked?.position&&!g){if(!blockedReason.includes("wait at gate"))blockedReason=(!originData?"Taxi-out blocked: local infrastructure missing at "+r.origin.ident:"Taxi-out blocked: no connected permitted departure path from "+parked.label).slice(0,120);continue;}
   // Do not knowingly send a new detailed flight to an unmapped destination.
   // Keep the existing retry window and the already-committed flight history.
   if(perf&&environment?.ground&&(plan?.arrival||environment.requireMappedArrival)&&!environment.ground[r.destination.id]){
@@ -199,8 +202,14 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    for(const runway of arrivalSelection.runways){
     const adjusted={...plan,arrival:runway},base=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
     if(!base)continue;
-    const path=chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},dep+base.durationMs+(g?.durationMs||0),r.id,predictedTaxiTraffic(flights,r.destination.id,model.id),r.id+":"+scheduled,environment?.taxiDynamicsVersion??0);
-    const next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted,path)[0];
+    const traffic=predictedTaxiTraffic(flights,r.destination.id,model.id),dynamic=environment?.dynamicTaxiRouting===true;
+    const choose=at=>chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},at,r.id,traffic,r.id+":"+scheduled,environment?.taxiDynamicsVersion??0,dynamic);
+    let path=choose(dep+base.durationMs+(g?.durationMs||0)),next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted,path)[0];
+    // Verify against the final calculated taxi-in start, not the initial estimate.
+    if(dynamic&&next&&!path.blocked&&taxiDirectionConflicts(path,traffic,dep+(g?.durationMs||0)+next.durationMs).length){
+     path=choose(dep+(g?.durationMs||0)+next.durationMs);next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted,path)[0];
+     if(!next||path.blocked||taxiDirectionConflicts(path,traffic,dep+(g?.durationMs||0)+next.durationMs).length)continue;
+    }
     if(!next||next.durationMs+(g?.durationMs||0)+(path.durationMs||0)>1800*MIN)continue;
     if(!incoming||!path.blocked){plan=adjusted;perf=next;incoming=path;}
     if(!path.blocked)break;

@@ -1,3 +1,4 @@
+import {directedTaxiEdges,validateDirectedTaxiEdges} from "./dynamicTaxiRouting.js";
 import {standLottery} from "./standAssignment.js";
 import {programmedSegmentNodes} from "./programmedTaxi.js";
 import {airportPreference} from "./airportPreferences.js";
@@ -17,7 +18,8 @@ export function taxiRouteInfo(path,option,baseline=option,data=null){
  const preferredPoints=points.length>1&&points.every(p=>Number.isFinite(p?.lat)&&Number.isFinite(p?.lon))?points.map(p=>({lat:p.lat,lng:p.lon})):null;
  const preferred=preferredWayIds.length>0||nodes.length>1;
  const status=preferred?(option.rank<=0?"fallback":option.rank<baseline.rank||path.corridorPreserved===false?"relaxed":"preferred"):"automatic";
- return {status,edges:[...new Set(path.edges.map(e=>edgeKey(e.from,e.to)))],preferredWayIds,...(preferredPoints?{preferredPoints}:{}),...(source.preferenceName?{preferenceName:source.preferenceName}:{})};
+ const directedEdges=directedTaxiEdges(path);
+ return {status,edges:[...new Set(path.edges.map(e=>edgeKey(e.from,e.to)))],...(directedEdges.length?{directedEdges}:{}),preferredWayIds,...(preferredPoints?{preferredPoints}:{}),...(source.preferenceName?{preferenceName:source.preferenceName}:{})};
 }
 export function validateTaxiRouteInfo(raw){
  if(raw==null)return {};
@@ -27,7 +29,8 @@ export function validateTaxiRouteInfo(raw){
  const ids=raw.preferredWayIds;
  if(ids!=null&&(!Array.isArray(ids)||ids.length>2000||ids.some(id=>!validWay(id))))throw Error("Invalid preferred taxiway IDs");
  if(raw.preferenceName!=null&&(typeof raw.preferenceName!=="string"||raw.preferenceName.length>60))throw Error("Invalid taxi preference name");
- return {taxiRoute:{status:raw.status,edges:[...new Set(raw.edges)],...(preferredPoints?{preferredPoints:preferredPoints.map(p=>({lat:p.lat,lng:p.lng}))}:{}),...(ids!=null?{preferredWayIds:[...new Set(ids)]}:{}),...(raw.preferenceName?{preferenceName:raw.preferenceName}:{})}};
+ const directedEdges=validateDirectedTaxiEdges(raw.directedEdges,raw.edges);
+ return {taxiRoute:{status:raw.status,edges:[...new Set(raw.edges)],...(directedEdges?{directedEdges}:{}),...(preferredPoints?{preferredPoints:preferredPoints.map(p=>({lat:p.lat,lng:p.lng}))}:{}),...(ids!=null?{preferredWayIds:[...new Set(ids)]}:{}),...(raw.preferenceName?{preferenceName:raw.preferenceName}:{})}};
 }
 export function taxiDisplayPoints(g){
  if(!g||g.blocked||!Array.isArray(g.points))return [];
@@ -40,7 +43,7 @@ export function predictedTaxiTraffic(flights,airportId,aircraftId){
   if(f.aircraftId==null||f.aircraftId===aircraftId)continue;
   for(const [airport,g,start] of [[f.origin,f.groundDeparture,f.departure],[f.destination,f.groundArrival,f.arrival-(f.groundArrival?.durationMs||0)]]){
    if(airport?.id!==airportId||!g?.taxiRoute?.edges?.length||!Number.isFinite(start)||!Number.isFinite(g.durationMs))continue;
-   result.push({start,end:start+g.durationMs,edges:g.taxiRoute.edges});
+   result.push({start,end:start+g.durationMs,edges:g.taxiRoute.edges,...(g.taxiRoute.directedEdges?.length?{directedEdges:g.taxiRoute.directedEdges}:{})});
   }
  }
  return result;

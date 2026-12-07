@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.5 — directional dynamic taxi planning
+New mapped taxi plans persist directed forward graph edges. Opposing or unknown-direction reservations overlapping the planned taxi window trigger a bounded mapped alternative search or gate retry. Same-direction paths retain existing following and preference logic. Candidate duration and final taxi-in start rechecked before commitment, no existing flight motion changed. Conservative whole-route windows, no segment-time reservation, pushback/crossing/runway clearance, in-motion rerouting or reverse recovery yet. CI/device acceptance pending.
+
 # FlightOps v0.0.6c.4b — geometry-aware multiple line-up screening
 Queue lab checks conservative swept longitudinal envelopes, aircraft dimensions, runway direction, verified turn geometry and sufficient hypothetical takeoff distance before concurrent staging. Four layouts (fictional spaced, Munich mapped connection nodes with geometry unverified, fictional single and intersection). Unknown/overlapping turn envelopes fail closed. No live dispatcher change, certified performance or real-airport clearance. CI/device acceptance pending.
 

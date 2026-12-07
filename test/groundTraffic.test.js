@@ -23,7 +23,7 @@ test("route info survives save validation and selected overlay distinguishes pre
  const base=plan(["1:2"]),alt=trafficAlternative(base,busy,0,()=>plan(["3:4"],320000,"automatic"));
  assert.deepEqual(validateTaxiRouteInfo(alt.taxiRoute),{taxiRoute:alt.taxiRoute});assert.deepEqual(validateTaxiRouteInfo(null),{});
  assert.throws(()=>validateTaxiRouteInfo({status:"invented",edges:[]}));
- assert.deepEqual(taxiRouteInfo({edges:[{from:2,to:1}]},{rank:1,wayIds:["way/12"]}),{status:"preferred",edges:["1:2"],preferredWayIds:["way/12"]});
+ assert.deepEqual(taxiRouteInfo({edges:[{from:2,to:1}]},{rank:1,wayIds:["way/12"]}),{status:"preferred",edges:["1:2"],directedEdges:["2:1"],preferredWayIds:["way/12"]});
  const route=selectedTaxiRoute({phase:"Taxi-out",motionFlight:{origin:{id:5},groundDeparture:alt}},null,{5:{features:[{id:"way/12",kind:"taxiway",geometry:points.map(p=>({lat:p.lat,lon:p.lng}))}]}});
  assert.equal(route.status,"traffic-alternative");assert.deepEqual(taxiOverlay(route).features.map(f=>f.properties.kind),["preferred","actual"]);
  assert.equal(selectedTaxiRoute({phase:"Climb",motionFlight:{groundDeparture:alt}}),null);

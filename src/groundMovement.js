@@ -1,3 +1,4 @@
+import {dynamicTaxiAlternative} from "./dynamicTaxiRouting.js";
 import {validateTaxiDynamicsVersion} from "./taxiDynamics.js";
 import {taxiControlTiming,controlledTaxiTime} from "./taxiOutTiming.js";
 import {standRoutingSource} from "./standLeadIn.js";
@@ -49,11 +50,12 @@ export function buildGroundPlan(points,speedKt,version=1,modelId=null,departure=
  return {segments,durationMs,distanceM:raw.reduce((n,l)=>n+l.m,0)};
 }
 const departureCache=createGroundPlanCache();
-export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride=null,routeId=null,traffic=null,start=null,dynamicsVersion=0){
+export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride=null,routeId=null,traffic=null,start=null,dynamicsVersion=0,dynamicRouting=false){
  if(!data||!stand||!runway)return null;
  const base=departureCache.get(data,[airportId,modelId,stand,runway,requestOverride,routeId,dynamicsVersion,airportPreference(profile,airportId)],()=>solveGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,[],dynamicsVersion));
  if(requestOverride)return base;
- const chosen=selectDepartureVariant(base,traffic,start,[airportId,modelId,stand.id,routeId,start].join(":"));
+ let chosen=selectDepartureVariant(base,traffic,start,[airportId,modelId,stand.id,routeId,start].join(":"));
+ if(dynamicRouting){const before=chosen;chosen=dynamicTaxiAlternative(chosen,traffic,start,blocked=>solveGroundDeparture(data,profile,airportId,modelId,stand,runway,null,routeId,blocked,dynamicsVersion),x=>x?.ground);if(!chosen||chosen!==before)return chosen;}
  // Do not abandon valid preferred profiles to avoid shared trunk traffic.
  if(chosen?.ground?.taxiRoute?.status==="preferred"&&chosen.fixedRank>0)return chosen;
  return trafficAlternative(chosen,traffic,start,blocked=>solveGroundDeparture(data,profile,airportId,modelId,stand,runway,null,routeId,blocked,dynamicsVersion),x=>x?.ground);
