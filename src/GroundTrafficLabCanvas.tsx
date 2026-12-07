@@ -16,10 +16,11 @@ export default function GroundTrafficLabCanvas({scene,snap,page}:{scene:any;snap
   const x=(v:number)=>(v-xmin)*scale+(width-(xmax-xmin)*scale)/2,y=(v:number)=>(ymax-v)*scale+(height-(ymax-ymin)*scale)/2;
   const occupied=new Set(snap.occupied.map((o:any)=>o.edge)),affected=new Set(snap.conflicts.flatMap((c:any)=>c.aircraftIds));
   ctx.lineWidth=1.5;
+  if(snap.holdingControl&&scene.id==="junction"){ctx.strokeStyle="#66d5b3";ctx.setLineDash([4,3]);ctx.beginPath();ctx.arc(x(300),y(0),100*scale,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);}
   for(const l of lanes){ctx.strokeStyle=occupied.has(l.id)?"#e9b957":"#63748b";ctx.beginPath();ctx.moveTo(x(l.x1),y(l.y1));ctx.lineTo(x(l.x2),y(l.y2));ctx.stroke();}
   for(const m of snap.markers){if(m.y<ymin||m.y>ymax)continue;
-   ctx.save();ctx.translate(x(m.x),y(m.y));ctx.rotate(m.heading*Math.PI/180);ctx.fillStyle=m.regulated?"#f59e42":affected.has(m.id)&&!snap.control?"#f07f79":"#f3bf4d";ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(2,-2);ctx.lineTo(8,3);ctx.lineTo(8,5);ctx.lineTo(2,3);ctx.lineTo(2,7);ctx.lineTo(4,9);ctx.lineTo(-4,9);ctx.lineTo(-2,7);ctx.lineTo(-2,3);ctx.lineTo(-8,5);ctx.lineTo(-8,3);ctx.lineTo(-2,-2);ctx.closePath();ctx.fill();ctx.restore();
-   ctx.fillStyle="#e1e8ef";ctx.font="10px sans-serif";ctx.textAlign="center";ctx.fillText(snap.control?m.number+" "+m.groundSpeedKt.toFixed(1)+"kt":m.number,x(m.x),y(m.y)-12);
+   ctx.save();ctx.translate(x(m.x),y(m.y));ctx.rotate(m.heading*Math.PI/180);ctx.fillStyle=m.holding?"#f07f79":m.regulated?"#f59e42":affected.has(m.id)&&!snap.control&&!snap.holdingControl?"#f07f79":"#f3bf4d";ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(2,-2);ctx.lineTo(8,3);ctx.lineTo(8,5);ctx.lineTo(2,3);ctx.lineTo(2,7);ctx.lineTo(4,9);ctx.lineTo(-4,9);ctx.lineTo(-2,7);ctx.lineTo(-2,3);ctx.lineTo(-8,5);ctx.lineTo(-8,3);ctx.lineTo(-2,-2);ctx.closePath();ctx.fill();ctx.restore();
+   ctx.fillStyle="#e1e8ef";ctx.font="10px sans-serif";ctx.textAlign="center";ctx.fillText(snap.control||snap.holdingControl?m.number+" "+m.groundSpeedKt.toFixed(1)+"kt":m.number,x(m.x),y(m.y)-12);
   }
  },[scene,snap,page,width,height]);
  return <canvas ref={ref} aria-label="Fictional taxiway conflict test" style={{width:"100%",height,display:"block"}}/>;

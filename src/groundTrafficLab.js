@@ -1,4 +1,5 @@
 import {buildFollowingTimeline,followingFrame,FOLLOW_DT,FOLLOW_ACCEL,FOLLOW_BRAKE} from "./followingTraffic.js";
+import {createHoldingScenario,holdingFrame} from "./holdingTraffic.js";
 import {groundOccupancy} from "./groundOccupancy.js";
 // Fictional, isolated geometry. No live airline, saved state, real airport or game clock.
 const M=6371000*Math.PI/180,airport={id:1,ident:"TEST"},coord=(x,y)=>({lat:y/M,lng:x/M});
@@ -89,5 +90,36 @@ export function runFollowingChecks(){
   }
   for(const t of [0,30,45,60])unlocated+=labControlledSnapshot(id,t).unlocated;
   return {id,label:labScenario(id).label,aircraft:timeline.n,minMarginM:minMargin,minSpeedMps:minSpeed,finalSpeedMps:previous[0].speedMps,braked,recovered,continuous,passed:minMargin>=-1e-6&&braked&&recovered&&continuous&&unlocated===0};
+ });
+}
+
+const holdingCache=new Map();
+export const supportsHoldingControl=id=>id==="junction"||id==="opposing";
+export function labHoldingScenario(id){
+ if(!supportsHoldingControl(id))return null;
+ if(!holdingCache.has(id))holdingCache.set(id,createHoldingScenario(id,labScenario(id).paths));
+ return holdingCache.get(id);
+}
+export function labHoldingSnapshot(id,seconds){
+ const scene=labScenario(id),controlled=labHoldingScenario(id),frame=holdingFrame(controlled,seconds);
+ const markers=frame.states.map((s,i)=>({...s,number:"T"+String(s.id).padStart(3,"0"),...coord(s.x,s.y),phase:"Taxi-out",airborne:false,motionFlight:{origin:airport,groundDeparture:{taxiRoute:{edges:scene.paths[i].keys}}}}));
+ const traffic=groundOccupancy(markers,scene.ground,frame.at*1000);
+ return {...traffic,seconds:frame.at,markers,holdingControl:{...frame,priority:controlled.priority}};
+}
+export function runHoldingChecks(){
+ return ["junction","opposing"].map(id=>{
+  const scenario=labHoldingScenario(id);let minMargin=Infinity,held=false,resumed=false,continuous=true,previous=holdingFrame(scenario,0);
+  for(let k=1;k<=scenario.duration*10;k++){
+   const next=holdingFrame(scenario,k/10);minMargin=Math.min(minMargin,next.gapM-next.requiredGapM);
+   for(let i=0;i<next.states.length;i++){
+    const s=next.states[i],p=previous.states[i],kin=scenario.tracks[i].kinetics,dv=s.speedMps-p.speedMps;
+    if(dv>kin.acceleration*.1+1e-6||dv< -kin.deceleration*.1-1e-6||Math.hypot(s.x-p.x,s.y-p.y)>Math.max(s.speedMps,p.speedMps)*.1+1e-6)continuous=false;
+    if(s.holding)held=true;if(s.status==="Resuming"&&s.speedMps>0)resumed=true;
+   }
+   previous=next;
+  }
+  const end=previous,unlocated=[0,scenario.duration/2,scenario.duration].some(t=>labHoldingSnapshot(id,t).unlocated!==0);
+  const outcome=id==="junction"?resumed&&end.states.every(s=>s.status==="Cleared"):!resumed&&end.blocked;
+  return {id,label:labScenario(id).label,minMarginM:minMargin,held,resumed,blocked:end.blocked,continuous,passed:minMargin>=-1e-6&&held&&continuous&&outcome&&!unlocated};
  });
 }
