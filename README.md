@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.7b — planned departure hold short
+Mapped stand departures may keep off-block time when the departure runway is reserved, by adding a smooth stop and planned wait on a screened mapped taxiway before runway entry. Resume after the precomputed reservation slot; recheck traffic, full runway intervals and flow, propagate ETA and taxi measurement. Unknown or unsafe geometry, conflicting crossing/traffic, unavailable holding space or destination reservation still defer at gate. Holding points are game-derived, not published positions. No dynamic ATC, arrival holding, multiple line-ups or real-world clearance. CI/device acceptance pending.
+
 # FlightOps v0.0.6c.7a — Munich 3× traffic stress test
 Default Munich lab now contains 102 aircraft / 264 scheduled movements, including 24 A350/A380, with complete extra rotations shifted by +3/+6 minutes into the original waves. Original 34/88 baseline remains selectable. All production checks unchanged. Persistent session-only evidence of distinct flights with observed traffic waits, speed controls, reroutes, flow waits and route availability issues, included in JSON export; not proof of avoided collisions. New deterministic fixture tests and real-pack 102-tail / nine-request smoke. Full-day throughput and iPhone acceptance pending.
 

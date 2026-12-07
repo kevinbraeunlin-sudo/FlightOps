@@ -1,5 +1,5 @@
 import {validateFlowPlans,updateFlowPlan,flowWindowAllowed,flowSelectionEnvironment} from "./runwayFlowPlan.js";
-import {createRunwayPlanner,flightRunwayWindows} from "./runwayReservations.js";
+import {createRunwayPlanner,flightRunwayWindows,planRunwayHold} from "./runwayReservations.js";
 import {taxiDirectionConflicts} from "./dynamicTaxiRouting.js";
 import {followingDeparture} from "./followingDeparture.js";
 import {observeTaxiOut,validateTaxiOutObservation} from "./taxiOutTiming.js";
@@ -78,7 +78,7 @@ function readyForRoute(t,r){
  return Math.max(t.readyAt,r.configuredAt??t.last.arrival)+t.service.preparationMinutes*MIN;
 }
 const flightKey=f=>f.routeId+":"+f.scheduled;
-const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1-following-v1-dynamics-v1-directional-v1-runway-v1-flow-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
+const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1-following-v1-dynamics-v1-directional-v1-runway-v1-flow-v1-hold-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
 function plannedForRoute(f,r){return !!r&&r.enabled&&r.flightNumber===f.number&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&departuresBetween([r],f.scheduled-1,f.scheduled).length>0;}
 export function savedAssignments(profile,now){
  const models=new Map((profile?.fleet||[]).map(a=>[a.id,a.modelId])),routes=new Map((profile?.routes||[]).map(r=>[r.id,r]));
@@ -199,12 +199,18 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
     const traffic=predictedTaxiTraffic(flights,r.origin.id,model.id);
     const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id,traffic,dep,environment?.taxiDynamicsVersion??0,environment?.dynamicTaxiRouting===true);
     if(!planned){if(environment?.dynamicTaxiRouting&&traffic.length)blockedReason="Taxi-out blocked: no available mapped route · wait at gate";continue;}
-    const control=environment.followingTraffic===true?followingDeparture(planned.ground,dep,r.origin,planned.runway,model.id,flights,originData):{ground:planned.ground};
+    let control=environment.followingTraffic===true?followingDeparture(planned.ground,dep,r.origin,planned.runway,model.id,flights,originData):{ground:planned.ground};
     if(!control.ground){blockedReason="Taxi-out blocked: following traffic · wait at gate";continue;}
     if(environment?.dynamicTaxiRouting&&taxiDirectionConflicts(control.ground,traffic,dep).length){blockedReason="Taxi-out blocked: opposing or unknown-direction traffic · wait at gate";continue;}
     const adjusted={...plan,departure:planned.runway},next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
     if(next&&!flowAllowed({aircraftId:model.id,origin:r.origin,destination:r.destination,departure:dep,runwayPlan:adjusted,motionProfile:{modelId:model.modelId},groundDeparture:control.ground},next,r.origin.id)){blockedReason="Taxi-out blocked: planned runway flow transition · wait at gate";continue;}
-    if(next&&runwayTraffic?.check({aircraftId:model.id,origin:r.origin,destination:r.destination,departure:dep,runwayPlan:adjusted,motionProfile:{modelId:model.modelId},groundDeparture:control.ground},flights,next,r.origin.id)){blockedReason="Taxi-out blocked: runway reserved · wait at gate";continue;}
+    const candidateFlight={aircraftId:model.id,origin:r.origin,destination:r.destination,departure:dep,runwayPlan:adjusted,motionProfile:{modelId:model.modelId},groundDeparture:control.ground};
+    if(next&&runwayTraffic?.check(candidateFlight,flights,next,r.origin.id)){
+     const held=environment.runwayHolding===true?planRunwayHold({...candidateFlight,groundDeparture:planned.ground},flights,next,runwayTraffic,originData):null;
+     const checked=held?.runwayHold&&environment.followingTraffic===true?followingDeparture(held,dep,r.origin,planned.runway,model.id,flights,originData).ground:held;
+     if(!checked?.runwayHold||!flowAllowed({...candidateFlight,groundDeparture:checked},next,r.origin.id)||taxiDirectionConflicts(checked,traffic,dep).length||runwayTraffic.check({...candidateFlight,groundDeparture:checked},flights,next,r.origin.id)){blockedReason="Taxi-out blocked: runway reserved · no safe mapped holding slot · wait at gate";continue;}
+     control={ground:checked};
+    }
     if(next&&next.durationMs+control.ground.durationMs<=1800*MIN){plan=adjusted;perf=next;g=control.ground;break;}
    }
   }

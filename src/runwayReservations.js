@@ -1,8 +1,9 @@
 // FlightOps simulation-only prospective runway reservation. NOT operational ATC.
 // Conservative single occupancy, including mapped crossings and known final approach.
 import {planAtLevel} from "./flightPerformance.js";
-import {buildGroundPlan} from "./groundMovement.js";
+import {buildGroundPlan,withRunwayHold} from "./groundMovement.js";
 import {buildSmoothGroundPlan} from "./smoothGroundMotion.js";
+import {distance,interpolate} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 export const RUNWAY_BUFFER_MS=60000;
 const END=/^(0[1-9]|[12][0-9]|3[0-6])([LRC]?)$/;
@@ -33,7 +34,7 @@ function projectedBounds(points,a,b){
  return {len,x0:Math.min(...coords.map(p=>p[0])),x1:Math.max(...coords.map(p=>p[0])),y0:Math.min(...coords.map(p=>p[1])),y1:Math.max(...coords.map(p=>p[1]))};
 }
 function groundPrimitives(g,arrival){
- const plan=arrival?buildSmoothGroundPlan(g.points,g.speedKt,g.modelId,true,null,g.version,g.dynamicsVersion??0):buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0);
+ const plan=arrival?buildSmoothGroundPlan(g.points,g.speedKt,g.modelId,true,null,g.version,g.dynamicsVersion??0):buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0,g.runwayHold??null);
  const control=arrival?null:g.trafficControl;
  const toActual=t=>control&&t>control.pushMs?control.pushMs+(t-control.pushMs)*100/control.scale:t;
  const collect=(p,offset)=>p.segments.map(s=>({start:toActual(offset+s.start*1000),end:toActual(offset+s.end*1000),points:s.p?[s.p.a,s.p.b,...(s.p.control?[s.p.control]:[])]:[s.a,s.b]}));
@@ -89,3 +90,55 @@ export function createRunwayPlanner(ground={}){
   return null;
  }};
 }
+
+ // Choose a derived simulation hold on a straight mapped approach, not a surveyed
+ // holding position. No invented taxi link; refuse unknown geometry or tight junctions.
+ export function findRunwayHoldPoint(g,runway,data){
+  if(g?.version!==4||g.runwayHold||g.trafficControl||!data?.graph||!g.taxiRoute?.edges?.length)return null;
+  const rows=mappedRunways(data),own=rows.find(r=>r.key===physicalRunway(runway?.ident));
+  if(!own)return null;
+  const model=getAircraft(g.modelId);
+  if(!Number.isFinite(model?.lengthM)||!Number.isFinite(model?.wingspanM))return null;
+  const radius=Math.hypot(model.lengthM,model.wingspanM)/2,margin=30+radius+10;
+  const plan=buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0);
+  const parts=[...new Set(plan.forward.segments.map(s=>s.p))],routeEdges=new Set(g.taxiRoute.edges),nodes=data.graph.nodes;
+  const degree=new Map(),edges=[];
+  for(const e of data.graph.edges){
+   if(!["taxiway","taxilane"].includes(e.kind)||!nodes[e.from]||!nodes[e.to])continue;
+   for(const [a,b] of [[e.from,e.to],[e.to,e.from]]){if(!degree.has(a))degree.set(a,new Set());degree.get(a).add(b);}
+   const key=Number(e.from)<Number(e.to)?e.from+":"+e.to:e.to+":"+e.from;
+   if(routeEdges.has(key))edges.push([{lat:nodes[e.from].lat,lng:nodes[e.from].lon},{lat:nodes[e.to].lat,lng:nodes[e.to].lon}]);
+  }
+  const junctions=[...degree].filter(([id,adj])=>adj.size>=3).map(([id])=>({lat:nodes[id].lat,lng:nodes[id].lon}));
+  for(let i=parts.length-1;i>=0;i--){
+   const p=parts[i];if(p.control||p.phase!=="Taxi-out"||p.length<8)continue;
+   for(const fraction of [.75,.5,.25]){
+    const pos=interpolate(p.a,p.b,fraction),b=projectedBounds([pos],own.a,own.b);
+    if(!b||Math.abs(b.y0)>450||b.x0< -100||b.x0>b.len+100)continue;
+    if(rows.some(r=>{const q=projectedBounds([pos],r.a,r.b);return !q||q.x0>=-margin&&q.x0<=q.len+margin&&Math.abs(q.y0)<=margin+5;}))continue;
+    if(!edges.some(([a,b])=>{const q=projectedBounds([pos],a,b);return q&&q.x0>=0&&q.x0<=q.len&&Math.abs(q.y0)<=2;}))continue;
+    if(junctions.some(n=>distance(pos,n)*1852<model.lengthM/2+12))continue;
+    return {partIndex:i,fraction,position:pos};
+   }
+  }
+  return null;
+ }
+ export function planRunwayHold(f,flights,performance,planner,data){
+  const g=f.groundDeparture,first=planner.check(f,flights,performance,f.origin.id);
+  if(!first)return g;
+  if(!["Line-up","Takeoff"].includes(first.candidate.kind))return null;
+  const point=findRunwayHoldPoint(g,f.runwayPlan.departure,data);if(!point)return null;
+  // Try the same mapped route with a smooth stop; move the complete downstream
+  // reservation (including takeoff and arrival ETA), not the off-block time.
+  let wait=Math.max(1000,Math.ceil(first.committed.end-first.candidate.start)+1000);
+  for(let i=0;i<8;i++){
+   let candidate;try{candidate=withRunwayHold(g,point.partIndex,point.fraction,wait);}catch{return null;}
+   const plan=buildGroundPlan(candidate.points,candidate.speedKt,candidate.version,candidate.modelId,candidate.departure,candidate.dynamicsVersion??0,candidate.runwayHold);
+   const stop=plan.forward.segments.find(s=>s.phase==="Hold short"),stopEnd=f.departure+(plan.reverse?.durationMs||0)+stop.end*1000;
+   const hit=planner.check({...f,groundDeparture:candidate},flights,performance,f.origin.id);
+   if(!hit)return candidate;
+   if(hit.candidate.start<stopEnd-2||!["Line-up","Takeoff"].includes(hit.candidate.kind))return null;
+   wait+=Math.max(1000,Math.ceil(hit.committed.end-hit.candidate.start)+1000);
+  }
+  return null;
+ }

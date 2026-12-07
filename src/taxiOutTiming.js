@@ -15,12 +15,12 @@ export function controlledTaxiTime(control,elapsed){
 }
 export function validateTaxiOutObservation(raw,flight){
  const g=flight.groundDeparture;
- if(!g||raw?.version!==1||raw.outAt!==flight.departure||raw.takeoffAt!==flight.departure+g.durationMs||raw.plannedMs!==(g.trafficControl?.plannedMs??g.durationMs)||raw.actualMs!==raw.takeoffAt-raw.outAt)throw Error("Invalid simulated taxi-out observation");
+ if(!g||raw?.version!==1||raw.outAt!==flight.departure||raw.takeoffAt!==flight.departure+g.durationMs||raw.plannedMs!==(g.runwayHold?.plannedMs??g.trafficControl?.plannedMs??g.durationMs)||raw.actualMs!==raw.takeoffAt-raw.outAt)throw Error("Invalid simulated taxi-out observation");
  return {version:1,outAt:raw.outAt,takeoffAt:raw.takeoffAt,plannedMs:raw.plannedMs,actualMs:raw.actualMs};
 }
 export function observeTaxiOut(f,at){
  if(f.taxiOutObservation||f.aircraftId==null||!f.motionProfile||!f.groundDeparture)return f;
  const g=f.groundDeparture,takeoffAt=f.departure+g.durationMs;
  if(at<takeoffAt)return f;
- return {...f,taxiOutObservation:{version:1,outAt:f.departure,takeoffAt,plannedMs:g.trafficControl?.plannedMs??g.durationMs,actualMs:takeoffAt-f.departure}};
+ return {...f,taxiOutObservation:{version:1,outAt:f.departure,takeoffAt,plannedMs:g.runwayHold?.plannedMs??g.trafficControl?.plannedMs??g.durationMs,actualMs:takeoffAt-f.departure}};
 }

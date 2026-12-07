@@ -20,8 +20,9 @@ const norm=h=>((h%360)+360)%360;
 const angleLerp=(a,b,t)=>norm(a+(((b-a+540)%360)-180)*t);
 const cornerSpeed=(a,b)=>{const t=turn(a,b);return t<15?25:t<45?15:t<90?10:5;};
 export const GROUND_VERSION=4;
-export function buildGroundPlan(points,speedKt,version=1,modelId=null,departure=null,dynamicsVersion=0){
- if(version===4)return buildStandDeparturePlan(points,speedKt,modelId,departure,dynamicsVersion);
+export function buildGroundPlan(points,speedKt,version=1,modelId=null,departure=null,dynamicsVersion=0,hold=null){
+ if(version===4)return buildStandDeparturePlan(points,speedKt,modelId,departure,dynamicsVersion,hold);
+ if(hold)throw Error("Runway hold requires mapped stand departure");
  if(version===2)return buildSmoothGroundPlan(points,speedKt);
  if(version===3){if(!groundSpeedProfile(modelId))throw Error("Missing ground speed profile");return buildSmoothGroundPlan(points,speedKt,modelId,false,null,1,dynamicsVersion);}
  if(version!==1)throw Error("Unsupported ground profile version");
@@ -131,26 +132,38 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
  return best?{...best,alternatives:[...alternatives.values()].filter(x=>x!==best)}:null;
 }
 export function withTaxiControl(g,scale){
+ if(g.runwayHold)throw Error("Cannot time-scale runway hold");
  const plan=buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0);
  const {durationMs,...trafficControl}=taxiControlTiming(plan,g.version,scale);
  return {...g,durationMs,trafficControl};
+}
+export function withRunwayHold(g,partIndex,fraction,waitMs){
+ if(g.version!==4||g.trafficControl||g.runwayHold)throw Error("Unsupported runway hold base");
+ const base=buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0);
+ const runwayHold={version:1,partIndex,fraction,waitMs,plannedMs:base.durationMs};
+ const plan=buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0,runwayHold);
+ return {...g,durationMs:plan.durationMs,runwayHold};
 }
 export function validateGroundDeparture(raw,flight){
  if(![1,2,3,GROUND_VERSION].includes(raw?.version)||typeof raw.standId!=="string"||! /^(node|way)\/[1-9][0-9]{0,15}$/.test(raw.standId)||!flight.runwayPlan?.departure||!flight.motionProfile)throw Error("Invalid outbound ground profile");
  if(raw.version>=3&&(!groundSpeedProfile(raw.modelId)||raw.modelId!==flight.motionProfile.modelId))throw Error("Ground model mismatch");
  const dynamicsVersion=validateTaxiDynamicsVersion(raw.dynamicsVersion,raw.modelId);
  if(dynamicsVersion&&raw.version<3)throw Error("Taxi dynamics incompatible with legacy ground plan");
- const plan=buildGroundPlan(raw.points,raw.speedKt,raw.version,raw.modelId,raw.departure,dynamicsVersion);
+ const hold=raw.runwayHold??null;
+ if(hold&&(raw.version!==4||raw.trafficControl))throw Error("Invalid runway hold snapshot");
+ const base=buildGroundPlan(raw.points,raw.speedKt,raw.version,raw.modelId,raw.departure,dynamicsVersion);
+ if(hold&&hold.plannedMs!==base.durationMs)throw Error("Invalid runway hold baseline");
+ const plan=hold?buildGroundPlan(raw.points,raw.speedKt,raw.version,raw.modelId,raw.departure,dynamicsVersion,hold):base;
  if(raw.version===4){const start=raw.departure.mode==="pushback"?raw.departure.reverse[0]:raw.points[0];if(!flight.gates.departure.position||metres(start,flight.gates.departure.position)>.1)throw Error("Departure stand origin mismatch");}
  const controlled=raw.trafficControl==null?null:taxiControlTiming(plan,raw.version,raw.trafficControl.scale);
  if(controlled&&(raw.trafficControl.version!==1||raw.trafficControl.plannedMs!==controlled.plannedMs||raw.trafficControl.pushMs!==controlled.pushMs))throw Error("Invalid saved traffic control");
  if(raw.durationMs!==(controlled?.durationMs??plan.durationMs)||metres(raw.points.at(-1),flight.runwayPlan.departure.threshold)>.1||flight.gates?.departure?.id!==raw.standId)throw Error("Ground path endpoint, stand or duration mismatch");
- return {version:raw.version,...(dynamicsVersion?{dynamicsVersion}:{}),...(raw.version>=3?{modelId:raw.modelId}:{}),...(raw.version===4?{departure:raw.departure.mode==="rollout"?{mode:"rollout"}:{mode:"pushback",side:raw.departure.side,reverse:raw.departure.reverse.map(p=>({lat:p.lat,lng:p.lng}))}}:{}),...validateTaxiRouteInfo(raw.taxiRoute),standId:raw.standId,points:raw.points.map(p=>({lat:p.lat,lng:p.lng})),speedKt:raw.speedKt,durationMs:controlled?.durationMs??plan.durationMs,...(controlled?{trafficControl:{version:1,scale:controlled.scale,plannedMs:controlled.plannedMs,pushMs:controlled.pushMs}}:{})};
+ return {version:raw.version,...(dynamicsVersion?{dynamicsVersion}:{}),...(raw.version>=3?{modelId:raw.modelId}:{}),...(raw.version===4?{departure:raw.departure.mode==="rollout"?{mode:"rollout"}:{mode:"pushback",side:raw.departure.side,reverse:raw.departure.reverse.map(p=>({lat:p.lat,lng:p.lng}))}}:{}),...validateTaxiRouteInfo(raw.taxiRoute),standId:raw.standId,points:raw.points.map(p=>({lat:p.lat,lng:p.lng})),speedKt:raw.speedKt,durationMs:controlled?.durationMs??plan.durationMs,...(hold?{runwayHold:{version:1,partIndex:hold.partIndex,fraction:hold.fraction,waitMs:hold.waitMs,plannedMs:hold.plannedMs}}:{}),...(controlled?{trafficControl:{version:1,scale:controlled.scale,plannedMs:controlled.plannedMs,pushMs:controlled.pushMs}}:{})};
 }
 const memo=new WeakMap();
 export function groundDeparturePosition(f,now){
  const g=f.groundDeparture;if(!g)return null;let plan=memo.get(g);
- if(!plan){plan=buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0);memo.set(g,plan);}
+ if(!plan){plan=buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0,g.runwayHold??null);memo.set(g,plan);}
  if(g.version===2||g.version===3||g.version===4){const clock=controlledTaxiTime(g.trafficControl,now-f.departure),p=g.version===4?standDeparturePosition(plan,clock.elapsed):smoothGroundPosition(plan,clock.elapsed),alt=f.origin.elevationFt;return {...p,groundSpeedKt:p.groundSpeedKt*clock.scale,runway:f.runwayPlan.departure.ident,altitudeFt:Number.isFinite(alt)?alt:0,altitudeReference:Number.isFinite(alt)?"MSL":"REL",altitudeEstimated:true,aglFt:0,airborne:false,motionSource:"ground"};}
  const t=clamp((now-f.departure)/1000,0,plan.durationMs/1000),s=plan.segments.find(s=>t<s.end)||plan.segments.at(-1),u=clamp((t-s.start)/s.seconds,0,1),v=s.v0+(s.v1-s.v0)*u;
  const denom=(s.v0+s.v1)/2,frac=denom>0?(s.v0*u+(s.v1-s.v0)*u*u/2)/denom:u;

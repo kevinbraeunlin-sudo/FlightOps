@@ -24,7 +24,7 @@ function segmentDistance(p,e){
  const t=l?Math.max(0,Math.min(1,-(x*dx+y*dy)/l)):0;
  return Math.hypot(x+t*dx,y+t*dy);
 }
-const PHASES=new Set(["Pushback","Taxi-out","Line-up","Taxi-in"]);
+const PHASES=new Set(["Pushback","Taxi-out","Line-up","Taxi-in","Hold short"]);
 export function groundOccupancy(markers,ground,at){
  const aircraft=[],byAirport=new Map(),edges=new Map();
  for(const m of markers||[]){

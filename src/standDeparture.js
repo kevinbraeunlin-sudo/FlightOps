@@ -47,9 +47,9 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
  }
  return null;
 }
-export function buildStandDeparturePlan(points,speedKt,modelId,departure,dynamicsVersion=0){
+export function buildStandDeparturePlan(points,speedKt,modelId,departure,dynamicsVersion=0,hold=null){
  if(!departure||!["pushback","rollout"].includes(departure.mode))throw Error("Invalid stand departure mode");
- const forward=buildSmoothGroundPlan(points,speedKt,modelId,false,"forward",1,dynamicsVersion);
+ const forward=buildSmoothGroundPlan(points,speedKt,modelId,false,"forward",1,dynamicsVersion,hold);
  if(departure.mode==="rollout")return {forward,reverse:null,durationMs:forward.durationMs};
  if(!["left","right","straight"].includes(departure.side)||!Array.isArray(departure.reverse))throw Error("Invalid pushback snapshot");
  const reverse=buildSmoothGroundPlan(departure.reverse,speedKt,modelId,false,"reverse");

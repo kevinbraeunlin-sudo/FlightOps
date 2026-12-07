@@ -18,8 +18,8 @@ export function followingDeparture(g,departure,airport,runway,aircraftId,flights
  for(const f of flights||[]){
   if(f.aircraftId==null||f.aircraftId===aircraftId)continue;
   for(const [a,other,start,arrival] of [[f.origin,f.groundDeparture,f.departure,false],[f.destination,f.groundArrival,f.arrival-(f.groundArrival?.durationMs||0),true]]){
-   if(a?.id!==airport.id||!other?.taxiRoute?.edges?.length||other.blocked||!Number.isFinite(start)||!Number.isFinite(other.durationMs)||start+other.durationMs<=departure||start>=departure+45*60000||!intersects(other.taxiRoute.edges,edges)||!Number.isFinite(length(other.modelId)))continue;
-   peers.push({f,other,start,end:start+other.durationMs,arrival,lengthM:length(other.modelId),cache:new Map()});
+   if(a?.id!==airport.id||!other?.taxiRoute?.edges?.length||other.blocked||!Number.isFinite(start)||!Number.isFinite(other.durationMs)||start+other.durationMs<=departure||start>=departure+45*60000||(!g.runwayHold&&!other.runwayHold&&!intersects(other.taxiRoute.edges,edges))||!Number.isFinite(length(other.modelId)))continue;
+   peers.push({f,other,start,end:start+other.durationMs,arrival,lengthM:length(other.modelId),shared:intersects(other.taxiRoute.edges,edges),cache:new Map()});
   }
  }
  if(!peers.length)return {ground:g,status:"clear"};
@@ -35,11 +35,14 @@ export function followingDeparture(g,departure,airport,runway,aircraftId,flights
    for(let at=from;at<to;at+=SAMPLE){
     if(--budget<0)return null;
     let a=cache.get(at);if(!a){a=groundDeparturePosition(flight,at);cache.set(at,a);}
-    if(a.phase!=="Taxi-out")continue;
+    if(!["Taxi-out","Hold short","Line-up"].includes(a.phase))continue;
     let b=p.cache.get(at);if(!b){b=p.arrival?groundArrivalPosition(p.f,at):groundDeparturePosition(p.f,at);p.cache.set(at,b);}
-    if(!["Taxi-out","Taxi-in"].includes(b.phase)||headingDelta(a.heading,b.heading)>=45)continue;
+    if(!["Taxi-out","Taxi-in","Hold short","Line-up"].includes(b.phase))continue;
+    const holding=a.phase==="Hold short"||b.phase==="Hold short";
+    if(!holding&&(!p.shared||a.phase!=="Taxi-out"||!["Taxi-out","Taxi-in"].includes(b.phase)||headingDelta(a.heading,b.heading)>=45))continue;
     const d=distance(a,b)*1852,required=envelope(a,b,length(g.modelId),p.lengthM,candidate,p.other);
     if(d>required)continue;
+    if(holding)return false;
     // Confirm both positions belong to the same recorded mapped segment.
     const markers=[{...a,id:1,motionFlight:flight},{...b,id:2,motionFlight:p.f}];
     const state=groundOccupancy(markers,{[airport.id]:data},at);
@@ -51,6 +54,7 @@ export function followingDeparture(g,departure,airport,runway,aircraftId,flights
  }
  const baseline=clear(g);if(baseline===true)return {ground:g,status:"clear"};
  if(baseline===null)return {ground:null,status:"budget"};
+ if(g.runwayHold)return {ground:null,status:"wait"};
  for(const scale of TAXI_SCALES){
   let candidate;try{candidate=withTaxiControl(g,scale);}catch{continue;}
   const result=clear(candidate);
