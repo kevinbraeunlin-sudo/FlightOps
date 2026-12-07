@@ -1,3 +1,4 @@
+import RecoveryMotionLab from "./RecoveryMotionLab";
 import {recoveryLabChecks} from "./deadlockRecovery.js";
 import React,{useEffect,useMemo,useState,useRef} from "react";
 import GroundTrafficLabCanvas from "./GroundTrafficLabCanvas";
@@ -38,5 +39,5 @@ export default function GroundTrafficLab(){
  {recoveryChecks&&<div aria-live="polite"><strong>{recoveryChecks.filter(c=>c.passed).length}/{recoveryChecks.length} recovery planning scenarios passed</strong><small>Fictional verified refuge and reverse-path fixtures only; no live aircraft movement.</small>{recoveryChecks.map(c=><small key={c.label} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · {c.plan?"T"+String(c.plan.aircraftId).padStart(3,"0")+" → "+c.plan.refugeId+" · "+c.plan.distanceM+" m":"Both stopped · manual recovery required"}</small>)}</div>}
  {holdingChecks&&<div aria-live="polite"><strong>{holdingChecks.filter(c=>c.passed).length}/{holdingChecks.length} holding scenarios passed</strong>{holdingChecks.map(c=><small key={c.id} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · min spacing margin {c.minMarginM.toFixed(1)} m · {c.blocked?"safe deadlock":c.resumed?"resumed":"no resume"}</small>)}</div>}
  {controlChecks&&<div aria-live="polite"><strong>{controlChecks.filter(c=>c.passed).length}/{controlChecks.length} control scenarios passed</strong>{controlChecks.map(c=><small key={c.id} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · min spacing margin {c.minMarginM.toFixed(1)} m · braking / recovery {c.braked&&c.recovered?"OK":"failed"}</small>)}</div>}
- {checks&&<div aria-live="polite"><strong>{checks.filter(c=>c.passed).length}/{checks.length} scenarios passed</strong>{checks.map(c=><small key={c.id} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · {c.detected}/{c.expected} expected pairs</small>)}</div>}<DepartureQueueLab/></section>;
+ {checks&&<div aria-live="polite"><strong>{checks.filter(c=>c.passed).length}/{checks.length} scenarios passed</strong>{checks.map(c=><small key={c.id} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · {c.detected}/{c.expected} expected pairs</small>)}</div>}<RecoveryMotionLab/><DepartureQueueLab/></section>;
 }
