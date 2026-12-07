@@ -198,7 +198,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   if(environment?.munichLab?.airportId===r.origin.id&&!parked?.position){blockedReason="Taxi-out blocked: no mapped Munich stand · test";continue;}
   if(plan&&originData&&parked){
    for(const runway of [...departureSelection.runways].sort((a,b)=>operatingStandRank(profile,r.origin.id,"departure",b,parked.id,model.modelId)-operatingStandRank(profile,r.origin.id,"departure",a,parked.id,model.modelId))){
-    const traffic=predictedTaxiTraffic(flights,r.origin.id,model.id);
+    const traffic=predictedTaxiTraffic(flights,r.origin.id,model.id,environment?.corridorReservations===true?originData:null);
     const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id,traffic,dep,environment?.taxiDynamicsVersion??0,environment?.dynamicTaxiRouting===true);
     if(!planned){if(environment?.dynamicTaxiRouting&&traffic.length)blockedReason="Taxi-out blocked: no available mapped route · wait at gate";continue;}
     let control=environment.followingTraffic===true?followingDeparture(planned.ground,dep,r.origin,planned.runway,model.id,flights,originData):{ground:planned.ground};
@@ -235,7 +235,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    for(const runway of arrivalSelection.runways){
     const adjusted={...plan,arrival:runway},base=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
     if(!base)continue;
-    const traffic=predictedTaxiTraffic(flights,r.destination.id,model.id),dynamic=environment?.dynamicTaxiRouting===true;
+    const traffic=predictedTaxiTraffic(flights,r.destination.id,model.id,environment?.corridorReservations===true?environment.ground[r.destination.id]:null),dynamic=environment?.dynamicTaxiRouting===true;
     const choose=at=>chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},at,r.id,traffic,r.id+":"+scheduled,environment?.taxiDynamicsVersion??0,dynamic);
     let path=choose(dep+base.durationMs+(g?.durationMs||0)),next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted,path)[0];
     // Verify against the final calculated taxi-in start, not the initial estimate.

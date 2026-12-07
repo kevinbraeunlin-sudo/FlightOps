@@ -37,13 +37,13 @@ export function taxiDisplayPoints(g){
  const reverse=g.departure?.reverse;
  return reverse?.length?[...reverse,...g.points.filter((p,i)=>i!==0||p.lat!==reverse.at(-1).lat||p.lng!==reverse.at(-1).lng)]:g.points;
 }
-export function predictedTaxiTraffic(flights,airportId,aircraftId){
+export function predictedTaxiTraffic(flights,airportId,aircraftId,data=null){
  const result=[];
  for(const f of flights||[]){
   if(f.aircraftId==null||f.aircraftId===aircraftId)continue;
-  for(const [airport,g,start] of [[f.origin,f.groundDeparture,f.departure],[f.destination,f.groundArrival,f.arrival-(f.groundArrival?.durationMs||0)]]){
+  for(const [airport,g,start,arrival] of [[f.origin,f.groundDeparture,f.departure,false],[f.destination,f.groundArrival,f.arrival-(f.groundArrival?.durationMs||0),true]]){
    if(airport?.id!==airportId||!g?.taxiRoute?.edges?.length||!Number.isFinite(start)||!Number.isFinite(g.durationMs))continue;
-   result.push({start,end:start+g.durationMs,edges:g.taxiRoute.edges,...(g.taxiRoute.directedEdges?.length?{directedEdges:g.taxiRoute.directedEdges}:{})});
+   result.push({start,end:start+g.durationMs,edges:g.taxiRoute.edges,...(data?{ground:g,data,arrival}:{}),...(g.taxiRoute.directedEdges?.length?{directedEdges:g.taxiRoute.directedEdges}:{})});
   }
  }
  return result;

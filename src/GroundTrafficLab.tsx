@@ -1,3 +1,4 @@
+import {recoveryLabChecks} from "./deadlockRecovery.js";
 import React,{useEffect,useMemo,useState,useRef} from "react";
 import GroundTrafficLabCanvas from "./GroundTrafficLabCanvas";
 import DepartureQueueLab from "./DepartureQueueLab";
@@ -6,6 +7,7 @@ export default function GroundTrafficLab(){
  const [id,setId]=useState("following"),[seconds,setSeconds]=useState(0),[running,setRunning]=useState(false),[rate,setRate]=useState(5),[checks,setChecks]=useState<ReturnType<typeof runLabChecks>|null>(null),[page,setPage]=useState(0),[details,setDetails]=useState(false),[timing,setTiming]=useState({maxGap:0,late:0,maxDetector:0,samples:0});
  const [control,setControl]=useState(true),[controlChecks,setControlChecks]=useState<ReturnType<typeof runFollowingChecks>|null>(null);
  const [holdingChecks,setHoldingChecks]=useState<ReturnType<typeof runHoldingChecks>|null>(null);
+ const [recoveryChecks,setRecoveryChecks]=useState<ReturnType<typeof recoveryLabChecks>|null>(null);
  const controlled=control&&supportsFollowingControl(id),holding=control&&supportsHoldingControl(id),duration=holding?labHoldingScenario(id).duration:LAB_DURATION;
  const stats=useRef({maxGap:0,late:0,maxDetector:0,samples:0});
  const scene=useMemo(()=>labScenario(id),[id]),measured=useMemo(()=>{const start=performance.now(),snap=holding?labHoldingSnapshot(id,seconds):controlled?labControlledSnapshot(id,seconds):labSnapshot(id,seconds);return {snap,ms:performance.now()-start};},[id,seconds,controlled,holding]),snap:any=measured.snap;
@@ -32,6 +34,8 @@ export default function GroundTrafficLab(){
  <button className="primary" onClick={()=>{setRunning(false);setChecks(runLabChecks());}}>Run all detector checks</button>
  <button onClick={()=>{setRunning(false);setControlChecks(runFollowingChecks());}}>Run following control checks</button>
  <button onClick={()=>{setRunning(false);setHoldingChecks(runHoldingChecks());}}>Run holding & resume checks</button>
+ <button onClick={()=>{setRunning(false);setRecoveryChecks(recoveryLabChecks());}}>Run deadlock recovery planning checks</button>
+ {recoveryChecks&&<div aria-live="polite"><strong>{recoveryChecks.filter(c=>c.passed).length}/{recoveryChecks.length} recovery planning scenarios passed</strong><small>Fictional verified refuge and reverse-path fixtures only; no live aircraft movement.</small>{recoveryChecks.map(c=><small key={c.label} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · {c.plan?"T"+String(c.plan.aircraftId).padStart(3,"0")+" → "+c.plan.refugeId+" · "+c.plan.distanceM+" m":"Both stopped · manual recovery required"}</small>)}</div>}
  {holdingChecks&&<div aria-live="polite"><strong>{holdingChecks.filter(c=>c.passed).length}/{holdingChecks.length} holding scenarios passed</strong>{holdingChecks.map(c=><small key={c.id} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · min spacing margin {c.minMarginM.toFixed(1)} m · {c.blocked?"safe deadlock":c.resumed?"resumed":"no resume"}</small>)}</div>}
  {controlChecks&&<div aria-live="polite"><strong>{controlChecks.filter(c=>c.passed).length}/{controlChecks.length} control scenarios passed</strong>{controlChecks.map(c=><small key={c.id} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · min spacing margin {c.minMarginM.toFixed(1)} m · braking / recovery {c.braked&&c.recovered?"OK":"failed"}</small>)}</div>}
  {checks&&<div aria-live="polite"><strong>{checks.filter(c=>c.passed).length}/{checks.length} scenarios passed</strong>{checks.map(c=><small key={c.id} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · {c.detected}/{c.expected} expected pairs</small>)}</div>}<DepartureQueueLab/></section>;

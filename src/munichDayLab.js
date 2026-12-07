@@ -48,7 +48,7 @@ export function labWind(at,change=true){
 export function createMunichEnvironment(scenario,runways,ground){
  const id=scenario.profile.homebase.id,stands=standCatalog(ground,"EDDM");
  if(!stands.some(s=>s.position))throw Error("Munich package has no verified mapped stands");
- return {speedBasedDefault:true,requireMappedArrival:false,persistAssignments:false,followingTraffic:true,taxiDynamicsVersion:1,dynamicTaxiRouting:true,runwayOccupancy:true,runwayHolding:true,junctionReservations:true,stableRunwayFlow:true,munichLab:{airportId:id,assignments:scenario.assignments},runways:{[id]:runways},ground:{[id]:ground},stands:{[id]:stands},winds:{},wall:DAY_START};
+ return {speedBasedDefault:true,requireMappedArrival:false,persistAssignments:false,followingTraffic:true,taxiDynamicsVersion:1,dynamicTaxiRouting:true,runwayOccupancy:true,runwayHolding:true,junctionReservations:true,corridorReservations:true,stableRunwayFlow:true,munichLab:{airportId:id,assignments:scenario.assignments},runways:{[id]:runways},ground:{[id]:ground},stands:{[id]:stands},winds:{},wall:DAY_START};
 }
 export function labView(scenario,dispatch,at){
  const v=dispatchView({...scenario.profile,dispatch},at,dispatch),routes=new Map(scenario.profile.routes.map(r=>[r.id,r]));

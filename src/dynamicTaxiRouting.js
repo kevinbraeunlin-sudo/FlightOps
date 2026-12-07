@@ -1,3 +1,4 @@
+import {corridorConflicts} from "./corridorReservations.js";
 // Simulation-only prospective directional reservation of mapped forward edges.
 // Entire taxi intervals are deliberately conservative until segment ETAs exist.
 const edgeKey=e=>{const [a,b]=e.split(":");return Number(a)<Number(b)?a+":"+b:b+":"+a;};
@@ -28,10 +29,16 @@ export function opposingTaxiBlocks(traffic,start,durationMs){
  return result;
 }
 export function taxiDirectionConflicts(g,traffic,start){
- const blocks=opposingTaxiBlocks(traffic,start,g?.durationMs);
- const edges=g?.taxiRoute?.directedEdges;
- if(edges?.length)return edges.filter(e=>blocks.has(e));
- return (g?.taxiRoute?.edges||[]).filter(e=>blocks.has(e)||blocks.has(reverse(e)));
+ const edges=g?.taxiRoute?.directedEdges,result=new Set();
+ if(!Number.isFinite(start)||!Number.isFinite(g?.durationMs)||g.durationMs<=0)return [];
+ for(const t of traffic||[]){
+  if(!(t.start<start+g.durationMs&&t.end>start))continue;
+  const timed=edges?.length?corridorConflicts(g,t,start):null;
+  if(timed!==null){for(const e of timed)result.add(e);continue;}
+  const blocks=opposingTaxiBlocks([t],start,g.durationMs);
+  for(const e of edges?.length?edges:(g?.taxiRoute?.edges||[]))if(blocks.has(e)||!edges?.length&&blocks.has(reverse(e)))result.add(e);
+ }
+ return [...result];
 }
 function markAlternative(candidate,base,unwrap){
  const g=unwrap(candidate),original=unwrap(base).taxiRoute;
@@ -46,14 +53,14 @@ export function dynamicTaxiAlternative(base,traffic,start,solve,unwrap=x=>x){
  // Prefer already computed legal alternatives; the base cache is never mutated.
  const candidates=(base.alternatives||[]).filter(clear).sort((a,b)=>(b.fixedRank??0)-(a.fixedRank??0)||(b.corridorRank??0)-(a.corridorRank??0)||(a.score??0)-(b.score??0)||(a.runwayNodeId??0)-(b.runwayNodeId??0));
  if(candidates.length)return markAlternative(candidates[0],base,unwrap);
- const blocked=opposingTaxiBlocks(traffic,start,g.durationMs);
+ const blocked=new Set(taxiDirectionConflicts(g,traffic,start));
  for(let i=0;i<2;i++){
   const alternative=solve([...blocked].sort());
   if(clear(alternative))return markAlternative(alternative,base,unwrap);
   const a=unwrap(alternative);
   if(!a?.taxiRoute?.directedEdges?.length||a.durationMs>limit)break;
   const before=blocked.size;
-  for(const e of opposingTaxiBlocks(traffic,start,a.durationMs))blocked.add(e);
+  for(const e of taxiDirectionConflicts(a,traffic,start))blocked.add(e);
   if(blocked.size===before)break;
  }
  return null;

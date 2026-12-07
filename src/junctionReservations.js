@@ -36,17 +36,17 @@ const radius=g=>{const a=getAircraft(g.modelId);return Number.isFinite(a?.length
 function planFor(g,arrival){
  return arrival?buildSmoothGroundPlan(g.points,g.speedKt,g.modelId,true,null,g.version,g.dynamicsVersion??0):buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0,g.runwayHold??null);
 }
-function primitives(g,arrival){
+export function groundPrimitives(g,arrival){
  const plan=planFor(g,arrival),control=arrival?null:g.trafficControl;
  const actual=t=>control&&t>control.pushMs?control.pushMs+(t-control.pushMs)*100/control.scale:t;
- const collect=(p,offset)=>p.segments.map(s=>{
+ const collect=(p,offset,reverse=false)=>p.segments.map(s=>{
   const q=s.p;
   // A quadratic lies in its control hull. Straight primitives can be clipped
   // to actual acceleration/coast/braking segments, including a stationary hold.
   const points=q?(q.control?[q.a,q.control,q.b]:[interpolate(q.a,q.b,s.from/q.length),interpolate(q.a,q.b,s.to/q.length)]):[s.a,s.b];
-  return {points,start:Math.max(0,Math.floor(actual(offset+s.start*1000))-1000),end:Math.min(g.durationMs,Math.ceil(actual(offset+s.end*1000))+1000)};
+  return {points,reverse,start:Math.max(0,Math.floor(actual(offset+s.start*1000))-1000),end:Math.min(g.durationMs,Math.ceil(actual(offset+s.end*1000))+1000)};
  });
- return plan.forward?[...(plan.reverse?collect(plan.reverse,0):[]),...collect(plan.forward,plan.reverse?.durationMs||0)]:collect(plan,0);
+ return plan.forward?[...(plan.reverse?collect(plan.reverse,0,true):[]),...collect(plan.forward,plan.reverse?.durationMs||0)]:collect(plan,0);
 }
 const windowsCache=new WeakMap();
 // Each window is relative to off-block / taxi-in start. Include reverse
@@ -56,7 +56,7 @@ export function junctionWindows(g,data,arrival=false){
  const idx=index(data);if(!idx)return [];
  let cache=windowsCache.get(g);if(!cache){cache=new WeakMap();windowsCache.set(g,cache);}
  const prior=cache.get(data);if(prior&&prior.arrival===arrival)return prior.windows;
- let segments;try{segments=primitives(g,arrival);}catch{return [];}
+ let segments;try{segments=groundPrimitives(g,arrival);}catch{return [];}
  const r=radius(g),windows=[],routePoints=segments.flatMap(s=>s.points);
  if(!routePoints.length)return [];
  const lats=routePoints.map(p=>p.lat),lo=Math.min(...lats)-r/110000,hi=Math.max(...lats)+r/110000;
