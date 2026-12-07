@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.8 — prospective mapped taxi junction control
+New mapped movements reserve time windows around shared mapped taxiway junctions using existing continuous ground trajectories, aircraft envelopes and conservative curve bounds. Departure can retain off-block time with one smooth preplanned mapped junction hold; otherwise retry at gate. Arrival conflicts are checked before departure; no in-motion arrival hold or multi-stop replanning yet. Existing runway and direction checks retained. Ground waits shift taxi-out and downstream ETA. Munich lab reports junction holds separately. CI and full-day/device acceptance pending.
+
 # FlightOps v0.0.6c.7b — planned departure hold short
 Mapped stand departures may keep off-block time when the departure runway is reserved, by adding a smooth stop and planned wait on a screened mapped taxiway before runway entry. Resume after the precomputed reservation slot; recheck traffic, full runway intervals and flow, propagate ETA and taxi measurement. Unknown or unsafe geometry, conflicting crossing/traffic, unavailable holding space or destination reservation still defer at gate. Holding points are game-derived, not published positions. No dynamic ATC, arrival holding, multiple line-ups or real-world clearance. CI/device acceptance pending.
 

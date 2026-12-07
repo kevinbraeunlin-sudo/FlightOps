@@ -137,10 +137,11 @@ export function withTaxiControl(g,scale){
  const {durationMs,...trafficControl}=taxiControlTiming(plan,g.version,scale);
  return {...g,durationMs,trafficControl};
 }
-export function withRunwayHold(g,partIndex,fraction,waitMs){
+export function withRunwayHold(g,partIndex,fraction,waitMs,kind="runway"){
  if(g.version!==4||g.trafficControl||g.runwayHold)throw Error("Unsupported runway hold base");
  const base=buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0);
- const runwayHold={version:1,partIndex,fraction,waitMs,plannedMs:base.durationMs};
+ if(!["runway","junction"].includes(kind))throw Error("Invalid hold kind");
+ const runwayHold={version:1,partIndex,fraction,waitMs,plannedMs:base.durationMs,...(kind==="junction"?{kind}:{})};
  const plan=buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0,runwayHold);
  return {...g,durationMs:plan.durationMs,runwayHold};
 }
@@ -150,7 +151,7 @@ export function validateGroundDeparture(raw,flight){
  const dynamicsVersion=validateTaxiDynamicsVersion(raw.dynamicsVersion,raw.modelId);
  if(dynamicsVersion&&raw.version<3)throw Error("Taxi dynamics incompatible with legacy ground plan");
  const hold=raw.runwayHold??null;
- if(hold&&(raw.version!==4||raw.trafficControl))throw Error("Invalid runway hold snapshot");
+ if(hold&&(raw.version!==4||raw.trafficControl||hold.kind!=null&&hold.kind!=="junction"))throw Error("Invalid runway hold snapshot");
  const base=buildGroundPlan(raw.points,raw.speedKt,raw.version,raw.modelId,raw.departure,dynamicsVersion);
  if(hold&&hold.plannedMs!==base.durationMs)throw Error("Invalid runway hold baseline");
  const plan=hold?buildGroundPlan(raw.points,raw.speedKt,raw.version,raw.modelId,raw.departure,dynamicsVersion,hold):base;
@@ -158,7 +159,7 @@ export function validateGroundDeparture(raw,flight){
  const controlled=raw.trafficControl==null?null:taxiControlTiming(plan,raw.version,raw.trafficControl.scale);
  if(controlled&&(raw.trafficControl.version!==1||raw.trafficControl.plannedMs!==controlled.plannedMs||raw.trafficControl.pushMs!==controlled.pushMs))throw Error("Invalid saved traffic control");
  if(raw.durationMs!==(controlled?.durationMs??plan.durationMs)||metres(raw.points.at(-1),flight.runwayPlan.departure.threshold)>.1||flight.gates?.departure?.id!==raw.standId)throw Error("Ground path endpoint, stand or duration mismatch");
- return {version:raw.version,...(dynamicsVersion?{dynamicsVersion}:{}),...(raw.version>=3?{modelId:raw.modelId}:{}),...(raw.version===4?{departure:raw.departure.mode==="rollout"?{mode:"rollout"}:{mode:"pushback",side:raw.departure.side,reverse:raw.departure.reverse.map(p=>({lat:p.lat,lng:p.lng}))}}:{}),...validateTaxiRouteInfo(raw.taxiRoute),standId:raw.standId,points:raw.points.map(p=>({lat:p.lat,lng:p.lng})),speedKt:raw.speedKt,durationMs:controlled?.durationMs??plan.durationMs,...(hold?{runwayHold:{version:1,partIndex:hold.partIndex,fraction:hold.fraction,waitMs:hold.waitMs,plannedMs:hold.plannedMs}}:{}),...(controlled?{trafficControl:{version:1,scale:controlled.scale,plannedMs:controlled.plannedMs,pushMs:controlled.pushMs}}:{})};
+ return {version:raw.version,...(dynamicsVersion?{dynamicsVersion}:{}),...(raw.version>=3?{modelId:raw.modelId}:{}),...(raw.version===4?{departure:raw.departure.mode==="rollout"?{mode:"rollout"}:{mode:"pushback",side:raw.departure.side,reverse:raw.departure.reverse.map(p=>({lat:p.lat,lng:p.lng}))}}:{}),...validateTaxiRouteInfo(raw.taxiRoute),standId:raw.standId,points:raw.points.map(p=>({lat:p.lat,lng:p.lng})),speedKt:raw.speedKt,durationMs:controlled?.durationMs??plan.durationMs,...(hold?{runwayHold:{version:1,partIndex:hold.partIndex,fraction:hold.fraction,waitMs:hold.waitMs,plannedMs:hold.plannedMs,...(hold.kind==="junction"?{kind:hold.kind}:{})}}:{}),...(controlled?{trafficControl:{version:1,scale:controlled.scale,plannedMs:controlled.plannedMs,pushMs:controlled.pushMs}}:{})};
 }
 const memo=new WeakMap();
 export function groundDeparturePosition(f,now){

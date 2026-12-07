@@ -48,7 +48,7 @@ export function labWind(at,change=true){
 export function createMunichEnvironment(scenario,runways,ground){
  const id=scenario.profile.homebase.id,stands=standCatalog(ground,"EDDM");
  if(!stands.some(s=>s.position))throw Error("Munich package has no verified mapped stands");
- return {speedBasedDefault:true,requireMappedArrival:false,persistAssignments:false,followingTraffic:true,taxiDynamicsVersion:1,dynamicTaxiRouting:true,runwayOccupancy:true,runwayHolding:true,stableRunwayFlow:true,munichLab:{airportId:id,assignments:scenario.assignments},runways:{[id]:runways},ground:{[id]:ground},stands:{[id]:stands},winds:{},wall:DAY_START};
+ return {speedBasedDefault:true,requireMappedArrival:false,persistAssignments:false,followingTraffic:true,taxiDynamicsVersion:1,dynamicTaxiRouting:true,runwayOccupancy:true,runwayHolding:true,junctionReservations:true,stableRunwayFlow:true,munichLab:{airportId:id,assignments:scenario.assignments},runways:{[id]:runways},ground:{[id]:ground},stands:{[id]:stands},winds:{},wall:DAY_START};
 }
 export function labView(scenario,dispatch,at){
  const v=dispatchView({...scenario.profile,dispatch},at,dispatch),routes=new Map(scenario.profile.routes.map(r=>[r.id,r]));
@@ -81,12 +81,12 @@ export function advanceMunichDay(scenario,dispatch,target,environment,change=tru
   for(const f of flights){
    const key=f.routeId+":"+f.scheduled,reason=String(f.reason||""),categories=[];
    if(f.aircraftId==null){
-    if(/following traffic|opposing or unknown-direction traffic|runway reserved/i.test(reason))categories.push("trafficWait");
+    if(/following traffic|opposing or unknown-direction traffic|runway reserved|taxi junction reserved/i.test(reason))categories.push("trafficWait");
     if(/flow transition/i.test(reason))categories.push("flowWait");
     if(/no available mapped route/i.test(reason))categories.push("routeUnavailable");
    }else{
     if(f.groundDeparture?.trafficControl)categories.push("speedRegulated");
-    if(f.groundDeparture?.runwayHold)categories.push("holdShort");
+    if(f.groundDeparture?.runwayHold)categories.push(f.groundDeparture.runwayHold.kind==="junction"?"junctionHold":"holdShort");
     if([f.groundDeparture,f.groundArrival].some(g=>g?.taxiRoute?.status==="traffic-alternative"))categories.push("alternativeRoute");
    }
    if(!categories.length)continue;
@@ -101,5 +101,5 @@ export function advanceMunichDay(scenario,dispatch,target,environment,change=tru
  export function trafficEvidenceReport(evidence){
   const events=[...evidence.values()].map(r=>({...r,categories:[...r.categories],reasons:[...r.reasons]}));
   const count=category=>events.filter(r=>r.categories.includes(category)).length;
-  return {affectedFlights:events.length,trafficWait:count("trafficWait"),flowWait:count("flowWait"),routeUnavailable:count("routeUnavailable"),speedRegulated:count("speedRegulated"),holdShort:count("holdShort"),alternativeRoute:count("alternativeRoute"),events};
+  return {affectedFlights:events.length,trafficWait:count("trafficWait"),flowWait:count("flowWait"),routeUnavailable:count("routeUnavailable"),speedRegulated:count("speedRegulated"),holdShort:count("holdShort"),junctionHold:count("junctionHold"),alternativeRoute:count("alternativeRoute"),events};
  }
