@@ -82,3 +82,23 @@ test("rotation departs from its actual mapped arrival stand, not its initial del
  assert.equal(end.byKey.get("2:"+back.scheduled).gates.status,"released");
  assert.equal(end.gateState.occupied.length,0);
 });
+
+test("Hamburg-style named stop node and unnamed parking lead-in merge by exact shared endpoint",()=>{
+ const join={lat:53.627379,lon:10.0016218},middle={lat:53.6275695,lon:10.0022484},end={lat:53.6277595,lon:10.0028778};
+ const way={id:"way/1100859948",kind:"parking_position",ref:"",name:"",geometry:[join,middle,end],nodeIds:[10075114376,13174050528,6699394292],maxWingspanM:null};
+ const named={id:"node/6699394292",kind:"parking_position",ref:"11",geometry:[end],nodeIds:[6699394292],maxWingspanM:36};
+ const unrelated={id:"node/999",kind:"parking_position",ref:"99",geometry:[end],nodeIds:[999]};
+ const taxiPoint={lat:53.6272,lon:10.0014};
+ const data={airportId:2214,features:[named,way,unrelated],graph:{nodes:{10075114376:join,1:taxiPoint},edges:[{from:1,to:10075114376,kind:"taxiway"}],positions:[{featureId:way.id,connectedNodeIds:[10075114376]}]}};
+ for(const features of [data.features,[...data.features].reverse()]){
+  const list=standCatalog({...data,features},"EDDH");
+  const actual=list.find(s=>s.id===way.id);
+  assert.equal(actual.label,"11");assert.equal(actual.maxWingspanM,36);
+  assert.deepEqual(actual.position,{lat:end.lat,lng:end.lon});assert.equal(actual.nodeId,10075114376);
+  assert.equal(list.filter(s=>s.label==="11").length,1);assert.equal(list.length,2);
+ }
+ const noMatch=standCatalog({...data,features:[way,unrelated]},"EDDH");
+ assert.equal(noMatch.find(s=>s.id===way.id).label,way.id);
+ const explicit=standCatalog({...data,features:[{...way,ref:"12"},named]},"EDDH");
+ assert.equal(explicit.find(s=>s.id===way.id).label,"12");
+});

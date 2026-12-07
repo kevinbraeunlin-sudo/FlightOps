@@ -40,9 +40,17 @@ export function standCatalog(data,airportCode=data?.code||data?.icao,profile=nul
  const taxiSegments=(graph?.edges||[]).filter(e=>["taxiway","taxilane","runway"].includes(e.kind)&&graph.nodes[e.from]&&graph.nodes[e.to]).map(e=>[coord(graph.nodes[e.from]),coord(graph.nodes[e.to])]);
  const terminalSegments=features.filter(f=>f.kind==="terminal").flatMap(f=>f.geometry.slice(1).map((b,i)=>[coord(f.geometry[i]),coord(b)]));
  const byLabel=new Map(),capacities=new Map((data?.standCapacities||[]).map(e=>[e.featureId,e]));
+ // OSM can name the stop node and leave its connected lead-in way unnamed.
+ // Use only an exact shared dead-end node, never a nearby gate or taxiway name.
+ const namedNodes=new Map();
+ for(const f of features)if(f.kind==="parking_position"&&f.id.startsWith("node/")&&f.nodeIds?.length===1&&(f.ref?.trim()||f.name?.trim()))namedNodes.set(f.nodeIds[0],f);
  for(const f of features){if(f.kind!=="parking_position"||!f.geometry?.length)continue;
- const label=(f.ref||f.name||f.id).slice(0,160);
- const stand={id:f.id,label,remote:f.remote===true,...standCapacity(airportCode,f.ref||f.name,f.maxWingspanM,capacities.get(f.id)||sceneryStandCapacity(airportCode,f)),...standPosition(data,f,taxiSegments,terminalSegments)};
+ const geometry=standPosition(data,f,taxiSegments,terminalSegments);
+ const deadEnd=geometry.position&&f.nodeIds?.length>1?(f.nodeIds[0]===geometry.nodeId?f.nodeIds.at(-1):f.nodeIds[0]):null;
+ const named=!(f.ref?.trim()||f.name?.trim())&&deadEnd!=null?namedNodes.get(deadEnd):null;
+ const ref=f.ref?.trim()||f.name?.trim()||named?.ref?.trim()||named?.name?.trim()||"";
+ const label=(ref||f.id).slice(0,160);
+ const stand={id:f.id,label,remote:f.remote===true||named?.remote===true,...standCapacity(airportCode,ref,f.maxWingspanM??named?.maxWingspanM,capacities.get(f.id)||capacities.get(named?.id)||sceneryStandCapacity(airportCode,ref?{...f,ref}:f)),...geometry};
  const old=byLabel.get(label),score=s=>Number(!!s.position)*2+Number(s.terminalNear);
  if(!old||score(stand)>score(old))byLabel.set(label,stand);
  }return applyStandCodeOverrides([...byLabel.values()],profile,data?.airportId);
@@ -94,7 +102,7 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
 function initialStandOrientation(profile,airportId,stand){if(stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
 export function advanceGates(profile,previous,flights,until,standsByAirport,projected=[]){
  const currentStand=x=>(standsByAirport[x.airportId]||[]).find(s=>s.id===x.stand.id);
- const enrich=x=>{if(x.routeId&&flights.some(f=>key(f)===key(x)&&f.groundArrival&&!f.groundArrival.blocked))return x;const current=currentStand(x);if(x.stand.parkingVersion===2&&x.stand.position){if(!current)return x;const {standCode,capacitySource,capacityReference,capacityCatalog,...geometry}=x.stand;return {...x,stand:validateStand({...geometry,...(current.standCode?{standCode:current.standCode,capacitySource:current.capacitySource}:{}),...(current.capacityReference?{capacityReference:current.capacityReference}:{}),...(current.capacityCatalog?{capacityCatalog:true}:{}),maxWingspanM:current.maxWingspanM??x.stand.maxWingspanM})};}if(current?.parkingVersion===2)return {...x,stand:validateStand(current)};return {...x,stand:x.stand.position?x.stand:current?.position?{...x.stand,position:current.position,heading:current.heading,...(current.nodeId?{nodeId:current.nodeId}:{})}:x.stand};};
+ const enrich=x=>{if(x.routeId&&flights.some(f=>key(f)===key(x)&&f.groundArrival&&!f.groundArrival.blocked))return x;const current=currentStand(x);if(x.stand.parkingVersion===2&&x.stand.position){if(!current)return x;const {standCode,capacitySource,capacityReference,capacityCatalog,...geometry}=x.stand;return {...x,stand:validateStand({...geometry,label:current.label,...(current.standCode?{standCode:current.standCode,capacitySource:current.capacitySource}:{}),...(current.capacityReference?{capacityReference:current.capacityReference}:{}),...(current.capacityCatalog?{capacityCatalog:true}:{}),maxWingspanM:current.maxWingspanM??x.stand.maxWingspanM})};}if(current?.parkingVersion===2)return {...x,stand:validateStand(current)};return {...x,stand:x.stand.position?x.stand:current?.position?{...x.stand,position:current.position,heading:current.heading,...(current.nodeId?{nodeId:current.nodeId}:{})}:x.stand};};
  const oldOccupied=previous.gateState?.occupied||[];
  const occupied=oldOccupied.filter(x=>{const last=previous.tails?.find(t=>t.id===x.aircraftId)?.last,current=currentStand(x);return !(x.stand.parkingVersion!==2&&current?.parkingVersion===2&&!current.position&&!last);}).map(x=>{const y=enrich(x),last=previous.tails?.find(t=>t.id===x.aircraftId)?.last;return !last?{...y,stand:initialStandOrientation(profile,y.airportId,y.stand)}:y;}),reservations=(previous.gateState?.reservations||[]).map(enrich);
  const all=new Map();for(const t of previous.tails||[])if(t.last)all.set(key(t.last),t.last);for(const f of flights)all.set(key(f),f);

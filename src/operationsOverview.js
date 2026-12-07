@@ -37,3 +37,5 @@ export function boardGate(f,arrival=false){
  const stand=f?.aircraftId!=null&&(f.source==="record"||f.source==="forecast")?(arrival?f.gates?.arrival:f.gates?.departure)||null:null;
  return {stand,estimated:!!stand&&f.source==="forecast",reserved:!!stand&&arrival&&f.source==="record"&&f.gates?.status==="reserved"};
 }
+
+export function boardStandLabel(stand){return !stand?"—":/^(?:way|node)\/\d+$/.test(stand.label)?"Unnumbered":stand.label;}

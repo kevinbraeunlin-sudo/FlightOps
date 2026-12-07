@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.13h — named parking stop nodes
+Resolve a missing parking lead-in label from the exact shared named parking-position node at its dead end. Preserve the lead-in way ID, geometry and explicit labels. Hamburg way/1100859948 resolves to stand 11 (Z5 connection). No proximity guesses; genuinely unnamed stands display Unnumbered on the flight board. Refresh saved future projection signature. Existing committed flight geometry remains intact. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.13g — rotation-aware departure and arrival board gates
 Show each forecast flight's own projected gate in Today, with Est. label. Do not copy the current parked aircraft's stand to future rotations; missing estimates show a dash. Actual recorded gates remain authoritative, arrival reservations marked only for actual records. Existing deterministic stand lottery, restrictions and physical occupancy retained. Tests cover board projection and mapped arrival-to-next-departure continuity across saved gate state. CI/device acceptance pending.
 
