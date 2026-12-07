@@ -8,7 +8,7 @@ import {mappedPushback,buildStandDeparturePlan,standDeparturePosition} from "./s
 import {standDeparturePreference} from "./airportPreferences.js";
 import {groundSpeedProfile} from "./groundSpeedProfiles.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
-import {bearing,distance,interpolate,offset} from "./runwayPlanning.js";
+import {bearing,distance,interpolate,offset,windComponents} from "./runwayPlanning.js";
 import {computeTaxiRoute,runwayConnections,taxiPreferenceOptions,DEFAULT_TAXI_SPEED} from "./taxiRouting.js";
 import {operatingTaxiOptions,mergeOperatingTaxiOptions} from "./airportOperatingProfiles.js";
 import {airportPreference} from "./airportPreferences.js";
@@ -118,7 +118,8 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
    const plan=buildGroundPlan(points,speedKt,version,modelId,departure,dynamicsVersion);
    const score=(option.mode==="network"||option.operatingNetwork?path.routingCost??path.distanceM:path.distanceM)+c.ahead*1852*3;
    const fixedRank=option.rank,corridorRank=path.corridorPreserved===false?-1:0;
-   const candidate={score,corridorRank,fixed:option.mode==="full",fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,...(dynamicsVersion?{dynamicsVersion}:{}),standId:stand.id,points,speedKt,durationMs:plan.durationMs,taxiRoute:taxiRouteInfo(path,option,options[0],data),...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:bearing(lineUp,runway.opposite),lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
+   const alignedHeading=bearing(lineUp,runway.opposite),components=windComponents(alignedHeading,runway.wind);
+   const candidate={score,corridorRank,fixed:option.mode==="full",fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,...(dynamicsVersion?{dynamicsVersion}:{}),standId:stand.id,points,speedKt,durationMs:plan.durationMs,taxiRoute:taxiRouteInfo(path,option,options[0],data),...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:alignedHeading,headwindKt:components?.headwindKt??null,crosswindKt:components?.crosswindKt??null,lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
    const prior=alternatives.get(c.node);if(!prior||fixedRank>prior.fixedRank||fixedRank===prior.fixedRank&&(corridorRank>prior.corridorRank||corridorRank===prior.corridorRank&&score<prior.score))alternatives.set(c.node,candidate);
    if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(corridorRank>best.corridorRank||corridorRank===best.corridorRank&&score<best.score))best=candidate;
    solved=true;break;
