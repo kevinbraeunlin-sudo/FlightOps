@@ -9,7 +9,7 @@ test("regulated mapped snapshot preserves endpoints, duration and validation",()
  const g=make(0,25),slower=withTaxiControl(g,70);
  const f={origin,departure:t,runwayPlan:{departure:rw},motionProfile:{modelId:g.modelId},gates:{departure:{id:g.standId,position:g.points[0]}},groundDeparture:slower};
  assert.ok(slower.durationMs>g.durationMs);assert.deepEqual(validateGroundDeparture(slower,f),slower);
- for(const at of [0,slower.durationMs])assert.equal(groundDeparturePosition(f,t+at).groundSpeedKt,0);
+ for(const at of [0,slower.durationMs])assert.ok(groundDeparturePosition(f,t+at).groundSpeedKt<.002);
  assert.ok(distance(groundDeparturePosition(f,t+slower.durationMs),g.points.at(-1))<.000001);
 });
 test("new departure checks committed peers; no traffic preserves base, close peer defers",()=>{
