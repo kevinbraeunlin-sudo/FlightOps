@@ -96,3 +96,21 @@ test("recorded taxi failure retries within deadline but cannot be retroactively 
  assert.equal(flightStatus(blocked.flights[0],scheduled+6*60*min),"Cancelled");
  assert.equal(blocked.tails[0].location.id,a.id);
 });
+
+test("two available tails operate overlapping departures, including same-minute departures, without double assignment",()=>{
+ const c=airport(3,12),second={...fleet[0],id:2,registration:"D-TESB"};
+ for(const departure of ["09:00","09:05"]){
+  const p={...profile,fleet:[...fleet,second],routes:[route(1,a,b,"09:00"),route(2,a,c,departure),route(3,a,b,"09:10")]};
+  const start=startDispatch(p,time),end=Date.UTC(2026,11,7,10),d=advanceDispatch(p,start,end);
+  assert.equal(d.flights.find(f=>f.routeId===1).departure,Date.UTC(2026,11,7,9));
+  assert.equal(d.flights.find(f=>f.routeId===2).departure,Date.UTC(2026,11,7,9,departure==="09:00"?0:5));
+  assert.equal(new Set(d.flights.filter(f=>f.aircraftId!=null).map(f=>f.aircraftId)).size,2);
+  assert.equal(d.flights.find(f=>f.routeId===3).aircraftId,null);
+  assert.equal(flightStatus(d.flights.find(f=>f.routeId===3),end),"Cancelled");
+  const mid=advanceDispatch(p,start,Date.UTC(2026,11,7,9,2));
+  assert.deepEqual(advanceDispatch(p,mid,end),d);
+  const single={...p,fleet};
+  const only=advanceDispatch(single,startDispatch(single,time),end);
+  assert.equal(only.flights.find(f=>f.routeId===2).aircraftId,null);
+ }
+});

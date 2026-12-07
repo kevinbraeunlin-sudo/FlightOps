@@ -5,7 +5,7 @@ on:
     paths:
       - '.github/workflows/regional-airports.yml'
   schedule:
-    - cron: '25 */4 * * *'
+    - cron: '25 * * * *'
   workflow_dispatch:
     inputs:
       region:
@@ -61,9 +61,8 @@ jobs:
       - name: Plan, extract, validate and publish bounded regional batches
         env:
           REQUESTED: ${{ inputs.region || 'auto' }}
-          # Prioritize the owner's current new destination on this workflow's push run.
-          # Scheduled world coverage and manual airport/region requests stay unchanged.
-          AIRPORT: ${{ inputs.airport || (github.event_name == 'push' && 'EDDN') || '' }}
+          # Explicit airport targets are available via manual dispatch; automatic runs expand coverage.
+          AIRPORT: ${{ inputs.airport || '' }}
           SCOPE: ${{ inputs.scope || 'major' }}
           LIMIT: ${{ inputs.limit || 200 }}
           BATCHES: ${{ inputs.batches || 3 }}
