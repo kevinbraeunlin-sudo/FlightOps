@@ -34,6 +34,9 @@ function pump(){
   if(env)rememberGround(sentGround,env.ground);
  }catch(e){resetWorker();finish(e);}
 }
-export function requestSimulation(job,environment=null,{key=job.type,priority=0}={}){
- return new Promise((resolve,reject)=>{queue.add({id:++serial,key,priority,job,environment,resolve,reject,timer:null});pump();});
+export function requestSimulation(job,environment=null,{key=job.type,priority=0,interruptForecast=false}={}){
+ return new Promise((resolve,reject)=>{queue.add({id:++serial,key,priority,job,environment,resolve,reject,timer:null});
+  // Only an overdue authoritative replay can interrupt a read-only forecast.
+  // Never terminate an active action or a local compatibility calculation.
+  if(interruptForecast&&worker&&active?.job.type==="forecast"&&active.priority<priority){resetWorker();finish(Error("Simulation request superseded by catch-up"));}else pump();});
 }

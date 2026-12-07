@@ -10,7 +10,8 @@ export function aircraftVisibleAtZoom(a,zoom,detailZoom=12){
 // Rendering only: no dispatcher state mutations, no extrapolation across stale snapshots.
 export function motionTime(clock,wall){
  if(!clock)return null;
- return clock.at+(clock.running?Math.max(0,Math.min(1500,wall-clock.wall))*(clock.rate??1):0);
+ const at=clock.at+(clock.running?Math.max(0,Math.min(1500,wall-clock.wall))*(clock.rate??1):0);
+ return Number.isFinite(clock.limit)?Math.min(at,clock.limit):at;
 }
 export function animatedAircraft(a,clock,wall){
  const at=motionTime(clock,wall),f=a.motionFlight;

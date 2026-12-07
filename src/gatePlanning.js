@@ -105,12 +105,16 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
 }
 function initialStandOrientation(profile,airportId,stand){if(stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
 export function advanceGates(profile,previous,flights,until,standsByAirport,projected=[]){
+ const tailsById=new Map((previous.tails||[]).map(t=>[t.id,t]));
+ const mappedArrivals=new Set(flights.filter(f=>f.groundArrival&&!f.groundArrival.blocked).map(key));
  const currentStand=x=>(standsByAirport[x.airportId]||[]).find(s=>s.id===x.stand.id);
- const enrich=x=>{if(x.routeId&&flights.some(f=>key(f)===key(x)&&f.groundArrival&&!f.groundArrival.blocked))return x;const current=currentStand(x);if(x.stand.parkingVersion===2&&x.stand.position){if(!current)return x;const {standCode,capacitySource,capacityReference,capacityCatalog,...geometry}=x.stand;return {...x,stand:validateStand({...geometry,label:current.label,...(current.standCode?{standCode:current.standCode,capacitySource:current.capacitySource}:{}),...(current.capacityReference?{capacityReference:current.capacityReference}:{}),...(current.capacityCatalog?{capacityCatalog:true}:{}),maxWingspanM:current.maxWingspanM??x.stand.maxWingspanM})};}if(current?.parkingVersion===2)return {...x,stand:validateStand(current)};return {...x,stand:x.stand.position?x.stand:current?.position?{...x.stand,position:current.position,heading:current.heading,...(current.nodeId?{nodeId:current.nodeId}:{})}:x.stand};};
+ const enrich=x=>{if(x.routeId&&mappedArrivals.has(key(x)))return x;const current=currentStand(x);if(x.stand.parkingVersion===2&&x.stand.position){if(!current)return x;const {standCode,capacitySource,capacityReference,capacityCatalog,...geometry}=x.stand;return {...x,stand:validateStand({...geometry,label:current.label,...(current.standCode?{standCode:current.standCode,capacitySource:current.capacitySource}:{}),...(current.capacityReference?{capacityReference:current.capacityReference}:{}),...(current.capacityCatalog?{capacityCatalog:true}:{}),maxWingspanM:current.maxWingspanM??x.stand.maxWingspanM})};}if(current?.parkingVersion===2)return {...x,stand:validateStand(current)};return {...x,stand:x.stand.position?x.stand:current?.position?{...x.stand,position:current.position,heading:current.heading,...(current.nodeId?{nodeId:current.nodeId}:{})}:x.stand};};
  const oldOccupied=previous.gateState?.occupied||[];
- const occupied=oldOccupied.filter(x=>{const last=previous.tails?.find(t=>t.id===x.aircraftId)?.last,current=currentStand(x);return !(x.stand.parkingVersion!==2&&current?.parkingVersion===2&&!current.position&&!last);}).map(x=>{const y=enrich(x),last=previous.tails?.find(t=>t.id===x.aircraftId)?.last;return !last?{...y,stand:initialStandOrientation(profile,y.airportId,y.stand)}:y;}),reservations=(previous.gateState?.reservations||[]).map(enrich);
+ const occupied=oldOccupied.filter(x=>{const last=tailsById.get(x.aircraftId)?.last,current=currentStand(x);return !(x.stand.parkingVersion!==2&&current?.parkingVersion===2&&!current.position&&!last);}).map(x=>{const y=enrich(x),last=tailsById.get(x.aircraftId)?.last;return !last?{...y,stand:initialStandOrientation(profile,y.airportId,y.stand)}:y;}),reservations=(previous.gateState?.reservations||[]).map(enrich);
  const all=new Map();for(const t of previous.tails||[])if(t.last)all.set(key(t.last),t.last);for(const f of flights)all.set(key(f),f);
  const records=[...all.values()].filter(f=>f.aircraftId!==null).map(f=>({...f,gates:f.gates?{...f.gates}:{departure:null,arrival:null,status:"pending"}}));
+ const recordsByTail=new Map();for(const f of records){let rows=recordsByTail.get(f.aircraftId);if(!rows){rows=[];recordsByTail.set(f.aircraftId,rows);}rows.push(f);}
+ for(const rows of recordsByTail.values())rows.sort((a,b)=>b.departure-a.departure);
  const byKey=new Map(records.map(f=>[key(f),f])),departures=[...records,...projected.filter(f=>f.aircraftId!==null&&!byKey.has(key(f)))];
  const release=(id)=>{const i=occupied.findIndex(o=>o.aircraftId===id);return i<0?null:occupied.splice(i,1)[0];};
  const drop=f=>{const i=reservations.findIndex(r=>key(r)===key(f));if(i>=0)reservations.splice(i,1);};
@@ -128,7 +132,7 @@ export function advanceGates(profile,previous,flights,until,standsByAirport,proj
  };
  const seed=(a,at)=>{
   if(occupied.some(o=>o.aircraftId===a.id))return;
-  const last=records.filter(f=>f.aircraftId===a.id&&f.departure<=at).sort((a,b)=>b.departure-a.departure)[0];
+  const last=(recordsByTail.get(a.id)||[]).find(f=>f.departure<=at);
   if(last){if(last.arrival>at||last.groundArrival?.blocked)return;if(last.gates.status==="released")return;if(last.gates.status==="occupied"&&last.gates.arrival){const stand=last.gates.arrival;if(!occupied.some(o=>o.airportId===last.destination.id&&o.stand.id===stand.id)&&!reservations.some(r=>r.airportId===last.destination.id&&r.stand.id===stand.id))occupied.push({aircraftId:a.id,airportId:last.destination.id,stand});return;}reserve(last,at,true);return;}
   const airportId=a.location.id,stand=selectStand(profile,airportId,a.id,at,standsByAirport[airportId],occupied,reservations,[],null,at);
   if(stand)occupied.push({aircraftId:a.id,airportId,stand:validateStand(initialStandOrientation(profile,airportId,stand))});
@@ -146,7 +150,7 @@ export function advanceGates(profile,previous,flights,until,standsByAirport,proj
  events.sort((a,b)=>a.at-b.at||order[a.kind]-order[b.kind]||(a.f?.arrival||0)-(b.f?.arrival||0)||(a.f?.aircraftId||a.a?.id||0)-(b.f?.aircraftId||b.a?.id||0));
  for(const e of events){const f=e.f;
   if(e.kind===0){seed(e.a,e.at);continue;}
-  if(e.kind===1){const o=release(f.aircraftId);f.gates.departure=o?.airportId===f.origin.id?o.stand:null;for(const old of records)if(old.aircraftId===f.aircraftId&&old!==f&&old.gates.status==="occupied"&&old.arrival<=e.at)old.gates.status="released";}
+  if(e.kind===1){const o=release(f.aircraftId);f.gates.departure=o?.airportId===f.origin.id?o.stand:null;for(const old of recordsByTail.get(f.aircraftId)||[])if(old!==f&&old.gates.status==="occupied"&&old.arrival<=e.at)old.gates.status="released";}
   if(e.kind===2)reserve(f,e.at);
   if(e.kind===3)reserve(f,e.at,true);
  }

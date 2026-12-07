@@ -1,11 +1,17 @@
-import {transition} from "./clockCore.js";
+import {transition,gameTime} from "./clockCore.js";
+import {replayPriority} from "./dispatchPresentation.js";
 import {dispatchForecast,dispatchPreparationForecast} from "./dispatcher.js";
 import {weeklyAircraftRotation} from "./weeklyRotation.js";
 // These operations are pure with respect to the local save. Only the storage
 // transaction on the UI side may commit a revision.
 export function runSimulationJob(job,environment=null){
  switch(job.type){
-  case "action":return transition(job.state,job.action,job.wall,environment);
+  case "action":{
+   // Replay actual elapsed departures first. The expensive optional 24-hour
+   // assignment projection is refreshed on the next ordinary checkpoint.
+   const replay=job.action.type==="syncDispatcher"&&replayPriority(job.state.airlineProfile?.dispatch?.cursor,gameTime(job.state,job.wall));
+   return transition(job.state,job.action,job.wall,replay&&environment?.persistAssignments?{...environment,persistAssignments:false}:environment);
+  }
   case "forecast":{
    const p=job.profile,d=p?.dispatch;
    if(!d||job.now<d.cursor||d.cursor<Math.floor(job.now/60000)*60000)return {preparation:[],forecast:[]};

@@ -6,9 +6,12 @@ import {standCatalog} from "./gatePlanning.js";
 import {parseMetar} from "./runwayPlanning.js";
 import {createLocalDispatchLoader,dispatchAirports} from "./localDispatchEnvironment.js";
 const runways={},winds={},stands={},ground={},standChecked=new Map(),requested=new Map(),pending=new Set();
-let revision=0;
+let revision=0,dataRevision=0;
+// Weather refreshes do not invalidate a replay using an immutable weather snapshot.
+// A changed local airport package/catalogue still invalidates the result.
 export function flightEnvironment(wall=Date.now(),profile=null){return {speedBasedDefault:true,requireMappedArrival:true,persistAssignments:true,runways:{...runways},winds:{...winds},stands:Object.fromEntries(Object.entries(stands).map(([id,list])=>[id,applyStandCodeOverrides(list,profile,Number(id))])),ground:{...ground},wall};}
 export function environmentRevision(){return revision;}
+export function dispatchDataRevision(){return dataRevision;}
 const local=createLocalDispatchLoader({
  ready:a=>standChecked.has(a.id)&&Object.hasOwn(runways,a.id),
  load:async a=>{
@@ -25,7 +28,7 @@ const local=createLocalDispatchLoader({
   }else if(ground[a.id]){delete ground[a.id];delete stands[a.id];changed=true;}
   if(details){runways[a.id]=details.runways||[];changed=true;}
   standChecked.set(a.id,Date.now());
-  if(changed)revision++;
+  if(changed){revision++;dataRevision++;}
  }
 });
 export function localFlightEnvironmentReady(profile){return local.ready(dispatchAirports(profile));}
@@ -50,6 +53,6 @@ export async function refreshFlightEnvironment(airports,onChange=()=>{}){
 export async function loadDeliveryInfrastructure(airport){
  const cached=await readInfrastructure(airport);
  if(!cached.data)throw Error("Download homebase infrastructure before selecting a delivery stand.");
- const list=standCatalog(cached.data,airport.icao||airport.ident);ground[airport.id]=cached.data;stands[airport.id]=list;standChecked.set(airport.id,Date.now());revision++;
+ const list=standCatalog(cached.data,airport.icao||airport.ident);ground[airport.id]=cached.data;stands[airport.id]=list;standChecked.set(airport.id,Date.now());revision++;dataRevision++;
  return cached.data;
 }

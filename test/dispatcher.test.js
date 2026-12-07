@@ -128,3 +128,12 @@ test("saved future tail assignments survive reload and guide actual dispatch wit
  assert.equal(end.flights[0].aircraftId,2);assert.equal(end.flights[1].aircraftId,1);
  assert.ok(end.assignmentPlan.rows.every(f=>f.scheduled>end.cursor));
 });
+
+test("late minute checkpoint holds at the end of the last processed minute rather than jumping back to its cursor",()=>{
+ const p={...profile,dispatch:startDispatch(profile,time)},cursor=time+90*min,checkpoint=advanceDispatch(p,p.dispatch,cursor);
+ const before=dispatchView(p,cursor+min-1,checkpoint),during=dispatchView(p,cursor+min+200,checkpoint);
+ assert.equal(before.at,cursor+min-1);assert.equal(during.at,before.at);assert.equal(during.catchingUp,true);
+ assert.deepEqual(during.markers,before.markers);
+ const next=advanceDispatch(p,checkpoint,cursor+min+250),after=dispatchView({...p,dispatch:next},cursor+min+250,next);
+ assert.ok(after.at>during.at);assert.equal(after.catchingUp,false);
+});

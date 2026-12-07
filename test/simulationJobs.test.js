@@ -110,3 +110,15 @@ test("100 aircraft and 200 schedules: daily rotations remain continuous and hist
  const partial=advanceDispatch(p,start,time+7*DAY),whole=advanceDispatch(p,partial,time+7*DAY);
  assert.deepEqual(state,whole);
 });
+
+test("overdue sync defers only the optional assignment forecast, normal sync restores it",()=>{
+ const s=airline(),e={...env,persistAssignments:true},wall=time+60*MIN;
+ const job={type:"action",state:s,action:{type:"syncDispatcher"},wall};
+ const replay=runSimulationJob(job,e);
+ assert.deepEqual(replay,transition(s,job.action,wall,{...e,persistAssignments:false}));
+ assert.equal(replay.airlineProfile.dispatch.flights.length,1);
+ assert.equal(replay.airlineProfile.dispatch.assignmentPlan,undefined);
+ const normal=runSimulationJob({...job,state:replay,wall:wall+MIN},e);
+ assert.ok(normal.airlineProfile.dispatch.assignmentPlan);
+ assert.deepEqual(normal.airlineProfile.dispatch.flights,replay.airlineProfile.dispatch.flights);
+});

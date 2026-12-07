@@ -1,3 +1,4 @@
+import {dispatchPresentation} from "./dispatchPresentation.js";
 import {predictedTaxiTraffic} from "./groundTraffic.js";
 import {operatingStandIds,operatingStandRank} from "./airportOperatingProfiles.js";
 import {gateProfileStands,aircraftGateRule} from "./airportPreferences.js";
@@ -258,7 +259,7 @@ export function positionOnFlight(f,now){
 }
 export function dispatchView(profile,now,computed=null,prepared=[],flightPrefix=profile.airlineIcao){
  const d=profile.dispatch;if(!d)return {active:false,tails:[],flights:[],markers:[],catchingUp:false,rewound:false};
- const rewound=now<d.cursor;const live=rewound?d:computed||advanceDispatch(profile,d,now),catchingUp=live.cursor<Math.floor(now/60000)*60000,at=rewound?d.cursor:catchingUp?live.cursor:now,byId=new Map((profile.fleet||[]).map(a=>[a.id,a]));
+ const rewound=now<d.cursor;const live=rewound?d:computed||advanceDispatch(profile,d,now),presentation=dispatchPresentation(live.cursor,now),catchingUp=presentation.catchingUp,at=presentation.at,byId=new Map((profile.fleet||[]).map(a=>[a.id,a]));
  const gateState=reconcileOnBlock(live.gateState,live.tails,at);
  const nextByTail=new Map();
  for(const f of [...live.flights,...prepared].filter(f=>f.aircraftId!=null&&f.departure>at&&f.departure<=at+DEPARTURE_PREPARATION_MS).sort((a,b)=>a.departure-b.departure||a.routeId-b.routeId))if(!nextByTail.has(f.aircraftId))nextByTail.set(f.aircraftId,f);
