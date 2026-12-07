@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {computeTaxiSegment,computeTaxiRoute} from "../src/taxiRouting.js";
+import {computeTaxiSegment,computeTaxiRoute,extendProgrammedTaxiToRunway} from "../src/taxiRouting.js";
 import {validateProgrammedSegment} from "../src/programmedTaxi.js";
 import {validateOperatingRule,operatingTaxiOptions} from "../src/airportOperatingProfiles.js";
 import {taxiRouteInfo,selectedTaxiRoute,validateTaxiRouteInfo} from "../src/groundTraffic.js";
@@ -48,4 +48,26 @@ test("multiple saved exact variants stay in one profile, are independently usabl
  assert.deepEqual(path.nodes,[6,1,2,5,3,4,7]);
  const info=taxiRouteInfo(path,options[1],options[0],data);
  assert.equal(info.status,"preferred");assert.equal(info.preferredPoints.length,5);
+});
+
+test("runway-side connector uses every mapped edge through split same-name ways, not just its first edge",()=>{
+ const d={...data,features:data.features.map(x=>x.id==="way/7"?{...x,ref:"09/27"}:x.id==="way/3"||x.id==="way/6"?{...x,ref:"B3"}:x)};
+ const options={fromWayId:"way/1",toWayId:"way/3",fromNodeId:1,toNodeId:4,direction:"departure",runwayEnd:"09"};
+ const exact=computeTaxiSegment(d,options);
+ assert.deepEqual(exact.nodes,[1,2,3,4,7]);assert.equal(exact.runwayConnected,true);
+ const saved=validateOperatingRule({name:"Complete",flow:"09",direction:"departure",runwayEnd:"09",programmedSegments:[exact.segment]});
+ const restored=validateOperatingRule(JSON.parse(JSON.stringify(saved)));
+ assert.deepEqual(restored.programmedSegments[0],exact.segment);
+ assert.deepEqual(computeTaxiRoute(d,{...req,programmedSegment:restored.programmedSegments[0]}).nodes,[6,1,2,3,4,7]);
+ const old=computeTaxiSegment(d,{fromWayId:"way/1",toWayId:"way/3",fromNodeId:1,toNodeId:4});
+ assert.deepEqual(extendProgrammedTaxiToRunway(d,old.segment,options),exact.segment);
+ assert.deepEqual(extendProgrammedTaxiToRunway(d,exact.segment,options),exact.segment);
+ const rev=computeTaxiSegment(d,{fromWayId:"way/3",toWayId:"way/1",toNodeId:1,direction:"arrival",runwayEnd:"27"});
+ assert.deepEqual(rev.nodes,[7,4,3,2,1]);
+ const oldRev=computeTaxiSegment(d,{fromWayId:"way/3",toWayId:"way/1",fromNodeId:4,toNodeId:1});
+ assert.deepEqual(extendProgrammedTaxiToRunway(d,oldRev.segment,{direction:"arrival",runwayEnd:"27"}),rev.segment);
+ const oneWay={...d,graph:{...d.graph,edges:d.graph.edges.map(x=>x.wayId==="way/6"?{...x,oneway:"-1"}:x)}};
+ assert.throws(()=>computeTaxiSegment(oneWay,options));
+ assert.equal(extendProgrammedTaxiToRunway(oneWay,old.segment,options),null);
+ assert.equal(extendProgrammedTaxiToRunway(d,old.segment,{...options,runwayEnd:"18"}),null);
 });

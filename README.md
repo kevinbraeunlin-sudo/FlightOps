@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.13b — complete runway-side taxi segments and A320neo livery
+Programmed taxi routes now target the selected runway's actual mapped connection when the runway-side taxiway joins it through connected same-name OSM ways. Map taps capture a nearby mapped node for non-runway anchors; no fabricated links. Existing exact variants remain unchanged unless the user chooses Complete runway connections, which extends existing edges only along connected runway-side corridors and preserves unresolved entries. Standard Lufthansa A320neo is added ahead of Lovehansa with a distinct stable ID and optional local preview path; no new preview image supplied. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.13a — shared workspace stabilization
 Memoize the shared stand catalogue to avoid map/editor render feedback, enable direct gate-group toggles on the same map, and retain full-screen map stacking. No save schema changes. CI/device acceptance pending.
 

@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-06 · v0.0.6b.13a (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-07 · v0.0.6b.13b (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -620,3 +620,8 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 ## 2026-12-07 — hourly coverage and parallel-fleet acceptance
 - AP-01: owner requested hourly automatic regional publication. Cron now 25 * * * * UTC; keep serialized data writer, existing three batches / 200 airports per batch ceiling, 230-minute job timeout, 2 GiB source cap, seven-day failed region cooldown, 600 MiB pack budget. Hourly trigger is best effort; long runs can overlap nominal trigger times and GitHub can replace pending runs, not a guarantee of 24 completed runs/day. Remove one-off EDDN push target now that run 47753961992 is executing; manual target still supported. Client on-demand network cache unchanged.
 - ROT-02 / PL-05 VERIFY: owner plans fresh airline, one tail across 2–3 destinations, then two tails with MUC–STR 09:00 and MUC–FRA 09:05 (also test exact simultaneous starts and insufficient fleet control). Dispatcher already iterates all eligible tails; no runtime rewrite. Added regression tests with synthetic airports and legacy timing, checking distinct assignments, exact departure, third flight cancellation, single-tail control and split-checkpoint equivalence. Does not verify mapped airport congestion or physical separation; real iPhone test remains open. Preserve global airport configuration and export save before reset.
+
+## v0.0.6b.13b — taxi endpoint and livery feedback
+- GO-13 VERIFY: owner observed S8→B1/B2/B3 variants terminating at first edge of runway-side taxiway, while whole selected connector highlighted. Root cause computeTaxiSegment accepted any target-way node after one traversed edge and excluded runway nodes. New departure target/arrival start anchored to actual selected runway connection through connected named taxiway corridor; no runway traversal, direction respected. Non-runway map taps resolve nearest actual node. Preview and stored directed edges identical. Existing saved variants not silently rewritten; optional Complete runway connections extends only terminal corridor and keeps unresolved paths; deduplicates identical repaired entries. Regression tests include split connector, arrival/departure, one-way, JSON roundtrip and missing runway. EDDM real map acceptance pending.
+- A20N add standard Lufthansa in catalog before Lovehansa, stable IDs maintained; preview path images/A20N/lufthansa.png needs actual source image locally imported if absent. Do not reuse special livery image. No IF API ID claimed.
+- Owner prefers immediate implementation of concrete feedback without a separate proposal/confirmation turn. Preserve safe explicit review for ambiguous redesigns and data migrations.
