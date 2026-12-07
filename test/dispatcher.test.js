@@ -137,3 +137,25 @@ test("late minute checkpoint holds at the end of the last processed minute rathe
  const next=advanceDispatch(p,checkpoint,cursor+min+250),after=dispatchView({...p,dispatch:next},cursor+min+250,next);
  assert.ok(after.at>during.at);assert.equal(after.catchingUp,false);
 });
+
+import {departureSlot} from "../src/departurePunctuality.js";
+test("early off-block is bounded by the dated flight slot, readiness, and survives reload without duplicate departure",()=>{
+ const scheduled=time+180*min,id=Array.from({length:200},(_,i)=>i+2).find(i=>departureSlot(i,scheduled)===scheduled-4*min);
+ const p={...profile,routes:[route(1,a,b,"07:00"),route(id,b,a,"09:00",{returnOfId:1})]};
+ // Inbound arrives 08:00, nominal A318 turnaround 60 min; a shorter
+ // block allows actual turnaround to finish before the selected slot.
+ p.routes[0]={...p.routes[0],blockMinutes:45};
+ const start=startDispatch(p,time),before=advanceDispatch(p,start,scheduled-5*min);
+ assert.equal(before.flights.length,1);
+ const early=advanceDispatch(p,before,scheduled-4*min);
+ const f=early.flights.find(x=>x.routeId===id);assert.ok(f);assert.equal(f.scheduled,scheduled);assert.equal(f.departure,scheduled-4*min);
+ assert.equal(flightStatus(f,scheduled-4*min),"En route");
+ const restored=validateDispatch(JSON.parse(JSON.stringify(early)),fleet);
+ const after=advanceDispatch(p,restored,scheduled+min);
+ assert.equal(after.flights.filter(x=>x.routeId===id).length,1);
+ assert.deepEqual(after,advanceDispatch(p,start,scheduled+min));
+ assert.ok(!dispatchForecast({...p,dispatch:restored},restored,early.cursor).some(x=>x.routeId===id&&x.scheduled===scheduled));
+ const tight={...p,routes:[{...p.routes[0],blockMinutes:58},p.routes[1]]};
+ const t=advanceDispatch(tight,startDispatch(tight,time),scheduled);
+ assert.equal(t.flights.find(x=>x.routeId===id).departure,scheduled-2*min);
+});

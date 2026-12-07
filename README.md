@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.13q — controlled early off-block
+Completed inbound turnarounds may depart in a stable per-flight pseudo-random minute slot between five minutes early and the scheduled off-block time, or later if not ready. Early aircraft never depart outside that window. First flights and arrival-only service retain the existing scheduling policy until preparation is modeled independently. Original schedule and flight identity remain unchanged; forecasts, saved state and duplicate protection account for early departures. Boards show early times in green. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.13p — total-time arrival exit selection and adaptive simulated braking
 Rank reachable mapped runway exits by rollout plus speed-profile taxi-in time within equal preference/corridor rank, instead of always selecting the earliest exit. New arrival snapshots v3 use the existing nominal 2.5 m/s² simulated landing brake with ±10% envelope; reject unreachable exits, brake to the 30 kt handoff, coast only when necessary. Older v1/v2 arrivals retain their original timing and geometry; no changes to committed flights. Real aircraft braking, touchdown zone, weather and ATC runway crossing clearance not modeled by this change. CI/device acceptance pending.
 
