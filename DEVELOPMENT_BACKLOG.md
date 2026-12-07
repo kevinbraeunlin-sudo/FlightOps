@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-07 · v0.0.6c.1b (CI/Pages passed; owner stress-test improvement confirmed)
+Last reviewed: 2026-12-07 · v0.0.6c.2 (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.6c.1b 100-aircraft stress-test performance improvement confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -708,3 +708,6 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 ## v0.0.6c.1b release review — 2026-12-07
 - CI/Pages run 47810478111 completed successfully. Owner reports the 100-aircraft stress test now runs much better after the optimization. Mark reported performance improvement as owner-confirmed; no numerical device timing or guarantee of zero stutter was supplied. Other pending practical acceptance checks remain open.
 - Next: v0.0.6c.2 / GO-12 following-traffic speed and spacing control, initially verified in the isolated lab with deterministic movement, smooth deceleration and acceleration, no overtaking on a shared lane, and 1x/5x/10x regression; integrate waits into authoritative flight timing and replay before enabling live movement changes. Opposing/junction holding and runway queues remain subsequent stages. Retain the 100-aircraft stress case and compare detector/control timings. Documentation-only review; no application change.
+
+## v0.0.6c.2 — GO-12 following control laboratory
+- Experimental same-direction straight-lane longitudinal controller only, fixed 0.1s step, 0.45 m/s² acceleration and 0.65 m/s² braking game parameters. Minimum centre spacing = half summed representative A320neo/A350-900 fuselage lengths + 25 m game buffer; 2 s headway and conservative next-step stopping envelope. Front-to-back stable ordering; reject infeasible initial condition, no position snap or overtaking. Late leader acceleration exercises recovery. Cached timelines, interpolated positions/velocity and unrestricted comparison, controls toggle in following/24/100 scenarios; original detector and crossing/opposing tests remain observation-only. UI displays regulated count, current minimum/required spacing, speed and progress loss, not an actual ETA. Same 100-aircraft detector and bounded canvas. Isolated checks: three fleet sizes with 600 fixed steps each, 1803 interpolated frames, three-aircraft chain, unchanged six detector checks. Owner mobile timing unverified. No live movement control yet: authoritative wait/delay integration, mapped curved/multi-edge paths, crossings, stops/resume, runway and replay integration remain necessary before enabling live movement; no real-world separation rule claimed. CI pending.

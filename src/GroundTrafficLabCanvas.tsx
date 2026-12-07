@@ -18,8 +18,8 @@ export default function GroundTrafficLabCanvas({scene,snap,page}:{scene:any;snap
   ctx.lineWidth=1.5;
   for(const l of lanes){ctx.strokeStyle=occupied.has(l.id)?"#e9b957":"#63748b";ctx.beginPath();ctx.moveTo(x(l.x1),y(l.y1));ctx.lineTo(x(l.x2),y(l.y2));ctx.stroke();}
   for(const m of snap.markers){if(m.y<ymin||m.y>ymax)continue;
-   ctx.save();ctx.translate(x(m.x),y(m.y));ctx.rotate(m.heading*Math.PI/180);ctx.fillStyle=affected.has(m.id)?"#f07f79":"#f3bf4d";ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(2,-2);ctx.lineTo(8,3);ctx.lineTo(8,5);ctx.lineTo(2,3);ctx.lineTo(2,7);ctx.lineTo(4,9);ctx.lineTo(-4,9);ctx.lineTo(-2,7);ctx.lineTo(-2,3);ctx.lineTo(-8,5);ctx.lineTo(-8,3);ctx.lineTo(-2,-2);ctx.closePath();ctx.fill();ctx.restore();
-   ctx.fillStyle="#e1e8ef";ctx.font="10px sans-serif";ctx.textAlign="center";ctx.fillText(m.number,x(m.x),y(m.y)-12);
+   ctx.save();ctx.translate(x(m.x),y(m.y));ctx.rotate(m.heading*Math.PI/180);ctx.fillStyle=m.regulated?"#f59e42":affected.has(m.id)&&!snap.control?"#f07f79":"#f3bf4d";ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(2,-2);ctx.lineTo(8,3);ctx.lineTo(8,5);ctx.lineTo(2,3);ctx.lineTo(2,7);ctx.lineTo(4,9);ctx.lineTo(-4,9);ctx.lineTo(-2,7);ctx.lineTo(-2,3);ctx.lineTo(-8,5);ctx.lineTo(-8,3);ctx.lineTo(-2,-2);ctx.closePath();ctx.fill();ctx.restore();
+   ctx.fillStyle="#e1e8ef";ctx.font="10px sans-serif";ctx.textAlign="center";ctx.fillText(snap.control?m.number+" "+m.groundSpeedKt.toFixed(1)+"kt":m.number,x(m.x),y(m.y)-12);
   }
  },[scene,snap,page,width,height]);
  return <canvas ref={ref} aria-label="Fictional taxiway conflict test" style={{width:"100%",height,display:"block"}}/>;

@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.2 — experimental following-traffic control
+Isolated Developer test lab: enable/disable same-direction straight-lane speed control for 2, 24 and 100 aircraft. Fixed 0.1s simulation steps, bounded acceleration/braking, size-dependent provisional centre spacing, time headway and stopping envelope, late leader acceleration tests recovery; cached deterministic timelines and continuous interpolation independent of display rate. Original detector-only checks retained. No live dispatch or flight ETA changes, no opposing/crossing holding, no actual airport clearance. Full CI and device acceptance pending.
+
 # FlightOps v0.0.6c.1b — ground traffic stress-test performance
 Exact conservative latitude broad phase skips distant aircraft pairs before the existing conflict rules. 100-aircraft lab case: 50 of 4950 pairs reach exact checks; all 50 expected conflict pairs remain. Bounded canvas with selectable five-lane view, collapsed conflict detail list, playback tick and snapshot timing diagnostics. All aircraft remain evaluated; no simulation timing or detection thresholds changed. Actual iPhone timing improvement unverified.
 

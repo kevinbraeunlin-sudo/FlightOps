@@ -1,3 +1,4 @@
+import {buildFollowingTimeline,followingFrame,FOLLOW_DT,FOLLOW_ACCEL,FOLLOW_BRAKE} from "./followingTraffic.js";
 import {groundOccupancy} from "./groundOccupancy.js";
 // Fictional, isolated geometry. No live airline, saved state, real airport or game clock.
 const M=6371000*Math.PI/180,airport={id:1,ident:"TEST"},coord=(x,y)=>({lat:y/M,lng:x/M});
@@ -50,5 +51,43 @@ export function runLabChecks(){
   const expected=s.id==="stress24"?12:s.id==="stress100"?50:s.expected?1:0;
   const count=middle.conflicts.filter(c=>c.kind===s.expected).length;
   return {id:s.id,label:s.label,aircraft:middle.aircraft.length,expected,detected:middle.conflicts.length,passed:initial.conflicts.length===0&&middle.conflicts.length===expected&&count===expected&&[initial,middle,end].every(x=>x.unlocated===0)&&(s.id!=="clear"||end.conflicts.length===0)};
+ });
+}
+
+const controlledCache=new Map();
+export function supportsFollowingControl(id){return ["following","stress24","stress100"].includes(id);}
+export function labFollowingTimeline(id){
+ if(!supportsFollowingControl(id))return null;
+ if(!controlledCache.has(id)){
+  // Representative lengths from the bundled A320neo / A350-900 profiles.
+  // Lead aircraft accelerates late so braking and recovery can both be observed.
+  const paths=labScenario(id).paths.map((p,i)=>({...p,lengthM:i%2===0?37.57:66.80,...(i%2===1?{recoveryAt:45,recoverySpeed:5}:{})}));
+  controlledCache.set(id,buildFollowingTimeline(paths,LAB_DURATION));
+ }
+ return controlledCache.get(id);
+}
+export function labControlledSnapshot(id,seconds){
+ const timeline=labFollowingTimeline(id);if(!timeline)return labSnapshot(id,seconds);
+ const scene=labScenario(id),t=Math.max(0,Math.min(LAB_DURATION,Number.isFinite(seconds)?seconds:0)),states=followingFrame(timeline,t);
+ const markers=states.map((p,i)=>({id:p.id,number:"T"+String(p.id).padStart(3,"0"),...coord(p.x,p.y),heading:90,phase:"Taxi-out",airborne:false,motionFlight:{origin:airport,groundDeparture:{taxiRoute:{edges:scene.paths[i].keys}}}}));
+ const traffic=groundOccupancy(markers,scene.ground,t*1000),followers=states.filter(s=>s.leaderId!=null);
+ return {...traffic,seconds:t,markers:markers.map((m,i)=>({...m,...states[i],groundSpeedKt:states[i].speedMps/.514444})),control:{regulated:followers.filter(f=>f.regulated).length,minGapM:Math.min(...followers.map(f=>f.gapM)),requiredGapM:Math.max(...followers.map(f=>f.requiredGapM)),maxLossM:Math.max(...followers.map(f=>f.lossM)),violations:followers.filter(f=>f.gapM+1e-6<f.requiredGapM).length}};
+}
+export function runFollowingChecks(){
+ return ["following","stress24","stress100"].map(id=>{
+  const timeline=labFollowingTimeline(id);let minMargin=Infinity,braked=false,recovered=false,continuous=true,unlocated=0;
+  let previous=followingFrame(timeline,0),minSpeed=previous[0].speedMps;
+  for(let step=1;step<=timeline.count;step++){
+   const states=followingFrame(timeline,step*FOLLOW_DT);
+   for(let i=0;i<states.length;i++){
+    const s=states[i],p=previous[i],dv=s.speedMps-p.speedMps;
+    if(s.gapM!=null)minMargin=Math.min(minMargin,s.gapM-s.requiredGapM);
+    if(dv>FOLLOW_ACCEL*FOLLOW_DT+1e-7||dv< -FOLLOW_BRAKE*FOLLOW_DT-1e-7||s.x<p.x-1e-7||Math.abs(s.x-p.x-(s.speedMps+p.speedMps)*FOLLOW_DT/2)>1e-7)continuous=false;
+   }
+   minSpeed=Math.min(minSpeed,states[0].speedMps);if(minSpeed<4.5)braked=true;if(braked&&states[0].speedMps>minSpeed+.3)recovered=true;
+   previous=states;
+  }
+  for(const t of [0,30,45,60])unlocated+=labControlledSnapshot(id,t).unlocated;
+  return {id,label:labScenario(id).label,aircraft:timeline.n,minMarginM:minMargin,minSpeedMps:minSpeed,finalSpeedMps:previous[0].speedMps,braked,recovered,continuous,passed:minMargin>=-1e-6&&braked&&recovered&&continuous&&unlocated===0};
  });
 }
