@@ -607,3 +607,7 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 - Revised order: b.13 workspace + multi-route dispatch integration; next acceptance and deeper dispatcher review, code cleanup, remaining fleet UI and dynamic traffic. v0.0.6b.12 deployment verified. 
 
 - v0.0.6b.13a: stabilize shared catalogue identity and map-selection effects, direct group selection, full-map stacking; v0.0.6b.13 tests/build passed. Device acceptance still needed; no actual iPhone browser run performed.
+
+## 2026-12-07 — first successful owner closed-app replay (PL-05 / ROT-01)
+- PASS for the observed overnight case: owner reports app/phone was not open for LH103 STR–MUC scheduled 00:15 UTC. Morning screenshot shows LH103 Departed; owner subsequently confirms D-AIXA is back in Munich and Ready. This supports successful catch-up through flight, arrival and turnaround for this rotation. Exact actual off/on-block timestamps, route geometry and replay logs not inspected; tested app version not visible in screenshot. Do not equate replay with continuous background execution.
+- Remaining acceptance: several consecutive legs across closed-app interval, actual timestamps and duplicate-free flight records, gate reservations and preferred routing, reload consistency. Keep existing dispatcher unchanged for this observation; no version bump. PL-05 remains partial acceptance rather than full closure.
