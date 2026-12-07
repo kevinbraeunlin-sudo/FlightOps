@@ -5,7 +5,7 @@ import {defaultCabin,cabinStats,CABIN_CLASSES} from "./cabin.js";
 import React,{useState} from "react";
 import type {Profile} from "./AirlineSetup";
 import {getAircraft} from "./aircraft.js";
-import {purchaseLiveries,aircraftDataReady,MAX_FLEET} from "./fleet.js";
+import {purchaseLiveries,preferredPurchaseLivery,aircraftDataReady,MAX_FLEET} from "./fleet.js";
 import {aircraftOptions,defaultOptions,orderQuote} from "./aircraftOrder.js";
 import {currency} from "./gameConfig.js";
 import {getAirline} from "./airlines.js";
@@ -13,7 +13,7 @@ import {defaultRegistrationPrefix,generateRegistrations,manualRegistrations} fro
 export default function PurchaseAircraft({modelId,profile,busy,act,go,onPurchased}:{modelId:string;profile:Profile;busy:boolean;act:(a:any)=>Promise<boolean>;go:(id:string)=>void;onPurchased:()=>void}){
  const model=getAircraft(modelId)!,liveries=purchaseLiveries(model,profile.airlineIcao),groups=aircraftOptions(modelId);
  const [prefix,setPrefix]=useState(()=>defaultRegistrationPrefix(getAirline(profile.airlineIcao)?.countryCode)),[suffix,setSuffix]=useState(""),[manual,setManual]=useState(false);
- const [step,setStep]=useState(0),[reg,setReg]=useState(""),[quantity,setQuantity]=useState(1),[livery,setLivery]=useState(liveries.find(x=>x.airline===profile.airlineIcao)?.id||"");
+ const [step,setStep]=useState(0),[reg,setReg]=useState(""),[quantity,setQuantity]=useState(1),[livery,setLivery]=useState(preferredPurchaseLivery(model,profile.airlineIcao)?.id||"");
  const [cabin,setCabin]=useState(()=>defaultCabin(model)),[equipment,setEquipment]=useState<Record<string,string>>(()=>defaultOptions(modelId)),[template,setTemplate]=useState(""),[templateName,setTemplateName]=useState("");
  const [deliveryStandIds,setDeliveryStandIds]=useState<string[]>([]);
  const stats=cabinStats(model,cabin),fleet=profile.fleet||[],templates=(profile.aircraftTemplates||[]).filter(t=>t.modelId===modelId),existing=fleet.filter(a=>a.modelId===modelId&&a.cabin);

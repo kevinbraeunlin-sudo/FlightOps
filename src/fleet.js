@@ -11,7 +11,14 @@ export function normalizeRegistration(value){
 }
 // Treat punctuation variants as the same registration.
 export const registrationKey=reg=>normalizeRegistration(reg).replaceAll("-","");
-export function purchaseLiveries(model,airline){return model.liveries.filter(l=>l.airline===airline||l.airline===null&&l.name==="Generic");}
+// FlightOps permits the City subsidiary livery for Lufthansa A320neo purchases,
+ // without changing the actual operator or verified IF catalogue affiliation.
+export function purchaseLiveries(model,airline){
+ const city=model.id==="a320neo"&&airline==="DLH",ls=model.liveries.filter(l=>l.airline===airline||l.airline===null&&l.name==="Generic"||city&&l.id==="a320neo-screen-lufthansa-city");
+ return city?ls.sort((a,b)=>Number(b.id==="a320neo-screen-lufthansa-city")-Number(a.id==="a320neo-screen-lufthansa-city")):ls;
+}
+export function preferredPurchaseLivery(model,airline){return purchaseLiveries(model,airline).find(l=>l.airline!==null)||null;}
+export function migrateLiveryId(modelId,airline,id){return modelId==="a320neo"&&airline==="DLH"&&id==="a320neo-screen-lufthansa"? "a320neo-screen-lufthansa-city":id;}
 export function aircraftDataReady(model){return !!model&&(!model.weightSource||Number.isFinite(model.structuralMzfwKg)&&model.passengerWeightVerified&&!model.fuelReadingUncertain)&&[model.rangeNm,model.maxPassengers,model.cruiseMach,model.mtowKg,model.mlwKg,model.wingspanM,model.lengthM,model.fuelKg,model.cargoKg].every(x=>Number.isFinite(x));}
 const validTime=n=>Number.isSafeInteger(n)&&n>=Date.UTC(2000,0,1)&&n<=Date.UTC(2100,0,1);
 export function validateFleet(value,airline){
@@ -24,12 +31,12 @@ export function validateFleet(value,airline){
   if(a.testFunded!=null&&typeof a.testFunded!=="boolean")throw Error("Invalid test funding");
   const registration=normalizeRegistration(a.registration),key=registrationKey(registration);
   if(regs.has(key))throw Error("Duplicate aircraft registration");
-  if(a.liveryId!==null&&!purchaseLiveries(model,airline).some(l=>l.id===a.liveryId))throw Error("Invalid aircraft livery");
+  const liveryId=migrateLiveryId(model.id,airline,a.liveryId);if(liveryId!==null&&!purchaseLiveries(model,airline).some(l=>l.id===liveryId))throw Error("Invalid aircraft livery");
   const location=validateHomebase(a.location);
   if(!location||a.status!=="parked"||a.ownership!=="owned")throw Error("Invalid aircraft location or status");
   let order={};if(a.options!=null||a.purchaseBreakdown!=null){const options=validateOptions(model.id,a.options),b=a.purchaseBreakdown;if(!b||![b.base,b.equipment,b.cabin,b.total].every(v=>Number.isSafeInteger(v)&&v>=0)||b.base+b.equipment+b.cabin!==b.total||b.total!==a.pricePaid)throw Error("Invalid purchase breakdown");order={options,purchaseBreakdown:{base:b.base,equipment:b.equipment,cabin:b.cabin,total:b.total}};}
   ids.add(a.id);regs.add(key);
-  return {id:a.id,modelId:model.id,registration,liveryId:a.liveryId,location,status:"parked",ownership:"owned",acquiredAt:a.acquiredAt,pricePaid:a.pricePaid,cabin:a.cabin==null?null:a.cabinVersion===2?validateStoredCabin(model,a.cabin):migrateCabin(model,a.cabin),cabinVersion:2,...(a.testFunded===true?{testFunded:true}:{}),...order};
+  return {id:a.id,modelId:model.id,registration,liveryId,location,status:"parked",ownership:"owned",acquiredAt:a.acquiredAt,pricePaid:a.pricePaid,cabin:a.cabin==null?null:a.cabinVersion===2?validateStoredCabin(model,a.cabin):migrateCabin(model,a.cabin),cabinVersion:2,...(a.testFunded===true?{testFunded:true}:{}),...order};
  });
 }
 export function fleetInvestment(fleet){
