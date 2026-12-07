@@ -159,3 +159,18 @@ test("early off-block is bounded by the dated flight slot, readiness, and surviv
  const t=advanceDispatch(tight,startDispatch(tight,time),scheduled);
  assert.equal(t.flights.find(x=>x.routeId===id).departure,scheduled-2*min);
 });
+
+test("live runway reservation defers a simultaneous departure and retries without duplicate flights",()=>{
+ const scheduled=time+60*min,finish=scheduled+10*min,c=airport(3,14),f=[fleet[0],{...fleet[0],id:2,registration:"D-ALT"}];
+ const rw=x=>({le:"09",he:"27",lePoint:{lat:x.lat,lng:x.lng},hePoint:{lat:x.lat,lng:x.lng+.05},lengthFt:12000,surface:"CON",closed:false});
+ const p={...profile,fleet:f,routes:[route(1,a,b,"07:00",{motionMode:"performance"}),route(2,a,c,"07:00",{motionMode:"performance"})]};
+ const env={speedBasedDefault:true,runwayOccupancy:true,wall:time,runways:{1:[rw(a)],2:[rw(b)],3:[rw(c)]},winds:{}};
+ const initial=startDispatch(p,time),first=advanceDispatch(p,initial,scheduled,env);
+ assert.equal(first.flights.filter(x=>x.aircraftId!=null).length,1);
+ assert.match(first.flights.find(x=>x.aircraftId==null).reason,/runway reserved/);
+ const later=advanceDispatch(p,first,finish,env),assigned=later.flights.filter(x=>x.aircraftId!=null).sort((a,b)=>a.departure-b.departure);
+ assert.equal(later.flights.length,2);assert.equal(assigned.length,2);
+ assert.ok(assigned[1].departure>assigned[0].departure);assert.notEqual(assigned[0].aircraftId,assigned[1].aircraftId);
+ assert.equal(assigned[0].arrival,first.flights.find(x=>x.aircraftId!=null).arrival);
+ assert.deepEqual(validateDispatch(JSON.parse(JSON.stringify(later)),f),later);
+});
