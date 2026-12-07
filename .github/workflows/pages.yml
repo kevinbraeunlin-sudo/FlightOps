@@ -33,9 +33,9 @@ jobs:
             curl --fail --location --connect-timeout 15 --max-time 60 'https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/packs/EDDM.json' -o public/infrastructure/EDDM.json || curl --fail --location --connect-timeout 15 --max-time 60 'https://kevinbraeunlin-sudo.github.io/FlightOps/infrastructure/EDDM.json' -o public/infrastructure/EDDM.json
           fi
           test -s public/infrastructure/EDDM.json
+      - run: npm run build
       - name: Smoke-test Munich day with real airport pack
         run: node scripts/verify-munich-day.mjs
-      - run: npm run build
       - name: Verify published EDDM airport package
         run: node scripts/verify-infrastructure.mjs
       - uses: actions/upload-pages-artifact@v3
