@@ -158,3 +158,16 @@ test("opposite flow template uses paired runway records, retains cross runway an
  assert.equal(rows.find(r=>r.end==="18").departure,true);
  assert.equal(rows.find(r=>r.end==="07C").departure,false);
 });
+
+test("dedicated aircraft taxi profiles outrank generic stand-scoped profiles without leaking to other types",()=>{
+ const base={...rule,standIds:[],modelIds:[],wayIds:["way/2"]};
+ const a={...base,name:"A320 departures",modelIds:["a320-200"]};
+ const b={...base,name:"Widebody departures",modelIds:["a350-900"],wayIds:["way/5"]};
+ const generic={...base,name:"General stand route",standIds:["node/4"]};
+ const p={airportPreferences:[{airportId:1,operatingRules:[generic,a,b]}]};
+ const options=id=>operatingTaxiOptions(p,1,"departure",{ident:base.runwayEnd,operatingFlow:base.flow},"node/4",id);
+ assert.equal(options("a320-200")[0].preferenceName,a.name);
+ assert.equal(options("a350-900")[0].preferenceName,b.name);
+ assert.ok(!options("a350-900").some(o=>o.preferenceName===a.name));
+ assert.equal(options("a380-800")[0].preferenceName,generic.name);
+});

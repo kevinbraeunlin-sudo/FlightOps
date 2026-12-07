@@ -54,7 +54,13 @@ export function preferredTaxiwayCorridor(data,ids){
  return result;
 }
 export function computeTaxiRoute(data,route){
- if(route.programmedSegment?.length)return {...solveTaxiRoute(data,{...route,routeMode:"programmed",wayIds:[]},false),corridorPreserved:true};
+ if(route.programmedSegment?.length){
+  // Old saved variants can stop at the first edge of the runway-side taxiway.
+  // Complete that mapped corridor before dispatch, without modifying saved data.
+  const effective=effectiveProgrammedSegment(data,route.programmedSegment,route);
+  if(!effective)throw Error("Programmed runway connection cannot be completed.");
+  return {...solveTaxiRoute(data,{...route,programmedSegment:effective,routeMode:"programmed",wayIds:[]},false),corridorPreserved:true,effectiveProgrammedSegment:effective};
+ }
  const ids=route.wayIds||[],ordered=route.routeMode!=="network"&&ids.length>1;
  // Airport operating profiles describe a branching corridor, not an ordered
  // tour of every highlighted OSM way (A1/A2/A3, N1/N2 etc. are alternatives).
@@ -243,4 +249,20 @@ export function extendProgrammedTaxiToRunway(data,raw,{direction,runwayEnd}){
  if(end===null)return null;
  const tail=[];for(let n=end;n!==node;){const e=prev.get(n);tail.push(e);n=e.from;}tail.reverse();
  try{return validateProgrammedSegment(arrival?[...tail.reverse().map(e=>({...e,from:e.to,to:e.from})),...segment]:[...segment,...tail]);}catch{return null;}
+}
+
+// Cache by immutable graph and original segment identity; repeated runway candidates
+// and forecasts reuse the same validated completion. Partial non-runway segments remain partial.
+const programmedCompletionCache=new WeakMap();
+export function effectiveProgrammedSegment(data,raw,{direction,runwayEnd}){
+ if(!runwayEnd||!raw?.length||!["arrival","departure"].includes(direction))return raw;
+ let bySegment=programmedCompletionCache.get(data.graph.edges);
+ if(!bySegment){bySegment=new WeakMap();programmedCompletionCache.set(data.graph.edges,bySegment);}
+ let byDirection=bySegment.get(raw);
+ if(!byDirection){byDirection=new Map();bySegment.set(raw,byDirection);}
+ const key=direction+":"+runwayEnd;
+ if(byDirection.has(key))return byDirection.get(key);
+ const edge=direction==="arrival"?raw[0]:raw.at(-1),anchor=segmentRunwayAnchor(data,edge.wayId,runwayEnd);
+ const effective=anchor.nodes.length?extendProgrammedTaxiToRunway(data,raw,{direction,runwayEnd}):raw;
+ byDirection.set(key,effective);return effective;
 }

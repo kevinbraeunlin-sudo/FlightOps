@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.13m — complete programmed runway connections and aircraft-specific priorities
+Complete legacy programmed runway-side corridors in the dispatcher and planner preview without requiring profile recreation. Saved interior edges remain intact; explicitly save the completed variants to update storage. Exact paths remain advisory with mapped fallback for blocked or physically infeasible routes. Type-specific airport taxi profiles outrank general profiles; flight-specific overrides still take priority. Actual EDDM N3/N4 to A1/A2/A3 regression fixture included. No live runway queue or aircraft-weight takeoff calculation. Existing committed flights unchanged. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.13l — Boarding on departure timetable
 Display Boarding in the departure board and expanded details when the same dated, assigned flight has active 30-minute departure preparation. Active filter includes boarding departures. Preserve issue/delay statuses, arrival status, gates and dispatcher behavior. Near-term forecasts supplement missing full-board estimates while loading. Boarding is a display label for existing preparation, not a separate passenger-service simulation. CI/device acceptance pending.
 

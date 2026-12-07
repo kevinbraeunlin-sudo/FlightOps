@@ -1,5 +1,7 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {computeTaxiSegment,computeTaxiRoute,extendProgrammedTaxiToRunway} from "../src/taxiRouting.js";
+import {readFileSync} from "node:fs";
+import {normalizeInfrastructure} from "../src/airportInfrastructure.js";
+import {computeTaxiSegment,computeTaxiRoute,extendProgrammedTaxiToRunway,effectiveProgrammedSegment} from "../src/taxiRouting.js";
 import {validateProgrammedSegment} from "../src/programmedTaxi.js";
 import {validateOperatingRule,operatingTaxiOptions} from "../src/airportOperatingProfiles.js";
 import {taxiRouteInfo,selectedTaxiRoute,validateTaxiRouteInfo} from "../src/groundTraffic.js";
@@ -70,4 +72,33 @@ test("runway-side connector uses every mapped edge through split same-name ways,
  assert.throws(()=>computeTaxiSegment(oneWay,options));
  assert.equal(extendProgrammedTaxiToRunway(oneWay,old.segment,options),null);
  assert.equal(extendProgrammedTaxiToRunway(d,old.segment,{...options,runwayEnd:"18"}),null);
+});
+
+test("EDDM N3/N4 to A1/A2/A3 legacy variants complete the real connector without rerouting via another entry",()=>{
+ const raw=JSON.parse(readFileSync(new URL("./fixtures/eddm-north-a1-a3.json",import.meta.url),"utf8"));
+ const d=normalizeInfrastructure(raw,{id:1,lat:48.3538,lng:11.7861,type:"large_airport"},0);
+ const ends=[["way/3688339",1736760010],["way/20227357",213964269],["way/126388061",213958374]];
+ for(const fromWayId of ["way/4447254","way/4447253"])for(const [toWayId,runwayNodeId] of ends){
+  const from=d.features.find(f=>f.id===fromWayId),to=d.features.find(f=>f.id===toWayId),fromNodeId=from.nodeIds[0],toNodeId=to.nodeIds[1];
+  const old=computeTaxiSegment(d,{fromWayId,toWayId,fromNodeId,toNodeId}).segment;
+  const before=JSON.stringify(old);
+  const completed=effectiveProgrammedSegment(d,old,{direction:"departure",runwayEnd:"08L"});
+  assert.ok(completed.length>old.length);
+  assert.deepEqual(completed.slice(0,old.length),old);
+  assert.equal(completed.at(-1).to,runwayNodeId);
+  assert.equal(completed.at(-1).wayId,toWayId);
+  assert.equal(JSON.stringify(old),before);
+  // Synthetic stand at the existing collector node solely to exercise the exact route solver.
+  const standId="node/"+fromNodeId,source={...d,features:[...d.features,{id:standId,kind:"parking_position",nodeIds:[fromNodeId]}],graph:{...d.graph,positions:[{featureId:standId,connectedNodeIds:[fromNodeId]}]}};
+  const request={direction:"departure",standId,runwayId:"way/161719294",runwayEnd:"08L",runwayNodeId,speedKt:22.5,programmedSegment:old,blockedNodeIds:d.features.find(f=>f.id==="way/161719294").nodeIds.filter(n=>n!==runwayNodeId)};
+  const route=computeTaxiRoute(source,request);
+  assert.equal(route.nodes.at(-1),runwayNodeId);
+  assert.deepEqual(route.effectiveProgrammedSegment,completed);
+  assert.equal(route.edges.at(-1).wayId,toWayId);
+  const option={rank:65,programmedSegment:old,wayIds:[]};
+  const info=taxiRouteInfo(route,option,option,d);
+  assert.equal(info.status,"preferred");
+  assert.deepEqual(info.preferredPoints.at(-1),{lat:d.graph.nodes[runwayNodeId].lat,lng:d.graph.nodes[runwayNodeId].lon});
+  assert.throws(()=>computeTaxiRoute(source,{...request,blockedEdges:[completed.at(-1).from+":"+runwayNodeId]}));
+ }
 });

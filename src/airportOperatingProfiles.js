@@ -92,7 +92,9 @@ export function operatingTaxiOptions(profile,airportId,operation,runway,standId,
  const rules=operatingRulesForRunway(profile,airportId,operation,runway).filter(r=>(!r.modelIds?.length||r.modelIds.includes(modelId))&&(!r.standIds.length||r.standIds.includes(standId)));
  const result=[];
  for(const r of rules){
-  const rank=(r.standIds.length?75:65)+(r.modelIds?.length?5:0);
+  // Within airport operating profiles, explicit aircraft types take priority over generic rules.
+  // Flight-specific overrides still rank higher; stand-specific matching rules rank within each group.
+  const rank=(r.standIds.length?75:65)+(r.modelIds?.length?20:0);
   const variants=programmedVariants(r);
   if(variants.length){
    for(const segment of variants)result.push({mode:"full",wayIds:[],programmedSegment:segment,speedKt:22.5,rank,preferredWayIds:[],preferenceName:r.name});

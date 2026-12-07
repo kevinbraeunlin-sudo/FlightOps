@@ -12,7 +12,7 @@ const validWay=id=>typeof id==="string"&&/^way\/[1-9][0-9]{0,15}$/.test(id);
 export function taxiRouteInfo(path,option,baseline=option,data=null){
  const source=option.rank===baseline.rank?option:baseline;
  const preferredWayIds=[...new Set(source.preferredWayIds||source.wayIds||[])].filter(validWay);
- const nodes=programmedSegmentNodes(source.programmedSegment),points=nodes.map(id=>data?.graph?.nodes?.[id]);
+ const nodes=programmedSegmentNodes(source===option?(path.effectiveProgrammedSegment||source.programmedSegment):source.programmedSegment),points=nodes.map(id=>data?.graph?.nodes?.[id]);
  const preferredPoints=points.length>1&&points.every(p=>Number.isFinite(p?.lat)&&Number.isFinite(p?.lon))?points.map(p=>({lat:p.lat,lng:p.lon})):null;
  const preferred=preferredWayIds.length>0||nodes.length>1;
  const status=preferred?(option.rank<=0?"fallback":option.rank<baseline.rank||path.corridorPreserved===false?"relaxed":"preferred"):"automatic";
