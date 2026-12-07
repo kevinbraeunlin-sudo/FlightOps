@@ -1,3 +1,5 @@
+import {followingDeparture} from "./followingDeparture.js";
+import {observeTaxiOut,validateTaxiOutObservation} from "./taxiOutTiming.js";
 import {EARLY_DEPARTURE_MS,earlyTurnaroundEligible,departureAttemptTimes} from "./departurePunctuality.js";
 import {dispatchPresentation} from "./dispatchPresentation.js";
 import {predictedTaxiTraffic} from "./groundTraffic.js";
@@ -28,6 +30,7 @@ function validateFlight(x,ids){
  if(x.groundDeparture)flight.groundDeparture=validateGroundDeparture(x.groundDeparture,{...flight,motionProfile:x.motionProfile});
  if(x.groundArrival)flight.groundArrival=validateGroundArrival(x.groundArrival,{...flight,motionProfile:x.motionProfile});
  if(x.motionProfile){if(!flight.runwayPlan?.departureLocked||!flight.runwayPlan?.arrivalLocked||x.aircraftId===null||flight.scheduledArrival==null)throw Error("Invalid locked performance flight");flight.motionProfile=validateMotionProfile(x.motionProfile,flight);}
+ if(x.taxiOutObservation!=null)flight.taxiOutObservation=validateTaxiOutObservation(x.taxiOutObservation,flight);
  return flight;
 }
 export function validateDispatch(d,fleet){
@@ -72,7 +75,7 @@ function readyForRoute(t,r){
  return Math.max(t.readyAt,r.configuredAt??t.last.arrival)+t.service.preparationMinutes*MIN;
 }
 const flightKey=f=>f.routeId+":"+f.scheduled;
-const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
+const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1-following-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
 function plannedForRoute(f,r){return !!r&&r.enabled&&r.flightNumber===f.number&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&departuresBetween([r],f.scheduled-1,f.scheduled).length>0;}
 export function savedAssignments(profile,now){
  const models=new Map((profile?.fleet||[]).map(a=>[a.id,a.modelId])),routes=new Map((profile?.routes||[]).map(r=>[r.id,r]));
@@ -177,11 +180,13 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    for(const runway of [...departureSelection.runways].sort((a,b)=>operatingStandRank(profile,r.origin.id,"departure",b,parked.id,model.modelId)-operatingStandRank(profile,r.origin.id,"departure",a,parked.id,model.modelId))){
     const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id,predictedTaxiTraffic(flights,r.origin.id,model.id),dep);
     if(!planned)continue;
+    const control=environment.followingTraffic===true?followingDeparture(planned.ground,dep,r.origin,planned.runway,model.id,flights,originData):{ground:planned.ground};
+    if(!control.ground){blockedReason="Taxi-out blocked: following traffic · wait at gate";continue;}
     const adjusted={...plan,departure:planned.runway},next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
-    if(next&&next.durationMs+planned.ground.durationMs<=1800*MIN){plan=adjusted;perf=next;g=planned.ground;break;}
+    if(next&&next.durationMs+control.ground.durationMs<=1800*MIN){plan=adjusted;perf=next;g=control.ground;break;}
    }
   }
-  if(environment&&plan&&parked?.position&&!g){blockedReason=(!originData?"Taxi-out blocked: local infrastructure missing at "+r.origin.ident:"Taxi-out blocked: no connected permitted departure path from "+parked.label).slice(0,120);continue;}
+  if(environment&&plan&&parked?.position&&!g){if(!blockedReason.includes("following traffic"))blockedReason=(!originData?"Taxi-out blocked: local infrastructure missing at "+r.origin.ident:"Taxi-out blocked: no connected permitted departure path from "+parked.label).slice(0,120);continue;}
   // Do not knowingly send a new detailed flight to an unmapped destination.
   // Keep the existing retry window and the already-committed flight history.
   if(perf&&environment?.ground&&(plan?.arrival||environment.requireMappedArrival)&&!environment.ground[r.destination.id]){
@@ -232,13 +237,13 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  if(aircraftWait(x)&&attempt<scheduled+DELAY){waiting.set(flightKey(x),{f:x,r});planAircraftRetry(x,r,attempt);}
  if(t)for(const {f:pending,r:pendingRoute} of waiting.values())if(aircraftWait(pending)&&pendingRoute.origin.id===t.location.id)planAircraftRetry(pending,pendingRoute,attempt);
  }
- flights=flights.map(f=>lockRunways(f,until,environment,profile,byId.get(f.aircraftId)?.modelId));
+ flights=flights.map(f=>observeTaxiOut(lockRunways(f,until,environment,profile,byId.get(f.aircraftId)?.modelId),until));
  if(groundEnabled)syncGroundGates(until);
  let updated=flights;
  if(!groundEnabled&&!skipGates&&environment?.stands){const projection=advanceDispatch(profile,{startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:updated.slice(-HISTORY)},until+20*MIN,environment,true);const g=advanceGates(profile,d,updated,until,environment.stands,projection.flights);gateState=g.gateState;updated=updated.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);}
  updated=updated.sort((a,b)=>a.scheduled-b.scheduled||a.routeId-b.routeId).slice(-HISTORY);
  const byFlight=new Map(updated.map(f=>[f.routeId+":"+f.scheduled,f]));
- for(const t of tails.values())if(t.last)t.last=byFlight.get(t.last.routeId+":"+t.last.scheduled)||lockRunways(t.last,until,environment,profile,byId.get(t.id)?.modelId);
+ for(const t of tails.values())if(t.last)t.last=byFlight.get(t.last.routeId+":"+t.last.scheduled)||observeTaxiOut(lockRunways(t.last,until,environment,profile,byId.get(t.id)?.modelId),until);
  gateState=reconcileOnBlock(gateState,[...tails.values()],until);
  const result={startedAt:d.startedAt,cursor:until,tails:[...tails.values()],flights:updated,...(gateState?{gateState}:{})};
  if(d.assignmentPlan)result.assignmentPlan={...d.assignmentPlan,rows:savedAssignments({...profile,dispatch:{...d,flights:updated}},until)};
