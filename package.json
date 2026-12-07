@@ -1,6 +1,6 @@
 {
   "name": "flightops",
-  "version": "0.0.6c.2a",
+  "version": "0.0.6c.2b",
   "private": true,
   "type": "module",
   "scripts": {

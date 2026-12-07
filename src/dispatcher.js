@@ -75,7 +75,7 @@ function readyForRoute(t,r){
  return Math.max(t.readyAt,r.configuredAt??t.last.arrival)+t.service.preparationMinutes*MIN;
 }
 const flightKey=f=>f.routeId+":"+f.scheduled;
-const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1-following-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
+const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1-following-v1-dynamics-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
 function plannedForRoute(f,r){return !!r&&r.enabled&&r.flightNumber===f.number&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&departuresBetween([r],f.scheduled-1,f.scheduled).length>0;}
 export function savedAssignments(profile,now){
  const models=new Map((profile?.fleet||[]).map(a=>[a.id,a.modelId])),routes=new Map((profile?.routes||[]).map(r=>[r.id,r]));
@@ -178,7 +178,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   const parked=gateState?.occupied.find(o=>o.aircraftId===candidate.id&&o.airportId===r.origin.id)?.stand||null;
   if(plan&&originData&&parked){
    for(const runway of [...departureSelection.runways].sort((a,b)=>operatingStandRank(profile,r.origin.id,"departure",b,parked.id,model.modelId)-operatingStandRank(profile,r.origin.id,"departure",a,parked.id,model.modelId))){
-    const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id,predictedTaxiTraffic(flights,r.origin.id,model.id),dep);
+    const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id,predictedTaxiTraffic(flights,r.origin.id,model.id),dep,environment?.taxiDynamicsVersion??0);
     if(!planned)continue;
     const control=environment.followingTraffic===true?followingDeparture(planned.ground,dep,r.origin,planned.runway,model.id,flights,originData):{ground:planned.ground};
     if(!control.ground){blockedReason="Taxi-out blocked: following traffic · wait at gate";continue;}
@@ -199,7 +199,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    for(const runway of arrivalSelection.runways){
     const adjusted={...plan,arrival:runway},base=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
     if(!base)continue;
-    const path=chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},dep+base.durationMs+(g?.durationMs||0),r.id,predictedTaxiTraffic(flights,r.destination.id,model.id),r.id+":"+scheduled);
+    const path=chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},dep+base.durationMs+(g?.durationMs||0),r.id,predictedTaxiTraffic(flights,r.destination.id,model.id),r.id+":"+scheduled,environment?.taxiDynamicsVersion??0);
     const next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted,path)[0];
     if(!next||next.durationMs+(g?.durationMs||0)+(path.durationMs||0)>1800*MIN)continue;
     if(!incoming||!path.blocked){plan=adjusted;perf=next;incoming=path;}

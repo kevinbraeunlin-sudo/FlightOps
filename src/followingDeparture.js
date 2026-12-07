@@ -1,3 +1,4 @@
+import {taxiDynamics} from "./taxiDynamics.js";
 import {getAircraft} from "./aircraft.js";
 import {groundDeparturePosition,withTaxiControl} from "./groundMovement.js";
 import {groundArrivalPosition} from "./groundArrival.js";
@@ -22,7 +23,8 @@ export function followingDeparture(g,departure,airport,runway,aircraftId,flights
   }
  }
  if(!peers.length)return {ground:g,status:"clear"};
- const envelope=(a,b,la,lb)=>followingGap({lengthM:la},{lengthM:lb})+Math.max(a.groundSpeedKt,b.groundSpeedKt)*.514444*SAMPLE/1000+Math.abs((a.groundSpeedKt*.514444)**2-(b.groundSpeedKt*.514444)**2)/(2*FOLLOW_BRAKE);
+ const braking=g=>taxiDynamics(g.modelId,g.dynamicsVersion??0).deceleration*((g.trafficControl?.scale??100)/100)**2;
+ const envelope=(a,b,la,lb,candidate,other)=>followingGap({lengthM:la},{lengthM:lb})+Math.max(a.groundSpeedKt,b.groundSpeedKt)*.514444*SAMPLE/1000+Math.abs((a.groundSpeedKt*.514444)**2-(b.groundSpeedKt*.514444)**2)/(2*Math.min(braking(candidate),braking(other),FOLLOW_BRAKE));
  let budget=MAX_CHECKS;
  function clear(candidate){
   const flight={origin:airport,runwayPlan:{departure:runway},departure,groundDeparture:candidate};
@@ -36,7 +38,7 @@ export function followingDeparture(g,departure,airport,runway,aircraftId,flights
     if(a.phase!=="Taxi-out")continue;
     let b=p.cache.get(at);if(!b){b=p.arrival?groundArrivalPosition(p.f,at):groundDeparturePosition(p.f,at);p.cache.set(at,b);}
     if(!["Taxi-out","Taxi-in"].includes(b.phase)||headingDelta(a.heading,b.heading)>=45)continue;
-    const d=distance(a,b)*1852,required=envelope(a,b,length(g.modelId),p.lengthM);
+    const d=distance(a,b)*1852,required=envelope(a,b,length(g.modelId),p.lengthM,candidate,p.other);
     if(d>required)continue;
     // Confirm both positions belong to the same recorded mapped segment.
     const markers=[{...a,id:1,motionFlight:flight},{...b,id:2,motionFlight:p.f}];
