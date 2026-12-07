@@ -1,0 +1,91 @@
+// FlightOps simulation-only prospective runway reservation. NOT operational ATC.
+// Conservative single occupancy, including mapped crossings and known final approach.
+import {planAtLevel} from "./flightPerformance.js";
+import {buildGroundPlan} from "./groundMovement.js";
+import {buildSmoothGroundPlan} from "./smoothGroundMotion.js";
+import {getAircraft} from "./aircraft.js";
+export const RUNWAY_BUFFER_MS=60000;
+const END=/^(0[1-9]|[12][0-9]|3[0-6])([LRC]?)$/;
+export function physicalRunway(ident){
+ const m=String(ident||"").toUpperCase().match(END);if(!m)return null;
+ const n=String((Number(m[1])+17)%36+1).padStart(2,"0"),side=m[2]==="L"?"R":m[2]==="R"?"L":m[2];
+ return [m[0],n+side].sort().join("/");
+}
+const packCache=new WeakMap();
+function mappedRunways(data){
+ if(!data)return [];
+ if(packCache.has(data))return packCache.get(data);
+ const rows=(data.features||[]).filter(f=>f.kind==="runway"&&!f.area&&f.geometry?.length>=2).flatMap(f=>{
+  const keys=[...new Set(String(f.ref||"").toUpperCase().split(/[\s/;,]+/).map(physicalRunway).filter(Boolean))];
+  if(keys.length!==1)return [];
+  return [{key:keys[0],nodes:new Set(f.nodeIds||[]),a:{lat:f.geometry[0].lat,lng:f.geometry[0].lon},b:{lat:f.geometry.at(-1).lat,lng:f.geometry.at(-1).lon}}];
+ });
+ // Include directly connected intersecting runways as shared conflict resources.
+ // No inference of intersection from runway name alone.
+ for(const row of rows)row.resources=[...new Set([row.key,...rows.filter(other=>other!==row&&[...row.nodes].some(n=>other.nodes.has(n))).map(other=>other.key)])].sort();
+ packCache.set(data,rows);return rows;
+}
+const point=p=>Number.isFinite(p?.lat)&&Number.isFinite(p?.lng);
+function projectedBounds(points,a,b){
+ if(!point(a)||!point(b)||points.some(p=>!point(p)))return null;
+ const dx=(b.lng-a.lng)*111195*Math.cos(a.lat*Math.PI/180),dy=(b.lat-a.lat)*111195,len=Math.hypot(dx,dy);if(len<1)return null;
+ const coords=points.map(p=>{const x=(p.lng-a.lng)*111195*Math.cos(a.lat*Math.PI/180),y=(p.lat-a.lat)*111195;return [(x*dx+y*dy)/len,(-x*dy+y*dx)/len];});
+ return {len,x0:Math.min(...coords.map(p=>p[0])),x1:Math.max(...coords.map(p=>p[0])),y0:Math.min(...coords.map(p=>p[1])),y1:Math.max(...coords.map(p=>p[1]))};
+}
+function groundPrimitives(g,arrival){
+ const plan=arrival?buildSmoothGroundPlan(g.points,g.speedKt,g.modelId,true,null,g.version,g.dynamicsVersion??0):buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0);
+ const control=arrival?null:g.trafficControl;
+ const toActual=t=>control&&t>control.pushMs?control.pushMs+(t-control.pushMs)*100/control.scale:t;
+ const collect=(p,offset)=>p.segments.map(s=>({start:toActual(offset+s.start*1000),end:toActual(offset+s.end*1000),points:s.p?[s.p.a,s.p.b,...(s.p.control?[s.p.control]:[])]:[s.a,s.b]}));
+ return plan.forward?[...(plan.reverse?collect(plan.reverse,0):[]),...collect(plan.forward,plan.reverse?.durationMs||0)]:collect(plan,0);
+}
+function groundWindows(g,arrival,runway,airport,data,start){
+ if(!g||g.blocked||!Number.isFinite(g.durationMs))return [];
+ const own=physicalRunway(runway?.ident),rows=mappedRunways(data),nodes=new Set((g.taxiRoute?.edges||[]).flatMap(e=>e.split(":").map(Number)));
+ const selected=rows.filter(r=>r.key===own||[...r.nodes].some(n=>nodes.has(n)));
+ if(own&&!selected.some(r=>r.key===own))selected.push({key:own,resources:[own],a:runway.threshold,b:runway.opposite});
+ let primitives=null;try{primitives=groundPrimitives(g,arrival);}catch{}
+ const aircraft=getAircraft(g.modelId),radius=Number.isFinite(aircraft?.lengthM)&&Number.isFinite(aircraft?.wingspanM)?Math.hypot(aircraft.lengthM,aircraft.wingspanM)/2:60;
+ // Width unavailable in normalized packages. 30m half-width + swept aircraft
+ // radius + 10m game margin; a bounding-box test is deliberately conservative.
+ const margin=30+radius+10;
+ return selected.map(row=>{
+  const hits=(primitives||[]).filter(s=>{const b=projectedBounds(s.points,row.a,row.b);return b&&b.x1>=-margin&&b.x0<=b.len+margin&&b.y1>=-margin&&b.y0<=margin;});
+  // Unknown/unmatched geometry reserves the whole ground interval, never
+  // assumes that the aircraft has cleared a runway.
+  const lo=hits.length?Math.max(0,Math.floor(hits[0].start)):0,hi=hits.length?Math.min(g.durationMs,Math.ceil(hits.at(-1).end)):g.durationMs;
+  return {airportId:airport.id,runway:row.key,resources:row.resources,start:start+lo,end:start+Math.max(lo+1,hi),kind:row.key===own?(arrival?"Runway exit":"Line-up"):"Crossing"};
+ });
+}
+function resourceFor(data,ident){const key=physicalRunway(ident);return {runway:key,resources:mappedRunways(data).find(r=>r.key===key)?.resources||[key]};}
+export function flightRunwayWindows(f,ground={},performance=null){
+ if(f.aircraftId==null||!f.runwayPlan||!f.motionProfile)return [];
+ const perf=performance||planAtLevel(f.origin,f.destination,f.motionProfile.modelId,f.runwayPlan,f.motionProfile.cruiseFt,f.motionProfile.version,f.groundArrival);
+ if(!perf)return [];
+ const dep=f.runwayPlan.departure,arr=f.runwayPlan.arrival,depData=ground[f.origin.id],arrData=ground[f.destination.id],airStart=f.departure+(f.groundDeparture?.durationMs||0),arrStart=airStart+perf.durationMs;
+ const result=[...groundWindows(f.groundDeparture,false,dep,f.origin,depData,f.departure),...groundWindows(f.groundArrival,true,arr,f.destination,arrData,arrStart)];
+ const takeoff=perf.segments.find(s=>s.phase==="Takeoff");
+ if(dep&&takeoff&&physicalRunway(dep.ident))result.push({airportId:f.origin.id,...resourceFor(depData,dep.ident),start:airStart+Math.floor(takeoff.start*1000),end:airStart+Math.ceil(takeoff.end*1000)+RUNWAY_BUFFER_MS,kind:"Takeoff"});
+ const final=perf.segments.find(s=>s.phase==="Final"&&s.stage==="Stabilized final")||perf.segments.find(s=>s.phase==="Final");
+ const landing=perf.segments.filter(s=>s.phase==="Landing").at(-1);
+ if(arr&&landing&&physicalRunway(arr.ident))result.push({airportId:f.destination.id,...resourceFor(arrData,arr.ident),start:airStart+Math.floor((final?.start??landing.start)*1000),end:airStart+Math.ceil(landing.end*1000)+10000,kind:"Arrival"});
+ return result.filter(w=>w.end>w.start);
+}
+export function runwayConflict(candidate,committed){
+ for(const a of candidate)for(const b of committed)if(a.airportId===b.airportId&&a.start<b.end&&a.end>b.start&&a.resources.some(x=>b.resources.includes(x)))return {candidate:a,committed:b};
+ return null;
+}
+export function createRunwayPlanner(ground={}){
+ const cache=new WeakMap();
+ const windows=f=>{if(!cache.has(f))cache.set(f,flightRunwayWindows(f,ground));return cache.get(f);};
+ return {check(f,flights,performance=null,airportId=null){
+  const wanted=flightRunwayWindows(f,ground,performance).filter(w=>airportId==null||w.airportId===airportId);
+  if(!wanted.length)return null;
+  const ids=new Set(wanted.map(w=>w.airportId)),min=Math.min(...wanted.map(w=>w.start)),max=Math.max(...wanted.map(w=>w.end));
+  for(const other of flights){
+   if(other.aircraftId==null||other.departure>=max||other.arrival+RUNWAY_BUFFER_MS<min||!ids.has(other.origin.id)&&!ids.has(other.destination.id))continue;
+   const hit=runwayConflict(wanted,windows(other));if(hit)return hit;
+  }
+  return null;
+ }};
+}

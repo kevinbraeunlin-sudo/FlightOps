@@ -1,3 +1,4 @@
+import {createRunwayPlanner} from "./runwayReservations.js";
 import {taxiDirectionConflicts} from "./dynamicTaxiRouting.js";
 import {followingDeparture} from "./followingDeparture.js";
 import {observeTaxiOut,validateTaxiOutObservation} from "./taxiOutTiming.js";
@@ -76,7 +77,7 @@ function readyForRoute(t,r){
  return Math.max(t.readyAt,r.configuredAt??t.last.arrival)+t.service.preparationMinutes*MIN;
 }
 const flightKey=f=>f.routeId+":"+f.scheduled;
-const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1-following-v1-dynamics-v1-directional-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
+const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1-following-v1-dynamics-v1-directional-v1-runway-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
 function plannedForRoute(f,r){return !!r&&r.enabled&&r.flightNumber===f.number&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&departuresBetween([r],f.scheduled-1,f.scheduled).length>0;}
 export function savedAssignments(profile,now){
  const models=new Map((profile?.fleet||[]).map(a=>[a.id,a.modelId])),routes=new Map((profile?.routes||[]).map(r=>[r.id,r]));
@@ -98,6 +99,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  // Recover older last-flight tails without altering immutable flight records or active departures.
  for(const t of tails.values())if(t.last&&t.last.arrival<=d.cursor&&!t.service&&byId.has(t.id))setArrivalService(profile,t,byId.get(t.id),Math.round((t.readyAt-t.last.arrival)/MIN));
  let flights=[...d.flights],gateState=d.gateState,gateCursor=d.cursor;
+ const runwayTraffic=environment?.runwayOccupancy===true?createRunwayPlanner(environment.ground||{}):null;
  const groundEnabled=!!environment?.stands&&Object.keys(environment?.ground||{}).length>0;
  const syncGroundGates=at=>{const g=advanceGates(profile,{...d,cursor:gateCursor,gateState,tails:[...tails.values()]},flights,at,environment.stands);gateCursor=at;gateState=g.gateState;flights=flights.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);for(const t of tails.values())if(t.last)t.last=g.byKey.get(t.last.routeId+":"+t.last.scheduled)||t.last;};
  // Keep unassigned flights pending until the existing dispatch deadline.
@@ -186,6 +188,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
     if(!control.ground){blockedReason="Taxi-out blocked: following traffic · wait at gate";continue;}
     if(environment?.dynamicTaxiRouting&&taxiDirectionConflicts(control.ground,traffic,dep).length){blockedReason="Taxi-out blocked: opposing or unknown-direction traffic · wait at gate";continue;}
     const adjusted={...plan,departure:planned.runway},next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
+    if(next&&runwayTraffic?.check({aircraftId:model.id,origin:r.origin,destination:r.destination,departure:dep,runwayPlan:adjusted,motionProfile:{modelId:model.modelId},groundDeparture:control.ground},flights,next,r.origin.id)){blockedReason="Taxi-out blocked: runway reserved · wait at gate";continue;}
     if(next&&next.durationMs+control.ground.durationMs<=1800*MIN){plan=adjusted;perf=next;g=control.ground;break;}
    }
   }
@@ -211,12 +214,13 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
      if(!next||path.blocked||taxiDirectionConflicts(path,traffic,dep+(g?.durationMs||0)+next.durationMs).length)continue;
     }
     if(!next||next.durationMs+(g?.durationMs||0)+(path.durationMs||0)>1800*MIN)continue;
+    if(!path.blocked&&runwayTraffic?.check({aircraftId:model.id,origin:r.origin,destination:r.destination,departure:dep,runwayPlan:adjusted,motionProfile:{modelId:model.modelId},groundDeparture:g,groundArrival:path},flights,next,r.destination.id)){blockedReason="Taxi-out blocked: destination runway reserved · wait at gate";continue;}
     if(!incoming||!path.blocked){plan=adjusted;perf=next;incoming=path;}
     if(!path.blocked)break;
    }
   }
   if(perf&&plan?.arrival&&environment?.ground&&(!incoming||incoming.blocked)){
-   blockedReason=("Taxi-out blocked: destination "+r.destination.ident+" has no connected compatible arrival stand / runway exit").slice(0,120);continue;
+   if(!blockedReason.includes("runway reserved"))blockedReason=("Taxi-out blocked: destination "+r.destination.ident+" has no connected compatible arrival stand / runway exit").slice(0,120);continue;
   }
   // Do not launch a new flight into a configured airport without an eligible stand.
   // Already committed arrivals and already parked tails retain their positions.
@@ -225,6 +229,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    if(!eligibleStand){blockedReason=("Taxi-out blocked: no available permitted "+model.modelId+" arrival stand at "+r.destination.ident).slice(0,120);continue;}
   }
   const total=perf?.durationMs+(g?.durationMs||0)+(incoming?.durationMs||0);
+  if(perf&&runwayTraffic?.check({aircraftId:model.id,origin:r.origin,destination:r.destination,departure:dep,runwayPlan:plan,motionProfile:{modelId:model.modelId},groundDeparture:g,groundArrival:incoming},flights,perf)){blockedReason="Taxi-out blocked: runway reserved · wait at gate";continue;}
   if(environment&&parked?.position&&plan&&!(total>0&&total<=1800*MIN)){blockedReason="Taxi-out blocked: performance plan unavailable";continue;}
   t=candidate;a=model;departure=dep;block=minutes;arrival=departure+block*MIN;runwayPlan=plan;motion=perf;ground=g;stand=parked;inbound=incoming;break;
  }
