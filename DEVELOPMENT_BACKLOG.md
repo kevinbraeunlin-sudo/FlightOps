@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-07 · v0.0.6b.13q (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-07 · v0.0.6b.13q (CI/Pages passed; owner device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -690,3 +690,7 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 
 ## v0.0.6b.13q — bounded early off-block after turnaround
 - Owner reports Frankfurt completed turnaround 3–4 min before 11:00Z but waited; clarified even aircraft ready 10–15 min early may wait until a reproducible randomly chosen minute in [scheduled−5 min, scheduled]. Apply globally for completed full inbound turnarounds, including hub; first flights and arrival-only cleanup retain existing policy because independent preparation readiness is not modeled yet. Stable hash by route ID and dated scheduled time, six possible minute slots; if not ready/eligible at selected slot, retry remaining minute slots then existing normal dispatch/delay handling. No earlier-than-ready launch, no cumulative shift of published timetable, no early failure records; existing runway/gate/range constraints and saved assignment preference preserved. Early record validation, replay, forecast lookahead, deduplication and assignment plan invalidation updated; board keeps scheduled time with actual early offset. Tests cover six slots, 15-min early readiness, late readiness, reload, duplicate suppression and schedule stability. 13p CI run 47798427962 succeeded. New CI/mobile acceptance pending. Future independent departure preparation (GO-01) should extend policy to first departures only after verified completion.
+
+## v0.0.6b.13q release review — 2026-12-07
+- GitHub Actions/Pages run 47806847609 completed successfully. Owner reports early off-block window not yet practically tested because existing flights are still active; plans to test subsequent departures after the aircraft return to EDDM. Do not mark owner acceptance complete or change existing flights.
+- Next proposed implementation milestone remains 0.0.6c / GO-12 per revised sequence: begin with deterministic time-resolved ground occupancy and conflict detection, then holding/resume, runway entry queues and dynamic alternatives with ETA/rotation integration. Keep existing mapped route, gate, save and replay guarantees; stage changes and verify P0 outstanding owner tests. GO-15 performance research stays separately open. No application changes in this review.
