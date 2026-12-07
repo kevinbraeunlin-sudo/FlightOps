@@ -158,6 +158,14 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    }
   }
   if(environment&&plan&&parked?.position&&!g){blockedReason=(!originData?"Taxi-out blocked: local infrastructure missing at "+r.origin.ident:"Taxi-out blocked: no connected permitted departure path from "+parked.label).slice(0,120);continue;}
+  // Do not knowingly send a new detailed flight to an unmapped destination.
+  // Keep the existing retry window and the already-committed flight history.
+  if(perf&&environment?.ground&&(plan?.arrival||environment.requireMappedArrival)&&!environment.ground[r.destination.id]){
+   blockedReason=("Taxi-out blocked: destination "+r.destination.ident+" infrastructure not downloaded").slice(0,120);continue;
+  }
+  if(perf&&environment?.requireMappedArrival&&!plan?.arrival){
+   blockedReason=("Taxi-out blocked: destination "+r.destination.ident+" runway data unavailable").slice(0,120);continue;
+  }
   if(perf&&plan?.arrival&&environment?.ground){
    for(const runway of arrivalSelection.runways){
     const adjusted={...plan,arrival:runway},base=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
@@ -168,6 +176,9 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
     if(!incoming||!path.blocked){plan=adjusted;perf=next;incoming=path;}
     if(!path.blocked)break;
    }
+  }
+  if(perf&&plan?.arrival&&environment?.ground&&(!incoming||incoming.blocked)){
+   blockedReason=("Taxi-out blocked: destination "+r.destination.ident+" has no connected compatible arrival stand / runway exit").slice(0,120);continue;
   }
   // Do not launch a new flight into a configured airport without an eligible stand.
   // Already committed arrivals and already parked tails retain their positions.

@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.13d — airport readiness, gate selection and aircraft quantity
+Quantity uses a bounded +/- stepper. Aircraft gate policies accept capacity-compatible mapped parking positions even when a lead-in is absent, with amber warnings and explicit confirmation; unconnected stands still cannot be dispatched. Exact matching gate labels can select their physical stand, including duplicate ways resolved to the catalogue entry. New performance flights with a known unavailable arrival path wait at origin under the existing 45-minute retry rule; no retroactive movement of already committed flights. Hourly regional publication now includes all catalog airport sizes and prioritizes missing German airports (EDDB/EDDH first), subject to source coverage, cooldown, budget and job limits. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.13c — A320neo preview correction
 Remove the unsupported standard Lufthansa A320neo screenshot entry. Lufthansa City (LHX) remains correctly named and attributed, and is available as an explicit group livery option for Lufthansa (DLH) A320neo in FlightOps, preferred for market/order previews. Existing saved unsupported standard IDs migrate to City; Lovehansa remains unchanged. Import the original local PNG ZIP at images/A20N/lufthansa-city.png, not PDF. No image is embedded in the repository. CI/device acceptance pending.
 

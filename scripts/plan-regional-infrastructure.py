@@ -11,6 +11,9 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--region",required=True);p.add_argument("--index",required=True);p.add_argument("--airports",required=True);p.add_argument("--data",required=True);p.add_argument("--output",required=True)
     p.add_argument("--airport",default="")
+    p.add_argument("--priority-output",default="")
+    priority_codes=("EDDB","EDDH","EDDL","EDDK","EDDV","EDDP","EDDW","EDDC","EDDN","EDDS")
+    priority_regions={}
     p.add_argument("--scope",choices=["major","all"],default="major")
     a=p.parse_args();root=Path(a.data);packs=root/"packs"
     target=a.airport.strip().upper();target_found=False;target_region=""
@@ -32,7 +35,7 @@ def main():
         if not g.is_valid:g=g.buffer(0)
         if g.is_empty:continue
         regions.append(rid);geoms.append(g)
-    tree=STRtree(geoms);counts=defaultdict(lambda:[0,0]);deferred=0
+    tree=STRtree(geoms);counts=defaultdict(lambda:[0,0,0]);deferred=0
     seen=set()
     with open(a.airports,encoding="utf-8-sig",newline="") as file:
         for x in csv.DictReader(file):
@@ -61,17 +64,23 @@ def main():
             eligible=[int(i) for i in tree.query(q) if geoms[int(i)].covers(q) and attempts.get(regions[int(i)],{}).get("retryAfter",0)<=time.time()]
             if not eligible:
                 deferred+=1;by_type[kind]["deferred"]+=1;scope_deferred+=int(in_scope);continue
-            i=min(eligible,key=lambda j:(geoms[j].area,regions[j]));counts[regions[i]][0]+=1;counts[regions[i]][1]+=int(is_scheduled)
+            i=min(eligible,key=lambda j:(geoms[j].area,regions[j]));counts[regions[i]][0]+=1;counts[regions[i]][1]+=int(is_scheduled);counts[regions[i]][2]+=int(kind!="small_airport")
+            if code in priority_codes:priority_regions[code]=regions[i]
     if target and not target_found:raise ValueError("Requested airport not found in catalog")
+    priority_target=""
     if total_bytes>=600*1024**2: print("Publication budget reached; manual storage review required")
     elif target:selected=target_region
     elif a.region!="auto":
         if a.region not in regions:raise ValueError("Unknown Geofabrik region ID")
         selected=a.region
+    elif priority_regions:
+        priority_target=next(code for code in priority_codes if code in priority_regions)
+        selected=priority_regions[priority_target]
     elif counts:
-        selected=min(counts,key=lambda r:(-counts[r][1],-counts[r][0],r))
+        selected=min(counts,key=lambda r:(-counts[r][1],-counts[r][2],-counts[r][0],r))
     report={"schema":1,"scope":a.scope,"byType":by_type,"majorAirports":sum(by_type[k]["total"] for k in ("large_airport","medium_airport")),"publishedMajor":sum(by_type[k]["published"] for k in ("large_airport","medium_airport")),"majorDeferred":sum(by_type[k]["deferred"] for k in ("large_airport","medium_airport")),"scopeDeferred":scope_deferred,"catalogAirports":total,"publishedAirports":ready,"scheduledAirports":scheduled,"publishedScheduled":scheduled_ready,"deferredByCoverageOrCooldown":deferred,"packBytes":total_bytes,"regionsWithCandidates":len(counts),"selectedRegion":selected,"updatedAt":int(time.time())}
     (root/"coverage.json").write_text(json.dumps(report,separators=(",",":")))
     Path(a.output).write_text(selected)
+    if a.priority_output:Path(a.priority_output).write_text(priority_target)
     print(json.dumps(report,indent=2),flush=True)
 if __name__=="__main__":main()

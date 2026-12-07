@@ -72,6 +72,10 @@ export function validateGateState(g,fleet){
 }
 export function suitable(s,model,allowUnknown=false){
  if(s.parkingVersion===2&&!s.position)return false;
+ return standCapacitySuitable(s,model,allowUnknown);
+}
+// A configuration allowlist describes capacity/policy, not a verified taxi path.
+export function standCapacitySuitable(s,model,allowUnknown=false){
  const span=model?.wingspanM;
  // Unknown stand capacity is explicitly provisional; do not assume it fits an A380.
  if(s.standCode&&(!Number.isFinite(span)||span>=CODE_LIMITS[s.standCode]))return false;

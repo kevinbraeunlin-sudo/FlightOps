@@ -53,3 +53,13 @@ test("global aircraft allowed stands restrict all new assignments, including fal
  assert.equal(aircraftStandAllowed(other,1,"a320-200",g.id),true);
  assert.throws(()=>set(base,["bad"]));
 });
+
+import {standCapacitySuitable,suitable} from "../src/gatePlanning.js";
+test("manual gate policy can include mapped but unconnected stands without making them operational",()=>{
+ const stand={id:"way/100",label:"A20",remote:false,maxWingspanM:null,parkingVersion:2};
+ const model={icao:"A20N",wingspanM:35.8};
+ assert.equal(standCapacitySuitable(stand,model,true),true);
+ assert.equal(suitable(stand,model,true),false);
+ assert.equal(standCapacitySuitable({...stand,standCode:"B"},model,true),false);
+ assert.equal(selectStand(p,1,1,t,[stand],[],[],[],null,t),null);
+});
