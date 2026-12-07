@@ -21,3 +21,15 @@ test("known arrival intervals block all runway presence and replay is determinis
  const arrivals=[{runway:"08L",start:10,end:150}],p=multipleLineupPlan(lineupLabInput(queueLabRequests(6)),{arrivals});
  assert.ok(p[0].lineup>=150);assert.equal(multipleLineupFrame(p,100,arrivals).onRunway.length,0);
 });
+
+import {lineupPairEligibility} from "../src/lineupGeometry.js";
+import {runLineupGeometryChecks} from "../src/multipleLineup.js";
+test("geometry screening rejects unknown, overlapping, insufficient-distance and same-entry staging",()=>{
+ const [a,b]=lineupLabInput(queueLabRequests(6));
+ assert.equal(lineupPairEligibility(a,b).allowed,true);
+ assert.equal(lineupPairEligibility(a,{...b,lineupGeometry:null}).allowed,false);
+ assert.equal(lineupPairEligibility({...a,lineupGeometry:{...a.lineupGeometry,remainingM:100}},b).allowed,false);
+ assert.equal(lineupPairEligibility(a,{...b,offsetM:250,lineupGeometry:{...b.lineupGeometry,alignedM:250,turnAxisM:[225,250]}}).allowed,false);
+ assert.equal(lineupPairEligibility(a,{...b,entry:a.entry}).allowed,false);
+ assert.ok(runLineupGeometryChecks(queueLabRequests).every(c=>c.passed));
+});

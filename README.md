@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.4b — geometry-aware multiple line-up screening
+Queue lab checks conservative swept longitudinal envelopes, aircraft dimensions, runway direction, verified turn geometry and sufficient hypothetical takeoff distance before concurrent staging. Four layouts (fictional spaced, Munich mapped connection nodes with geometry unverified, fictional single and intersection). Unknown/overlapping turn envelopes fail closed. No live dispatcher change, certified performance or real-airport clearance. CI/device acceptance pending.
+
 # FlightOps v0.0.6c.4a — multiple line-up laboratory
 Separate runway entry/line-up and takeoff reservations. Fictional downstream-first example A3 then A1, maximum two staged aircraft with at least 100m entry offset; no aircraft ahead of a takeoff roll. Known approach/landing windows block runway presence. 3 NM after modeled liftoff at placeholder climb speed 180 kt plus illustrative heavier-leader time buffer; not real wake separation, not actual Munich geometry or live control. Single-line-up toggle and 6/24/100 checks. CI/device acceptance pending.
 
