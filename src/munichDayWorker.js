@@ -1,0 +1,19 @@
+import {fetchStaticPack} from "./staticInfrastructure.js";
+import {createMunichDay,createMunichEnvironment,initMunichDay,advanceMunichDay,labReport,DAY_START,MIN} from "./munichDayLab.js";
+let scenario=null,environment=null,dispatch=null,change=true,peak={moving:0,conflicts:0,unlocated:0};
+function report(){const result=labReport(scenario,dispatch,dispatch.cursor,environment);peak.moving=Math.max(peak.moving,result.groundMoving);peak.conflicts=Math.max(peak.conflicts,result.conflicts);peak.unlocated=Math.max(peak.unlocated,result.unlocated);return {...result,peak:{...peak}};}
+self.onmessage=async({data:m})=>{try{
+ if(m.type==="init"){
+  const ground=m.cached||await fetchStaticPack(m.airport,m.baseURL,{progress:message=>self.postMessage({progress:message})});
+  scenario=createMunichDay(m.airport,m.runways);environment=createMunichEnvironment(scenario,m.runways,ground);change=m.change;
+  dispatch=initMunichDay(scenario,environment,change);peak={moving:0,conflicts:0,unlocated:0};
+  self.postMessage({ok:true,scenario,ground,dispatch,report:report()});
+ }else if(m.type==="step"&&dispatch){
+  const target=Math.min(m.target,dispatch.cursor+60*MIN);
+  dispatch=advanceMunichDay(scenario,dispatch,target,environment,change,(d,t)=>{
+   // Minute checkpoints are authoritative. Sample diagnostics each minute.
+   const v=labReport(scenario,d,t,environment);peak.moving=Math.max(peak.moving,v.groundMoving);peak.conflicts=Math.max(peak.conflicts,v.conflicts);peak.unlocated=Math.max(peak.unlocated,v.unlocated);
+   if(target-dispatch.cursor>=15*MIN&&(t-DAY_START)%(10*MIN)===0)self.postMessage({progress:"Calculating "+new Date(t).toISOString().slice(11,16)+"Z…"});
+  });self.postMessage({ok:true,dispatch,report:report()});
+ }else throw Error("Test session not initialized");
+}catch(e){self.postMessage({ok:false,error:String(e?.message||e)});}};

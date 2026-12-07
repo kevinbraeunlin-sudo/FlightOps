@@ -114,3 +114,5 @@ button.airport-map-pin.selected>.airport-pin-label{color:#fff;background:#12675e
 .traffic-lab-conflicts{max-height:120px;overflow:auto;min-height:44px}.traffic-lab-map canvas{max-width:100%}.traffic-lab details summary{cursor:pointer}
 
 .queue-runway{background:#26384b;border:1px solid #728297;border-radius:6px;padding:10px;margin:6px 0}.queue-entries{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.queue-entries>div{border:1px solid #40566d;border-radius:6px;padding:5px;min-width:0}.queue-entries small{overflow-wrap:anywhere;display:block;margin:4px 0}.traffic-lab details.traffic-lab>summary{margin-bottom:8px}.traffic-lab details.traffic-lab>small{margin:5px 0}
+
+.munich-day .munich-test-flights{display:grid;gap:4px;max-height:300px;overflow:auto}.munich-test-flights button{text-align:left;display:flex;flex-direction:column;align-items:flex-start}.munich-day canvas{background:#101b28}.munich-day .traffic-lab-controls{flex-wrap:wrap}

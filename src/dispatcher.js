@@ -169,7 +169,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  if(early&&![...tails.values()].some(earlyAllowed))continue;
  if(groundEnabled)syncGroundGates(Math.max(gateCursor,attempt-1));
  const distance=distanceNm(r.origin,r.destination);
- const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&a.acquiredAt<=attempt&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distance<=m.rangeNm);});
+ const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&(!environment?.munichLab||environment.munichLab.assignments[r.id]===a.id)&&a.acquiredAt<=attempt&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distance<=m.rangeNm);});
  const linked=r.predecessorId??r.returnOfId??null;
  const candidates=eligible.filter(t=>(!early||earlyAllowed(t))&&t.location.id===r.origin.id&&!t.last?.groundArrival?.blocked&&readyForRoute(t,r)<=scheduled+DELAY&&(!t.last||t.last.arrival<=attempt));
  // Prefer the previous linked leg but permit a compatible aircraft swap.
@@ -193,6 +193,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   let plan=usePerformance?selectPerformanceRunways(r.origin,r.destination,timedEnvironment,profile,model.modelId):null;
   let perf=plan?cruisePredictions(r.origin,r.destination,model.modelId,plan)[0]:null,g=null,incoming=null;
   const parked=gateState?.occupied.find(o=>o.aircraftId===candidate.id&&o.airportId===r.origin.id)?.stand||null;
+  if(environment?.munichLab?.airportId===r.origin.id&&!parked?.position){blockedReason="Taxi-out blocked: no mapped Munich stand · test";continue;}
   if(plan&&originData&&parked){
    for(const runway of [...departureSelection.runways].sort((a,b)=>operatingStandRank(profile,r.origin.id,"departure",b,parked.id,model.modelId)-operatingStandRank(profile,r.origin.id,"departure",a,parked.id,model.modelId))){
     const traffic=predictedTaxiTraffic(flights,r.origin.id,model.id);
@@ -245,6 +246,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    if(!eligibleStand){blockedReason=("Taxi-out blocked: no available permitted "+model.modelId+" arrival stand at "+r.destination.ident).slice(0,120);continue;}
   }
   const total=perf?.durationMs+(g?.durationMs||0)+(incoming?.durationMs||0);
+  if(environment?.munichLab&&(r.origin.id===environment.munichLab.airportId&&!g||r.destination.id===environment.munichLab.airportId&&(!incoming||incoming.blocked)||!perf)){blockedReason="Taxi-out blocked: mapped Munich performance unavailable · test";continue;}
   if(perf&&!flowAllowed({aircraftId:model.id,origin:r.origin,destination:r.destination,departure:dep,runwayPlan:plan,motionProfile:{modelId:model.modelId},groundDeparture:g,groundArrival:incoming},perf)){blockedReason="Taxi-out blocked: planned runway flow transition · wait at gate";continue;}
   if(perf&&runwayTraffic?.check({aircraftId:model.id,origin:r.origin,destination:r.destination,departure:dep,runwayPlan:plan,motionProfile:{modelId:model.modelId},groundDeparture:g,groundArrival:incoming},flights,perf)){blockedReason="Taxi-out blocked: runway reserved · wait at gate";continue;}
   if(environment&&parked?.position&&plan&&!(total>0&&total<=1800*MIN)){blockedReason="Taxi-out blocked: performance plan unavailable";continue;}

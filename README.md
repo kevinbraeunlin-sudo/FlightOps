@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.7 — temporary Munich full-day integration lab
+Developer → Munich full-day operations test: fictional Airbus-only 34-aircraft / 88-flight day with Lufthansa and foreign airlines, real Munich mapped infrastructure, actual production dispatcher, dedicated lab worker and clock, remote stations simplified, scripted optional wind reversal, map and diagnostics, JSON report. No persistent save changes, actual timetable or certified traffic procedures. Lab exits when Developer unmounts. All new Munich movements require mapped ground and performance paths; blocked routes are reported rather than silently replaced. CI/device and actual airport day acceptance pending.
+
 # FlightOps v0.0.6c.6a — observed-wind runway flow planning
 For airports with multiple explicit operating configurations, persist a shared direction, monitor distinct METAR observations for 30 minutes and >=5kt relative headwind improvement, then schedule a change at least 10 simulation minutes ahead after all already committed runway windows clear. Time-specific new flight selection and final reservation checks allow taxi toward the new flow before its activation only if runway use is after it. No actual forecast, no in-flight rerouting, no real wind safety limit or ATC clearance. Other airports retain existing selection. CI/device acceptance pending.
 
