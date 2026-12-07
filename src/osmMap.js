@@ -34,7 +34,21 @@ export function mapTransition(state,event){
  }
 }
 
-// Draw downloaded airport centerlines above the external map's pavement polygons.
+// Remove broad taxi pavement from the background only, preserving runway/apron polygons.
+// Both OpenFreeMap styles use the aeroway source layer but different layer IDs.
+export function simplifyAirportPavement(map){
+ const changed=[];
+ for(const layer of map.getStyle()?.layers||[]){
+  if(layer.type!=="fill"||layer["source-layer"]!=="aeroway")continue;
+  const noTaxi=["!",["match",["get","class"],["taxiway","taxilane"],true,false]];
+  const original=layer.filter;
+  map.setFilter(layer.id,original?["all",original,noTaxi]:noTaxi);
+  changed.push(layer.id);
+ }
+ return changed;
+}
+
+// Draw downloaded airport centerlines without the broad taxi pavement polygons.
 // Areas are never turned into routing lines; the dispatcher graph is untouched.
 export function cachedTaxiwayGeoJSON(ground){
  const features=[];

@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.13j — simplified taxiway background
+Remove broad taxiway/taxilane pavement polygons from both vector map styles globally, preserving runway and apron areas permitted by the original styles. Cached orange centerlines, existing background line layers, selected routes, stand labels and simulation geometry remain unchanged. Raster tiles are unchanged. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.13i — cached taxiway centerlines and cleaner stand labels
 Vector map overlays cached mapped taxiway/taxilane centerlines in orange above background pavement polygons, obeying the Taxiways toggle. Hamburg labels resolved even for ambiguous non-operational lead-ins when an exact unique endpoint names them; no new routing connections. Unnamed idle markers hidden, occupied/reserved anonymous stands shown as ?. Existing parked/reserved markers retain canonical catalog label while preserving geometry. CI/device acceptance pending.
 

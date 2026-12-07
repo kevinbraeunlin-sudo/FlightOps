@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-07 · v0.0.6b.13b (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-07 · v0.0.6b.13j (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -655,3 +655,6 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 ## v0.0.6b.13i — Berlin map and Hamburg follow-up
 - Owner screenshots show Berlin background aeroway polygons gray and Hamburg raw OSM labels (screenshots on .13g). EDDB OA-301881 includes 296 taxiway and 109 taxilane objects. Vector map now overlays downloaded centerlines at z>=12 in orange, controlled by Taxiways toggle, under route/selected taxi overlays. No movement or geometry changes; raster background untouched.
 - EDDH OA-2214 has 55 unnamed parking ways and 28 unnamed parking nodes; every unnamed way has an exact named parking endpoint (14 ways have two shared network nodes). Label exact unique endpoint even if lead-in not operational; do not make ambiguous geometry usable. Raw IDs hidden on world map for idle unnamed markers, occupied/reserved show ?, canonical catalog labels preferred over historic occupancy labels. Existing gate identity/geometry not migrated, duplicate labels still follow existing catalog dedup policy. CI and mobile visual acceptance pending.
+
+## v0.0.6b.13j — simplify taxiway background
+- Owner found Berlin's broad background taxiway pavement distracting; chose uniform removal for both vector styles at all airports rather than adding extra pavement elsewhere. OpenFreeMap dark aeroway-area and liberty aeroway_fill use the aeroway source layer; exclude taxiway/taxilane polygons while retaining the original filter for runway/apron/other features. Existing cached orange centerlines, stand labels, routing graph, movement, and selected routes unchanged. Raster tiles cannot be individually styled. Regression covers both style filters and unaffected line/building layers. v0.0.6b.13i Pages run 47773134956 passed npm test, build and deployment; owner visual feedback supersedes acceptance of that map appearance. New CI/device acceptance pending.
