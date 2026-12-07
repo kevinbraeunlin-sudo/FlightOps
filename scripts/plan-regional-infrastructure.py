@@ -12,6 +12,7 @@ def main():
     p.add_argument("--region",required=True);p.add_argument("--index",required=True);p.add_argument("--airports",required=True);p.add_argument("--data",required=True);p.add_argument("--output",required=True)
     p.add_argument("--airport",default="")
     p.add_argument("--priority-output",default="")
+    p.add_argument("--skip-priority",action="store_true")
     priority_codes=("EDDB","EDDH","EDDL","EDDK","EDDV","EDDP","EDDW","EDDC","EDDN","EDDS")
     priority_regions={}
     p.add_argument("--scope",choices=["major","all"],default="major")
@@ -73,7 +74,7 @@ def main():
     elif a.region!="auto":
         if a.region not in regions:raise ValueError("Unknown Geofabrik region ID")
         selected=a.region
-    elif priority_regions:
+    elif priority_regions and not a.skip_priority:
         priority_target=next(code for code in priority_codes if code in priority_regions)
         selected=priority_regions[priority_target]
     elif counts:

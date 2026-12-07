@@ -2,7 +2,7 @@
 """Build a bounded regional batch from one Geofabrik extract; ODbL 1.0.
 Requires shapely and osmium-tool. Never asserts missing OSM objects exist.
 """
-import argparse, csv, json, math, os, re, subprocess, tempfile
+import argparse, csv, json, math, os, re, subprocess, tempfile, shutil
 from pathlib import Path
 from datetime import datetime, timezone
 from collections import defaultdict
@@ -29,11 +29,12 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--region",required=True);p.add_argument("--index",required=True);p.add_argument("--airports",required=True);p.add_argument("--out",required=True);p.add_argument("--existing",required=True);p.add_argument("--limit",type=int,default=200)
     p.add_argument("--airport",default="")
+    p.add_argument("--source-cap-gib",type=int,choices=[2,8],default=2)
     p.add_argument("--scope",choices=["major","all"],default="major")
     args=p.parse_args()
     target=args.airport.strip().upper()
     if target and not re.fullmatch(r"(?:[A-Z0-9]{4}|OA-[1-9][0-9]{0,14})",target):raise ValueError("Invalid airport code")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,100}",args.region) or not 1<=args.limit<=200: raise ValueError("Invalid region or batch size")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,100}",args.region) or not 1<=args.limit<=500: raise ValueError("Invalid region or batch size")
     features=json.loads(Path(args.index).read_text())["features"]
     matches=[f for f in features if f["properties"]["id"]==args.region]
     if len(matches)!=1: raise ValueError("Choose exact Geofabrik region ID")
@@ -69,10 +70,13 @@ def main():
     # Guard large source files before attempting the regional import.
     probe=subprocess.run(["curl","--fail","--silent","--show-error","--location","--head","--max-time","30",source],check=True,capture_output=True,text=True)
     lengths=re.findall(r"^content-length:\s*(\d+)",probe.stdout,re.I|re.M)
-    if lengths and int(lengths[-1])>2*1024**3: raise ValueError("Region exceeds 2 GiB limit; select a smaller subregion")
+    cap=args.source_cap_gib*1024**3
+    if args.source_cap_gib>2 and target!="EDDH":raise ValueError("Expanded source cap reserved for targeted Hamburg extraction")
+    if lengths and int(lengths[-1])>cap: raise ValueError("Region exceeds configured source limit")
+    if shutil.disk_usage(tempfile.gettempdir()).free < (int(lengths[-1]) if lengths else cap)+2*1024**3:raise ValueError("Insufficient free space for bounded extraction")
     with tempfile.TemporaryDirectory() as d:
         src=Path(d)/"region.osm.pbf";filtered=Path(d)/"aeroways.osm"
-        subprocess.run(["curl","--fail","--location","--show-error","--progress-bar","--connect-timeout","30","--max-time","3600","--max-filesize",str(2*1024**3),"--speed-limit","1024","--speed-time","120","--output",str(src),source],check=True)
+        subprocess.run(["curl","--fail","--location","--show-error","--progress-bar","--connect-timeout","30","--max-time","3600","--max-filesize",str(cap),"--speed-limit","1024","--speed-time","120","--output",str(src),source],check=True)
         ts=subprocess.run(["osmium","fileinfo","-g","header.option.osmosis_replication_timestamp",str(src)],capture_output=True,text=True)
         stamp=ts.stdout.strip() if ts.returncode==0 else ""
         selectors=[f"{k}/aeroway={','.join(sorted(TYPES))}" for k in ("n","w")]

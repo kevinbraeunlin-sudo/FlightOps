@@ -37,7 +37,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 230
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -66,6 +66,7 @@ jobs:
           SCOPE: ${{ inputs.scope || 'all' }}
           LIMIT: ${{ inputs.limit || 200 }}
           BATCHES: ${{ inputs.batches || 3 }}
+          BULK: ${{ github.event_name == 'push' && '1' || '0' }}
         run: |
           set -eu
           data="$RUNNER_TEMP/flightops-data"
@@ -76,19 +77,27 @@ jobs:
           selection="$RUNNER_TEMP/selected-region"
           case "$BATCHES" in 1|2|3) ;; *) echo "Invalid batch count"; exit 2 ;; esac
           if [ "$REQUESTED" != auto ] || [ -n "$AIRPORT" ]; then BATCHES=1; fi
+          # Accelerated workflow-file push run; hourly defaults unchanged.
+          if [ "$BULK" = 1 ]; then BATCHES=7; LIMIT=500; fi
           overall=0
           for batch in $(seq 1 "$BATCHES"); do
             echo "Regional batch $batch/$BATCHES, scope $SCOPE"
-            "$py" scripts/plan-regional-infrastructure.py --region "$REQUESTED" --airport "$AIRPORT" --scope "$SCOPE" --index "$boundaries" --airports "$catalog" --data "$data" --output "$selection" --priority-output "$RUNNER_TEMP/priority-airport"
+            requested_airport="$AIRPORT"
+            extra_plan=""
+            source_cap=2
+            if [ "$BULK" = 1 ]; then
+              if [ "$batch" = 1 ]; then requested_airport=EDDH; source_cap=8; else extra_plan="--skip-priority"; fi
+            fi
+            "$py" scripts/plan-regional-infrastructure.py --region "$REQUESTED" --airport "$requested_airport" --scope "$SCOPE" --index "$boundaries" --airports "$catalog" --data "$data" --output "$selection" --priority-output "$RUNNER_TEMP/priority-airport" $extra_plan
             region="$(cat "$selection")"
-            batch_airport="$AIRPORT"
+            batch_airport="$requested_airport"
             if [ -z "$batch_airport" ] && [ "$REQUESTED" = auto ]; then batch_airport="$(cat "$RUNNER_TEMP/priority-airport")"; fi
             if [ -n "$batch_airport" ]; then echo "Priority airport: $batch_airport"; fi
             status=0
             before="$(find "$data/packs" -name '*.json' | wc -l)"
             if [ -n "$region" ]; then
               rm -f "$staging"/OA-*.json "$staging"/OA-*.json.tmp
-              "$py" scripts/prepare-regional-infrastructure.py --region "$region" --scope "$SCOPE" --index "$boundaries" --airports "$catalog" --existing "$data/packs" --out "$staging" --limit "$LIMIT" --airport "$batch_airport" || status=$?
+              "$py" scripts/prepare-regional-infrastructure.py --region "$region" --scope "$SCOPE" --index "$boundaries" --airports "$catalog" --existing "$data/packs" --out "$staging" --limit "$LIMIT" --airport "$batch_airport" --source-cap-gib "$source_cap" || status=$?
               node scripts/verify-regional-infrastructure.mjs "$catalog" "$staging" "$data/packs" || status=$?
             fi
             after="$(find "$data/packs" -name '*.json' | wc -l)"
@@ -103,6 +112,6 @@ jobs:
               git -C "$data" push origin HEAD:refs/heads/airport-data
             fi
             if [ "$status" -ne 0 ]; then overall=1; fi
-            if [ -z "$region" ]; then break; fi
+            if [ -z "$region" ] && { [ "$BULK" != 1 ] || [ "$batch" != 1 ]; }; then break; fi
           done
           exit "$overall"
