@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.1a — isolated ground traffic test lab
+Developer menu includes a fictional, read-only test airport with six reproducible scenarios (following, opposing, junction, clear, 24 and 100 aircraft), time scrub, independent playback and expected-result checks using the production groundOccupancy detector. No saved state, purchases, airline routes, real-world airport or live simulation clock modified. Detection only, not movement control or full dispatcher integration. CI/device acceptance pending.
+
 # FlightOps v0.0.6c.1 — ground occupancy observation and bulk aircraft type assignment
 Read-only current-time taxi segment occupancy and potential conflict diagnostics (following, opposing, junction, proximity) in Operations, scoped by airport and recorded mapped route. No movement control, holds, certified separation or runway clearance. Routes / Schedule now offers Assign aircraft type: choose an owned type, search/select city pairs or all eligible shown, add to both directions/all schedules in one validated transaction. Preserve current types, schedules, flight history, and active trajectories; known range and linked return timing checked, actual gate/runway/performance availability remains dispatcher responsibility. CI/device acceptance pending.
 
