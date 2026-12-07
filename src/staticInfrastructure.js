@@ -29,11 +29,13 @@ export function packAvailability(a,codes){
  if(!codes)return "unknown";
  return code&&PLANNED_AIRPORT_CODES.includes(code)?"pending":"unavailable";
 }
-let indexCache=null,indexPromise=null,indexTime=0;
-async function boundedJSON(url,fetcher,timeoutMs=30000){
+let indexCache=null,indexPromise=null,indexTime=0,requestSerial=0;
+function freshURL(url){return url+"?flightops_refresh="+Date.now()+"-"+(++requestSerial);}
+function packageURL(key){return DATA_ROOT+"packs/"+key+".json";}
+async function boundedJSON(url,fetcher,timeoutMs=30000,fresh=false){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
  try{
-  const response=await fetcher(url,{signal:controller.signal,cache:"no-cache"});
+  const response=await fetcher(fresh?freshURL(url):url,{signal:controller.signal,cache:fresh?"no-store":"no-cache"});
   if(!response.ok)throw Object.assign(Error("HTTP "+response.status),{status:response.status});
   if(Number(response.headers.get("content-length"))>MAX_RESPONSE)throw Error("Static data pack too large");
   const reader=response.body?.getReader();
@@ -45,11 +47,28 @@ async function boundedJSON(url,fetcher,timeoutMs=30000){
 }
 export async function publishedPackCodes({fetcher=fetch,force=false}={}){
  if(!force&&indexCache&&Date.now()-indexTime<60000)return indexCache;
- if(indexPromise)return indexPromise;
- indexPromise=(async()=>{try{const raw=await boundedJSON(DATA_ROOT+"index.json",fetcher,12000);indexCache=normalizePackIndex(raw);indexTime=Date.now();return indexCache;}catch(e){if(e.status===404){indexCache=new Set();indexTime=Date.now();return indexCache;}if(indexCache)return indexCache;return null;}finally{indexPromise=null;}})();
+ if(indexPromise){if(!force)return indexPromise;await indexPromise;return publishedPackCodes({fetcher,force:true});}
+ indexPromise=(async()=>{try{const raw=await boundedJSON(DATA_ROOT+"index.json",fetcher,12000,true);indexCache=normalizePackIndex(raw);indexTime=Date.now();return indexCache;}catch(e){return force?null:indexCache;}finally{indexPromise=null;}})();
  return indexPromise;
 }
-export async function airportPackAvailability(a,options){if(staticAirportCode(a)==="EDDM")return "available";return packAvailability(a,await publishedPackCodes(options));}
+// A newly published file can be present before the CDN serves the new index.
+ // Probe only this airport's known keys; never infer publication from an ICAO alone.
+async function directPack(a,fetcher,timeoutMs=12000){
+ let failed=null;
+ for(const key of airportPackKeys(a)){
+  try{const raw=await boundedJSON(packageURL(key),fetcher,timeoutMs,true);return normalizeStaticPack(raw,a,Date.now());}
+  catch(e){if(e.status!==404)failed=e;}
+ }
+ if(failed)throw failed;
+ return null;
+}
+export async function airportPackAvailability(a,{fetcher=fetch,force=false}={}){
+ if(staticAirportCode(a)==="EDDM")return "available";
+ const codes=await publishedPackCodes({fetcher,force}),state=packAvailability(a,codes);
+ if(state==="available")return state;
+ if(!force)return state;
+ try{return await directPack(a,fetcher)?"available":codes?state:"unknown";}catch{return "unknown";}
+}
 function unavailable(message){return Object.assign(Error(message),{unavailable:true});}
 export async function fetchStaticPack(a,baseURL,{fetcher=fetch,progress=()=>{}}={}){
  const code=staticAirportCode(a);
@@ -61,12 +80,17 @@ export async function fetchStaticPack(a,baseURL,{fetcher=fetch,progress=()=>{}}=
   catch(e){if(e.status!==404)throw e;}
  }
  const codes=await publishedPackCodes({fetcher});
- const state=packAvailability(a,codes);
- if(state!=="available")throw unavailable(state==="unknown"?"Airport package availability could not be checked. Try again online.":state==="pending"?"Airport package is planned but has not been published yet.":"No prepared infrastructure package for this airport yet.");
- const key=airportPackKeys(a).find(k=>codes?.has(k));if(!key)throw unavailable("Airport package is not published.");
- progress("Downloading prepared "+key+" airport data…");
- const raw=await boundedJSON(DATA_ROOT+"packs/"+key+".json",fetcher);
- progress("Processing prepared airport geometry…");return normalizeStaticPack(raw,a,Date.now());
+ const state=packAvailability(a,codes),key=airportPackKeys(a).find(k=>codes?.has(k));
+ if(key){
+  progress("Downloading prepared "+key+" airport data…");
+  try{const raw=await boundedJSON(packageURL(key),fetcher,30000,true);progress("Processing prepared airport geometry…");return normalizeStaticPack(raw,a,Date.now());}
+  catch(e){if(e.status!==404)throw e;}
+ }
+ progress("Checking airport package directly…");
+ const result=await directPack(a,fetcher,12000);
+ if(result)return result;
+ if(state==="unknown"||state==="available")throw Error("Airport package could not be confirmed. Try again online.");
+ throw unavailable(state==="pending"?"Airport package is planned but has not been published yet.":"No prepared infrastructure package for this airport yet.");
 }
 
 export async function publishedCoverage({fetcher=fetch}={}){return boundedJSON(DATA_ROOT+"coverage.json",fetcher,12000);}

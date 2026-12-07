@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.13f — fresh airport package discovery
+Refresh published index with unique query and no-store requests; explicit availability checks and downloads probe known regional/ICAO file keys when the index is missing a package. The manual download is no longer disabled by a negative index. Validate actual pack identity, geometry and bounds before use; distinguish failed network checks from missing packages. Hamburg OA-2214 verified in data branch. Device/CDN acceptance pending.
+
 # FlightOps v0.0.6b.13e — persistent planned tail assignments
 Persist lightweight 24-hour planned assignments in the local dispatcher checkpoint, refreshed every 30 simulated minutes or route/fleet change. Reuse valid assigned tails preferentially, recheck actual feasibility, and show cached estimates while forecasts hydrate. Actual flight history unchanged. CI/device acceptance pending.
 

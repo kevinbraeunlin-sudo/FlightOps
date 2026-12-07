@@ -13,3 +13,27 @@ test("index only accepts safe published package codes and bounded sizes",()=>{co
 test("regional packs support airports without ICAO using stable OurAirports IDs, including empty mapped coverage",()=>{const small={id:1234,ident:"XX-1234",lat:48.3538,lng:11.7861,type:"small_airport"};assert.equal(airportPackKeys(small)[0],"OA-1234");const codes=normalizePackIndex({schema:1,airports:[{code:"OA-1234",bytes:1000}]});assert.equal(packAvailability(small,codes),"available");const d=normalizeStaticPack({...raw,code:"OA-1234",airportId:1234,coverage:"regional-bbox",elements:[]},small,1);assert.equal(d.features.length,0);assert.throws(()=>normalizeStaticPack({...raw,code:"OA-1234",airportId:5678,coverage:"regional-bbox"},small,1));});
 
 test("optional stand supplements travel with the same airport package",()=>{const extra={type:"node",id:9,lat:48.35,lon:11.80,tags:{aeroway:"parking_position",ref:"9"}},entry={featureId:"node/9",code:"C",source:"Test source",license:"Test license"};const d=normalizeStaticPack({...raw,elements:[...raw.elements,extra],standCapacities:[entry]},a,123);assert.deepEqual(d.standCapacities,[entry]);assert.throws(()=>normalizeStaticPack({...raw,standCapacities:[entry]},a,123));});
+
+import {airportPackAvailability,fetchStaticPack,publishedPackCodes} from "../src/staticInfrastructure.js";
+test("fresh manual availability and download find published regional pack even when CDN index is stale",async()=>{
+ const airport={...a,id:2214,icao:"EDDH",ident:"EDDH"};
+ const pack={...raw,code:"OA-2214",airportId:2214,coverage:"regional-bbox"};
+ const requests=[];
+ const fetcher=async(url,options)=>{requests.push({url,cache:options.cache});return new Response(JSON.stringify(url.includes("index.json")?{schema:1,airports:[]}:pack),{status:200});};
+ assert.equal(await airportPackAvailability(airport,{fetcher,force:true}),"available");
+ const d=await fetchStaticPack(airport,"https://example.test/",{fetcher});
+ assert.equal(d.airportId,2214);
+ assert.equal(d.graph.edges.length,2);
+ assert.ok(requests.some(r=>r.url.includes("/packs/OA-2214.json?flightops_refresh=")));
+ assert.ok(requests.every(r=>r.cache==="no-store"));
+ assert.ok(requests.filter(r=>r.url.includes("OA-2214.json")).length===2);
+});
+test("manual refresh does not claim not published when the index or direct endpoint is unreachable",async()=>{
+ const airport={...a,id:9876,icao:"ZZZZ",ident:"ZZZZ"};
+ const fetcher=async()=>{throw Error("Offline");};
+ assert.equal(await airportPackAvailability(airport,{fetcher,force:true}),"unknown");
+ await assert.rejects(()=>fetchStaticPack(airport,"https://example.test/",{fetcher}),/Offline/);
+ const missing=async(url)=>url.includes("index.json")?new Response(JSON.stringify({schema:1,airports:[]})):new Response("",{status:404});
+ assert.equal(await airportPackAvailability(airport,{fetcher:missing,force:true}),"unavailable");
+ await assert.rejects(()=>fetchStaticPack(airport,"https://example.test/",{fetcher:missing}),e=>e.unavailable===true);
+});
