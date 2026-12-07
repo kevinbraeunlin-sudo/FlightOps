@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.4a — multiple line-up laboratory
+Separate runway entry/line-up and takeoff reservations. Fictional downstream-first example A3 then A1, maximum two staged aircraft with at least 100m entry offset; no aircraft ahead of a takeoff roll. Known approach/landing windows block runway presence. 3 NM after modeled liftoff at placeholder climb speed 180 kt plus illustrative heavier-leader time buffer; not real wake separation, not actual Munich geometry or live control. Single-line-up toggle and 6/24/100 checks. CI/device acceptance pending.
+
 # FlightOps v0.0.6c.4 — departure queue laboratory
 New isolated queue lab models dated relative requests from three fictional entries to one runway, deterministic FIFO with stable tie-break, mutually exclusive runway reservations, simulated buffer and wait time. Tests 6/24/100 aircraft and independent runway resources. Entry eligibility and occupancy times are illustrative placeholders; schematic queue state only, no physical motion, real-airport clearance, live dispatcher or save changes. Deadlock prevention and mapped reverse recovery are tracked separately. CI/device acceptance pending.
 
