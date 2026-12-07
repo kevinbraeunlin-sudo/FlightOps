@@ -61,7 +61,9 @@ jobs:
       - name: Plan, extract, validate and publish bounded regional batches
         env:
           REQUESTED: ${{ inputs.region || 'auto' }}
-          AIRPORT: ${{ inputs.airport || '' }}
+          # Prioritize the owner's current new destination on this workflow's push run.
+          # Scheduled world coverage and manual airport/region requests stay unchanged.
+          AIRPORT: ${{ inputs.airport || (github.event_name == 'push' && 'EDDN') || '' }}
           SCOPE: ${{ inputs.scope || 'major' }}
           LIMIT: ${{ inputs.limit || 200 }}
           BATCHES: ${{ inputs.batches || 3 }}
