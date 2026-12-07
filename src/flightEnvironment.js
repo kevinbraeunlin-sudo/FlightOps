@@ -7,7 +7,7 @@ import {parseMetar} from "./runwayPlanning.js";
 import {createLocalDispatchLoader,dispatchAirports} from "./localDispatchEnvironment.js";
 const runways={},winds={},stands={},ground={},standChecked=new Map(),requested=new Map(),pending=new Set();
 let revision=0;
-export function flightEnvironment(wall=Date.now(),profile=null){return {speedBasedDefault:true,requireMappedArrival:true,runways:{...runways},winds:{...winds},stands:Object.fromEntries(Object.entries(stands).map(([id,list])=>[id,applyStandCodeOverrides(list,profile,Number(id))])),ground:{...ground},wall};}
+export function flightEnvironment(wall=Date.now(),profile=null){return {speedBasedDefault:true,requireMappedArrival:true,persistAssignments:true,runways:{...runways},winds:{...winds},stands:Object.fromEntries(Object.entries(stands).map(([id,list])=>[id,applyStandCodeOverrides(list,profile,Number(id))])),ground:{...ground},wall};}
 export function environmentRevision(){return revision;}
 const local=createLocalDispatchLoader({
  ready:a=>standChecked.has(a.id)&&Object.hasOwn(runways,a.id),

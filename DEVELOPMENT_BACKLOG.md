@@ -637,3 +637,6 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 
 ## 2026-12-07 — accelerated airport coverage
 - Berlin published OA-301881; Hamburg failed the 2 GiB region cap (Germany and DACH). Accelerated workflow push: explicit EDDH first with bounded 8 GiB source cap and free-space guard, six broad regional batches max 500 each; hourly schedule remains 3 x 200, serialized writer and publication budget retained. Actual availability pending. Remove accelerated push override after acceptance. No fabricated geometry.
+
+## v0.0.6b.13e — assignment persistence
+- Save lightweight future aircraft assignments in validated checkpoint, 24-hour projection refreshed at 30-minute cadence or route/fleet change; use valid stored assignment first for forecast and actual dispatch, fallback when unavailable. Cached forecast displayed while worker loads. Future assignments remain provisional rather than unconditional reservations; no double assignment, actual history unchanged. CI/device acceptance pending. Measure extra projection cost; no promise of fixed gate/runway or infeasible tail retention.

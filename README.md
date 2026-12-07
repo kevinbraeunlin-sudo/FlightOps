@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.13e — persistent planned tail assignments
+Persist lightweight 24-hour planned assignments in the local dispatcher checkpoint, refreshed every 30 simulated minutes or route/fleet change. Reuse valid assigned tails preferentially, recheck actual feasibility, and show cached estimates while forecasts hydrate. Actual flight history unchanged. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.13d — airport readiness, gate selection and aircraft quantity
 Quantity uses a bounded +/- stepper. Aircraft gate policies accept capacity-compatible mapped parking positions even when a lead-in is absent, with amber warnings and explicit confirmation; unconnected stands still cannot be dispatched. Exact matching gate labels can select their physical stand, including duplicate ways resolved to the catalogue entry. New performance flights with a known unavailable arrival path wait at origin under the existing 45-minute retry rule; no retroactive movement of already committed flights. Hourly regional publication now includes all catalog airport sizes and prioritizes missing German airports (EDDB/EDDH first), subject to source coverage, cooldown, budget and job limits. CI/device acceptance pending.
 

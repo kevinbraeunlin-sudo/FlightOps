@@ -114,3 +114,17 @@ test("two available tails operate overlapping departures, including same-minute 
   assert.equal(only.flights.find(f=>f.routeId===2).aircraftId,null);
  }
 });
+
+test("saved future tail assignments survive reload and guide actual dispatch without changing history",()=>{
+ const second={...fleet[0],id:2,registration:"D-TESB"},p={...profile,fleet:[...fleet,second],routes:[route(1,a,b,"07:00"),route(2,a,b,"07:00")]},env={persistAssignments:true};
+ const start=advanceDispatch(p,startDispatch(p,time),time,env);
+ assert.equal(start.flights.length,0);assert.equal(start.assignmentPlan.rows.length,2);
+ const restored=validateDispatch(JSON.parse(JSON.stringify(start)),p.fleet);
+ assert.deepEqual(restored,start);
+ restored.assignmentPlan.rows[0].aircraftId=2;restored.assignmentPlan.rows[1].aircraftId=1;
+ const forecast=dispatchForecast({...p,dispatch:restored},restored,time);
+ assert.equal(forecast[0].aircraftId,2);assert.equal(forecast[1].aircraftId,1);
+ const end=advanceDispatch(p,restored,time+60*min,env);
+ assert.equal(end.flights[0].aircraftId,2);assert.equal(end.flights[1].aircraftId,1);
+ assert.ok(end.assignmentPlan.rows.every(f=>f.scheduled>end.cursor));
+});
