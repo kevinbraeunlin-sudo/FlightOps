@@ -16,6 +16,13 @@ test("weather script uses distinct half-hour reports and optional fixed wind",()
 });
 test("isolated tail assignment cannot swap another airline and requires mapped Munich ground path",()=>{
  const a=createMunichDay(home,rw),p={...a.profile,routes:[a.profile.routes[0]],fleet:a.profile.fleet.slice(0,2)},scheduled=DAY_START+300*MIN;
- const d=advanceDispatch(p,startDispatch(p,DAY_START),scheduled,{munichLab:{airportId:home.id,assignments:a.assignments}});
+ const geometry=[{le:"08L",he:"26R",lePoint:{lat:48.35,lng:11.75},hePoint:{lat:48.35,lng:11.805},lengthFt:13123,surface:"CON",closed:false}];
+ const d=advanceDispatch(p,startDispatch(p,DAY_START),scheduled,{munichLab:{airportId:home.id,assignments:a.assignments},runways:{[home.id]:geometry},wall:scheduled});
  assert.equal(d.flights.length,1);assert.equal(d.flights[0].aircraftId,null);assert.match(d.flights[0].reason,/mapped Munich stand/);
+});
+
+test("test-only assigned tail cannot be substituted by another compatible aircraft",()=>{
+ const a=createMunichDay(home,rw),r=a.profile.routes[0],other={...a.profile.fleet[1],modelId:r.modelIds[0],location:home},p={...a.profile,routes:[r],fleet:[other]},scheduled=DAY_START+300*MIN;
+ const d=advanceDispatch(p,startDispatch(p,DAY_START),scheduled,{munichLab:{airportId:home.id,assignments:a.assignments}});
+ assert.equal(d.flights.length,1);assert.equal(d.flights[0].aircraftId,null);
 });
