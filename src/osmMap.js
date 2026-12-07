@@ -10,7 +10,16 @@ export const MAP_STYLES=Object.freeze({dark:OSM_STYLE,light:"https://tiles.openf
 export const RASTER_TILES="https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 export function fallbackMode(mode,connected){return !connected?"offline":mode==="vector"?"raster":"offline";}
 export function mapIsUsable(width,height,canvasWidth,canvasHeight,featureCount){return width>1&&height>1&&canvasWidth>1&&canvasHeight>1&&featureCount>0;}
-export function applyAirportLayers(map,prefs){const changed=[];for(const layer of map.getStyle()?.layers||[]){const id=layer.id;if(!id.startsWith("aeroway"))continue;const key=id.includes("runway")?"runways":id.includes("taxiway")?"taxiways":null;if(key){map.setLayoutProperty(id,"visibility",prefs[key]?"visible":"none");changed.push(id);}}return changed;}
+// Only FlightOps cached centerlines are displayed; the Taxiways switch controls that overlay.
+export function applyAirportLayers(map,prefs){
+ const changed=[];
+ for(const layer of map.getStyle()?.layers||[]){
+  const id=layer.id;if(!id.startsWith("aeroway"))continue;
+  if(id.includes("taxiway")||id.includes("taxilane")){map.setLayoutProperty(id,"visibility","none");changed.push(id);}
+  else if(id.includes("runway")){map.setLayoutProperty(id,"visibility",prefs.runways?"visible":"none");changed.push(id);}
+ }
+ return changed;
+}
 
 // Keep the active engine until a matching replacement has rendered.
 export const mapKey=(mode,style)=>mode==="vector"?"vector:"+style:mode;

@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-07 · v0.0.6b.13j (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-07 · v0.0.6b.13k (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -658,3 +658,7 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 
 ## v0.0.6b.13j — simplify taxiway background
 - Owner found Berlin's broad background taxiway pavement distracting; chose uniform removal for both vector styles at all airports rather than adding extra pavement elsewhere. OpenFreeMap dark aeroway-area and liberty aeroway_fill use the aeroway source layer; exclude taxiway/taxilane polygons while retaining the original filter for runway/apron/other features. Existing cached orange centerlines, stand labels, routing graph, movement, and selected routes unchanged. Raster tiles cannot be individually styled. Regression covers both style filters and unaffected line/building layers. v0.0.6b.13i Pages run 47773134956 passed npm test, build and deployment; owner visual feedback supersedes acceptance of that map appearance. New CI/device acceptance pending.
+
+## v0.0.6b.13k — taxi centerlines only
+- Owner screenshot on 13i shows yellow-brown double outlines alongside cached yellow centerlines in Berlin. Inspected upstream OpenFreeMap styles: dark aeroway-taxiway line matches taxiway class without a geometry-type restriction (also draws polygon outlines); liberty aeroway_taxiway matches lines. Hide both provider line layers and taxiway/taxilane-named variants regardless of Taxiways toggle; preserve 13j fill filter and independent cached centerline visibility. Runway line/casing settings, selected flight routes, stand labels and geometry unchanged. Applies globally to vector map; no taxi lines without downloaded geometry. Raster tiles unchanged. Regression tests cover both layer-name conventions, runway toggles, repeated taxiway toggles and untouched FlightOps overlays. CI/device acceptance pending.
+- UX-16 | DEFERRED | origin 0.0.6b.13k | target later map layer polish (0.0.7 candidate): optional independent background taxi pavement/outline visibility settings, default off; separate from operational centerlines, preserve current clean default and existing Taxiways switch. Owner requested future option only, not implementation now.
