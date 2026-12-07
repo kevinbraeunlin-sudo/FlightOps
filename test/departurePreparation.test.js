@@ -11,10 +11,10 @@ test("ground cache reuses equal keys, caches null and evicts old entries",()=>{
  assert.equal(c.get(other,[1,{a:2}],work),4);assert.deepEqual(c.stats(),{hits:2,misses:5});
 });
 test("departure countdown uses simulation time and displays route and flight number",()=>{
- const flight={aircraftId:1,number:"100",origin:{iata:"MUC"},destination:{iata:"STR"},departure:3600000};
+ const flight={aircraftId:1,routeId:7,scheduled:3600000,number:"100",origin:{iata:"MUC"},destination:{iata:"STR"},departure:3600000};
  const start=flight.departure-1800000;
  assert.equal(departureCountdown(flight,start-1),null);
- const p=departureCountdown(flight,start,"LH",true);assert.equal(p.label,"30:00");assert.equal(p.number,"LH100");assert.equal(p.route,"MUC–STR");assert.equal(p.progress,0);
+ const p=departureCountdown(flight,start,"LH",true);assert.equal(p.label,"30:00");assert.equal(p.number,"LH100");assert.equal(p.route,"MUC–STR");assert.equal(p.progress,0);assert.equal(p.routeId,7);assert.equal(p.scheduled,3600000);
  assert.equal(departureCountdown(flight,start+1000).label,"29:59");assert.equal(departureCountdown(flight,flight.departure),null);
  assert.equal(aircraftLabel({parked:true,registration:"D-AAAA",standLabel:"201A",preparation:p},16),"D-AAAA · 201A\nLH100 · MUC–STR\nPlanned 30:00");
  assert.equal(aircraftLabel({parked:true,registration:"D-AAAA",standLabel:"201A",preparation:p},11),"");

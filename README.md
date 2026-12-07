@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.13l — Boarding on departure timetable
+Display Boarding in the departure board and expanded details when the same dated, assigned flight has active 30-minute departure preparation. Active filter includes boarding departures. Preserve issue/delay statuses, arrival status, gates and dispatcher behavior. Near-term forecasts supplement missing full-board estimates while loading. Boarding is a display label for existing preparation, not a separate passenger-service simulation. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.13k — taxiway centerlines only
 Hide provider taxiway/taxilane line layers in both vector styles, including polygon outlines emitted by the dark style. Retain the 13j pavement filter, cached yellow centerlines controlled by the existing Taxiways toggle, runway controls, selected flight paths, and stand markers. Airports without cached geometry have no yellow taxi lines until a pack is downloaded. No routing, save, raster tile or simulation changes. Optional independent background pavement/outline layers deferred. CI/device acceptance pending.
 

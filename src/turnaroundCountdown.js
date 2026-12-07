@@ -12,5 +12,5 @@ export function departureCountdown(flight,at,airlineIcao="",provisional=false){
  if(!flight||flight.aircraftId==null||!Number.isFinite(at)||!Number.isFinite(flight.departure))return null;
  const left=flight.departure-at;if(left<=0||left>DEPARTURE_PREPARATION_MS)return null;
  const remainingSeconds=Math.ceil(left/1000),pad=x=>String(x).padStart(2,"0");
- return {kind:"Departure prep",remainingSeconds,label:pad(Math.floor(remainingSeconds/60))+":"+pad(remainingSeconds%60),progress:1-left/DEPARTURE_PREPARATION_MS,readyAt:flight.departure,number:airlineIcao+flight.number,route:(flight.origin.iata||flight.origin.ident)+"–"+(flight.destination.iata||flight.destination.ident),provisional};
+ return {kind:"Departure prep",routeId:flight.routeId,scheduled:flight.scheduled,remainingSeconds,label:pad(Math.floor(remainingSeconds/60))+":"+pad(remainingSeconds%60),progress:1-left/DEPARTURE_PREPARATION_MS,readyAt:flight.departure,number:airlineIcao+flight.number,route:(flight.origin.iata||flight.origin.ident)+"–"+(flight.destination.iata||flight.destination.ident),provisional};
 }

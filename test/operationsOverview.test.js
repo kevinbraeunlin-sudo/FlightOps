@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {dailyOperations,aircraftRotation,boardGate} from "../src/operationsOverview.js";
+import {dailyOperations,aircraftRotation,boardGate,boardingDeparture} from "../src/operationsOverview.js";
 import {canStartDispatch,needsDispatchSync,startDispatch,advanceDispatch,dispatchView,dispatchForecast} from "../src/dispatcher.js";
 const now=Date.UTC(2026,11,7,6),hour=3600000;
 const a={id:1,ident:"A1",name:"Airport 1",icao:"",iata:"",lat:48,lng:10,zone:"Europe/Berlin"},b={...a,id:2,ident:"A2",name:"Airport 2",lng:15};
@@ -22,4 +22,16 @@ test("board displays the event's projected gate, never the aircraft's current pa
  assert.equal(boardGate({...later,source:"schedule"}).stand,null);
  assert.deepEqual(boardGate({...later,source:"record"},true),{stand:away,estimated:false,reserved:true});
  assert.deepEqual(boardGate({...later,source:"record"}),{stand:returned,estimated:false,reserved:false});
+});
+
+test("boarding follows only the matching active departure preparation and preserves disruptions",()=>{
+ const departure=now+30*60000,flight={routeId:1,scheduled:departure,departure,aircraftId:1,source:"forecast",status:"Planned"};
+ const prep={kind:"Departure prep",routeId:1,scheduled:departure,readyAt:departure};
+ const view={active:true,at:now,tails:[{id:1,status:"Parked",preparation:prep}]};
+ assert.equal(boardingDeparture(flight,view),true);
+ assert.equal(boardingDeparture(flight,{...view,at:departure-1}),true);
+ for(const at of [now-1,departure])assert.equal(boardingDeparture(flight,{...view,at}),false);
+ for(const f of [{...flight,routeId:2},{...flight,scheduled:departure+hour},{...flight,aircraftId:2},{...flight,departure:departure+60000},{...flight,status:"Predicted delay"},{...flight,status:"No aircraft"},{...flight,source:"record"},{...flight,source:"schedule"},{...flight,gates:{status:"unavailable"}},{...flight,reason:"Taxi-out unavailable"}])assert.equal(boardingDeparture(f,view),false);
+ for(const status of ["Turnaround","En route","Delayed"])assert.equal(boardingDeparture(flight,{...view,tails:[{...view.tails[0],status}]}),false);
+ for(const v of [{...view,rewound:true},{...view,catchingUp:true},{...view,active:false},{...view,tails:[{...view.tails[0],preparation:null}]}])assert.equal(boardingDeparture(flight,v),false);
 });

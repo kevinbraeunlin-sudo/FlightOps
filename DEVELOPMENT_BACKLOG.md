@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-07 · v0.0.6b.13k (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-07 · v0.0.6b.13l (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -662,3 +662,6 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 ## v0.0.6b.13k — taxi centerlines only
 - Owner screenshot on 13i shows yellow-brown double outlines alongside cached yellow centerlines in Berlin. Inspected upstream OpenFreeMap styles: dark aeroway-taxiway line matches taxiway class without a geometry-type restriction (also draws polygon outlines); liberty aeroway_taxiway matches lines. Hide both provider line layers and taxiway/taxilane-named variants regardless of Taxiways toggle; preserve 13j fill filter and independent cached centerline visibility. Runway line/casing settings, selected flight routes, stand labels and geometry unchanged. Applies globally to vector map; no taxi lines without downloaded geometry. Raster tiles unchanged. Regression tests cover both layer-name conventions, runway toggles, repeated taxiway toggles and untouched FlightOps overlays. CI/device acceptance pending.
 - UX-16 | DEFERRED | origin 0.0.6b.13k | target later map layer polish (0.0.7 candidate): optional independent background taxi pavement/outline visibility settings, default off; separate from operational centerlines, preserve current clean default and existing Taxiways switch. Owner requested future option only, not implementation now.
+
+## v0.0.6b.13l — departure board boarding status
+- Owner requested Boarding during existing 30-minute departure preparation. Match dispatcher preparation to dated route ID, scheduled time, assigned tail and estimated off-block time; only a parked ready tail with active prep and an otherwise Planned forecast qualifies. Do not mask delays/issues, cancelled or unassigned flights, ongoing turnaround, or frozen/replaying operations; arrivals unchanged. Expanded departure details and Active filter follow the same status. Near-term projections supplement missing full-board forecast rows, retaining full estimates when present. No change to dispatch, countdown timing, gates or saves. Boarding is simulated preparation label only; actual phase-specific passenger boarding remains GO-01. Added regression checks for identity, boundaries and negative cases. v0.0.6b.13j and 13k Pages runs 47774187206 and 47775143635 succeeded; new CI/device acceptance pending.

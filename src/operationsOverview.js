@@ -39,3 +39,10 @@ export function boardGate(f,arrival=false){
 }
 
 export function boardStandLabel(stand){return !stand?"—":/^(?:way|node)\/\d+$/.test(stand.label)?"Unnumbered":stand.label;}
+
+// Match the existing dispatcher preparation state to one dated flight, not merely a tail or flight number.
+export function boardingDeparture(f,view){
+ if(!view?.active||view.rewound||view.catchingUp||f?.source!=="forecast"||f.status!=="Planned"||f.aircraftId==null||f.gates?.status==="unavailable"||hasTaxiOutIssue(f))return false;
+ const t=(view.tails||[]).find(t=>t.id===f.aircraftId),p=t?.preparation;
+ return !!(t?.status==="Parked"&&p?.kind==="Departure prep"&&p.routeId===f.routeId&&p.scheduled===f.scheduled&&p.readyAt===f.departure&&Number.isFinite(view.at)&&view.at<p.readyAt&&view.at>=p.readyAt-30*60000);
+}
