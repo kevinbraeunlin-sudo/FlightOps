@@ -102,3 +102,13 @@ test("Hamburg-style named stop node and unnamed parking lead-in merge by exact s
  const explicit=standCatalog({...data,features:[{...way,ref:"12"},named]},"EDDH");
  assert.equal(explicit.find(s=>s.id===way.id).label,"12");
 });
+
+test("a named endpoint labels an ambiguous lead-in without enabling taxi routing",()=>{
+ const a={lat:53.6,lon:10},b={lat:53.6003,lon:10},c={lat:53.6006,lon:10};
+ const named={id:"node/1",kind:"parking_position",ref:"01A",nodeIds:[1],geometry:[a]};
+ const way={id:"way/2",kind:"parking_position",nodeIds:[1,2,3],geometry:[a,b,c]};
+ const data={features:[way,named],graph:{nodes:{2:b,3:c},edges:[],positions:[{featureId:way.id,connectedNodeIds:[2,3]}]}};
+ const list=standCatalog(data,"EDDH");
+ assert.equal(list.length,1);assert.equal(list[0].label,"01A");assert.equal(list[0].position,undefined);
+ assert.equal(suitable(list[0],{icao:"A20N",wingspanM:35.8},true),false);
+});

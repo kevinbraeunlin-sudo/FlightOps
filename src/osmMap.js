@@ -33,3 +33,19 @@ export function mapTransition(state,event){
   default:return state;
  }
 }
+
+// Draw downloaded airport centerlines above the external map's pavement polygons.
+// Areas are never turned into routing lines; the dispatcher graph is untouched.
+export function cachedTaxiwayGeoJSON(ground){
+ const features=[];
+ for(const [airportId,data] of Object.entries(ground||{}))for(const f of data?.features||[]){
+  if(f.area||!["taxiway","taxilane"].includes(f.kind)||f.geometry?.length<2||!Array.isArray(f.geometry))continue;
+  if(f.geometry.some(p=>!Number.isFinite(p.lat)||!Number.isFinite(p.lon)||Math.abs(p.lat)>90||Math.abs(p.lon)>180))continue;
+  features.push({type:"Feature",properties:{airportId:Number(airportId),id:f.id},geometry:{type:"LineString",coordinates:f.geometry.map(p=>[p.lon,p.lat])}});
+ }
+ return {type:"FeatureCollection",features};
+}
+export function standMapLabel(s){
+ const label=String(s?.label||"").trim();
+ return label&&!/^(?:node|way)\/\d+$/.test(label)&&label!=="Unnumbered"?label:s?.occupied!=null||s?.reserved!=null?"?":null;
+}

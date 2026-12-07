@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.13i — cached taxiway centerlines and cleaner stand labels
+Vector map overlays cached mapped taxiway/taxilane centerlines in orange above background pavement polygons, obeying the Taxiways toggle. Hamburg labels resolved even for ambiguous non-operational lead-ins when an exact unique endpoint names them; no new routing connections. Unnamed idle markers hidden, occupied/reserved anonymous stands shown as ?. Existing parked/reserved markers retain canonical catalog label while preserving geometry. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.13h — named parking stop nodes
 Resolve a missing parking lead-in label from the exact shared named parking-position node at its dead end. Preserve the lead-in way ID, geometry and explicit labels. Hamburg way/1100859948 resolves to stand 11 (Z5 connection). No proximity guesses; genuinely unnamed stands display Unnumbered on the flight board. Refresh saved future projection signature. Existing committed flight geometry remains intact. CI/device acceptance pending.
 

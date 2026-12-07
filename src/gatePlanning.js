@@ -47,7 +47,11 @@ export function standCatalog(data,airportCode=data?.code||data?.icao,profile=nul
  for(const f of features){if(f.kind!=="parking_position"||!f.geometry?.length)continue;
  const geometry=standPosition(data,f,taxiSegments,terminalSegments);
  const deadEnd=geometry.position&&f.nodeIds?.length>1?(f.nodeIds[0]===geometry.nodeId?f.nodeIds.at(-1):f.nodeIds[0]):null;
- const named=!(f.ref?.trim()||f.name?.trim())&&deadEnd!=null?namedNodes.get(deadEnd):null;
+ // Labels and taxi eligibility are independent: even an ambiguous lead-in
+ // can have an exact named endpoint. Never make it routable by naming it.
+ const endpoints=f.nodeIds?.length>1?[f.nodeIds[0],f.nodeIds.at(-1)]:[];
+ const endpointNames=endpoints.map(id=>namedNodes.get(id)).filter(Boolean);
+ const named=!(f.ref?.trim()||f.name?.trim())?(deadEnd!=null?namedNodes.get(deadEnd)||null:endpointNames.length===1?endpointNames[0]:null):null;
  const ref=f.ref?.trim()||f.name?.trim()||named?.ref?.trim()||named?.name?.trim()||"";
  const label=(ref||f.id).slice(0,160);
  const stand={id:f.id,label,remote:f.remote===true||named?.remote===true,...standCapacity(airportCode,ref,f.maxWingspanM??named?.maxWingspanM,capacities.get(f.id)||capacities.get(named?.id)||sceneryStandCapacity(airportCode,ref?{...f,ref}:f)),...geometry};
