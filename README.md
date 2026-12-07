@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.4 — departure queue laboratory
+New isolated queue lab models dated relative requests from three fictional entries to one runway, deterministic FIFO with stable tie-break, mutually exclusive runway reservations, simulated buffer and wait time. Tests 6/24/100 aircraft and independent runway resources. Entry eligibility and occupancy times are illustrative placeholders; schematic queue state only, no physical motion, real-airport clearance, live dispatcher or save changes. Deadlock prevention and mapped reverse recovery are tracked separately. CI/device acceptance pending.
+
 # FlightOps v0.0.6c.3 — holding and resume lab
 Controlled fictional crossing: deterministic priority, type-specific smooth braking to a holding point, release when priority aircraft clears the zone, smooth resume. Opposing single-lane encounter stops both and reports unresolved deadlock; no invented passing route. Existing six detector and three following scenarios remain. Analytic bounded trajectories independent of playback rate. Not live dispatcher control; actual airport junction/route reservations, deadlock prevention, delay propagation and runway management remain open. CI/device acceptance pending.
 

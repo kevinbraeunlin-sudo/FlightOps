@@ -1,5 +1,6 @@
 import React,{useEffect,useMemo,useState,useRef} from "react";
 import GroundTrafficLabCanvas from "./GroundTrafficLabCanvas";
+import DepartureQueueLab from "./DepartureQueueLab";
 import {LAB_SCENARIOS,LAB_DURATION,labScenario,labSnapshot,runLabChecks,supportsFollowingControl,labControlledSnapshot,runFollowingChecks,supportsHoldingControl,labHoldingScenario,labHoldingSnapshot,runHoldingChecks} from "./groundTrafficLab.js";
 export default function GroundTrafficLab(){
  const [id,setId]=useState("following"),[seconds,setSeconds]=useState(0),[running,setRunning]=useState(false),[rate,setRate]=useState(5),[checks,setChecks]=useState<ReturnType<typeof runLabChecks>|null>(null),[page,setPage]=useState(0),[details,setDetails]=useState(false),[timing,setTiming]=useState({maxGap:0,late:0,maxDetector:0,samples:0});
@@ -33,5 +34,5 @@ export default function GroundTrafficLab(){
  <button onClick={()=>{setRunning(false);setHoldingChecks(runHoldingChecks());}}>Run holding & resume checks</button>
  {holdingChecks&&<div aria-live="polite"><strong>{holdingChecks.filter(c=>c.passed).length}/{holdingChecks.length} holding scenarios passed</strong>{holdingChecks.map(c=><small key={c.id} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · min spacing margin {c.minMarginM.toFixed(1)} m · {c.blocked?"safe deadlock":c.resumed?"resumed":"no resume"}</small>)}</div>}
  {controlChecks&&<div aria-live="polite"><strong>{controlChecks.filter(c=>c.passed).length}/{controlChecks.length} control scenarios passed</strong>{controlChecks.map(c=><small key={c.id} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · min spacing margin {c.minMarginM.toFixed(1)} m · braking / recovery {c.braked&&c.recovered?"OK":"failed"}</small>)}</div>}
- {checks&&<div aria-live="polite"><strong>{checks.filter(c=>c.passed).length}/{checks.length} scenarios passed</strong>{checks.map(c=><small key={c.id} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · {c.detected}/{c.expected} expected pairs</small>)}</div>}</section>;
+ {checks&&<div aria-live="polite"><strong>{checks.filter(c=>c.passed).length}/{checks.length} scenarios passed</strong>{checks.map(c=><small key={c.id} className={c.passed?"ops-ok":"ops-warn"}>{c.passed?"✓":"✗"} {c.label} · {c.detected}/{c.expected} expected pairs</small>)}</div>}<DepartureQueueLab/></section>;
 }
