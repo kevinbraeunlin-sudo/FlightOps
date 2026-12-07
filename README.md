@@ -1,3 +1,6 @@
+# FlightOps v0.0.6b.13g — rotation-aware departure and arrival board gates
+Show each forecast flight's own projected gate in Today, with Est. label. Do not copy the current parked aircraft's stand to future rotations; missing estimates show a dash. Actual recorded gates remain authoritative, arrival reservations marked only for actual records. Existing deterministic stand lottery, restrictions and physical occupancy retained. Tests cover board projection and mapped arrival-to-next-departure continuity across saved gate state. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.13f — fresh airport package discovery
 Refresh published index with unique query and no-store requests; explicit availability checks and downloads probe known regional/ICAO file keys when the index is missing a package. The manual download is no longer disabled by a negative index. Validate actual pack identity, geometry and bounds before use; distinguish failed network checks from missing packages. Hamburg OA-2214 verified in data branch. Device/CDN acceptance pending.
 

@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {dailyOperations,aircraftRotation} from "../src/operationsOverview.js";
+import {dailyOperations,aircraftRotation,boardGate} from "../src/operationsOverview.js";
 import {canStartDispatch,needsDispatchSync,startDispatch,advanceDispatch,dispatchView,dispatchForecast} from "../src/dispatcher.js";
 const now=Date.UTC(2026,11,7,6),hour=3600000;
 const a={id:1,ident:"A1",name:"Airport 1",icao:"",iata:"",lat:48,lng:10,zone:"Europe/Berlin"},b={...a,id:2,ident:"A2",name:"Airport 2",lng:15};
@@ -8,3 +8,18 @@ const fleet=[{id:1,modelId:"a318-100",location:a,acquiredAt:now,registration:"D-
 test("automatic start requires owned aircraft, not a schedule",()=>{assert.equal(canStartDispatch(p),true);assert.equal(needsDispatchSync(p,now),true);assert.equal(needsDispatchSync({...p,fleet:[]},now),false);assert.equal(needsDispatchSync({...p,routes:[]},now),true);assert.equal(needsDispatchSync({...p,dispatch:startDispatch(p,now)},now),false);});
 test("today combines forecasts and records without claiming past flights",()=>{const profile={...p,dispatch:startDispatch(p,now)},checkpoint=advanceDispatch(profile,profile.dispatch,now),view=dispatchView(profile,now,checkpoint),forecast=dispatchForecast(profile,checkpoint,now,26),d=dailyOperations(profile,view,forecast,now);assert.equal(d.rows.length,3);assert.equal(d.rows[0].status,"Not recorded");assert.equal(d.rows[1].source,"forecast");assert.equal(d.rows[1].aircraftId,1);assert.equal(d.counts.today,3);assert.equal(d.zone,"Europe/Berlin");});
 test("rotation keeps actual and forecast separate",()=>{const profile={...p,dispatch:startDispatch(p,now)},checkpoint=advanceDispatch(profile,profile.dispatch,now+hour),view=dispatchView(profile,now+hour,checkpoint),forecast=dispatchForecast(profile,checkpoint,now+hour,26),rows=aircraftRotation(view,forecast,1,now+hour);assert.equal(rows[0].source,"record");assert.equal(rows[0].status,"En route");assert.equal(rows[1].source,"forecast");assert.equal(new Set(rows.map(f=>f.routeId+":"+f.scheduled)).size,rows.length);});
+
+test("board displays the event's projected gate, never the aircraft's current parking stand",()=>{
+ const initial={id:"way/1",label:"221"},returned={id:"way/2",label:"210A"},away={id:"way/3",label:"A18"};
+ const first={source:"forecast",aircraftId:1,gates:{departure:initial,arrival:away,status:"released"}};
+ const back={source:"forecast",aircraftId:1,gates:{departure:away,arrival:returned,status:"released"}};
+ const later={source:"forecast",aircraftId:1,gates:{departure:returned,arrival:away,status:"reserved"}};
+ assert.deepEqual(boardGate(first),{stand:initial,estimated:true,reserved:false});
+ assert.equal(boardGate(back).stand,away);
+ assert.equal(boardGate(back,true).stand,returned);
+ assert.deepEqual(boardGate(later),{stand:returned,estimated:true,reserved:false});
+ assert.equal(boardGate({...later,gates:null}).stand,null);
+ assert.equal(boardGate({...later,source:"schedule"}).stand,null);
+ assert.deepEqual(boardGate({...later,source:"record"},true),{stand:away,estimated:false,reserved:true});
+ assert.deepEqual(boardGate({...later,source:"record"}),{stand:returned,estimated:false,reserved:false});
+});

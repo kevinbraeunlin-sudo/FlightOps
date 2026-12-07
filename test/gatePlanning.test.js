@@ -63,3 +63,22 @@ test("manual gate policy can include mapped but unconnected stands without makin
  assert.equal(standCapacitySuitable({...stand,standCode:"B"},model,true),false);
  assert.equal(selectStand(p,1,1,t,[stand],[],[],[],null,t),null);
 });
+
+test("rotation departs from its actual mapped arrival stand, not its initial delivery stand, across a restored checkpoint",()=>{
+ const g2={...h,label:"Return gate"},away={...g,id:"node/20",label:"Away gate"};
+ const profile={...p,fleet:[fleet[0]],routes:[]};
+ const out={...flight(1,1,a,b,t+5*m,t+65*m),groundArrival:{stand:away,blocked:false}};
+ const back={...flight(2,1,b,a,t+155*m,t+215*m),groundArrival:{stand:g2,blocked:false}};
+ const next={...flight(3,1,a,b,t+305*m,t+365*m),groundArrival:{stand:away,blocked:false}};
+ const stands={1:[g,g2],2:[away]};
+ const previous={cursor:t,tails:[],gateState:{occupied:[{airportId:1,aircraftId:1,stand:g}],reservations:[]}};
+ const mid=advanceGates(profile,previous,[out,back],t+215*m,stands);
+ assert.equal(mid.gateState.occupied[0].stand.id,g2.id);
+ assert.equal(mid.byKey.get("2:"+back.scheduled).gates.departure.id,away.id);
+ const restored=validateGateState(JSON.parse(JSON.stringify(mid.gateState)),profile.fleet);
+ const end=advanceGates(profile,{...previous,cursor:t+215*m,gateState:restored},[...mid.byKey.values(),next],t+305*m,stands);
+ assert.equal(end.byKey.get("3:"+next.scheduled).gates.departure.id,g2.id);
+ assert.notEqual(end.byKey.get("3:"+next.scheduled).gates.departure.id,g.id);
+ assert.equal(end.byKey.get("2:"+back.scheduled).gates.status,"released");
+ assert.equal(end.gateState.occupied.length,0);
+});

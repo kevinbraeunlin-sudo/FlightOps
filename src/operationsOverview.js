@@ -30,3 +30,10 @@ export function aircraftRotation(view,forecast,id,now){
 }
 
 export function hasTaxiOutIssue(f){return typeof f?.reason==="string"&&f.reason.startsWith("Taxi-out");}
+
+// A projected gate describes the aircraft at the event time, not its current stand.
+// Never substitute today's parking position for a later rotation.
+export function boardGate(f,arrival=false){
+ const stand=f?.aircraftId!=null&&(f.source==="record"||f.source==="forecast")?(arrival?f.gates?.arrival:f.gates?.departure)||null:null;
+ return {stand,estimated:!!stand&&f.source==="forecast",reserved:!!stand&&arrival&&f.source==="record"&&f.gates?.status==="reserved"};
+}
