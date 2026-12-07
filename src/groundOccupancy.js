@@ -42,13 +42,25 @@ export function groundOccupancy(markers,ground,at){
   aircraft.push(a);if(!byAirport.has(a.airportId))byAirport.set(a.airportId,[]);byAirport.get(a.airportId).push(a);
   if(edge){const k=a.airportId+":"+edge;if(!edges.has(k))edges.set(k,{airportId:a.airportId,edge,aircraftIds:[]});edges.get(k).aircraftIds.push(a.id);}
  }
- const conflicts=[];
- for(const list of byAirport.values())for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){
-  const a=list[i],b=list[j],distanceM=metres(a,b),sameEdge=a.edge!==null&&a.edge===b.edge,sharedNode=a.nodes.some(n=>b.nodes.includes(n));
+ const conflicts=[];let candidatePairs=0,totalPairs=0;
+ for(const list of byAirport.values()){
+  totalPairs+=list.length*(list.length-1)/2;
+  const order=list.map((a,i)=>({i,lat:a.lat})).sort((a,b)=>a.lat-b.lat||a.i-b.i),near=Array.from({length:list.length},()=>[]);
+  // Latitude difference alone is a lower bound of the existing distance.
+  // Never discard a possible pair within the largest diagnostic radius.
+  const latitudeLimit=150/(R*rad)+1e-10;
+  for(let i=0;i<order.length;i++)for(let j=i+1;j<order.length&&order[j].lat-order[i].lat<=latitudeLimit;j++){
+   const a=order[i].i,b=order[j].i;near[Math.min(a,b)].push(Math.max(a,b));
+  }
+  for(let i=0;i<list.length;i++)for(const j of near[i].sort((a,b)=>a-b)){
+  const a=list[i],b=list[j];candidatePairs++;
+  const distanceM=metres(a,b);if(distanceM>150)continue;
+  const sameEdge=a.edge!==null&&a.edge===b.edge,sharedNode=a.nodes.some(n=>b.nodes.includes(n));
   if(!(sameEdge&&distanceM<=150||sharedNode&&distanceM<=80||distanceM<=60))continue;
   const delta=a.heading===null||b.heading===null?null:Math.abs((b.heading-a.heading+540)%360-180);
   const kind=sameEdge?(delta===null?"shared segment":delta>135?"opposing":delta<45?"following":"shared segment"):sharedNode?"junction":"proximity";
   conflicts.push({airportId:a.airportId,airport:a.airport,aircraftIds:[a.id,b.id],numbers:[a.number,b.number],kind,distanceM:Math.round(distanceM)});
  }
- return {at,aircraft,occupied:[...edges.values()],unlocated:aircraft.filter(a=>a.edge===null).length,conflicts};
+ }
+ return {at,aircraft,occupied:[...edges.values()],unlocated:aircraft.filter(a=>a.edge===null).length,conflicts,candidatePairs,totalPairs};
 }

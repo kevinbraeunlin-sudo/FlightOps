@@ -18,3 +18,8 @@ test("arrival uses destination and an unknown edge never creates occupancy",()=>
  const m=marker(1,.001,90,{phase:"Taxi-in",motionFlight:{origin:a,destination:b,groundArrival:{taxiRoute:{edges:["9:10"]}}}});
  const s=groundOccupancy([m],ground,127);assert.equal(s.aircraft[0].airportId,2);assert.equal(s.unlocated,1);assert.equal(s.occupied.length,0);
 });
+
+test("latitude broad phase preserves all candidate thresholds and original pair order",()=>{
+ const markers=[marker(1,0,90,{lat:.0012}),marker(2,0,90,{lat:0}),marker(3,0,90,{lat:.0003}),marker(4,0,90,{lat:.002})];
+ const s=groundOccupancy(markers,{},1);assert.equal(s.totalPairs,6);assert.ok(s.candidatePairs<6);assert.deepEqual(s.conflicts.map(c=>c.aircraftIds),[[2,3]]);
+});

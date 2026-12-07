@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.1b — ground traffic stress-test performance
+Exact conservative latitude broad phase skips distant aircraft pairs before the existing conflict rules. 100-aircraft lab case: 50 of 4950 pairs reach exact checks; all 50 expected conflict pairs remain. Bounded canvas with selectable five-lane view, collapsed conflict detail list, playback tick and snapshot timing diagnostics. All aircraft remain evaluated; no simulation timing or detection thresholds changed. Actual iPhone timing improvement unverified.
+
 # FlightOps v0.0.6c.1a — isolated ground traffic test lab
 Developer menu includes a fictional, read-only test airport with six reproducible scenarios (following, opposing, junction, clear, 24 and 100 aircraft), time scrub, independent playback and expected-result checks using the production groundOccupancy detector. No saved state, purchases, airline routes, real-world airport or live simulation clock modified. Detection only, not movement control or full dispatcher integration. CI/device acceptance pending.
 

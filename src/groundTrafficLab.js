@@ -34,9 +34,12 @@ export function labScenario(id){
  const result={...spec,paths,lines,ground:{1:{graph:{nodes,edges}}},bounds:{x:-35,y:yMin,width:670,height:yMax-yMin}};
  cache.set(id,result);return result;
 }
-export function labSnapshot(id,seconds){
+export function labMarkers(id,seconds){
  const scene=labScenario(id),t=Math.max(0,Math.min(LAB_DURATION,Number.isFinite(seconds)?seconds:0));
- const markers=scene.paths.map(p=>({id:p.id,number:"T"+String(p.id).padStart(3,"0"),...coord(p.x+p.vx*t,p.y+p.vy*t),heading:(Math.atan2(p.vx,p.vy)*180/Math.PI+360)%360,phase:"Taxi-out",airborne:false,motionFlight:{origin:airport,groundDeparture:{taxiRoute:{edges:p.keys}}}}));
+ return scene.paths.map(p=>({id:p.id,number:"T"+String(p.id).padStart(3,"0"),...coord(p.x+p.vx*t,p.y+p.vy*t),heading:(Math.atan2(p.vx,p.vy)*180/Math.PI+360)%360,phase:"Taxi-out",airborne:false,motionFlight:{origin:airport,groundDeparture:{taxiRoute:{edges:p.keys}}}}));
+}
+export function labSnapshot(id,seconds){
+ const scene=labScenario(id),t=Math.max(0,Math.min(LAB_DURATION,Number.isFinite(seconds)?seconds:0)),markers=labMarkers(id,t);
  const traffic=groundOccupancy(markers,scene.ground,t*1000);
  return {...traffic,seconds:t,markers:markers.map(m=>({...m,x:m.lng*M,y:m.lat*M}))};
 }

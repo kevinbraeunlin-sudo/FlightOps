@@ -17,3 +17,5 @@ test("clear scenario has no false positives through complete timeline; crossing 
  assert.equal(labSnapshot("opposing",30).conflicts[0].kind,"opposing");
  assert.equal(labSnapshot("opposing",60).conflicts.length,0);
 });
+
+test("stress case prunes distant pairs without changing all-aircraft detection",()=>{const x=labSnapshot("stress100",30);assert.equal(x.totalPairs,4950);assert.equal(x.candidatePairs,50);assert.equal(x.conflicts.length,50);assert.equal(x.aircraft.length,100);});

@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-07 · v0.0.6c.1a (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-07 · v0.0.6c.1b (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -701,3 +701,6 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 
 ## v0.0.6c.1a — GO-12 developer test lab
 - Owner lacks fleet size for practical traffic tests. Add isolated fictional graph and six deterministic scenarios under More > Advanced & diagnostics > Developer. Same production groundOccupancy detector, independent time slider/play/pause/reset and 1/5/10x playback; check at 0/30/60 seconds with independently specified expected counts, including 24/100 aircraft (12/50 potential following pairs). No game-state write or fleet purchases, live airline continues independently. No conflict resolution, dispatcher/gate/real airport validation or mobile performance guarantee. Future stages reuse scenarios with actual movement/holding and add mapped airport integration and replay/ETA tests. 0.0.6c.1 CI/Pages run 47809020215 succeeded. Owner device tests of 13q and 0.0.6c.1 remain pending.
+
+## v0.0.6c.1b — GO-12 / PL-07 test-lab performance
+- Owner reports 100 aircraft at 10x stutter, especially when conflicts appear. Source review identifies all-pairs checks, large SVG and dynamically expanding conflict list as plausible contributors, not measured iPhone attribution. Conservative latitude sweep reduces exact pair checks; original distance/heading thresholds and ordering unchanged. 100-aircraft parallel lane scenario 4950 possible pairs → 50 exact checks, all 50 detections preserved. Dense same-latitude traffic may still require all-pairs checks. Canvas renders bounded selectable five-lane view with all 100 evaluated; details collapsed by default; playback max tick gap, late tick count (>150ms) and max snapshot calculation time shown after pause/end. No claim measured frame rate or real airport scaling. Isolated comparisons across all six scenarios and full timeline, added regression. CI run 47809666454 for 1a passed. Owner test 1b pending; retain stress lab for later holding/replay, profile dense mapped cases and consider worker/spatial indexing if needed.
