@@ -1,3 +1,4 @@
+import {holdEntries,MAX_GROUND_HOLDS} from "./groundHolds.js";
 // Simulation-only prospective mapped junction reservations. Committed trajectories remain immutable.
 import {buildGroundPlan,withRunwayHold} from "./groundMovement.js";
 import {buildSmoothGroundPlan} from "./smoothGroundMotion.js";
@@ -101,9 +102,9 @@ export function createJunctionPlanner(ground={}){
 // Select a mapped straight segment upstream of the first conflict.
 // No stopping on a runway, in a junction or on an invented connector.
 export function junctionHoldPoints(g,data,beforeMs){
- if(g?.version!==4||g.trafficControl||g.runwayHold)return [];
+ if(g?.version!==4||g.trafficControl)return [];
  const idx=index(data);if(!idx)return [];
- const plan=planFor(g,false),reverse=plan.reverse?.durationMs||0,r=radius(g),parts=[...new Set(plan.forward.segments.map(s=>s.p))];
+ const plan=planFor({...g,runwayHold:null},false),reverse=plan.reverse?.durationMs||0,r=radius(g),parts=[...new Set(plan.forward.segments.map(s=>s.p))];
  const mapped=(g.taxiRoute?.edges||[]).map(e=>idx.edges.get(e)).filter(Boolean);
  const result=[];
  for(let i=parts.length-1;i>=0;i--){
@@ -111,6 +112,7 @@ export function junctionHoldPoints(g,data,beforeMs){
   const begin=plan.forward.segments.find(s=>s.p===p).start*1000+reverse;
   if(begin>beforeMs)continue;
   for(const fraction of [.75,.5,.25]){
+   if(holdEntries(g.runwayHold).some(h=>h.partIndex===i&&h.fraction===fraction&&h.kind!=="junction"))continue;
    const point=interpolate(p.a,p.b,fraction);
    if(!mapped.some(([a,b])=>pointSegment(point,a,b)<=2))continue;
    if(idx.junctions.some(n=>metres(point,n.point)<=r+15))continue;
@@ -122,18 +124,30 @@ export function junctionHoldPoints(g,data,beforeMs){
  return result;
 }
 export function planJunctionHold(g,start,airportId,aircraftId,flights,planner,data){
- const first=planner.check(g,start,airportId,aircraftId,flights);
- if(!first)return g;
- for(const point of junctionHoldPoints(g,data,first.candidate.start-start)){
-  let wait=Math.max(1000,Math.ceil(first.committed.end-first.candidate.start)+1000);
-  for(let i=0;i<4;i++){
-   let candidate;try{candidate=withRunwayHold(g,point.partIndex,point.fraction,wait,"junction");}catch{break;}
-   const hit=planner.check(candidate,start,airportId,aircraftId,flights);
-   if(!hit)return candidate;
-   const plan=planFor(candidate,false),stop=plan.forward.segments.find(s=>s.phase==="Hold short");
-   if(!stop||hit.candidate.start<start+(plan.reverse?.durationMs||0)+stop.end*1000-2)break;
-   wait+=Math.max(1000,Math.ceil(hit.committed.end-hit.candidate.start)+1000);
+ let current=g;
+ // Every iteration checks the complete revised trajectory, never only the next
+ // junction. Progress is bounded; a failed plan leaves the committed flights intact.
+ for(let round=0;round<MAX_GROUND_HOLDS+2;round++){
+  const first=planner.check(current,start,airportId,aircraftId,flights);
+  if(!first)return current;
+  let advanced=null;
+  for(const point of junctionHoldPoints(current,data,first.candidate.start-start)){
+   let wait=Math.max(1000,Math.ceil(first.committed.end-first.candidate.start)+1000);
+   for(let i=0;i<4;i++){
+    let candidate;try{candidate=withRunwayHold(current,point.partIndex,point.fraction,wait,"junction");}catch{break;}
+    const plan=planFor(candidate,false),stop=plan.forward.segments.find(s=>s.phase==="Hold short"&&s.holdPartIndex===point.partIndex&&s.holdFraction===point.fraction);
+    const offset=start+(plan.reverse?.durationMs||0);
+    if(!stop||offset+stop.start*1000>first.candidate.start+2)break;
+    const hit=planner.check(candidate,start,airportId,aircraftId,flights);
+    if(!hit)return candidate;
+    if(hit.candidate.start<offset+stop.end*1000-2)break;
+    if(hit.candidate.node!==first.candidate.node||hit.committed.start!==first.committed.start||hit.committed.end!==first.committed.end){advanced=candidate;break;}
+    wait+=Math.max(1000,Math.ceil(hit.committed.end-hit.candidate.start)+1000);
+   }
+   if(advanced)break;
   }
+  if(!advanced)return null;
+  current=advanced;
  }
- return null;
+ return planner.check(current,start,airportId,aircraftId,flights)?null:current;
 }

@@ -1,3 +1,4 @@
+import {holdEntries} from "./groundHolds.js";
 // Isolated fictional Munich test schedule, not current airline timetables.
 import {advanceDispatch,startDispatch,dispatchView,flightStatus} from "./dispatcher.js";
 import {standCatalog} from "./gatePlanning.js";
@@ -86,7 +87,7 @@ export function advanceMunichDay(scenario,dispatch,target,environment,change=tru
     if(/no available mapped route/i.test(reason))categories.push("routeUnavailable");
    }else{
     if(f.groundDeparture?.trafficControl)categories.push("speedRegulated");
-    if(f.groundDeparture?.runwayHold)categories.push(f.groundDeparture.runwayHold.kind==="junction"?"junctionHold":"holdShort");
+    if(f.groundDeparture?.runwayHold){const holds=holdEntries(f.groundDeparture.runwayHold);if(holds.some(h=>h.kind==="junction"))categories.push("junctionHold");if(holds.some(h=>h.kind==="runway"))categories.push("holdShort");if(holds.length>1)categories.push("multipleHolds");}
     if([f.groundDeparture,f.groundArrival].some(g=>g?.taxiRoute?.status==="traffic-alternative"))categories.push("alternativeRoute");
    }
    if(!categories.length)continue;
@@ -101,5 +102,5 @@ export function advanceMunichDay(scenario,dispatch,target,environment,change=tru
  export function trafficEvidenceReport(evidence){
   const events=[...evidence.values()].map(r=>({...r,categories:[...r.categories],reasons:[...r.reasons]}));
   const count=category=>events.filter(r=>r.categories.includes(category)).length;
-  return {affectedFlights:events.length,trafficWait:count("trafficWait"),flowWait:count("flowWait"),routeUnavailable:count("routeUnavailable"),speedRegulated:count("speedRegulated"),holdShort:count("holdShort"),junctionHold:count("junctionHold"),alternativeRoute:count("alternativeRoute"),events};
+  return {affectedFlights:events.length,trafficWait:count("trafficWait"),flowWait:count("flowWait"),routeUnavailable:count("routeUnavailable"),speedRegulated:count("speedRegulated"),holdShort:count("holdShort"),junctionHold:count("junctionHold"),multipleHolds:count("multipleHolds"),alternativeRoute:count("alternativeRoute"),events};
  }

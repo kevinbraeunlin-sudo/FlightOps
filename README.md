@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.9b — multiple ground holds
+Mapped departures can now carry multiple independently timed junction and runway holds, up to six positions and 15 minutes total stationary wait. Original geometry indices remain stable, single-hold snapshots stay backward compatible, and full downstream timing is rebuilt and checked against committed junction, runway, direction, following and flow reservations before off-block. No live in-motion rewriting or arrival holds. The Munich report separates flights with multiple holds; regression tests cover geometry, replay, distinct junctions and a combined runway hold. CI and device acceptance pending.
+
 # FlightOps v0.0.6c.9a — continuous aircraft recovery motion lab
 The isolated recovery lab now animates a selected verified reverse route at up to 4 kt with smooth acceleration, braking and nose orientation. The opposite tail remains stopped until the refuge is reached, passes the shared corridor, then the retreating tail resumes its mapped forward route. Includes three deterministic scenarios and sampled separation/continuity checks; no changes to committed flights or saved airline state. Fictional geometry only; live tug dispatch and reservations still require integration. Automated build and owner device acceptance pending.
 

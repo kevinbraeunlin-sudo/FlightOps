@@ -1,3 +1,4 @@
+import {holdEntries,normalizeHold} from "./groundHolds.js";
 // Version 2: rounded centerline junctions, simulated not surveyed turn radii.
 import {taxiDynamics} from "./taxiDynamics.js";
 import {groundCurveSpeed,groundSpeedProfile} from "./groundSpeedProfiles.js";
@@ -48,18 +49,26 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
   add(enter,exit,reverse?"Pushback":arrival?"Taxi-in":last?"Line-up":"Taxi-out",curveCap,b);cursor=exit;
  }
  add(cursor,points.at(-1),reverse?"Pushback":arrival?"Taxi-in":"Line-up",arrival?5:8);
- let stopIndex=-1;
+ const stops=new Map();
  if(hold){
-  if(arrival||departureMode!=="forward"||hold.version!==1||!Number.isInteger(hold.partIndex)||![.25,.5,.75].includes(hold.fraction)||!Number.isSafeInteger(hold.waitMs)||hold.waitMs<1000||hold.waitMs>15*60000)throw Error("Invalid runway hold");
-  const p=parts[hold.partIndex];if(!p||p.control||p.phase!=="Taxi-out"||p.length<8)throw Error("Invalid runway hold segment");
-  const mid=interpolate(p.a,p.b,hold.fraction);
-  parts.splice(hold.partIndex,1,primitive(p.a,mid,p.phase,p.cap/KT),primitive(mid,p.b,p.phase,p.cap/KT));
-  stopIndex=hold.partIndex+1;
+  if(arrival||departureMode!=="forward")throw Error("Invalid ground hold mode");
+  const rows=holdEntries(normalizeHold(hold));
+  // Stable part indices refer to the unmodified path, never shifted split parts.
+  for(const h of rows){const p=parts[h.partIndex];if(!p||p.control||p.phase!=="Taxi-out"||p.length<8)throw Error("Invalid runway hold segment");}
+  const split=[];
+  for(let i=0;i<parts.length;i++){
+   const p=parts[i],hs=rows.filter(h=>h.partIndex===i);
+   if(!hs.length){split.push(p);continue;}
+   let from=p.a;
+   for(const h of hs){const mid=interpolate(p.a,p.b,h.fraction);split.push(primitive(from,mid,p.phase,p.cap/KT));stops.set(split.length,h);from=mid;}
+   split.push(primitive(from,p.b,p.phase,p.cap/KT));
+  }
+  parts.splice(0,parts.length,...split);
  }
  const v=Array(parts.length+1).fill(0);
  if(arrival)v[0]=Math.min((arrivalVersion>=2?30:12)*KT,parts[0].cap);
  for(let i=1;i<parts.length;i++)v[i]=parts[i-1].phase==="Pushback"&&!reverse?0:Math.min(parts[i-1].cap,parts[i].cap);
- if(stopIndex>=0)v[stopIndex]=0;
+ for(const i of stops.keys())v[i]=0;
  for(let i=0;i<parts.length;i++)v[i+1]=Math.min(v[i+1],Math.sqrt(v[i]**2+2*ACC*parts[i].length));
  for(let i=parts.length-1;i>=0;i--)v[i]=Math.min(v[i],Math.sqrt(v[i+1]**2+2*DEC*parts[i].length));
  let elapsed=0;const segments=[];
@@ -69,7 +78,7 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
   const up=Math.max(0,(peak**2-start**2)/(2*ACC)),down=Math.max(0,(peak**2-end**2)/(2*DEC)),cruise=Math.max(0,p.length-up-down);
   step(p,0,up,start,peak,(peak-start)/ACC);step(p,up,up+cruise,peak,peak,cruise/Math.max(.001,peak));step(p,up+cruise,p.length,peak,end,(peak-end)/DEC);
   if(p.phase==="Pushback"&&!reverse)step(p,p.length,p.length,0,0,12,true);
-  if(i+1===stopIndex){const seconds=hold.waitMs/1000;segments.push({p,from:p.length,to:p.length,v0:0,v1:0,start:elapsed,end:elapsed+seconds,seconds,phase:"Hold short",pivot:false});elapsed+=seconds;}
+  if(stops.has(i+1)){const h=stops.get(i+1),seconds=h.waitMs/1000;segments.push({p,from:p.length,to:p.length,v0:0,v1:0,start:elapsed,end:elapsed+seconds,seconds,phase:"Hold short",pivot:false,holdPartIndex:h.partIndex,holdFraction:h.fraction,holdKind:h.kind});elapsed+=seconds;}
  }
  const durationMs=Math.round(elapsed*1000);if(durationMs<1000||durationMs>45*60000)throw Error("Ground time outside supported range");
  return {segments,durationMs,distanceM:parts.reduce((s,p)=>s+p.length,0),...(arrival?{entrySpeedKt:v[0]/KT}:{})};

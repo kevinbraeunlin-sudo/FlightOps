@@ -1,3 +1,4 @@
+import {holdEntries} from "./groundHolds.js";
 // FlightOps simulation-only prospective runway reservation. NOT operational ATC.
 // Conservative single occupancy, including mapped crossings and known final approach.
 import {planAtLevel} from "./flightPerformance.js";
@@ -94,7 +95,7 @@ export function createRunwayPlanner(ground={}){
  // Choose a derived simulation hold on a straight mapped approach, not a surveyed
  // holding position. No invented taxi link; refuse unknown geometry or tight junctions.
  export function findRunwayHoldPoint(g,runway,data){
-  if(g?.version!==4||g.runwayHold||g.trafficControl||!data?.graph||!g.taxiRoute?.edges?.length)return null;
+  if(g?.version!==4||g.trafficControl||!data?.graph||!g.taxiRoute?.edges?.length)return null;
   const rows=mappedRunways(data),own=rows.find(r=>r.key===physicalRunway(runway?.ident));
   if(!own)return null;
   const model=getAircraft(g.modelId);
@@ -113,6 +114,7 @@ export function createRunwayPlanner(ground={}){
   for(let i=parts.length-1;i>=0;i--){
    const p=parts[i];if(p.control||p.phase!=="Taxi-out"||p.length<8)continue;
    for(const fraction of [.75,.5,.25]){
+    if(holdEntries(g.runwayHold).some(h=>h.partIndex===i&&h.fraction===fraction&&h.kind!=="runway"))continue;
     const pos=interpolate(p.a,p.b,fraction),b=projectedBounds([pos],own.a,own.b);
     if(!b||Math.abs(b.y0)>450||b.x0< -100||b.x0>b.len+100)continue;
     if(rows.some(r=>{const q=projectedBounds([pos],r.a,r.b);return !q||q.x0>=-margin&&q.x0<=q.len+margin&&Math.abs(q.y0)<=margin+5;}))continue;
@@ -134,7 +136,9 @@ export function createRunwayPlanner(ground={}){
   for(let i=0;i<8;i++){
    let candidate;try{candidate=withRunwayHold(g,point.partIndex,point.fraction,wait);}catch{return null;}
    const plan=buildGroundPlan(candidate.points,candidate.speedKt,candidate.version,candidate.modelId,candidate.departure,candidate.dynamicsVersion??0,candidate.runwayHold);
-   const stop=plan.forward.segments.find(s=>s.phase==="Hold short"),stopEnd=f.departure+(plan.reverse?.durationMs||0)+stop.end*1000;
+   const stop=plan.forward.segments.find(s=>s.phase==="Hold short"&&s.holdPartIndex===point.partIndex&&s.holdFraction===point.fraction);
+   if(!stop||f.departure+(plan.reverse?.durationMs||0)+stop.start*1000>first.candidate.start+2)return null;
+   const stopEnd=f.departure+(plan.reverse?.durationMs||0)+stop.end*1000;
    const hit=planner.check({...f,groundDeparture:candidate},flights,performance,f.origin.id);
    if(!hit)return candidate;
    if(hit.candidate.start<stopEnd-2||!["Line-up","Takeoff"].includes(hit.candidate.kind))return null;

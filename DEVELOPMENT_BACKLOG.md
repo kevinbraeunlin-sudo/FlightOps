@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-07 · v0.0.6c.9a (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-07 · v0.0.6c.9b (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.6c.7b Munich hold-short and resume confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -772,3 +772,7 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 
 ## v0.0.6c.9a — GO-12 continuous recovery motion (isolated lab)
 - v0.0.6c.9 CI/Pages run 47842679476 succeeded; owner reports practical tests of .8/.9 still pending. Add separate visual recovery lab with three verified fictional scenarios: shortest available retreat, alternate retreat when blocked, no safe retreat. Reuse existing smooth ground motion for reverse tug (max 4 kt) and normal forward taxi, with preserved heading at handover. Opposite tail remains stationary until refuge reached, then passes to clear endpoint; retreating tail resumes only afterward. Immutable timeline supports scrub/replay, conservative dimension-based sampled spacing check (0.1s, relative-speed margin), deterministic automatic checks. No actual airline/saved state mutation, no live recovery or surveyed geometry claim. Before live rollout: validate actual continuous starting position, explicit refuge swept clearance, reserved route and opposing tail constraints, ETA propagation, save/restore and multi-aircraft deadlock detection. Prior owner device tests remain pending; avoid extending scope into airborne operations. CI/device acceptance pending.
+
+
+## v0.0.6c.9b — GO-12 multiple mapped ground holds
+- v0.0.6c.9a CI/Pages runs 47844292622 and 47876928389 succeeded; owner device tests remain pending. Allow multiple departure hold points along unmodified geometry; v1 snapshots preserved, v2 has canonical ordered hold list, aggregate wait, original planned time. Six stops maximum, 15 minutes aggregate stationary wait, existing 45-minute total ground cap. Kinetic profile recomputed with zero speed at all stops; no changing already committed trajectories. Junction planner iterates bounded conflict rechecks; runway planner appends/extends a mapped stop while retaining earlier holds. Dispatcher resolves both resource types before committing, rechecks following/direction/flow and final arrival feasibility. Munich report counts multiple-hold flights. Four new regression tests including save tampering and two junctions plus runway composition. Remaining: real full-day stress acceptance, in-motion dynamic holds, arrival holds and live tug recovery; no guarantee of collision-free geometry or real ATC clearance. CI/mobile pending.
