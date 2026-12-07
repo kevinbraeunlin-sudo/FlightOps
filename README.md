@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.1 — ground occupancy observation and bulk aircraft type assignment
+Read-only current-time taxi segment occupancy and potential conflict diagnostics (following, opposing, junction, proximity) in Operations, scoped by airport and recorded mapped route. No movement control, holds, certified separation or runway clearance. Routes / Schedule now offers Assign aircraft type: choose an owned type, search/select city pairs or all eligible shown, add to both directions/all schedules in one validated transaction. Preserve current types, schedules, flight history, and active trajectories; known range and linked return timing checked, actual gate/runway/performance availability remains dispatcher responsibility. CI/device acceptance pending.
+
 # FlightOps v0.0.6b.13q — controlled early off-block
 Completed inbound turnarounds may depart in a stable per-flight pseudo-random minute slot between five minutes early and the scheduled off-block time, or later if not ready. Early aircraft never depart outside that window. First flights and arrival-only service retain the existing scheduling policy until preparation is modeled independently. Original schedule and flight identity remain unchanged; forecasts, saved state and duplicate protection account for early departures. Boards show early times in green. CI/device acceptance pending.
 
