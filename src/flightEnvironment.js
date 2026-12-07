@@ -9,7 +9,7 @@ const runways={},winds={},stands={},ground={},standChecked=new Map(),requested=n
 let revision=0,dataRevision=0;
 // Weather refreshes do not invalidate a replay using an immutable weather snapshot.
 // A changed local airport package/catalogue still invalidates the result.
-export function flightEnvironment(wall=Date.now(),profile=null){return {speedBasedDefault:true,requireMappedArrival:true,persistAssignments:true,followingTraffic:true,taxiDynamicsVersion:1,dynamicTaxiRouting:true,runwayOccupancy:true,runways:{...runways},winds:{...winds},stands:Object.fromEntries(Object.entries(stands).map(([id,list])=>[id,applyStandCodeOverrides(list,profile,Number(id))])),ground:{...ground},wall};}
+export function flightEnvironment(wall=Date.now(),profile=null){return {speedBasedDefault:true,requireMappedArrival:true,persistAssignments:true,followingTraffic:true,taxiDynamicsVersion:1,dynamicTaxiRouting:true,runwayOccupancy:true,stableRunwayFlow:true,runways:{...runways},winds:{...winds},stands:Object.fromEntries(Object.entries(stands).map(([id,list])=>[id,applyStandCodeOverrides(list,profile,Number(id))])),ground:{...ground},wall};}
 export function environmentRevision(){return revision;}
 export function dispatchDataRevision(){return dataRevision;}
 const local=createLocalDispatchLoader({

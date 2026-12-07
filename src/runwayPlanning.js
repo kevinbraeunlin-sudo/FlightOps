@@ -1,4 +1,5 @@
 // Simplified FlightOps simulation geometry only — not operational navigation.
+import {flowAt} from "./runwayFlowPlan.js";
 import {operatingRunwaySelection} from "./airportOperatingProfiles.js";
 const R=3440.065,rad=Math.PI/180,deg=180/Math.PI,MIN=60000;
 const wrap=n=>((n+540)%360+360)%360-180;
@@ -55,7 +56,8 @@ export function airportRunwaySelection(airport,heading,operation,env,profile=nul
  const runways=env?.runways?.[airport.id],ranked=rankedRunways(runways,wind,heading,{airport,operation,modelId});
  if(!profile?.airportPreferences?.some(p=>p.airportId===airport.id&&(p.operatingRules?.length||p.operatingConfigurations?.length)))return {flow:null,restricted:false,runways:ranked};
  const all=rankedRunways(runways,wind,0,{airport}),reference=all[0]?.heading??0;
- const selection=operatingRunwaySelection(profile,airport.id,operation,ranked,wind,reference,all,modelId);
+ const flowPlan=env?.flowPlans?.find(p=>p.airportId===airport.id),at=env?.flowTimes?.[operation],forced=Number.isFinite(at)?flowAt(flowPlan,at):null;
+ const selection=operatingRunwaySelection(profile,airport.id,operation,ranked,wind,reference,all,modelId,forced);
  if(selection.restricted&&!selection.runways.length)return {...selection,block:!Array.isArray(runways)?"runway catalogue not loaded":selection.block,wind:wind?{direction:wind.direction,speedKt:wind.speedKt}:null};
  return selection;
 }

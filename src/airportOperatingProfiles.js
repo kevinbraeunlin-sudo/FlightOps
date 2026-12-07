@@ -65,8 +65,8 @@ export function activeOperatingFlow(rules,wind,referenceHeading,runways=[]){
  // Never use an opposite configured flow in a headwind ranking if none matches.
  return delta(heading(flows[0]),direction)<=90?flows[0]:null;
 }
-export function operatingRunwaySelection(profile,airportId,operation,ranked,wind,referenceHeading,allEnds=ranked,modelId=null){
- const rules=airportOperatingRules(profile,airportId),configs=operatingConfigurations(profile,airportId),flow=activeOperatingFlow(configs.length?configs:rules,wind,referenceHeading,allEnds);
+export function operatingRunwaySelection(profile,airportId,operation,ranked,wind,referenceHeading,allEnds=ranked,modelId=null,forcedFlow=null){
+ const rules=airportOperatingRules(profile,airportId),configs=operatingConfigurations(profile,airportId),flow=forcedFlow&&configs.some(c=>c.flow===forcedFlow)?forcedFlow:activeOperatingFlow(configs.length?configs:rules,wind,referenceHeading,allEnds);
  if(configs.length&&!flow)return {flow:null,restricted:true,runways:[],block:"no wind-compatible configured flow",configuredFlows:configs.map(c=>c.flow)};
  const config=configs.find(c=>c.flow===flow);
  if(config){const enabled=config.runways.filter(r=>r[operation]),eligible=enabled.filter(r=>!modelId||!r[operation+"Excluded"]?.includes(modelId)),allowed=new Set(eligible.map(r=>r.end)),preferred=new Set(eligible.filter(r=>modelId&&r[operation+"Preferred"]?.includes(modelId)).map(r=>r.end));
