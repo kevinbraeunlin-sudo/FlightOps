@@ -1,7 +1,7 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-07 · v0.0.6c.1b (implementation; CI/device acceptance pending)
-Latest owner practical acceptance: v0.0.5h.4e ground-scale correction accepted; this is not blanket acceptance of all prior features.
+Last reviewed: 2026-12-07 · v0.0.6c.1b (CI/Pages passed; owner stress-test improvement confirmed)
+Latest owner practical acceptance: v0.0.6c.1b 100-aircraft stress-test performance improvement confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
 ## Review protocol
@@ -704,3 +704,7 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 
 ## v0.0.6c.1b — GO-12 / PL-07 test-lab performance
 - Owner reports 100 aircraft at 10x stutter, especially when conflicts appear. Source review identifies all-pairs checks, large SVG and dynamically expanding conflict list as plausible contributors, not measured iPhone attribution. Conservative latitude sweep reduces exact pair checks; original distance/heading thresholds and ordering unchanged. 100-aircraft parallel lane scenario 4950 possible pairs → 50 exact checks, all 50 detections preserved. Dense same-latitude traffic may still require all-pairs checks. Canvas renders bounded selectable five-lane view with all 100 evaluated; details collapsed by default; playback max tick gap, late tick count (>150ms) and max snapshot calculation time shown after pause/end. No claim measured frame rate or real airport scaling. Isolated comparisons across all six scenarios and full timeline, added regression. CI run 47809666454 for 1a passed. Owner test 1b pending; retain stress lab for later holding/replay, profile dense mapped cases and consider worker/spatial indexing if needed.
+
+## v0.0.6c.1b release review — 2026-12-07
+- CI/Pages run 47810478111 completed successfully. Owner reports the 100-aircraft stress test now runs much better after the optimization. Mark reported performance improvement as owner-confirmed; no numerical device timing or guarantee of zero stutter was supplied. Other pending practical acceptance checks remain open.
+- Next: v0.0.6c.2 / GO-12 following-traffic speed and spacing control, initially verified in the isolated lab with deterministic movement, smooth deceleration and acceleration, no overtaking on a shared lane, and 1x/5x/10x regression; integrate waits into authoritative flight timing and replay before enabling live movement changes. Opposing/junction holding and runway queues remain subsequent stages. Retain the 100-aircraft stress case and compare detector/control timings. Documentation-only review; no application change.
