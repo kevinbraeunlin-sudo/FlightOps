@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-07 · v0.0.6c.7 (implementation; CI/device acceptance pending)
+Last reviewed: 2026-12-07 · v0.0.6c.7a (implementation; CI/device acceptance pending)
 Latest owner practical acceptance: v0.0.6c.1b 100-aircraft stress-test performance improvement confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -752,3 +752,6 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 - Initial 7 CI failed only because strict-map test omitted runway geometry (runway guard correctly fired earlier). Fixed fixture, added explicit assignment test and real EDDM package smoke with one mapped departure, one narrowbody arrival and one widebody arrival attempt; whole-day performance not yet verified. CI now runs the smoke after fetching bootstrap pack.
 
 - Actual EDDM smoke at 00:08Z: 3 scheduled / 3 assigned, 1 mapped departure (A320neo), 2 mapped arrivals (A220 and A350), zero sampled conflicts and no issues. Strict snapshot comparison detected stale wind component values after changing threshold to aligned start position (heading changed slightly). Recalculate headwind/crosswind from aligned heading to make existing validator round-trip consistent; geometry and timing unchanged. Initial smoke workflow ran before generated catalogue existed; moved after build. Full repeat CI pending.
+
+## v0.0.6c.7a — Munich 3× integrated stress test
+- Owner reports original 34-tail test day traffic ran in flow with zero observed potential collisions; requests triple traffic to exercise conflicts. Original 7 CI/Pages and real-pack smoke passed (47824091446). New default 102 tails / 264 scheduled movements / 24 A350/A380; repeat complete baseline rotations +3/+6 min, keep original IDs, unique added tails/routes and 11 carriers, no disabled safety controls, retain optional 1× comparison. Distinct per-flight traffic planning evidence accumulates over worker minute checkpoints, including traffic/runway waits, regulated speed, alternative route, flow transition waits, unavailable mapped route (ambiguous, not proof of conflict); counts can overlap, preserve reasons and timestamps in JSON. No collision count inflation, no changes to live airline. Deterministic fixture checks, actual EDDM 102-tail initialization plus compressed nine-request smoke, full-day and device acceptance remain open. Higher load may cause gate scarcity, wait/cancellation and slower calculations; report rather than fabricate motion.

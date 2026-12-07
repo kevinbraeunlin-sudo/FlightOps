@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.7a — Munich 3× traffic stress test
+Default Munich lab now contains 102 aircraft / 264 scheduled movements, including 24 A350/A380, with complete extra rotations shifted by +3/+6 minutes into the original waves. Original 34/88 baseline remains selectable. All production checks unchanged. Persistent session-only evidence of distinct flights with observed traffic waits, speed controls, reroutes, flow waits and route availability issues, included in JSON export; not proof of avoided collisions. New deterministic fixture tests and real-pack 102-tail / nine-request smoke. Full-day throughput and iPhone acceptance pending.
+
 # FlightOps v0.0.6c.7 — temporary Munich full-day integration lab
 Developer → Munich full-day operations test: fictional Airbus-only 34-aircraft / 88-flight day with Lufthansa and foreign airlines, real Munich mapped infrastructure, actual production dispatcher, dedicated lab worker and clock, remote stations simplified, scripted optional wind reversal, map and diagnostics, JSON report. No persistent save changes, actual timetable or certified traffic procedures. Lab exits when Developer unmounts. All new Munich movements require mapped ground and performance paths; blocked routes are reported rather than silently replaced. CI/device and actual airport day acceptance pending.
 

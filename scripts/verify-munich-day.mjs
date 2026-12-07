@@ -8,7 +8,7 @@ import {validateDispatch} from "../src/dispatcher.js";
 const catalogue=JSON.parse(readFileSync("src/generated/airports.json","utf8")),details=JSON.parse(readFileSync("src/generated/airport-details.json","utf8"));
 const home=unpackAirport(catalogue.airports.find(r=>[r[1],r[2],r[4]].includes("EDDM"))),runways=details.runways[home.id];
 const ground=normalizeStaticPack(JSON.parse(readFileSync("public/infrastructure/EDDM.json","utf8")),home,DAY_START);
-const scenario=createMunichDay(home,runways);
+const scenario=createMunichDay(home,runways,1);
 // One arriving A220 and one departing A320neo plus an inbound A350.
 // Compress only departure times, retain the original geography, tail and all motion algorithms.
 const out=scenario.profile.routes.find(r=>r.origin.id===home.id&&r.modelIds[0]==="a320neo");
@@ -25,3 +25,17 @@ assert.deepEqual(validateDispatch(JSON.parse(JSON.stringify(d)),scenario.profile
 assert.ok(report.mappedOut>=1,"Expected a mapped Munich departure");
 assert.ok(report.mappedIn>=1,"Expected a mapped Munich arrival");
 console.log("Real-pack smoke passed; whole-day acceptance remains manual.");
+
+// Full 102-tail initialization and a compact 9-request wave on actual EDDM data.
+// A rejected flight remains a diagnostic outcome; do not lower safety checks.
+const stress=createMunichDay(home,runways),requests=[out,incoming,heavy].flatMap((r,i)=>[0,1,2].map(copy=>({...stress.profile.routes[r.id-1+copy*88],departure:["00:02","00:05","00:08"][copy]})));
+stress.profile={...stress.profile,routes:requests};
+const stressEnv=createMunichEnvironment(stress,runways,ground);
+let sd=initMunichDay(stress,stressEnv,false);assert.equal(sd.tails.length,102);
+sd=advanceMunichDay(stress,sd,DAY_START+12*MIN,stressEnv,false);
+const sr=labReport(stress,sd,sd.cursor,stressEnv);
+console.log("Munich 3x real-pack stress smoke:",JSON.stringify(sr));
+assert.equal(sd.flights.length,9);assert.ok(sd.flights.every(f=>f.aircraftId==null||f.aircraftId===stress.assignments[f.routeId]));
+assert.ok(sd.flights.every(f=>f.aircraftId==null||(f.origin.id===home.id?!!f.groundDeparture:!!f.groundArrival&&!f.groundArrival.blocked)));
+assert.ok(sr.assigned>0,"Expected some mapped movements at 3x density");
+assert.deepEqual(validateDispatch(JSON.parse(JSON.stringify(sd)),stress.profile.fleet),sd);

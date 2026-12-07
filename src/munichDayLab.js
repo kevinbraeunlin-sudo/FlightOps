@@ -9,7 +9,8 @@ const destinations=[
  ["CDG","LFPG","Paris",49.0097,2.5479],["AMS","EHAM","Amsterdam",52.3086,4.7639],["LHR","EGLL","London",51.47,-.4543],["BCN","LEBL","Barcelona",41.2974,2.0833],["FCO","LIRF","Rome",41.8003,12.2389],["VIE","LOWW","Vienna",48.1103,16.5697],["CPH","EKCH","Copenhagen",55.618,12.656],["ZRH","LSZH","Zurich",47.4581,8.5555],["BER","EDDB","Berlin",52.3667,13.5033],["HAM","EDDH","Hamburg",53.6304,9.9882],["BRU","EBBR","Brussels",50.9014,4.4844],["OSL","ENGM","Oslo",60.1939,11.1004],["IST","LTFM","Istanbul",41.2753,28.7519],["HEL","EFHK","Helsinki",60.3172,24.9633],["MAD","LEMD","Madrid",40.4936,-3.5668],["ATH","LGAV","Athens",37.9364,23.9445],["DUB","EIDW","Dublin",53.4213,-6.2701],["LIS","LPPT","Lisbon",38.7742,-9.1342],["JFK","KJFK","New York",40.6413,-73.7781],["BOS","KBOS","Boston",42.3656,-71.0096],["IAD","KIAD","Washington",38.9531,-77.4565],["DXB","OMDB","Dubai",25.2532,55.3657],["DOH","OTHH","Doha",25.2731,51.6081],["LAX","KLAX","Los Angeles",33.9416,-118.4085],["SFO","KSFO","San Francisco",37.6213,-122.379],["DEL","VIDP","Delhi",28.5562,77.1]
 ];
 const remote=Object.fromEntries(destinations.map(([iata,icao,name,lat,lng],i)=>[iata,{id:9000000+i,ident:icao,icao,iata,name,lat,lng,zone:"UTC"}]));
-export function createMunichDay(munich,runways){
+export function createMunichDay(munich,runways,density=3){
+ if(![1,3].includes(density))throw Error("Invalid Munich traffic density");
  const home={id:munich.id,ident:munich.ident||"EDDM",icao:"EDDM",iata:"MUC",name:munich.name||"Munich",lat:munich.lat,lng:munich.lng,zone:"UTC",...(Number.isFinite(munich.elevationFt)?{elevationFt:munich.elevationFt}:{})};
  const fleet=[],routes=[],assignments={},carriers={};
  function tail(carrier,modelId,location,legs){
@@ -27,11 +28,18 @@ export function createMunichDay(munich,runways){
  foreign.forEach(([carrier,code,model],i)=>{const a=remote[code],start=240+i*48;tail(carrier,model,a,[[a,home,start,135],[home,a,start+330,135]]);});
  [["DLH","JFK","a350-900",5,735,515],["DLH","BOS","a380-800",15,760,500],["UAE","DXB","a380-800",35,715,390],["QTR","DOH","a350-900",70,800,380]].forEach(([carrier,code,model,start,back,block])=>{const a=remote[code];tail(carrier,model,a,[[a,home,start,block],[home,a,back,block]]);});
  [["DLH","LAX","a380-800",610,710],["DLH","SFO","a350-900",660,690],["DLH","DEL","a350-900",720,510],["DLH","IAD","a350-900",785,565]].forEach(([carrier,code,model,start,block])=>tail(carrier,model,home,[[home,remote[code],start,block]]));
+ // Repeat complete tail duties, not just individual legs. Preserve baseline IDs and use
+ // narrow three-minute offsets so the additional traffic hits the same waves.
+ const originalFleet=[...fleet],originalRoutes=[...routes];
+ for(let copy=1;copy<density;copy++)for(const a of originalFleet){
+  const legs=originalRoutes.filter(r=>assignments[r.id]===a.id).map(r=>[r.origin,r.destination,Number(r.departure.slice(0,2))*60+Number(r.departure.slice(3))+copy*3,r.blockMinutes]);
+  tail(carriers[a.id],a.modelId,a.location,legs);
+ }
  const ends=[...new Set(runways.filter(r=>!r.closed).flatMap(r=>[r.le,r.he]).filter(x=>/^0[8][LR]$|^26[LR]$/.test(x||"")))];
  const configurations=["08","26"].map(flow=>({flow,runways:ends.map(end=>({end,departure:end.startsWith(flow),arrival:end.startsWith(flow)}))}));
  if(configurations.some(c=>!c.runways.some(r=>r.departure)))throw Error("Munich 08/26 runway catalogue incomplete");
  const profile={airlineIcao:"DLH",homebase:home,fleet,routes,airportPreferences:[{airportId:home.id,stands:[],taxiRoutes:[],operatingConfigurations:configurations}],groundProfiles:[],blockHistory:[],unlimitedTestFunds:true};
- return {profile,assignments,carriers};
+ return {profile,assignments,carriers,density};
 }
 export function labWind(at,change=true){
  const observedAt=Math.floor(at/(30*MIN))*30*MIN,direction=change&&observedAt>=DAY_START+13*60*MIN?260:80;
@@ -65,3 +73,32 @@ export function advanceMunichDay(scenario,dispatch,target,environment,change=tru
  }
  return d;
 }
+
+ // Distinct flights touched by traffic planning, not a count of avoided collisions.
+ // Keep observations across checkpoints even if a waiting flight subsequently starts.
+ export function createTrafficEvidence(){return new Map();}
+ export function collectTrafficEvidence(evidence,flights,at){
+  for(const f of flights){
+   const key=f.routeId+":"+f.scheduled,reason=String(f.reason||""),categories=[];
+   if(f.aircraftId==null){
+    if(/following traffic|opposing or unknown-direction traffic|runway reserved/i.test(reason))categories.push("trafficWait");
+    if(/flow transition/i.test(reason))categories.push("flowWait");
+    if(/no available mapped route/i.test(reason))categories.push("routeUnavailable");
+   }else{
+    if(f.groundDeparture?.trafficControl)categories.push("speedRegulated");
+    if([f.groundDeparture,f.groundArrival].some(g=>g?.taxiRoute?.status==="traffic-alternative"))categories.push("alternativeRoute");
+   }
+   if(!categories.length)continue;
+   let row=evidence.get(key);
+   if(!row){row={routeId:f.routeId,scheduled:f.scheduled,firstAt:at,lastAt:at,categories:[],reasons:[]};evidence.set(key,row);}
+   row.lastAt=at;
+   for(const category of categories)if(!row.categories.includes(category))row.categories.push(category);
+   if(f.aircraftId==null&&reason&&!row.reasons.includes(reason))row.reasons.push(reason);
+  }
+  return evidence;
+ }
+ export function trafficEvidenceReport(evidence){
+  const events=[...evidence.values()].map(r=>({...r,categories:[...r.categories],reasons:[...r.reasons]}));
+  const count=category=>events.filter(r=>r.categories.includes(category)).length;
+  return {affectedFlights:events.length,trafficWait:count("trafficWait"),flowWait:count("flowWait"),routeUnavailable:count("routeUnavailable"),speedRegulated:count("speedRegulated"),alternativeRoute:count("alternativeRoute"),events};
+ }
