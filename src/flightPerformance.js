@@ -1,5 +1,6 @@
 // Versioned, provisional simulation parameters. Not real-world flight planning data.
 // IAS is approximated by CAS; ISA atmosphere, no upper winds in version 1.
+import {landingBrakePlan} from "./landingBrake.js";
 import {AIRBUS_PROFILES} from "./airbusProfiles.js";
 import {distance,bearing,interpolate,offset,departureMotion,approachPoints,airportRunwayCandidates} from "./runwayPlanning.js";
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*t;
@@ -88,7 +89,14 @@ function build(p,g,cruiseFt,minimumCruise=120,version=PERFORMANCE_VERSION,ground
    finalLeg(4/12,9/12,180,p.approachIAS,"ILS simulated");
    finalLeg(9/12,1,p.approachIAS,p.approachIAS,"Stabilized final");
   }
-  const rollEnd=groundArrival&&!groundArrival.blocked?groundArrival.points[0]:ap.roll,rollNm=distance(ap.threshold,rollEnd),v0=version===1?p.approachIAS:casToTas(p.approachIAS,endAlt),v1=groundArrival?(groundArrival.blocked?0:groundArrival.entrySpeedKt):20;add({phase:"Landing",runway:arr.ident,a:ap.threshold,b:rollEnd,h0:endAlt,h1:endAlt,v0,v1,accel:true,seconds:rollNm*7200/(v0+v1)});
+  const rollEnd=groundArrival&&!groundArrival.blocked?groundArrival.points[0]:ap.roll,rollNm=distance(ap.threshold,rollEnd),v0=version===1?p.approachIAS:casToTas(p.approachIAS,endAlt),v1=groundArrival?(groundArrival.blocked?0:groundArrival.entrySpeedKt):20;
+  const landing=(a,b,from,to,seconds)=>add({phase:"Landing",runway:arr.ident,a,b,h0:endAlt,h1:endAlt,v0:from,v1:to,accel:true,seconds});
+  if(groundArrival?.version>=3&&!groundArrival.blocked){
+   const brake=landingBrakePlan(rollNm*1852,v0,v1);if(!brake)return null;
+   const brakeEnd=brake.coastM>1e-6?interpolate(ap.threshold,rollEnd,brake.brakeM/(rollNm*1852)):rollEnd;
+   landing(ap.threshold,brakeEnd,v0,v1,brake.brakeSeconds);
+   if(brake.coastM>1e-6)landing(brakeEnd,rollEnd,v1,v1,brake.coastSeconds);
+  }else landing(ap.threshold,rollEnd,v0,v1,rollNm*7200/(v0+v1));
  }
  return {segments,durationMs:Math.round(seconds*1000),cruiseFt,cruiseSeconds,reference:g.reference,runwayGeometry:!!dep&&!!arr};
 }
