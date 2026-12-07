@@ -2,7 +2,7 @@ import {taxiOverlay} from "./groundTraffic.js";
 import React,{useEffect,useRef} from "react";
 import {aircraftIconPath,aircraftIconSize,resolveAircraftIcon} from "./aircraftIcons.js";
 import {readLiveryImage} from "./liveryImages.js";
-import {animatedAircraft,aircraftVisibleAtZoom} from "./aircraftMotion.js";
+import {animatedAircraftAt,createMotionSampler,aircraftVisibleAtZoom} from "./aircraftMotion.js";
 import {aircraftLabel} from "./flightTelemetry.js";
 import {metersPerPixel} from "./dispatcher.js";
 import {visibleAirportsAsync} from "./airportClient.js";
@@ -26,7 +26,7 @@ export default function OnlineMap(props:Props){
  const refreshStands=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshStands.current();},[props.stands]);
  const refreshAircraft=useRef<()=>void>(()=>{});
- useEffect(()=>{refreshAircraft.current();},[props.aircraft]);
+ useEffect(()=>{refreshAircraft.current();},[props.aircraft,props.motionClock?.at,props.motionClock?.running,props.motionClock?.epoch]);
  const refreshMarkers=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshMarkers.current();},[props.airportsVisible,props.selectedId,props.homebaseId]);
  useEffect(()=>{if(vector.current){try{applyAirportLayers(vector.current,prefs);}catch(e){console.warn("Airport layers",e);}}},[prefs.runways,prefs.taxiways]);
@@ -73,10 +73,10 @@ export default function OnlineMap(props:Props){
   }
   let aircraftCleanup=()=>{};
   function installAircraft(m:any,lib:any,kind:"vector"|"raster"){
-   const entries=new Map<number,any>(),urls=new Map<string,string>(),loading=new Set<string>();let iconGeneration=0,frame=0,lastFrame=-Infinity;
+   const entries=new Map<number,any>(),urls=new Map<string,string>(),loading=new Set<string>();let iconGeneration=0,frame=0,lastFrame=-Infinity;const sampleMotion=createMotionSampler();
    function update(){
     if(disposed)return;
-    const z=m.getZoom(),wall=Date.now(),detail=kind==="vector"?Math.max(12,m.getLayer("aeroway-taxiway")?.minzoom??12):13,list=(latest.current.aircraft||[]).map(a=>animatedAircraft(a,latest.current.motionClock,wall)).filter(a=>aircraftVisibleAtZoom(a,z,detail)),keep=new Set(list.map(a=>a.id));
+    const z=m.getZoom(),wall=Date.now(),detail=kind==="vector"?Math.max(12,m.getLayer("aeroway-taxiway")?.minzoom??12):13,at=sampleMotion(latest.current.motionClock,wall),list=(latest.current.aircraft||[]).map(a=>animatedAircraftAt(a,at)).filter(a=>aircraftVisibleAtZoom(a,z,detail)),keep=new Set(list.map(a=>a.id));
     for(const [id,e] of entries)if(!keep.has(id)){e.marker.remove();entries.delete(id);}
     for(const a of list){
      let e=entries.get(a.id);

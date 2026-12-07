@@ -1,3 +1,4 @@
+import {parkingSpurIndex,mappedParkingSpur} from "./standLeadIn.js";
 import {compareStandLottery,linkedDepartureStands} from "./standAssignment.js";
 import {standCapacity,CODE_LIMITS,aircraftCode,applyStandCodeOverrides} from "./standCodes.js";
 import {sceneryStandCapacity} from "./standReference.js";
@@ -18,11 +19,16 @@ function segmentDistance(p,a,b){
  const t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/Math.max(1e-12,dx*dx+dy*dy)));
  return Math.hypot(ax+t*dx,ay+t*dy);
 }
-function standPosition(data,f,taxiSegments,terminalSegments){
+function standPosition(data,f,taxiSegments,terminalSegments,spurIndex){
  const graph=data.graph,ids=graph?.positions?.find(p=>p.featureId===f.id)?.connectedNodeIds||[],points=f.geometry.map(coord);
  const mapPosition=points[Math.floor(points.length/2)];
  const info={parkingVersion:2,...(validPoint(mapPosition)?{mapPosition}:{}),terminalNear:false};
  if(points.some(p=>!validPoint(p)))return info;
+ const spur=mappedParkingSpur(data,f,spurIndex);
+ if(spur){const accessPath=spur.accessPath,position=accessPath[0];
+  if(metres(position,accessPath.at(-1))<8||taxiSegments.some(([a,b,e])=>!spur.used.has(e)&&segmentDistance(position,a,b)<8))return info;
+  return {...info,position,heading:(bearing(position,accessPath[1])+180)%360,nodeId:spur.nodeId,accessPath,terminalNear:terminalSegments.some(([a,b])=>segmentDistance(position,a,b)<=100),mapPosition:position};
+ }
  // Only a clearly mapped lead-in, with one endpoint on a taxi node and a separate dead-end, is spawnable.
  // Stand nodes lacking explicit lead-in and ways without an unambiguous end remain informational.
  if(points.length<2||points.length>200||f.area||ids.length!==1||f.nodeIds?.length!==points.length)return info;
@@ -37,15 +43,15 @@ function standPosition(data,f,taxiSegments,terminalSegments){
 }
 export function standCatalog(data,airportCode=data?.code||data?.icao,profile=null){
  const features=data?.features||[],graph=data?.graph;
- const taxiSegments=(graph?.edges||[]).filter(e=>["taxiway","taxilane","runway"].includes(e.kind)&&graph.nodes[e.from]&&graph.nodes[e.to]).map(e=>[coord(graph.nodes[e.from]),coord(graph.nodes[e.to])]);
+ const taxiSegments=(graph?.edges||[]).filter(e=>["taxiway","taxilane","runway"].includes(e.kind)&&graph.nodes[e.from]&&graph.nodes[e.to]).map(e=>[coord(graph.nodes[e.from]),coord(graph.nodes[e.to]),e]);
  const terminalSegments=features.filter(f=>f.kind==="terminal").flatMap(f=>f.geometry.slice(1).map((b,i)=>[coord(f.geometry[i]),coord(b)]));
- const byLabel=new Map(),capacities=new Map((data?.standCapacities||[]).map(e=>[e.featureId,e]));
+ const spurIndex=parkingSpurIndex(data||{}),byLabel=new Map(),capacities=new Map((data?.standCapacities||[]).map(e=>[e.featureId,e]));
  // OSM can name the stop node and leave its connected lead-in way unnamed.
  // Use only an exact shared dead-end node, never a nearby gate or taxiway name.
  const namedNodes=new Map();
  for(const f of features)if(f.kind==="parking_position"&&f.id.startsWith("node/")&&f.nodeIds?.length===1&&(f.ref?.trim()||f.name?.trim()))namedNodes.set(f.nodeIds[0],f);
  for(const f of features){if(f.kind!=="parking_position"||!f.geometry?.length)continue;
- const geometry=standPosition(data,f,taxiSegments,terminalSegments);
+ const geometry=standPosition(data,f,taxiSegments,terminalSegments,spurIndex);
  const deadEnd=geometry.position&&f.nodeIds?.length>1?(f.nodeIds[0]===geometry.nodeId?f.nodeIds.at(-1):f.nodeIds[0]):null;
  // Labels and taxi eligibility are independent: even an ambiguous lead-in
  // can have an exact named endpoint. Never make it routable by naming it.

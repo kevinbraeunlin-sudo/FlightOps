@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {dispatchPresentation,displayMotionClock,replayPriority} from "../src/dispatchPresentation.js";
-import {motionTime} from "../src/aircraftMotion.js";
+import {motionTime,createMotionSampler} from "../src/aircraftMotion.js";
 const minute=60000,base=Date.UTC(2026,11,7,6);
 test("map animation never moves ahead of a processed minute or jumps back during delayed sync",()=>{
  for(const rate of [1,2,5,10]){
@@ -21,4 +21,12 @@ test("suspension, pause and intentional rewind use authoritative bounds",()=>{
  assert.equal(motionTime(displayMotionClock(base,base+500,10,10,true),1000),base+500);
  assert.equal(motionTime(displayMotionClock(base,base-1000,10),1000),base);
  assert.equal(replayPriority(base,base+5*minute),false);assert.equal(replayPriority(base,base+5*minute+1),true);
+});
+
+test("render clock never regresses when a React sample arrives late; explicit epoch changes reset",()=>{
+ const sample=createMotionSampler(),clock={at:base+1000,wall:1000,rate:1,running:true,limit:base+minute-1,epoch:"a"};
+ assert.equal(sample(clock,1250),base+1250);
+ assert.equal(sample({...clock,at:base+1100,wall:1300},1300),base+1250);
+ assert.equal(sample({...clock,at:base+1300,wall:1400},1400),base+1300);
+ assert.equal(sample({...clock,at:base+100,wall:1500,epoch:"b"},1500),base+100);
 });

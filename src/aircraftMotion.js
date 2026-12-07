@@ -13,11 +13,23 @@ export function motionTime(clock,wall){
  const at=clock.at+(clock.running?Math.max(0,Math.min(1500,wall-clock.wall))*(clock.rate??1):0);
  return Number.isFinite(clock.limit)?Math.min(at,clock.limit):at;
 }
-export function animatedAircraft(a,clock,wall){
- const at=motionTime(clock,wall),f=a.motionFlight;
+export function animatedAircraftAt(a,at){
+ const f=a.motionFlight;
  if(!f||at===null)return a;
  const t=Math.max(f.departure,Math.min(f.arrival,at));
  // Do not anticipate a runway change before the dispatcher locks it.
  const p=positionOnFlight(f,t);
  return {...a,...p};
+}
+
+export function animatedAircraft(a,clock,wall){return animatedAircraftAt(a,motionTime(clock,wall));}
+export function createMotionSampler(){
+ let epoch=null,last=null;
+ return (clock,wall)=>{
+  if(!clock){last=null;epoch=null;return null;}
+  if(epoch!==clock.epoch){epoch=clock.epoch;last=null;}
+  const at=motionTime(clock,wall);last=last==null?at:Math.max(last,at);
+  if(Number.isFinite(clock.limit))last=Math.min(last,clock.limit);
+  return last;
+ };
 }

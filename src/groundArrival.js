@@ -1,3 +1,4 @@
+import {standRoutingSource} from "./standLeadIn.js";
 import {taxiRouteInfo,validateTaxiRouteInfo,trafficAlternative} from "./groundTraffic.js";
 // Version 1 mapped arrival snapshot. Provisional game physics, not real landing performance.
 import {bearing,distance,interpolate} from "./runwayPlanning.js";
@@ -26,7 +27,7 @@ function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevatio
  const touchdownSpeed=casToTas(performanceProfile(modelId).approachIAS,elevationFt||0)*KT;
  const runwayEdges=new Set(data.graph.edges.filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
  for(const edge of trafficBlocks)runwayEdges.add(edge);
- const source={...data,graph:{...data.graph,positions:data.graph.positions.map(p=>p.featureId===stand.id?{...p,connectedNodeIds:p.connectedNodeIds.filter(n=>n===stand.nodeId)}:p)}};
+ const source=standRoutingSource(data,stand);
  for(const rw of data.features||[]){
   if(rw.kind!=="runway"||rw.area||!String(rw.ref||"").toUpperCase().split(/[\s/;,]+/).includes(runway.ident))continue;
   for(const node of runwayConnections(data,rw.id)){

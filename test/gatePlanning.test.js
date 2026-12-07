@@ -112,3 +112,18 @@ test("a named endpoint labels an ambiguous lead-in without enabling taxi routing
  assert.equal(list.length,1);assert.equal(list[0].label,"01A");assert.equal(list[0].position,undefined);
  assert.equal(suitable(list[0],{icao:"A20N",wingspanM:35.8},true),false);
 });
+
+import {readFileSync} from "node:fs";
+import {normalizeInfrastructure} from "../src/airportInfrastructure.js";
+import {standRoutingSource} from "../src/standLeadIn.js";
+test("Berlin named stop nodes use existing taxilane spurs, with the original stand identity",()=>{
+ const raw=JSON.parse(readFileSync(new URL("./fixtures/eddb-parking-spurs.json",import.meta.url),"utf8"));
+ const d=normalizeInfrastructure(raw,{id:301881,lat:52.3667,lng:13.5033,type:"large_airport"},0),list=standCatalog(d,"EDDB");
+ for(const [label,id,join] of [["D01",9270618151,9270618152],["D02",9270618217,9270618218]]){
+  const s=list.find(x=>x.label===label);assert.equal(s.id,"node/"+id);assert.equal(s.nodeId,join);assert.ok(s.position);assert.deepEqual(s.accessPath[0],s.position);
+  assert.deepEqual(standRoutingSource(d,s).graph.positions.find(p=>p.featureId===s.id).connectedNodeIds,[join]);
+  assert.deepEqual(d.graph.positions.find(p=>p.featureId===s.id).connectedNodeIds,[id]);
+ }
+ const f=d.features.find(x=>x.ref==="D01"&&x.kind==="parking_position"),bad={...d,graph:{...d.graph,edges:d.graph.edges.map(e=>e.from===f.nodeIds[0]||e.to===f.nodeIds[0]?{...e,oneway:"yes"}:e)}};
+ assert.equal(standCatalog(bad,"EDDB").find(x=>x.label==="D01").position,undefined);
+});

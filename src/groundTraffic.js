@@ -1,3 +1,4 @@
+import {standLottery} from "./standAssignment.js";
 import {programmedSegmentNodes} from "./programmedTaxi.js";
 import {airportPreference} from "./airportPreferences.js";
 import {operatingTaxiOptions,mergeOperatingTaxiOptions} from "./airportOperatingProfiles.js";
@@ -98,4 +99,15 @@ export function selectedTaxiRoute(a,profile=null,ground={}){
 export function taxiOverlay(route){
  const feature=(points,kind,id)=>({type:"Feature",properties:{kind,id},geometry:{type:"LineString",coordinates:points.map(p=>[p.lng,p.lat])}});
  return {type:"FeatureCollection",features:route?[...route.preferred.map(line=>feature(line.points,"preferred",line.id)),...(route.actual.length>1?[feature(route.actual,"actual","actual")]:[])]:[]};
+}
+
+// Equally preferred, physically validated runway entries; no live clearance.
+export function selectDepartureVariant(base,traffic,start,seed){
+ if(!base||!Number.isFinite(start)||base.fixedRank<=0||base.corridorRank<0||base.ground?.taxiRoute?.status!=="preferred")return base;
+ const g=base.ground,extra=Math.min(MAX_EXTRA_TAXI_MS,g.durationMs*MAX_EXTRA_TAXI_RATIO);
+ const candidates=[base,...(base.alternatives||[])].filter(x=>x.fixedRank===base.fixedRank&&x.corridorRank===base.corridorRank&&x.ground?.taxiRoute?.status==="preferred"&&x.ground.durationMs<=g.durationMs+extra);
+ const byEntry=new Map();for(const x of candidates){const old=byEntry.get(x.runwayNodeId);if(!old||x.score<old.score)byEntry.set(x.runwayNodeId,x);}
+ if(byEntry.size<2)return base;
+ const load=x=>{const edges=x.ground.taxiRoute.edges.slice(-3),end=start+x.ground.durationMs;return (traffic||[]).filter(t=>t.start<end&&t.end>start&&t.edges.some(e=>edges.includes(e))).length;};
+ return [...byEntry.values()].sort((a,b)=>load(a)-load(b)||standLottery(seed,a.runwayNodeId)-standLottery(seed,b.runwayNodeId)||a.runwayNodeId-b.runwayNodeId)[0];
 }

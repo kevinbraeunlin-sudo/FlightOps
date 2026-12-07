@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {trafficAlternative,predictedTaxiTraffic,taxiOverlay,selectedTaxiRoute,validateTaxiRouteInfo,taxiRouteInfo} from "../src/groundTraffic.js";
+import {trafficAlternative,predictedTaxiTraffic,taxiOverlay,selectedTaxiRoute,validateTaxiRouteInfo,taxiRouteInfo,selectDepartureVariant} from "../src/groundTraffic.js";
 const points=[{lat:48,lng:11},{lat:48,lng:11.01}],plan=(edges,durationMs=300000,status="preferred")=>({points,durationMs,taxiRoute:{edges,status,preferredWayIds:status==="preferred"?["way/12"]:[]}});
 const busy=[{start:0,end:300000,edges:["1:2"]}];
 test("preference remains default without traffic; accept a short clear detour only",()=>{
@@ -48,4 +48,13 @@ test("three alternative collectors remain highlighted exactly, no automatic conn
  assert.equal(reconstructed.reference,"current");assert.equal(reconstructed.status,"unknown");assert.equal(reconstructed.preferred.length,4);
  const unknown=selectedTaxiRoute({phase:"Taxi-out",motionFlight:old},null,ground);
  assert.equal(unknown.preferred.length,0);
+});
+
+test("equal preferred entries distribute by stable flight seed and avoid a busy final connector",()=>{
+ const candidate=(n,edges,rank=85,duration=300000)=>({runwayNodeId:n,score:n,fixedRank:rank,corridorRank:0,ground:plan(edges,duration)});
+ const a=candidate(10,["1:2","2:3","3:10"]),b=candidate(20,["1:2","2:4","4:20"],85,320000),fallback=candidate(30,["1:2","2:30"],65),long=candidate(40,["1:2","2:40"],85,500000);
+ const base={...a,alternatives:[b,fallback,long]};
+ const chosen=new Set();for(let i=0;i<100;i++){const x=selectDepartureVariant(base,[],0,"flight:"+i);chosen.add(x.runwayNodeId);assert.equal(x,selectDepartureVariant(base,[],0,"flight:"+i));}
+ assert.deepEqual([...chosen].sort(),[10,20]);
+ for(let i=0;i<20;i++)assert.equal(selectDepartureVariant(base,[{start:0,end:400000,edges:["3:10"]}],0,"flight:"+i).runwayNodeId,20);
 });
