@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.10 — POE-03 mapped Ground foundation
+Full-day developer lab now defaults to separate mapped outbound POE preview for initially parked hub aircraft. Verified initial stands seeded once from baseline, actual reverse motion and release pose, fresh route search from mapped release anchor using current runway/preferences. Stops at route readiness; rollout records no OUT until movement, blocked geometry remains stopped. No live AFC, taxi execution, Tower or remote arrivals in this mode. Scripted POE-02 comparison remains selectable; legacy map/game unchanged. Real-pack smoke and unit tests added; CI/device pending.
+
 # FlightOps v0.0.6c.9c.9 — POE-02 lifecycle foundation
 Independent versioned handling event queue and aircraft phase state, using existing ground profiles and 40-minute default boarding lead where feasible, explicit readiness and externally reported OUT/OFF/ON/IN. Full-day Munich/Stuttgart lab includes a separate progressive lifecycle preview on the same fictional schedule/checkpoint, with scripted movement milestones (not the map or actual ATC). Existing game, map icons and footprint dimensions unchanged. Tests cover late arrivals, no premature departure, cargo handling, checkpoint replay and both stress schedules. CI/device pending; physical pose, Ground/Tower adapters and save migration remain open.
 

@@ -23,3 +23,13 @@ assert.deepEqual(validateDispatch(JSON.parse(JSON.stringify(d)),scenario.profile
 assert.ok(report.assigned>0,"Expected at least one mapped Stuttgart movement; inspect failures, do not bypass geometry");
 
 if(env.footprintReservations)for(const f of d.flights){assert.notEqual(f.groundDeparture?.taxiRoute?.status,"traffic-alternative");assert.notEqual(f.groundArrival?.taxiRoute?.status,"traffic-alternative");assert.equal(f.groundDeparture?.trafficControl,undefined);}
+
+// POE-03: exercise real mapped release routing on the smoke's verified outbound stand.
+import {prepareProgressiveGround,finishProgressivePushback} from "../src/progressiveGround.js";
+import {labWind} from "../src/munichDayLab.js";
+const poeCtx={data:ground,profile:scenario.profile,environmentAt:at=>({...env,wall:at,winds:{[home.id]:labWind(at,false,home.icao)}})};
+const poeOut=d.flights.filter(x=>x.origin.id===home.id&&x.groundDeparture?.version===4);
+let poeReady=0;
+for(const fl of poeOut){const route=scenario.profile.routes.find(r=>r.id===fl.routeId),stand=fl.gates?.departure;if(!route||!stand)continue;const g=prepareProgressiveGround(poeCtx,route,fl.groundDeparture.modelId,stand,fl.departure);const result=g.stage==="Pushback"?finishProgressivePushback(poeCtx,route,fl.groundDeparture.modelId,g,g.endsAt):g;if(result.stage==="Taxi route ready"){poeReady++;assert.ok(result.taxi.points.length>=2);assert.ok(result.pose.groundSpeedKt<.02);}}
+console.log("POE mapped outbound route-ready:",poeReady,"/",poeOut.length);
+assert.ok(poeReady>0,"Expected a verified POE mapped departure on real pack");

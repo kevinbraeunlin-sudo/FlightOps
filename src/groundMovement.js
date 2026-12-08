@@ -64,7 +64,13 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,
  if(chosen?.ground?.taxiRoute?.status==="preferred"&&chosen.fixedRank>0)return chosen;
  return trafficAlternative(chosen,traffic,start,blocked=>solveGroundDeparture(data,profile,airportId,modelId,stand,runway,null,routeId,blocked,dynamicsVersion),x=>x?.ground);
 }
-function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,trafficBlocks=[],dynamicsVersion=0){
+// POE: use the same preference/entry solver, but begin at the verified release
+// anchor rather than the parking stand. No old traffic reservations or pushback.
+export function planGroundDepartureFromRelease(data,profile,airportId,modelId,stand,runway,routeId,release){
+ if(!release?.prefix?.length||!data?.graph?.nodes?.[release.nodeId])return null;
+ return solveGroundDeparture(data,profile,airportId,modelId,stand,runway,null,routeId,[],1,release);
+}
+function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,trafficBlocks=[],dynamicsVersion=0,release=null){
  if(!data||!stand||!runway)return null;
  // New EDDF V departures require a resolved forward exit. Do not silently
  // push back an old parked V snapshot; the owner may reposition it explicitly.
@@ -93,7 +99,18 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
  const degree=new Map();
  if(stand.parkingVersion===2)for(const e of data.graph.edges||[])if(["taxiway","taxilane"].includes(e.kind)){if(!degree.has(e.from))degree.set(e.from,new Set());if(!degree.has(e.to))degree.set(e.to,new Set());degree.get(e.from).add(e.to);degree.get(e.to).add(e.from);}
  const startNode=stand.nodeId;
- const source=standRoutingSource(data,stand);
+ const source=release?{...data,graph:{...data.graph,positions:data.graph.positions.map(p=>p.featureId===stand.id?{...p,connectedNodeIds:[release.nodeId]}:p)}}:standRoutingSource(data,stand);
+ if(release){
+  const n=data.graph.nodes[release.nodeId],anchor={lat:n.lat,lng:n.lon};
+  if(metres(release.prefix.at(-1),anchor)>.1)return null;
+  const h=release.prefix.length>1?bearing(release.prefix.at(-2),anchor):release.heading;
+  for(const e of data.graph.edges){
+   const other=e.from===release.nodeId?e.to:e.to===release.nodeId?e.from:null;
+   if(other==null||!data.graph.nodes[other])continue;
+   const q=data.graph.nodes[other];
+   if(turn(h,bearing(anchor,{lat:q.lat,lng:q.lon}))>105)runwayEdges.add(release.nodeId+":"+other);
+  }
+ }
  for(const c of candidates.slice(0,12)){
   const request={direction:"departure",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node,routeId};
   const options=requestOverride?[{mode:"full",wayIds:requestOverride.wayIds||[],speedKt:requestOverride.speedKt??DEFAULT_TAXI_SPEED,rank:1000}]:mergeOperatingTaxiOptions(taxiPreferenceOptions(pref,request),operatingTaxiOptions(profile,airportId,"departure",runway,stand.id,modelId));
@@ -117,7 +134,12 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
    if(!stuttgart07PathAllowed(policy,path))continue;
    const points=path.nodes.map(id=>({lat:data.graph.nodes[id].lat,lng:data.graph.nodes[id].lon}));
    let version=3,departure=null;
-   if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2)continue;version=GROUND_VERSION;const configured=standDeparturePreference(profile,airportId,stand.id),config=stand.requiresPushback?{...configured,mode:"pushback"}:stand.driveThrough?{mode:"rollout",directions:[]}:configured;
+   if(release){
+    if(path.nodes[0]!==release.nodeId)continue;
+    points.unshift(...release.prefix.slice(0,-1));
+    if(turn(release.heading,bearing(points[0],points[1]))>2)continue;
+    version=GROUND_VERSION;departure={mode:"rollout"};
+   }else if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2)continue;version=GROUND_VERSION;const configured=standDeparturePreference(profile,airportId,stand.id),config=stand.requiresPushback?{...configured,mode:"pushback"}:stand.driveThrough?{mode:"rollout",directions:[]}:configured;
     if(config.mode==="rollout"){points.unshift(...stand.accessPath.slice(0,-1));if(turn(stand.heading,bearing(points[0],points[1]))>5)continue;departure={mode:"rollout"};}
     else{const push=mappedPushback(data,stand,path.nodes,runway.ident,config,modelId);if(!push)continue;departure={mode:"pushback",side:push.side,reverse:push.reverse};points.splice(0,points.length,...push.forward);}
    }
