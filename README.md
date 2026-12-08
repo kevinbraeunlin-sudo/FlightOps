@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.9c.4 — Aircraft footprint control foundation
+Isolated straight-line controller uses oriented length/span rectangles with provisional 5 m per side buffer, SAT and swept forward envelopes; braking distance plus next step constrained by available space. Developer lab demonstrates approaching a stationary aircraft beyond a junction, stopping inside the junction when space permits, and automatically following after the leader moves. No fixed junction lock or fixed follower hold timer. Actual database dimensions. No live dispatch integration, turning sweeps, cooperative crossing arbitration or universal safety claim yet. Existing reservations remain unchanged. CI/device pending.
+
 # FlightOps v0.0.6c.9c.3 — Ground hold diagnostics
 Selected aircraft in the full-day test lab now exposes exact active preplanned hold type, start/release, countdown and planned hold history from its committed departure trajectory. JSON export includes hold timelines and display time/selection. No live release or shorter separation introduced; existing fixed reservation behavior remains. CI/device pending.
 
