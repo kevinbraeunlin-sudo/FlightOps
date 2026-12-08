@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {deflateRawSync} from "node:zlib";
+import {readImageZip} from "../src/liveryImages.js";
+// Valid 1x1 PNG; ZIP fixture uses the same local/central records as the importer.
+const PNG=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL5sAAAAASUVORK5CYII=","base64");
+function zip(entries,method=8){
+ const local=[],central=[];let offset=0;
+ for(const [name,raw] of entries){
+  const n=Buffer.from(name),payload=method===8?deflateRawSync(raw):raw;
+  const h=Buffer.alloc(30);h.writeUInt32LE(0x04034b50,0);h.writeUInt16LE(20,4);h.writeUInt16LE(method,8);h.writeUInt32LE(payload.length,18);h.writeUInt32LE(raw.length,22);h.writeUInt16LE(n.length,26);
+  const c=Buffer.alloc(46);c.writeUInt32LE(0x02014b50,0);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);c.writeUInt16LE(method,10);c.writeUInt32LE(payload.length,20);c.writeUInt32LE(raw.length,24);c.writeUInt16LE(n.length,28);c.writeUInt32LE(offset,42);
+  local.push(h,n,payload);central.push(c,n);offset+=h.length+n.length+payload.length;
+ }
+ const directory=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(entries.length,8);end.writeUInt16LE(entries.length,10);end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);return new Blob([...local,directory,end]);
+}
+test("root 737 PNG ZIP decodes all seven canonical icon paths",async()=>{
+ const names=Array.from({length:7},(_,i)=>"B73"+(i+3)+".png");
+ const archive=zip(names.map(n=>[n,PNG]));
+ const out=await readImageZip(archive,"aircraft");
+ assert.deepEqual([...out.keys()],names.map(n=>"aircraft-icons/"+n));
+ for(const b of out.values())assert.deepEqual(Buffer.from(await b.arrayBuffer()),PNG);
+ await assert.rejects(readImageZip(archive,"livery"),/map icons belong/);
+});
+test("canonical Airbus and Boeing livery ZIP paths remain compatible",async()=>{
+ const names=["aircraft-icons/A388.png","package/aircraft-icons/B738.png"];
+ assert.deepEqual([...((await readImageZip(zip(names.map(n=>[n,PNG]),0),"aircraft")).keys())],["aircraft-icons/A388.png","aircraft-icons/B738.png"]);
+ const liveries=await readImageZip(zip([["images/B738/aeromexico.png",PNG],["images/A359/lufthansa.png",PNG]]),"livery");
+ assert.deepEqual([...liveries.keys()],["images/B738/aeromexico.png","images/A359/lufthansa.png"]);
+});

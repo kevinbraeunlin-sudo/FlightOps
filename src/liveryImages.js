@@ -8,7 +8,8 @@ export const readLiveryImage=path=>read(path);
 async function countPaths(paths){const db=await database();try{return await new Promise((resolve,reject)=>{const r=db.transaction(store).objectStore(store).getAllKeys();r.onsuccess=()=>resolve(r.result.filter(p=>paths.has(p)).length);r.onerror=()=>reject(r.error);});}finally{db.close();}}
 export const localLiveryCount=()=>countPaths(IMAGE_PATHS);
 export const localAircraftIconCount=()=>countPaths(AIRCRAFT_ICON_PATHS);
-export async function importLiveryZip(file,kind="livery"){
+// Pure ZIP decoding is separately testable without IndexedDB.
+export async function readImageZip(file,kind="livery"){
  if(!["aircraft","livery"].includes(kind))throw Error("Invalid image import type");
  const entryLimit=imageEntryLimit(kind);
  if(file.size>35*1024*1024||file.size<22)throw Error("Invalid ZIP size");const bytes=new Uint8Array(await file.arrayBuffer()),v=new DataView(bytes.buffer),u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true);
@@ -31,6 +32,10 @@ export async function importLiveryZip(file,kind="livery"){
   out.set(path,new Blob([png],{type:"image/png"}));
  }
  if(!out.size)throw Error(kind==="aircraft"?"No recognized map icons. Use ICAO filenames such as B733.png.":"No recognized livery images. Use images/<type>/<livery>.png; map icons belong in the aircraft icon importer.");
+ return out;
+}
+export async function importLiveryZip(file,kind="livery"){
+ const out=await readImageZip(file,kind);
  const db=await database();try{await new Promise((resolve,reject)=>{const tx=db.transaction(store,"readwrite");tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);for(const [path,blob] of out)tx.objectStore(store).put(blob,path);});}finally{db.close();}
  window.dispatchEvent(new Event("flightops-liveries"));return out.size;
 }

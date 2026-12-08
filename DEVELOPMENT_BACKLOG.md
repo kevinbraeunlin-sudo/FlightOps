@@ -892,3 +892,5 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 
 ## Boeing image/catalogue interlude
 - BOEING-01: 19 commercial Boeing models, geometry, provisional ground/flight profiles, 32 total map-icon keys, root filename ZIP import, partial livery paths. Four historical 737 variants added; -100/-200 excluded per owner. IF measured weight data, complete Boeing livery ZIP matching, full npm/CI and device acceptance remain open. No unverified weight limits or new Boeing binary images committed. Ground work remains separate.
+
+- Boeing focused checks: 23/23 source-harness checks passed; add actual ZIP decoding regression and PR-only test/build workflow; no full CI/device acceptance yet. Target version v0.0.6c.11b; pending Ground PR independent.
