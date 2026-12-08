@@ -9,18 +9,18 @@ import {visibleAirportsAsync} from "./airportClient.js";
 import type {Airport} from "./AirportSearch";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "leaflet/dist/leaflet.css";
-import {MAP_STYLES,RASTER_TILES,normalizeOSMView,DEFAULT_OSM_VIEW,airportPaint,simplifyAirportPavement,applyAirportLayers,mapIsUsable,standMapLabel} from "./osmMap.js";
+import {MAP_STYLES,RASTER_TILES,normalizeOSMView,DEFAULT_OSM_VIEW,airportPaint,metricAirportRunwayPaint,simplifyAirportPavement,applyAirportLayers,mapIsUsable,standMapLabel} from "./osmMap.js";
 export type OSMView={lng:number;lat:number;zoom:number};
 export type MapPrefs={mode:"vector"|"raster"|"offline";style:"dark"|"light";runways:boolean;taxiways:boolean};
 export type Controls={zoom:(n:number)=>void;reset:()=>void;jump?:(v:OSMView)=>void};
-type Props={onAircraft?:(id:number)=>void;taxiRoute?:any;cachedTaxiways?:any;stands?:any[];onStand?:(s:any)=>void;aircraft?:any[];motionClock?:any;animate?:boolean;routeData:any;view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;homebaseId:number|null;onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
+type Props={onAircraft?:(id:number)=>void;taxiRoute?:any;cachedTaxiways?:any;cachedRunways?:any;stands?:any[];onStand?:(s:any)=>void;aircraft?:any[];motionClock?:any;animate?:boolean;routeData:any;view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;homebaseId:number|null;onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
 export default function OnlineMap(props:Props){
  const {view,prefs,controls}=props,host=useRef<HTMLDivElement>(null),latest=useRef(props),vector=useRef<any>(null);
  latest.current=props;
  const refreshRoutes=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshRoutes.current();},[props.routeData]);
  const refreshCachedTaxi=useRef<()=>void>(()=>{});
- useEffect(()=>{refreshCachedTaxi.current();},[props.cachedTaxiways,prefs.taxiways]);
+ useEffect(()=>{refreshCachedTaxi.current();},[props.cachedTaxiways,props.cachedRunways,prefs.taxiways,prefs.runways]);
  const refreshTaxi=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshTaxi.current();},[props.taxiRoute]);
  const refreshStands=useRef<()=>void>(()=>{});
@@ -98,8 +98,12 @@ export default function OnlineMap(props:Props){
    aircraftCleanup=()=>{cancelAnimationFrame(frame);m.off("zoom",update);window.removeEventListener("flightops-liveries",reload);for(const e of entries.values())e.marker.remove();for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);refreshAircraft.current=()=>{};};
   }
   function installCachedTaxi(m:any){
-   const id="flightops-cached-taxiway";
+   const id="flightops-cached-taxiway",rw="flightops-cached-runway";
    refreshCachedTaxi.current=()=>{try{
+    const pavement=latest.current.cachedRunways||{type:"FeatureCollection",features:[]};
+    if(m.getSource(rw))m.getSource(rw).setData(pavement);
+    else{m.addSource(rw,{type:"geojson",data:pavement});m.addLayer({id:rw,type:"fill",source:rw,minzoom:12,paint:{"fill-color":"#a0aebb","fill-opacity":1}});}
+    m.setLayoutProperty(rw,"visibility",latest.current.prefs.runways?"visible":"none");
     const data=latest.current.cachedTaxiways||{type:"FeatureCollection",features:[]};
     if(m.getSource(id))m.getSource(id).setData(data);
     else{m.addSource(id,{type:"geojson",data});m.addLayer({id,type:"line",source:id,minzoom:12,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":"#e6b34f","line-width":["interpolate",["linear"],["zoom"],12,1.3,15,2.4,18,3.8],"line-opacity":.98}});}
@@ -139,9 +143,10 @@ export default function OnlineMap(props:Props){
     const m=new ml.Map({container:host.current,style:MAP_STYLES[prefs.style],center:[v.lng,v.lat],zoom:v.zoom,minZoom:0,maxZoom:20,pitch:0,maxPitch:0,dragRotate:false,touchPitch:false,attributionControl:{compact:false},renderWorldCopies:true});
     engine=m;vector.current=m;m.touchZoomRotate.disableRotation();m.keyboard.disableRotation();
     const check=()=>{if(disposed||ready||!host.current||!m.isStyleLoaded())return;try{const box=host.current.getBoundingClientRect(),canvas=m.getCanvas();const features=m.queryRenderedFeatures().filter((f:any)=>f.source&&f.sourceLayer);if(mapIsUsable(box.width,box.height,canvas.width,canvas.height,features.length))markReady();}catch{}};
-    m.on("load",()=>{if(disposed)return;try{airportPaint(m);simplifyAirportPavement(m);applyAirportLayers(m,latest.current.prefs);}catch(e){console.warn("Airport styling",e);}m.resize();check();installCachedTaxi(m);installRoutes(m,ml,"vector");installTaxi(m,ml,"vector");installMarkers(m,ml,"vector");installStands(m,ml,"vector");installAircraft(m,ml,"vector");});
+    m.on("load",()=>{if(disposed)return;try{airportPaint(m);metricAirportRunwayPaint(m,m.getCenter().lat);simplifyAirportPavement(m);applyAirportLayers(m,latest.current.prefs);}catch(e){console.warn("Airport styling",e);}m.resize();check();installCachedTaxi(m);installRoutes(m,ml,"vector");installTaxi(m,ml,"vector");installMarkers(m,ml,"vector");installStands(m,ml,"vector");installAircraft(m,ml,"vector");});
     m.on("render",check);m.on("idle",check);
-    m.on("moveend",()=>{const c=m.getCenter();save(c.lng,c.lat,m.getZoom());});
+    let runwayLat=m.getCenter().lat;
+    m.on("moveend",()=>{const c=m.getCenter();if(Math.abs(c.lat-runwayLat)>.05){runwayLat=c.lat;try{metricAirportRunwayPaint(m,runwayLat);}catch(e){console.warn("Runway scale",e);}}save(c.lng,c.lat,m.getZoom());});
     m.on("error",(e:any)=>{console.warn("Vector map error",e.error);if(ready)latest.current.onWarning("Some vector map details could not load.");});
     m.on("webglcontextlost",()=>fail("WebGL context lost"));
     controls.current={zoom:n=>n>0?m.zoomIn():m.zoomOut(),reset:()=>m.jumpTo({center:[DEFAULT_OSM_VIEW.lng,DEFAULT_OSM_VIEW.lat],zoom:DEFAULT_OSM_VIEW.zoom}),jump:v=>m.jumpTo({center:[v.lng,v.lat],zoom:v.zoom})};

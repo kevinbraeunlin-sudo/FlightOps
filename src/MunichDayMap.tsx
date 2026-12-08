@@ -2,9 +2,10 @@ import React,{useEffect,useMemo,useRef,useState} from "react";
 import {getAircraft} from "./aircraft.js";
 import {aircraftIconPath,aircraftIconSize,resolveAircraftIcon} from "./aircraftIcons.js";
 import {readLiveryImage} from "./liveryImages.js";
+import {runwayWidthM} from "./runwayMapGeometry.js";
 import {pinchMap} from "./labMapGestures.js";
 const COLORS:Record<string,string>={EWG:"#d48ae4",DLH:"#edc555",AFR:"#7ca7ef",KLM:"#60d3ed",BAW:"#ed8588",IBE:"#ef9a59",SWR:"#f08383",AUA:"#e6a3b4",THY:"#ec846c",FIN:"#c0d8f6",UAE:"#70d3ab",QTR:"#d8a1e9"};
-export default function MunichDayMap({airport,ground,markers,selected,onSelect,initialFootprints=false}:{airport:any;ground:any;markers:any[];selected:number|null;onSelect:(id:number)=>void;initialFootprints?:boolean}){
+export default function MunichDayMap({airport,ground,markers,selected,onSelect,initialFootprints=false,runways=[]}:{airport:any;ground:any;runways?:any[];markers:any[];selected:number|null;onSelect:(id:number)=>void;initialFootprints?:boolean}){
  const ref=useRef<HTMLCanvasElement>(null),base=useRef<HTMLCanvasElement|null>(null),hits=useRef<any[]>([]),[width,setWidth]=useState(320),[zoom,setZoom]=useState(1),[pan,setPan]=useState({x:0,y:0}),[follow,setFollow]=useState(true),[showFootprints,setShowFootprints]=useState(initialFootprints),[iconRevision,setIconRevision]=useState(0);
  const icons=useRef(new Map<string,HTMLImageElement>());
  const height=340,dpr=Math.min(window.devicePixelRatio||1,2),project=(p:any)=>({x:(p.lng-airport.lng)*111195*Math.cos(airport.lat*Math.PI/180),y:-(p.lat-airport.lat)*111195});
@@ -19,11 +20,11 @@ export default function MunichDayMap({airport,ground,markers,selected,onSelect,i
  const point=(p:any)=>({x:width/2+(p.x-center.x)*scale,y:height/2+(p.y-center.y)*scale});
  for(const f of geometry){if(!f.xy.length||f.area&&f.kind!=="terminal")continue;const first=point(f.xy[0]);ctx.beginPath();ctx.moveTo(first.x,first.y);for(const p of f.xy.slice(1)){const q=point(p);ctx.lineTo(q.x,q.y);}
  if(f.kind==="terminal"){ctx.closePath();ctx.fillStyle="#2b4359";ctx.fill();continue;}
- ctx.strokeStyle=f.kind==="runway"?"#a8b1bc":f.kind==="parking_position"?"#607389":"#d6a957";ctx.lineWidth=f.kind==="runway"?Math.max(3,60*scale):f.kind==="parking_position"?1:Math.max(.7,1.3*zoom/3);ctx.stroke();
+ ctx.strokeStyle=f.kind==="runway"?"#a8b1bc":f.kind==="parking_position"?"#607389":"#d6a957";ctx.lineWidth=f.kind==="runway"?Math.max(.7,runwayWidthM(f,runways)*scale):f.kind==="parking_position"?1:Math.max(.7,1.3*zoom/3);ctx.stroke();
  if(f.kind==="parking_position"&&zoom>=5&&f.ref){ctx.font="9px sans-serif";ctx.fillStyle="#a6b6c5";ctx.fillText(f.ref,first.x+2,first.y-2);}
  if(f.kind==="runway"&&f.ref){ctx.font="10px sans-serif";ctx.fillStyle="#f1f5f9";ctx.fillText(f.ref,first.x,first.y-6);}
  }base.current=el;
- },[geometry,width,dpr,zoom,center.x,center.y]);
+ },[geometry,width,dpr,zoom,center.x,center.y,runways]);
  useEffect(()=>{const el=ref.current,ctx=el?.getContext("2d");if(!el||!ctx||!base.current)return;const w=Math.round(width*dpr),h=Math.round(height*dpr);if(el.width!==w)el.width=w;if(el.height!==h)el.height=h;ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(base.current,0,0);ctx.setTransform(dpr,0,0,dpr,0,0);hits.current=[];
  for(const m of markers){const p=project(m),x=width/2+(p.x-center.x)*scale,y=height/2+(p.y-center.y)*scale;if(x< -20||x>width+20||y< -20||y>height+20)continue;const model=getAircraft(m.modelId),size=model&&aircraftIconSize(model.icao,1/scale,m.heading,{ground:m.parked||m.airborne===false,aglFt:m.aglFt,wingtip:m.wingtip,minLengthPx:10}),l=(size?.heightPx??10)/2,span=(size?.widthPx??10)/2;
  ctx.save();ctx.translate(x,y);ctx.rotate((m.heading||0)*Math.PI/180);

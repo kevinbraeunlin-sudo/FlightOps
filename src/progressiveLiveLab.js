@@ -3,7 +3,7 @@
 import {advanceLifecycle,applyLifecycleEvent} from "./progressiveLifecycle.js";
 import {initMappedProgressiveDay} from "./progressiveMappedLab.js";
 import {prepareProgressiveGround,completeProgressivePushback} from "./progressiveGround.js";
-import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,stepLiveGround,LIVE_STEP_MS} from "./liveAircraftGround.js";
+import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,liveRunwayIntrusion,stepLiveGround,LIVE_STEP_MS} from "./liveAircraftGround.js";
 import {getAircraft} from "./aircraft.js";
 const clone=x=>JSON.parse(JSON.stringify(x));
 export function initLiveProgressiveDay(scenario,initial,from,to){
@@ -25,7 +25,7 @@ export function liveLabReport(s,scenario){
  const home=scenario.profile.homebase.id,local=s.tails.filter(t=>t.airportId===home),g=local.map(t=>s.records[t.flightKey]?.groundPreview).filter(Boolean);
  const waits=new Map(local.flatMap(t=>{const x=s.records[t.flightKey]?.groundPreview;return x?.blocker!=null&&x.pose?.groundSpeedKt<=.01?[[t.id,x.blocker]]:[];})),cycles=[];
  for(const id of waits.keys()){const seen=[];let n=id;while(waits.has(n)&&!seen.includes(n)){seen.push(n);n=waits.get(n);}if(seen.includes(n)){const cycle=seen.slice(seen.indexOf(n)).sort((a,b)=>a-b);if(!cycles.some(x=>x.join(":")===cycle.join(":")))cycles.push(cycle);}}
- return {cycles,local:local.length,unlocated:local.length-liveLabMarkers(s,scenario).length,moving:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt>.01).length,waiting:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt<=.01&&x.blocker!=null).length,holding:local.filter(t=>t.phase==="Holding point").length,blocked:g.filter(x=>x.stage==="Blocked"||x.stage==="Awaiting runway crossing").length,ready:g.filter(x=>x.stage==="Taxi route ready").length};
+ return {cycles,slow:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt>.01&&x.pose.groundSpeedKt<1).length,idle:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt<=.01&&x.blocker==null).length,runwayIntrusions:g.filter(x=>x.runwayIntrusion?.length).length,local:local.length,unlocated:local.length-liveLabMarkers(s,scenario).length,moving:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt>.01).length,waiting:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt<=.01&&x.blocker!=null).length,holding:local.filter(t=>t.phase==="Holding point").length,blocked:g.filter(x=>x.stage==="Blocked"||x.stage==="Awaiting runway crossing").length,ready:g.filter(x=>x.stage==="Taxi route ready").length};
 }
 export function advanceLiveProgressiveDay(state,target,ctx){
  if(state.groundMode!=="live-outbound"||target<state.cursor)throw Error("Invalid live ground checkpoint");
@@ -80,7 +80,9 @@ export function advanceLiveProgressiveDay(state,target,ctx){
    if(x.movedM>EPS&&r.actual.OUT==null)event(t.id,"OUT",now,{mode:g.mode});
    const current=record(s.tails.find(t=>t.id===x.id)).groundPreview;
    if(current.stage==="Pushback"&&x.movedM>EPS&&current.actualStartedAt==null)current.actualStartedAt=now;
-   current.pose=x.pose;current.motion={...current.motion,s:x.s,v:x.v,complete:!!x.complete};current.blocker=x.blocker??null;current.reason=x.reason??null;
+   current.pose=x.pose;current.lastStepM=x.movedM;current.lastStepAt=end;current.runwayIntrusion=liveRunwayIntrusion(x.pose,t.modelId,origin,barriers);
+   if(current.runwayIntrusion.length)throw Error("POE runway protection violated by aircraft "+t.id+" at "+new Date(end).toISOString()+" ("+current.runwayIntrusion.join(",")+")");
+   current.motion={...current.motion,s:x.s,v:x.v,complete:!!x.complete};current.blocker=x.blocker??null;current.reason=x.reason??null;
    if(current.stage==="Taxi route ready"&&x.movedM>EPS){current.stage="Taxi-out";const cached=paths.get(t.id);if(cached)cached.stage="Taxi-out";}
   }
   advance(end);

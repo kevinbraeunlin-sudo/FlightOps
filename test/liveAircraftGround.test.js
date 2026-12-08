@@ -39,3 +39,6 @@ test("rounded turn sweeps include intermediate aircraft poses, not only endpoint
  for(let i=0;i<=20;i++){const pose=livePose(curve,row.start+(row.end-row.start)*i/20),shape=liveShape(pose,"a320neo",o);assert.ok(swept.some(x=>footprintsOverlap(x,shape)));}
 });
 test("terminal stop reaches exact progress without a position jump",()=>{const a=moving(1,path.length-.02),r=stepLiveGround([a],o)[0];assert.equal(r.s,path.length);assert.equal(r.v,0);assert.ok(r.complete);assert.ok(Math.abs(r.movedM-.02)<1e-7);});
+
+import {liveRunwayIntrusion} from "../src/liveAircraftGround.js";
+test("actual holding pose independently checked against runway protection",()=>{const barrier={key:"07/25",shape:liveShape({...p(90,100),heading:0},"a380-800",o)},limit=liveRunwayLimit(path,[barrier],o,"07");assert.deepEqual(liveRunwayIntrusion(livePose(path,limit.distance),"a320neo",o,[barrier]),[]);assert.deepEqual(liveRunwayIntrusion(livePose(path,250),"a320neo",o,[barrier]),["07/25"]);});

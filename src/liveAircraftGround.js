@@ -45,11 +45,13 @@ export function liveSweep(path,from,to,origin){
    result.push(r);
   }
  }
+ result.push(liveShape(livePose(path,lo),path.modelId,origin),liveShape(livePose(path,hi),path.modelId,origin));
  return result;
 }
 const radius=r=>Math.hypot(r.halfLength,r.halfWidth);
 const intersects=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2<=(radius(a)+radius(b))**2&&footprintsOverlap(a,b);
 const hit=(a,b)=>a.some(x=>b.some(y=>intersects(x,y)));
+export function liveRunwayIntrusion(pose,modelId,origin,barriers){return barriers.filter(r=>intersects(liveShape(pose,modelId,origin),r.shape)).map(r=>r.key??"unidentified");}
 export function runwayBarriers(data,origin){
  return (data.features||[]).filter(f=>f.kind==="runway"&&!f.area&&f.geometry?.length>=2).flatMap(f=>{
   const keys=[...new Set(String(f.ref||"").split(/[\s/;,]+/).map(physicalRunway).filter(Boolean))];
@@ -105,7 +107,7 @@ export function stepLiveGround(vehicles,origin){
    if(stop>end+EPS||w>speedLimit(path,next,end)+1e-6)return {ok:false,reason:"path speed / stop limit",d,next};
    const shapes=liveSweep(path,s,Math.min(end,stop),origin),padded=reserve?shapes.map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35})):shapes;
    let blocker=index.blocker(a.id,padded);
-   if(blocker==null)for(const p of priority){if(p.id!==a.id&&angle(a.pose.heading,p.heading)>40&&angle(a.pose.heading,p.heading)<140&&hit(padded,p.shapes)){blocker=p.id;break;}}
+   if(reserve&&blocker==null)for(const p of priority){if(p.id!==a.id&&angle(a.pose.heading,p.heading)>40&&angle(a.pose.heading,p.heading)<140&&hit(padded,p.shapes)){blocker=p.id;break;}}
    return {ok:blocker==null,blocker,shapes,d,next,reason:blocker==null?null:"aircraft protection area"};
   };
   if(remaining<=.05&&v<.001&&remaining>=stopping(v,brake)-EPS){

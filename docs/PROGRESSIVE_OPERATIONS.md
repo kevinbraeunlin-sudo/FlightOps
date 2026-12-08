@@ -58,3 +58,6 @@ EDDF small-aircraft mapped alignment trial (15m, 10m fallback, then 45m) is a ge
 
 ## POE-04 live outbound increment (.11)
 Independent 1-second motion trial uses the same mapped reverse/forward geometry with progress-distance state instead of fixed motion timestamps. Current stopped/parked and moving swept braking envelopes are the only taxi conflict authority; deterministic priority and spatial broad phase; no legacy traffic reservations. Conservative curve swept envelope and protected runway boundary, no crossing or line-up authority. Actual first movement OUT, actual release-pose routing, map source switch to POE checkpoints. Initially overlapping parked and unknown poses reported; deadlocks, compact tug turns, reroute, arrivals, production migration and full-day acceptance remain open. No changes to icons, model dimensions or 5m per side margin.
+
+## POE-04 follow-up (.11a)
+Owner observed apparent runway occupancy and stationary taxi traffic. Direct actual pose runway-protection check and explicit frozen POE errors, speed/progress/blocker diagnostics; CI .11 passed but Stuttgart fixture has an unresolved cycle [1,13]. No automatic recovery or Tower activation. Physical runway map scale uses catalogue widths where mapped and 45m display fallback. Aircraft visuals and protection sizes unchanged.

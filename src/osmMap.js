@@ -1,3 +1,4 @@
+import {runwayWidthExpression} from "./runwayMapGeometry.js";
 export const OSM_STYLE="https://tiles.openfreemap.org/styles/dark";
 export const DEFAULT_OSM_VIEW=Object.freeze({lng:0,lat:15,zoom:0});
 export const TEST_AIRPORTS=Object.freeze([{icao:"EDDF",name:"Frankfurt",lng:8.5706,lat:50.0333},{icao:"EDDM",name:"Munich",lng:11.7861,lat:48.3538},{icao:"MMMX",name:"Mexico City",lng:-99.0721,lat:19.4363}].map(Object.freeze));
@@ -71,4 +72,17 @@ export function cachedTaxiwayGeoJSON(ground){
 export function standMapLabel(s){
  const label=String(s?.label||"").trim();
  return label&&!/^(?:node|way)\/\d+$/.test(label)&&label!=="Unnumbered"?label:s?.occupied!=null||s?.reserved!=null?"?":null;
+}
+
+// Metric fallback for vector style runway lines; cached pavement polygons
+// are rendered separately using catalogue widths.
+export function metricAirportRunwayPaint(map,lat){
+ const changed=[];
+ for(const layer of map.getStyle()?.layers||[]){
+  if(layer.type!=="line"||!layer.id.startsWith("aeroway")||!layer.id.includes("runway"))continue;
+  map.setPaintProperty(layer.id,"line-width",runwayWidthExpression(lat,layer.id.includes("casing")?47:45));
+  map.setLayoutProperty(layer.id,"line-cap","butt");
+  changed.push(layer.id);
+ }
+ return changed;
 }

@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.11a — physical runway map scale / live Ground diagnostics
+Vector runway styling scales in metres through zoom 20; cached mapped runway pavement uses catalogue width (45 m fallback). Test map uses catalogue width too. Aircraft icons unchanged. POE map no longer silently falls back on controller errors, shows true speed/progress/blockers and wait cycles; endpoint envelope inclusion and actual runway intrusion check. No Tower clearance, unresolved Stuttgart wait cycles remain. CI/device pending.
+
 # FlightOps v0.0.6c.11 — POE-04 live outbound AFC trial
 New independent live Ground worker mode, first mapped outbound movements only. 1s simulation steps, model acceleration/braking, current parked/moving/pushback protection envelopes and short stopping corridors with spatial index, conservative swept curved intervals, automatic stop/resume without fixed taxi reservations. Stops before protected runway, no Tower permission or remote arrivals. Map source selectable between actual POE checkpoints and legacy comparison, original icons unchanged. Unknown geometry/initial overlaps can block, unresolved deadlocks and live arrival/compact turning remain open. CI/device pending.
 
