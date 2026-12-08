@@ -51,12 +51,18 @@ console.log("POE mapped outbound route-ready:",poeReady,"/",poeOut.length);
 assert.ok(poeReady>0,"Expected a verified POE mapped departure on real pack");
 
 // POE-04 first outbound slice using the actual published pack and initial stands.
-import {initLiveProgressiveDay,advanceLiveProgressiveDay,liveLabReport} from "../src/progressiveLiveLab.js";
-const liveStart=initLiveProgressiveDay(scenario,initMunichDay(scenario,env,false),DAY_START,DAY_START+86400000);
-const liveEnd=advanceLiveProgressiveDay(liveStart,DAY_START+90*MIN,poeCtx),liveReport=liveLabReport(liveEnd,scenario);
+import {initLiveProgressiveDay,liveLabReport} from "../src/progressiveLiveLab.js";
+import {initPoeAirportLab,advancePoeAirportLab} from "../src/poeAirportLab.js";
+import {createAirportLabEnvironment} from "../src/airportLabScenario.js";
+const poeEnv=createAirportLabEnvironment(scenario,runways,ground);
+const liveStart=initPoeAirportLab(scenario,poeEnv);
+assert.deepEqual(liveStart.initialStands,initLiveProgressiveDay(scenario,initMunichDay(scenario,env,false),DAY_START,DAY_START+86400000).initialStands,"Standalone initial parking must match baseline");
+const liveHour=advancePoeAirportLab(liveStart,scenario,poeEnv,DAY_START+90*MIN,false);
+assert.equal(liveHour.cursor,DAY_START+60*MIN);
+const liveEnd=advancePoeAirportLab(liveHour,scenario,poeEnv,DAY_START+90*MIN,false),liveReport=liveLabReport(liveEnd,scenario);
 console.log("POE live outbound smoke:",JSON.stringify(liveReport));
 assert.ok(Object.values(liveEnd.records).some(r=>r.groundPreview),"Expected mapped live outbound request");
 assert.ok(Object.values(liveEnd.records).every(r=>r.actual.OFF==null&&r.actual.ON==null&&r.actual.IN==null),"No fabricated Tower or arrival events");
 assert.ok(liveEnd.tails.every(t=>t.phase!=="Holding point"||liveEnd.records[t.flightKey].groundPreview.pose.groundSpeedKt<.002));
 assert.ok(Object.values(liveEnd.records).some(r=>r.actual.OUT!=null),"Expected actual mapped movement on single home-tail Munich smoke");
-const liveMid=advanceLiveProgressiveDay(liveStart,DAY_START+40*MIN,poeCtx);assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(liveMid)),DAY_START+90*MIN,poeCtx),liveEnd);
+const liveMid=advancePoeAirportLab(liveStart,scenario,poeEnv,DAY_START+40*MIN,false);assert.deepEqual(advancePoeAirportLab(JSON.parse(JSON.stringify(liveMid)),scenario,poeEnv,DAY_START+90*MIN,false),liveEnd);
