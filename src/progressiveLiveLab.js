@@ -182,7 +182,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
   }
   // With every mover stopped and no change, wait for the next new readiness
   // event instead of iterating indefinitely. No hold timer is created.
-  if(!rerouted&&!towerOwners(s).length&&choices.every(x=>!x.path||x.movedM<EPS&&x.v<EPS&&!x.complete)){
+  if(!rerouted&&!owners.length&&!towerOwners(s).length&&choices.every(x=>!x.path||x.movedM<EPS&&x.v<EPS&&!x.complete)){
    const next=Math.min(target,s.queue[0]?.at??Infinity,...local().flatMap(t=>{const r=record(t);return t.phase==="Ready for departure"&&r&&!r.groundPreview?[Math.max(s.cursor+LIVE_STEP_MS,r.scheduled)]:[];}));
    if(next>s.cursor)advance(Math.min(target,Math.ceil(next/LIVE_STEP_MS)*LIVE_STEP_MS));
   }

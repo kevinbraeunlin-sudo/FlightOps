@@ -33,16 +33,13 @@ export function towerPlan(ctx,route,t,g,path,barriers,at){
  if(!liveShapesConflict(line,own.map(b=>b.shape))||liveShapesConflict(line,others.map(b=>b.shape)))return null;
  // Actual mapped runway must cover the roll centerline, not just its start.
  const rotation=offset(start,heading,perf.rollM/1852);
- const rollShapes=[];
  for(let m=0;m<=perf.rollM+EPS;m+=10){
   const pose={...offset(start,heading,m/1852),heading},shape=liveShape(pose,t.modelId,origin);
   const center={...shape,halfLength:.1,halfWidth:.1};
   if(!own.some(b=>liveShapesConflict([center],[b.shape])))return null;
-  rollShapes.push(shape);
  }
  const endShape=liveShape({...rotation,heading},t.modelId,origin);
  if(!own.some(b=>liveShapesConflict([{...endShape,halfLength:.1,halfWidth:.1}],[b.shape])))return null;
- rollShapes.push(endShape);
  // A conservative continuous straight roll rectangle.
  const mid=liveShape({...offset(start,heading,perf.rollM/2/1852),heading},t.modelId,origin);
  mid.halfLength+=perf.rollM/2+2;mid.halfWidth+=2;

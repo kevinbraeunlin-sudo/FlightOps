@@ -38,3 +38,24 @@ test("mapped holding point produces a verified line-up and takeoff; wrong direct
  assert.equal(towerPlan(ctx,route,t,{...g,taxi:{runwayEnd:"27"}},path,barriers,0),null);
  assert.equal(towerPlan(ctx,route,t,g,path,[],0),null);
 });
+
+import {advanceLiveProgressiveDay,liveLabMarkers} from "../src/progressiveLiveLab.js";
+test("live Tower advances an actual stopped holding aircraft through line-up, OFF and handoff with deterministic checkpoint replay",()=>{
+ const threshold=o,opposite=p(90,3000),entry=p(90,20),line=p(90,100),south=offset(entry,180,200/1852);
+ const route={id:1,origin:o,destination:p(90,50000)},data={features:[{kind:"runway",ref:"09/27",geometry:[{lat:o.lat,lon:o.lng},{lat:opposite.lat,lon:opposite.lng}]}]};
+ const ctx={data,profile:{homebase:o,routes:[route]},environmentAt:at=>({wall:at,runways:{1:[{le:"09",he:"27",lePoint:threshold,hePoint:opposite,lengthFt:9842,surface:"ASP"}]},winds:{}})};
+ const points=[south,entry,line],path=liveGroundPath(points,"a320neo",22.5),limit=liveRunwayLimit(path,runwayBarriers(data,o),o,"09");
+ const key="1:0",g={stage:"Holding point",live:true,pose:livePose(path,limit.distance),motion:{s:limit.distance,v:0,complete:true,end:limit.distance,kind:limit.kind},taxi:{points,speedKt:22.5,runwayEnd:"09"}};
+ const s={version:1,cursor:1000,groundMode:"live-outbound",initialStands:{},queue:[],tails:[{id:1,modelId:"a320neo",airportId:1,phase:"Holding point",phaseAt:1000,readyAt:0,flightKey:key}],records:{[key]:{aircraftId:1,routeId:1,scheduled:0,originId:1,destinationId:2,actual:{OUT:0},groundPreview:g}}};
+ const a=advanceLiveProgressiveDay(s,2000,ctx);
+ assert.equal(a.tails[0].phase,"Line-up");assert.equal(a.records[key].actual.OFF,undefined);
+ const end=advanceLiveProgressiveDay(s,180000,ctx),z=end.records[key].groundPreview.tower;
+ assert.equal(end.tails[0].phase,"Airborne");assert.equal(end.tails[0].airportId,null);assert.equal(z.stage,"Handoff");
+ assert.ok(z.rollAt>z.grantedAt&&z.offAt>z.rollAt&&z.handoffAt>z.offAt);
+ assert.equal(end.records[key].actual.OFF,z.offAt);assert.equal(end.records[key].actual.ON,undefined);assert.equal(end.records[key].actual.IN,undefined);
+ assert.ok(end.records[key].groundPreview.pose.aglFt>=1000);
+ assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(advanceLiveProgressiveDay(s,30000,ctx))),180000,ctx),end);
+ assert.equal(liveLabMarkers(end,{profile:ctx.profile,carriers:{1:"LAB"}}).length,0);
+ const disabled=advanceLiveProgressiveDay(s,180000,{...ctx,towerEnabled:false});
+ assert.equal(disabled.tails[0].phase,"Holding point");assert.equal(disabled.records[key].actual.OFF,undefined);
+});
