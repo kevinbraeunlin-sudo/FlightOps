@@ -901,3 +901,6 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 - UX-COMPACT: selected aircraft shows giving-way target and next action, and lab reports number yielding. Device acceptance pending.
 
 Focused source-harness evidence: 11/11 existing and new live-ground tests passed using actual repository geometry, aircraft and dynamics dependencies; both precedence directions, swept clearance, physical release, reversed input order, serialized local yield replay and independent parallel routes. An initial 8 m/s fixture at the path start violated the existing path-speed cap; replaced by a physically valid stationary-start asymmetric case plus a valid unequal-speed case. No full npm/CI build, airport stress or iPhone acceptance yet.
+
+## Stuttgart same-direction queue (owner clarification)
+- GO-QUEUE PARTIAL: owner describes same-direction traffic held until leading takeoff, not a head-on deadlock. Correct verified overbroad parent-primitive runway occupancy windows in legacy/production planner. Add actual subsegment, stationary hold and queue regression tests. Retain runway protection, old saves and committed flight history. Real-pack Stuttgart and iPhone reproduction/acceptance pending; do not mark [1,13] or the reported taxi wait solved. Separate follow-up: closest mapped holding points and dynamic Ground/Tower queue release.
