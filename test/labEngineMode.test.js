@@ -38,3 +38,9 @@ test("failed live execution does not invoke legacy as fallback",()=>{
  assert.throws(()=>stepLabEngines(s,MIN,DAY,{...f.advance,advanceLive:()=>{throw Error("stopped");}}),/stopped/);
  assert.equal(labCursor(s),0);assert.equal(f.calls.length,2);
 });
+
+test("comparison does not call legacy between minute checkpoints",()=>{
+ const f=fixture(),s=initLabEngines("compare",f.init),a=stepLabEngines(s,1000,DAY,f.advance);
+ assert.equal(a.dispatch,s.dispatch);assert.deepEqual(f.calls,[["initLegacy"],["initLive"],["live",1000]]);
+ const b=stepLabEngines(a,MIN,DAY,f.advance);assert.equal(b.dispatch.cursor,MIN);assert.deepEqual(f.calls.at(-1),["legacy",MIN]);
+});

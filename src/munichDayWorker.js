@@ -6,7 +6,7 @@ import {initLabEngines,stepLabEngines,labCursor,labMode} from "./labEngineMode.j
 let engines=null,scenario=null,environment=null,change=true,lastReport=null;
 const emptyPeak=()=>({moving:0,conflicts:0,unlocated:0,footprintMovingPairs:0,footprintParkedPairs:0});
 let peak=emptyPeak(),evidence=createTrafficEvidence();
-function sample(dispatch){
+function observe(dispatch){
  collectTrafficEvidence(evidence,dispatch.flights,dispatch.cursor);
  const result=labReport(scenario,dispatch,dispatch.cursor,environment);
  peak.moving=Math.max(peak.moving,result.groundMoving);
@@ -14,8 +14,9 @@ function sample(dispatch){
  peak.unlocated=Math.max(peak.unlocated,result.unlocated);
  peak.footprintMovingPairs=Math.max(peak.footprintMovingPairs,result.footprintMovingPairs);
  peak.footprintParkedPairs=Math.max(peak.footprintParkedPairs,result.footprintParkedPairs);
- return {...result,peak:{...peak},trafficEvidence:trafficEvidenceReport(evidence)};
+ return result;
 }
+function report(result){return {...result,peak:{...peak},trafficEvidence:trafficEvidenceReport(evidence)};}
 function reply(extra={}){
  self.postMessage({ok:true,...extra,...engines,cursor:labCursor(engines),report:lastReport});
 }
@@ -32,21 +33,20 @@ self.onmessage=async({data:m})=>{try{
    initLive:seed=>initLiveProgressiveDay(scenario,seed,DAY_START,DAY_END),
    initScripted:()=>initProgressiveDay(scenario,DAY_START,DAY_END)
   });
-  if(engines.dispatch)lastReport=sample(engines.dispatch);
+  if(engines.dispatch)lastReport=report(observe(engines.dispatch));
   reply({scenario,ground});
  }else if(m.type==="step"&&engines){
   const before=engines.dispatch?.cursor;
+  let checkpointReport=null;
   engines=stepLabEngines(engines,m.target,DAY_END,{
    advanceLegacy:(dispatch,target)=>advanceMunichDay(scenario,dispatch,target,environment,change,(d,t)=>{
-    collectTrafficEvidence(evidence,d.flights,t);
-    const v=labReport(scenario,d,t,environment);
-    peak.moving=Math.max(peak.moving,v.groundMoving);peak.conflicts=Math.max(peak.conflicts,v.conflicts);peak.unlocated=Math.max(peak.unlocated,v.unlocated);peak.footprintMovingPairs=Math.max(peak.footprintMovingPairs,v.footprintMovingPairs);peak.footprintParkedPairs=Math.max(peak.footprintParkedPairs,v.footprintParkedPairs);
+    checkpointReport=observe(d);
     if(target-dispatch.cursor>=15*MIN&&(t-DAY_START)%(10*MIN)===0)self.postMessage({progress:"Calculating "+new Date(t).toISOString().slice(11,16)+"Z…"});
    }),
    advanceLive:(lifecycle,target)=>advanceLiveProgressiveDay(lifecycle,target,{profile:scenario.profile,data:environment.ground[scenario.profile.homebase.id],environmentAt:at=>({...environment,wall:at,winds:{[scenario.profile.homebase.id]:labWind(at,change,scenario.profile.homebase.icao)}})}),
    advanceScripted:advanceProgressiveDay
   });
-  if(engines.dispatch&&engines.dispatch.cursor!==before)lastReport=sample(engines.dispatch);
+  if(engines.dispatch&&engines.dispatch.cursor!==before)lastReport=report(checkpointReport??observe(engines.dispatch));
   reply();
  }else throw Error("Test session not initialized");
 }catch(e){

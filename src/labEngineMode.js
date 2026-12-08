@@ -28,6 +28,7 @@ export function stepLabEngines(state,requested,end,{advanceLegacy,advanceLive,ad
  const target=Math.floor(Math.min(requested,end,cursor+60*MIN)/policy.quantum)*policy.quantum;
  if(target<=cursor)return state;
  const lifecycle=policy.lifecycle==="live"?advanceLive(state.lifecycle,target):policy.lifecycle==="scripted"?advanceScripted(state.lifecycle,target):null;
- const dispatch=policy.legacy?advanceLegacy(state.dispatch,Math.floor(target/MIN)*MIN):null;
+ const legacyTarget=Math.floor(target/MIN)*MIN;
+ const dispatch=policy.legacy?(legacyTarget>state.dispatch.cursor?advanceLegacy(state.dispatch,legacyTarget):state.dispatch):null;
  return {...state,dispatch,lifecycle};
 }
