@@ -1,3 +1,4 @@
+import {createFootprintPlanner} from "./footprintReservations.js";
 import {createJunctionPlanner,planJunctionHold} from "./junctionReservations.js";
 import {validateFlowPlans,updateFlowPlan,flowWindowAllowed,flowSelectionEnvironment} from "./runwayFlowPlan.js";
 import {createRunwayPlanner,flightRunwayWindows,planRunwayHold} from "./runwayReservations.js";
@@ -102,7 +103,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  for(const t of tails.values())if(t.last&&t.last.arrival<=d.cursor&&!t.service&&byId.has(t.id))setArrivalService(profile,t,byId.get(t.id),Math.round((t.readyAt-t.last.arrival)/MIN));
  let flights=[...d.flights],gateState=d.gateState,gateCursor=d.cursor;
  const runwayTraffic=environment?.runwayOccupancy===true?createRunwayPlanner(environment.ground||{}):null;
- const junctionTraffic=environment?.junctionReservations===true?createJunctionPlanner(environment.ground||{}):null;
+ const junctionTraffic=environment?.munichLab&&environment?.footprintReservations===true?createFootprintPlanner(environment.ground||{}):environment?.junctionReservations===true?createJunctionPlanner(environment.ground||{}):null;
  const flowPlans=environment?.stableRunwayFlow===true?(d.flowPlans||[]):[];
  if(flowPlans.length)environment={...environment,flowPlans};
  const flowAllowed=(f,perf,airportId=null)=>{

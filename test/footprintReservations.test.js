@@ -1,0 +1,11 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {aircraftFootprint} from "../src/aircraftFootprints.js";
+import {footprintWindowConflict,createFootprintPlanner} from "../src/footprintReservations.js";
+import {pinchMap} from "../src/labMapGestures.js";
+import {buildGroundPlan} from "../src/groundMovement.js";
+import {offset} from "../src/runwayPlanning.js";
+const box=(x,y,h=90)=>aircraftFootprint({x,y,heading:h,lengthM:37.57,wingspanM:35.8});
+const row=(x,y,start=0,end=1000,h=90)=>({start,end,shape:box(x,y,h)});
+test("space and time must overlap, independent of junction ID",()=>{assert.equal(footprintWindowConflict([row(0,0)],0,[row(100,0)],0),null);assert.equal(footprintWindowConflict([row(0,0)],0,[row(0,0)],1000),null);assert.ok(footprintWindowConflict([row(0,0)],0,[row(0,0,0,1000,0)],500));assert.equal(footprintWindowConflict([row(0,0)],0,[row(0,60)],0),null);});
+test("actual planned ground paths detect crossing and allow separated parallel lanes",()=>{const o={lat:48.69,lng:9.22},data={...o},airport={id:1};const make=(a,b)=>{const g={version:4,modelId:"a320neo",points:[a,b],speedKt:22.5,departure:{mode:"rollout"},dynamicsVersion:1};g.durationMs=buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,1).durationMs;return g;};const g=make(offset(o,270,.1),offset(o,90,.1)),cross=make(offset(o,180,.1),offset(o,0,.1)),parallel=make(offset(g.points[0],0,.06),offset(g.points[1],0,.06)),planner=createFootprintPlanner({1:data});const flights=p=>[{aircraftId:2,origin:airport,destination:{id:2},departure:0,arrival:3600000,groundDeparture:p}];assert.ok(planner.check(g,0,1,1,flights(cross)));assert.equal(planner.check(g,0,1,1,flights(parallel)),null);assert.equal(planner.check(g,100000,1,1,flights(cross)),null);});
+test("pinch anchors geographic point under moving fingers and clamps zoom",()=>{const start={zoom:2,center:{x:50,y:-25},mid:{x:40,y:20},distance:100};const current={mid:{x:55,y:35},distance:200},next=pinchMap(start,current,.1);assert.equal(next.zoom,4);assert.equal(next.pan.x+current.mid.x/.4,start.center.x+start.mid.x/.2);assert.equal(next.pan.y+current.mid.y/.4,start.center.y+start.mid.y/.2);assert.equal(pinchMap(start,{...current,distance:2000},.1).zoom,18);});

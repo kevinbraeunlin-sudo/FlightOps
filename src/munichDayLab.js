@@ -57,10 +57,10 @@ export function labWind(at,change=true,code="EDDM"){
  const observedAt=Math.floor(at/(30*MIN))*30*MIN,base=code==="EDDS"?70:80,direction=change&&observedAt>=DAY_START+13*60*MIN?base+180:base;
  return {direction,speedKt:12,gustKt:null,observedAt,raw:"FICTIONAL LAB METAR"};
 }
-export function createMunichEnvironment(scenario,runways,ground){
+export function createMunichEnvironment(scenario,runways,ground,footprintReservations=false){
  const {id,icao}=scenario.profile.homebase,stands=standCatalog(ground,icao);
  if(!stands.some(s=>s.position))throw Error(icao+" package has no verified mapped stands");
- return {speedBasedDefault:true,requireMappedArrival:false,persistAssignments:false,followingTraffic:true,taxiDynamicsVersion:1,dynamicTaxiRouting:true,runwayOccupancy:true,runwayHolding:true,junctionReservations:true,corridorReservations:true,stableRunwayFlow:true,munichLab:{airportId:id,airportCode:icao,assignments:scenario.assignments},runways:{[id]:runways},ground:{[id]:ground},stands:{[id]:stands},winds:{},wall:DAY_START};
+ return {speedBasedDefault:true,requireMappedArrival:false,persistAssignments:false,followingTraffic:true,taxiDynamicsVersion:1,dynamicTaxiRouting:true,runwayOccupancy:true,runwayHolding:true,junctionReservations:true,footprintReservations,corridorReservations:true,stableRunwayFlow:true,munichLab:{airportId:id,airportCode:icao,assignments:scenario.assignments},runways:{[id]:runways},ground:{[id]:ground},stands:{[id]:stands},winds:{},wall:DAY_START};
 }
 export function labView(scenario,dispatch,at){
  const v=dispatchView({...scenario.profile,dispatch},at,dispatch),routes=new Map(scenario.profile.routes.map(r=>[r.id,r]));

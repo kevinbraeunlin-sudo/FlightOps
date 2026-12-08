@@ -6,7 +6,7 @@ function report(){collectTrafficEvidence(evidence,dispatch.flights,dispatch.curs
 self.onmessage=async({data:m})=>{try{
  if(m.type==="init"){
   const ground=m.cached||await fetchStaticPack(m.airport,m.baseURL,{progress:message=>self.postMessage({progress:message})});
-  scenario=createAirportDay(m.airport,m.runways,m.density??3,m.airportCode);environment=createMunichEnvironment(scenario,m.runways,ground);change=m.change;
+  scenario=createAirportDay(m.airport,m.runways,m.density??3,m.airportCode);environment=createMunichEnvironment(scenario,m.runways,ground,m.footprints===true);change=m.change;
   dispatch=initMunichDay(scenario,environment,change);peak={moving:0,conflicts:0,unlocated:0};evidence=createTrafficEvidence();
   self.postMessage({ok:true,scenario,ground,dispatch,report:report()});
  }else if(m.type==="step"&&dispatch){
