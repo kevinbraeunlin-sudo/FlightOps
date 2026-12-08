@@ -7,7 +7,7 @@ import {taxiControlTiming,controlledTaxiTime} from "./taxiOutTiming.js";
 import {standRoutingSource} from "./standLeadIn.js";
 import {taxiRouteInfo,validateTaxiRouteInfo,trafficAlternative,selectDepartureVariant} from "./groundTraffic.js";
 // Version 1 simulation-only outbound path. No guessed links or real-world clearance.
-import {mappedPushback,buildStandDeparturePlan,standDeparturePosition} from "./standDeparture.js";
+import {mappedPushback,buildStandDeparturePlan,standDeparturePosition,compactPushbackEligible} from "./standDeparture.js";
 import {standDeparturePreference} from "./airportPreferences.js";
 import {groundSpeedProfile} from "./groundSpeedProfiles.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
@@ -151,13 +151,17 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
    if(remaining<c.remaining*.95)continue;
    points.push(lineUp);
    const plan=buildGroundPlan(points,speedKt,version,modelId,departure,dynamicsVersion);
-   const score=(option.mode==="network"||option.operatingNetwork?path.routingCost??path.distanceM:path.distanceM)+c.ahead*1852*3;
+   const compact=departure?.mode==="pushback"&&compactPushbackEligible(data,modelId);
+   // Rank by the physical tug + taxi distance, rather than the graph path
+   // alone (which misses a reverse reposition and the return to the join).
+   const total=compact?[departure.reverse,points].reduce((n,ps)=>n+ps.slice(1).reduce((s,q,i)=>s+metres(ps[i],q),0),0):0;
+   const score=(option.mode==="network"||option.operatingNetwork?path.routingCost??path.distanceM:path.distanceM)+c.ahead*1852*3+(compact?total-path.distanceM:0);
    const fixedRank=option.rank,corridorRank=path.corridorPreserved===false?-1:0;
    const alignedHeading=bearing(lineUp,runway.opposite),components=windComponents(alignedHeading,runway.wind);
    const candidate={score,corridorRank,fixed:option.mode==="full",fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,...(dynamicsVersion?{dynamicsVersion}:{}),standId:stand.id,points,speedKt,durationMs:plan.durationMs,taxiRoute:taxiRouteInfo(path,option,options[0],data),...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:alignedHeading,headwindKt:components?.headwindKt??null,crosswindKt:components?.crosswindKt??null,lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
    const prior=alternatives.get(c.node);if(!prior||fixedRank>prior.fixedRank||fixedRank===prior.fixedRank&&(corridorRank>prior.corridorRank||corridorRank===prior.corridorRank&&score<prior.score))alternatives.set(c.node,candidate);
    if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(corridorRank>best.corridorRank||corridorRank===best.corridorRank&&score<best.score))best=candidate;
-   solved=true;break;
+   solved=true;if(!compact)break;
    }catch{}}
   }catch{}
   if(solved)solvedRank=option.rank;

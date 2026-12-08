@@ -18,3 +18,16 @@ test("Munich 251A mapped dead-end spur reaches E2 before pushback aligns with ta
  assert.ok(distance(standDeparturePosition(plan,0),parking)<1e-8);const before=standDeparturePosition(plan,plan.reverse.durationMs-1),after=standDeparturePosition(plan,plan.reverse.durationMs);assert.ok(distance(before,after)<.00001);assert.ok(Math.abs((after.heading-before.heading+540)%360-180)<2);
  assert.equal(mappedPushback({...d,graph:{...d.graph,edges:edges.map((e,i)=>i===0?{...e,oneway:"yes"}:e)}},s,[1,2,4],"08R",{directions:[]}),null);
 });
+
+
+test("EDDF Code C prefers 15m mapped alignment; 10m when short branch requires it",()=>{
+ const d={...data,icao:"EDDF"},small=mappedPushback(d,stand,[1,3],"26L",config,"a320neo");
+ assert.ok(small);assert.ok(Math.abs(distance(small.reverse.at(-1),j)*1852-15)<.1);
+ const short={...d,graph:{...d.graph,nodes:{...d.graph.nodes,2:coords(offset(j,270,12/1852))}}};
+ const s=mappedPushback(short,stand,[1,3],"26L",config,"a320neo");assert.ok(s);assert.ok(Math.abs(distance(s.reverse.at(-1),j)*1852-10)<.1);
+ const large=mappedPushback(d,stand,[1,3],"26L",config,"a350-900");assert.ok(large);assert.ok(Math.abs(distance(large.reverse.at(-1),j)*1852-45)<.1);
+ const elsewhere=mappedPushback({...d,icao:"EDDM"},stand,[1,3],"26L",config,"a320neo");assert.ok(elsewhere);assert.ok(Math.abs(distance(elsewhere.reverse.at(-1),j)*1852-45)<.1);
+ const plan=buildStandDeparturePlan(small.forward,22.5,"a320neo",{mode:"pushback",side:small.side,reverse:small.reverse}),end=standDeparturePosition(plan,plan.reverse.durationMs);
+ assert.ok(distance(end,small.reverse.at(-1))*1852<.1);assert.ok(end.groundSpeedKt<.02);
+ assert.equal(mappedPushback({...d,graph:{...d.graph,edges:[{from:1,to:2,kind:"taxiway",oneway:"yes"},{from:1,to:3,kind:"taxiway"}]}},stand,[1,3],"26L",config,"a320neo"),null);
+});

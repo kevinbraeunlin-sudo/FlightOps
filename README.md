@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.10b — EDDF compact pushback alignment
+Mapped Code-C-or-smaller aircraft at Frankfurt prefer 15 m extra alignment, then 10 m if needed, retaining 45 m fallback and existing direction/heading checks. Rank equal-preference alternatives by physical reverse plus forward distance. This does not shorten a mapped dead-end spur automatically or authorize in-place rotation. A11 N5 dead-end diagnostic added. Map footer version corrected (previous hardcoded label was stale). No icon/box changes. CI/device pending.
+
 # FlightOps v0.0.6c.10a — EDDF A26/A28 & flow diagnostic
 Repair two composite parking lead-ins using exact shared guide nodes and reviewed N7 gaps; shared A26/A28 guide is not an independent stand. Cached EDDF revision 5, stable canonical feature IDs, old split aliases preserved. Distinguish wind/flow mismatch from taxi geometry failures; strict user runway configuration unchanged (add opposite flow separately). Other two reported stand names unconfirmed. Real-pack CI pending; no POE or aircraft icon changes.
 

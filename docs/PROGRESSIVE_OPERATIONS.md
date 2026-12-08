@@ -52,3 +52,6 @@ Mapped outbound preview uses initial verified stands, checks pushback feasibilit
 
 ## ATC-01 — deferred controller handoffs and arrival spacing
 Separate virtual Ground, Tower, Departure, Center and Approach controllers/frequencies, airport-specific handoffs; provisional final handoff around 12–15 NM (configurable simulator policy, not universal real procedure). Tower sequences runway use and final arrivals using aircraft performance, wake/separation and speed limits; Approach provides spacing early enough for faster followers behind slower leads. Never force speed below modeled limits; go-around, missed approach handoff/resequencing and stabilized approach criteria are later POE-05/06 work. No implementation or real frequency database in this increment.
+
+## Ground follow-up: compact pushback (.10b)
+EDDF small-aircraft mapped alignment trial (15m, 10m fallback, then 45m) is a geometry foundation shared with legacy; not a clearance rule. A11 N5 dead-end still needs verified compact turning geometry. POE-04 must arbitrate the swept rotating aircraft envelope against parked and moving aircraft before permitting a compact tug turn; no instantaneous heading teleport. Keep 5m box and icon dimensions.

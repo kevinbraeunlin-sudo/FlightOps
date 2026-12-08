@@ -96,3 +96,8 @@ for(const [label,id] of [["A26","way/1081872070"],["A28","way/542816768"]]){
  console.log("EDDF composite stand:",JSON.stringify({label,position:s.position,departure:out}));
 }
 assert.ok(!stands.some(s=>s.label==="A26 A28"),"Shared guide line must not be selectable as independent stand");
+
+// A11 is at the mapped N5 dead end. Diagnose actual reverse distance rather
+// than claiming that a short alignment alone eliminates the whole reposition.
+const a11=stands.find(s=>s.label==="A11");assert.ok(a11?.position,"EDDF A11 mapped stand missing");
+for(const modelId of ["a319-100","a320neo","a321neo","a350-900"]){const ends=rankedRunways(details.runways[home.id],null,90,{airport:home,operation:"departure",modelId});const result=ends.map(end=>{const x=planGroundDeparture(ground,profile,home.id,modelId,a11,end,null,null,null,null,1,false);const reverse=x?.ground.departure?.reverse;return {end:end.ident,connected:!!x,reversePoints:reverse?.length??0,reverseDistanceM:reverse?Math.round(reverse.slice(1).reduce((s,p,i)=>s+Math.hypot((p.lat-reverse[i].lat)*110574,(p.lng-reverse[i].lng)*111320*Math.cos(p.lat*Math.PI/180)),0)):null};});console.log("EDDF A11 compact pushback diagnostic:",JSON.stringify({modelId,result}));}

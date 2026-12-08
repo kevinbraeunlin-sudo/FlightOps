@@ -1,8 +1,15 @@
 // Versioned stand departure, simulation only. Reverse movement follows mapped two-way taxi edges.
+import {getAircraft} from "./aircraft.js";
 import {bearing,distance,interpolate} from "./runwayPlanning.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 const metres=(a,b)=>distance(a,b)*1852,delta=(a,b)=>(b-a+540)%360-180,turn=(a,b)=>Math.abs(delta(a,b)),coord=n=>({lat:n.lat,lng:n.lon});
 export function pushbackSide(nose,heading){const d=delta(nose,heading);return Math.abs(d)<15||Math.abs(d)>165?"straight":d<0?"left":"right";}
+// Additional straight alignment after a mapped junction, NOT total pushback
+// length or a real-world clearance standard. Start with EDDF's compact apron.
+export function compactPushbackEligible(data,modelId){
+ const m=getAircraft(modelId);
+ return String(data?.icao||data?.code||"").toUpperCase()==="EDDF"&&Number.isFinite(m?.wingspanM)&&m.wingspanM<36&&Number.isFinite(m.lengthM)&&m.lengthM>0;
+}
 export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=null){
  const origin=stand.nodeId,nodes=data.graph.nodes;
  if(!stand.accessPath?.length||routeNodes[0]!==origin||!nodes[routeNodes[1]])return null;
@@ -14,13 +21,14 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
  // Prefer a short aligned pushback; a mapped dead-end can require a longer tug reposition.
  // Never infer a missing link, use runway nodes, or reverse along one-way taxi edges.
  const reversePrefix=[...stand.accessPath];let index=0,spurM=0;
- function findAt(index){
+ const alignmentTargets=compactPushbackEligible(data,modelId)?[15,10,45]:[45];
+ function findAt(index,alignmentM){
  const join=routeNodes[index],forward=routeNodes[index+1],j=coord(nodes[join]),out=bearing(j,coord(nodes[forward]));
  if(required&&pushbackSide(nose,out)!==required)return null;
  const forwardNodes=routeNodes.slice(index),forbidden=new Set(routeNodes.filter((_,i)=>i!==index));
  const options=(adj.get(join)||[]).filter(n=>!forbidden.has(n)&&!runwayNodes.has(n)).map(n=>({n,error:turn(bearing(coord(nodes[n]),j),out)})).filter(x=>x.error<=35).sort((a,b)=>a.error-b.error||a.n-b.n);
  for(const {n} of options){
-  const branch=[j],seen=new Set([join]);let previous=join,current=n,left=45;
+  const branch=[j],seen=new Set([join]);let previous=join,current=n,left=alignmentM;
   for(let i=0;i<32;i++){
    if(seen.has(current)||forbidden.has(current)||runwayNodes.has(current))break;
    seen.add(current);const a=coord(nodes[previous]),b=coord(nodes[current]),m=metres(a,b);
@@ -37,8 +45,8 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
  // Check each junction in order; no inferred link, runway, or one-way reverse.
  const extended=(adj.get(origin)||[]).length===1;
  for(;index<routeNodes.length-1&&index<=64;index++){
-  const result=findAt(index);
-  if(result){try{if(modelId)buildStandDeparturePlan(result.forward,22.5,modelId,{mode:"pushback",side:result.side,reverse:result.reverse});else buildSmoothGroundPlan(result.reverse,22.5,null,false,"reverse");return result;}catch{}}
+  for(const alignmentM of alignmentTargets){const result=findAt(index,alignmentM);
+  if(result){try{if(modelId)buildStandDeparturePlan(result.forward,22.5,modelId,{mode:"pushback",side:result.side,reverse:result.reverse});else buildSmoothGroundPlan(result.reverse,22.5,null,false,"reverse");return result;}catch{}}}
   if(!extended)break;
   const n=routeNodes[index],next=routeNodes[index+1];if(!(adj.get(n)||[]).includes(next)||runwayNodes.has(n)||runwayNodes.has(next))break;
   const from=coord(nodes[n]),to=coord(nodes[next]),last=reversePrefix.length-1;
