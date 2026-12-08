@@ -49,6 +49,8 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
   add(enter,exit,reverse?"Pushback":arrival?"Taxi-in":last?"Line-up":"Taxi-out",curveCap,b);cursor=exit;
  }
  add(cursor,points.at(-1),reverse?"Pushback":arrival?"Taxi-in":"Line-up",arrival?5:8);
+ // Index the unsplit primitives so prospective hold selection uses the actual delayed timeline.
+ parts.forEach((p,i)=>{p.sourcePartIndex=i;});
  const stops=new Map();
  if(hold){
   if(arrival||departureMode!=="forward")throw Error("Invalid ground hold mode");
@@ -60,8 +62,8 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
    const p=parts[i],hs=rows.filter(h=>h.partIndex===i);
    if(!hs.length){split.push(p);continue;}
    let from=p.a;
-   for(const h of hs){const mid=interpolate(p.a,p.b,h.fraction);split.push(primitive(from,mid,p.phase,p.cap/KT));stops.set(split.length,h);from=mid;}
-   split.push(primitive(from,p.b,p.phase,p.cap/KT));
+   for(const h of hs){const mid=interpolate(p.a,p.b,h.fraction);split.push({...primitive(from,mid,p.phase,p.cap/KT),sourcePartIndex:i});stops.set(split.length,h);from=mid;}
+   split.push({...primitive(from,p.b,p.phase,p.cap/KT),sourcePartIndex:i});
   }
   parts.splice(0,parts.length,...split);
  }

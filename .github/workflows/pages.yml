@@ -36,6 +36,10 @@ jobs:
       - run: npm run build
       - name: Smoke-test Munich day with real airport pack
         run: node scripts/verify-munich-day.mjs
+      - name: Diagnose Frankfurt A15 on published airport geometry
+        run: |
+          curl --fail --location --connect-timeout 15 --max-time 60 'https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/eddef0c5de95b5ff8ce34310d75516adf610d1ef/packs/EDDF.json' -o /tmp/flightops-eddf.json
+          node scripts/verify-frankfurt-stands.mjs /tmp/flightops-eddf.json
       - name: Verify published EDDM airport package
         run: node scripts/verify-infrastructure.mjs
       - uses: actions/upload-pages-artifact@v3

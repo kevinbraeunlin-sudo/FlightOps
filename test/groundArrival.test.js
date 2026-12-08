@@ -1,6 +1,6 @@
 import test from "node:test";import assert from "node:assert/strict";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "../src/smoothGroundMotion.js";
-import {planGroundArrival,validateGroundArrival,groundArrivalPosition} from "../src/groundArrival.js";
+import {planGroundArrival,chooseGroundArrival,validateGroundArrival,groundArrivalPosition} from "../src/groundArrival.js";
 import {cruisePredictions,PERFORMANCE_VERSION,validateMotionProfile} from "../src/flightPerformance.js";
 import {positionOnFlight,advanceDispatch,validateDispatch,startDispatch,dispatchView} from "../src/dispatcher.js";
 import {offset,distance,bearing} from "../src/runwayPlanning.js";
@@ -81,4 +81,14 @@ test("total arrival time prefers a later connected exit over an earlier long tax
  assert.ok(modern&&previous);
  const land=modern.segments.filter(s=>s.phase==="Landing");assert.equal(land.length,2);assert.ok(Math.abs(land.at(-1).v0-30)<1e-8);assert.ok(Math.abs(land.at(-1).v1-30)<1e-8);
  assert.equal(previous.segments.filter(s=>s.phase==="Landing").length,1);
+});
+
+test("arrival allocation skips a reachable stand that fails onward departure feasibility",()=>{
+ const other={...stand,id:"way/33",label:"G2"};
+ const fixture={...data,features:[...data.features,{id:other.id,kind:"parking_position"}],graph:{...data.graph,positions:[...data.graph.positions,{featureId:other.id,connectedNodeIds:[3]}]}};
+ const gateState={stands:[stand,other],occupied:[],reservations:[]};
+ const chosen=chooseGroundArrival(fixture,profile,destination,fleet[0],rw,gateState,t,null,null,"rotation-check",1,false,s=>s.id===other.id);
+ assert.equal(chosen.stand?.id,other.id);
+ const blocked=chooseGroundArrival(fixture,profile,destination,fleet[0],rw,gateState,t,null,null,"rotation-check",1,false,()=>false);
+ assert.equal(blocked.blocked,true);
 });

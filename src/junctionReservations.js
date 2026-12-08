@@ -104,12 +104,13 @@ export function createJunctionPlanner(ground={}){
 export function junctionHoldPoints(g,data,beforeMs){
  if(g?.version!==4||g.trafficControl)return [];
  const idx=index(data);if(!idx)return [];
- const plan=planFor({...g,runwayHold:null},false),reverse=plan.reverse?.durationMs||0,r=radius(g),parts=[...new Set(plan.forward.segments.map(s=>s.p))];
+ const plan=planFor({...g,runwayHold:null},false),current=planFor(g,false),reverse=current.reverse?.durationMs||0,r=radius(g),parts=[...new Set(plan.forward.segments.map(s=>s.p))];
  const mapped=(g.taxiRoute?.edges||[]).map(e=>idx.edges.get(e)).filter(Boolean);
  const result=[];
  for(let i=parts.length-1;i>=0;i--){
   const p=parts[i];if(p.control||p.phase!=="Taxi-out"||p.length<8)continue;
-  const begin=plan.forward.segments.find(s=>s.p===p).start*1000+reverse;
+  const begin=current.forward.segments.find(s=>s.p.sourcePartIndex===i)?.start*1000+reverse;
+  if(!Number.isFinite(begin))continue;
   if(begin>beforeMs)continue;
   for(const fraction of [.75,.5,.25]){
    if(holdEntries(g.runwayHold).some(h=>h.partIndex===i&&h.fraction===fraction&&h.kind!=="junction"))continue;
@@ -118,7 +119,7 @@ export function junctionHoldPoints(g,data,beforeMs){
    if(idx.junctions.some(n=>metres(point,n.point)<=r+15))continue;
    if(idx.runways.some(([a,b])=>pointSegment(point,a,b)<=r+35))continue;
    result.push({partIndex:i,fraction});
-   if(result.length>=6)return result;
+   if(result.length>=24)return result;
   }
  }
  return result;
@@ -137,7 +138,7 @@ export function planJunctionHold(g,start,airportId,aircraftId,flights,planner,da
     let candidate;try{candidate=withRunwayHold(current,point.partIndex,point.fraction,wait,"junction");}catch{break;}
     const plan=planFor(candidate,false),stop=plan.forward.segments.find(s=>s.phase==="Hold short"&&s.holdPartIndex===point.partIndex&&s.holdFraction===point.fraction);
     const offset=start+(plan.reverse?.durationMs||0);
-    if(!stop||offset+stop.start*1000>first.candidate.start+2)break;
+    if(!stop)break;
     const hit=planner.check(candidate,start,airportId,aircraftId,flights);
     if(!hit)return candidate;
     if(hit.candidate.start<offset+stop.end*1000-2)break;

@@ -79,7 +79,7 @@ function readyForRoute(t,r){
  return Math.max(t.readyAt,r.configuredAt??t.last.arrival)+t.service.preparationMinutes*MIN;
 }
 const flightKey=f=>f.routeId+":"+f.scheduled;
-const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1-following-v1-dynamics-v1-directional-v1-runway-v1-flow-v1-hold-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
+const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1-following-v1-dynamics-v1-directional-v1-runway-v1-flow-v1-hold-v2-rotation-stand-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
 function plannedForRoute(f,r){return !!r&&r.enabled&&r.flightNumber===f.number&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&departuresBetween([r],f.scheduled-1,f.scheduled).length>0;}
 export function savedAssignments(profile,now){
  const models=new Map((profile?.fleet||[]).map(a=>[a.id,a.modelId])),routes=new Map((profile?.routes||[]).map(r=>[r.id,r]));
@@ -200,7 +200,12 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    for(const runway of [...departureSelection.runways].sort((a,b)=>operatingStandRank(profile,r.origin.id,"departure",b,parked.id,model.modelId)-operatingStandRank(profile,r.origin.id,"departure",a,parked.id,model.modelId))){
     const traffic=predictedTaxiTraffic(flights,r.origin.id,model.id,environment?.corridorReservations===true?originData:null);
     const planned=planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id,traffic,dep,environment?.taxiDynamicsVersion??0,environment?.dynamicTaxiRouting===true);
-    if(!planned){if(environment?.dynamicTaxiRouting&&traffic.length)blockedReason="Taxi-out blocked: no available mapped route · wait at gate";continue;}
+    if(!planned){
+     // A pre-existing traffic record is not proof of a traffic conflict.
+     // Check the cached unrestricted mapped route before reporting congestion.
+     if(environment?.dynamicTaxiRouting&&traffic.length&&planGroundDeparture(originData,profile,r.origin.id,model.modelId,parked,runway,null,r.id,null,null,environment?.taxiDynamicsVersion??0,false))blockedReason="Taxi-out blocked: opposing or unknown-direction traffic · wait at gate";
+     continue;
+    }
     let control=environment.followingTraffic===true?followingDeparture(planned.ground,dep,r.origin,planned.runway,model.id,flights,originData):{ground:planned.ground};
     if(!control.ground){blockedReason="Taxi-out blocked: following traffic · wait at gate";continue;}
     if(environment?.dynamicTaxiRouting&&taxiDirectionConflicts(control.ground,traffic,dep).length){blockedReason="Taxi-out blocked: opposing or unknown-direction traffic · wait at gate";continue;}
@@ -251,13 +256,36 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
     const adjusted={...plan,arrival:runway},base=cruisePredictions(r.origin,r.destination,model.modelId,adjusted)[0];
     if(!base)continue;
     const traffic=predictedTaxiTraffic(flights,r.destination.id,model.id,environment?.corridorReservations===true?environment.ground[r.destination.id]:null),dynamic=environment?.dynamicTaxiRouting===true;
-    const choose=at=>chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},at,r.id,traffic,r.id+":"+scheduled,environment?.taxiDynamicsVersion??0,dynamic);
+    // Check the likely next rotation before committing a destination gate.
+    // This is a geometry feasibility test, not a reservation of a future taxi slot.
+    let rejectedOnward=false;
+    const choose=at=>{
+     const checkStand=environment?.rotationStandFeasibility===true?((stand,path)=>{
+      const onBlock=at+path.durationMs;
+      const turn=turnaroundPrediction(r.destination.id,[model.modelId],profile.blockHistory||[],profile.groundProfiles||[]).minutes;
+      const ready=onBlock+turn*MIN;
+      const nextRoutes=(profile.routes||[]).filter(q=>q.enabled&&q.origin.id===r.destination.id&&q.modelIds.includes(model.modelId)&&(!Number.isFinite(getAircraft(model.modelId)?.rangeNm)||distanceNm(q.origin,q.destination)<=getAircraft(model.modelId).rangeNm));
+      const nextEvents=departuresBetween(nextRoutes,Math.max(onBlock-DELAY,ready-DELAY)-1,Math.max(ready,onBlock)+SERVICE_WINDOW);
+      const linked=nextEvents.filter(e=>(e.r.predecessorId??e.r.returnOfId)===r.id);
+      const next=(linked.length?linked:nextEvents)[0];
+      if(!next)return true;
+      const future=flowSelectionEnvironment(environment,Math.max(next.scheduled,ready)+10*MIN,onBlock);
+      const ends=airportRunwaySelection(r.destination,bearing(next.r.origin,next.r.destination),"departure",future,profile,model.modelId).runways;
+      // A weather/flow restriction is not a permanent stand connectivity result.
+      if(!ends.length)return true;
+      const ok=ends.some(end=>!!planGroundDeparture(environment.ground[r.destination.id],profile,r.destination.id,model.modelId,stand,end,null,next.r.id,null,null,environment?.taxiDynamicsVersion??0,false));
+      if(!ok)rejectedOnward=true;
+      return ok;
+     }):null;
+     return chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},at,r.id,traffic,r.id+":"+scheduled,environment?.taxiDynamicsVersion??0,dynamic,checkStand);
+    };
     let path=choose(dep+base.durationMs+(g?.durationMs||0)),next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted,path)[0];
     // Verify against the final calculated taxi-in start, not the initial estimate.
     if(dynamic&&next&&!path.blocked&&taxiDirectionConflicts(path,traffic,dep+(g?.durationMs||0)+next.durationMs).length){
      path=choose(dep+(g?.durationMs||0)+next.durationMs);next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted,path)[0];
      if(!next||path.blocked||taxiDirectionConflicts(path,traffic,dep+(g?.durationMs||0)+next.durationMs).length)continue;
     }
+    if(path.blocked&&rejectedOnward){blockedReason=("Taxi-out blocked: destination "+r.destination.ident+" has no arrival stand with mapped onward departure · wait at gate").slice(0,120);continue;}
     if(!next||next.durationMs+(g?.durationMs||0)+(path.durationMs||0)>1800*MIN)continue;
     if(!path.blocked&&junctionTraffic?.check(path,dep+(g?.durationMs||0)+next.durationMs,r.destination.id,model.id,flights,true)){blockedReason="Taxi-out blocked: destination taxi junction reserved · wait at gate";continue;}
     if(!path.blocked&&!flowAllowed({aircraftId:model.id,origin:r.origin,destination:r.destination,departure:dep,runwayPlan:adjusted,motionProfile:{modelId:model.modelId},groundDeparture:g,groundArrival:path},next,r.destination.id)){blockedReason="Taxi-out blocked: destination flow transition · wait at gate";continue;}
