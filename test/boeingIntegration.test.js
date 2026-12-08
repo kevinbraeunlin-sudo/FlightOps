@@ -1,0 +1,52 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {BOEING_PROFILES} from "../src/boeingProfiles.js";
+import {getAircraft,AIRCRAFT} from "../src/aircraft.js";
+import {AIRCRAFT_ICON_PATHS,aircraftIconPath,aircraftIconSize} from "../src/aircraftIcons.js";
+import {resolveImportImagePath,imageEntryLimit} from "../src/imageImportPaths.js";
+import {IMAGE_PATHS} from "../src/liveryCatalog.js";
+import {groundSpeedProfile} from "../src/groundSpeedProfiles.js";
+import {taxiDynamics} from "../src/taxiDynamics.js";
+import {performanceProfile} from "../src/flightPerformance.js";
+import {buildSmoothGroundPlan} from "../src/smoothGroundMotion.js";
+import {aircraftCode} from "../src/standCodes.js";
+import {defaultCabin,cabinStats} from "../src/cabin.js";
+import {weightBalance} from "../src/weightBalance.js";
+test("19 commercial Boeing models have geometry, taxi, flight and cabin reference support",()=>{
+ assert.equal(Object.keys(BOEING_PROFILES).length,19);
+ assert.equal(AIRCRAFT.filter(a=>a.maker==="Boeing"&&a.marketEligible).length,19);
+ assert.equal(getAircraft("737-100"),null);assert.equal(getAircraft("737-200"),null);
+ for(const id of Object.keys(BOEING_PROFILES)){
+  const a=getAircraft(id),p=BOEING_PROFILES[id];
+  assert.ok(a.marketEligible&&a.lengthM>0&&a.wingspanM>0&&a.rangeNm>0);
+  assert.ok(groundSpeedProfile(id)&&taxiDynamics(id,1).deceleration>0&&performanceProfile(id));
+  assert.ok(cabinStats(a,defaultCabin(a)).valid);
+  const icon=aircraftIconSize(a.icao,.5,90,{ground:true});
+  assert.ok(Math.abs(icon.widthPx*.5-a.wingspanM)<1e-8);
+  assert.ok(Math.abs(icon.heightPx*.5-a.lengthM)<1e-8);
+  assert.ok(AIRCRAFT_ICON_PATHS.has(aircraftIconPath(a.icao)));
+  const plan=buildSmoothGroundPlan([{lat:48.6,lng:9.2},{lat:48.6,lng:9.203},{lat:48.603,lng:9.203}],22.5,id,false,"forward",1,1);
+  assert.ok(plan.durationMs>0);assert.equal(plan.segments.at(-1).v1,0);
+  assert.equal(weightBalance(a),null);
+ }
+ assert.equal(aircraftCode(getAircraft("747-8").wingspanM),"F");assert.equal(aircraftCode(getAircraft("737-800").wingspanM),"C");
+});
+test("seven supplied 737 root filenames and nested canonical paths are accepted",()=>{
+ for(let n=3;n<=9;n++){const name="B73"+n+".png",path="aircraft-icons/"+name;for(const entry of [name,"aircraft-icons/"+name,"package/aircraft-icons/"+name,name.toLowerCase()])assert.equal(resolveImportImagePath(entry,"aircraft"),path);}
+ assert.ok(imageEntryLimit("aircraft")>=623939);
+ assert.equal(resolveImportImagePath("B733.png","livery"),null);
+ assert.equal(resolveImportImagePath("../B733.png","aircraft"),null);
+ assert.equal(resolveImportImagePath("B731.png","aircraft"),null);
+ assert.equal(resolveImportImagePath("unknown.png","aircraft"),null);
+ assert.equal(imageEntryLimit("livery"),500000);
+});
+test("Boeing livery images resolve, legacy IDs preserved and freighter separated",()=>{
+ const a=getAircraft("737-800"),old=a.liveries.find(l=>l.name==="AeroMexico");
+ assert.equal(old.id,"737-800-001");assert.equal(old.image,"images/B738/aeromexico.png");
+ assert.ok(IMAGE_PATHS.has(old.image));assert.equal(resolveImportImagePath("B738/aeromexico.png"),old.image);
+ assert.equal(resolveImportImagePath("images/B748/lufthansa.png"),"images/B748/lufthansa.png");
+ assert.equal(resolveImportImagePath("images/B77F/lufthansa-cargo.png"),"images/B77F/lufthansa-cargo.png");
+ assert.equal(resolveImportImagePath("images/B77L/lufthansa-cargo.png"),null);
+ assert.equal(resolveImportImagePath("images/B733/random.png"),null);
+ for(const id of Object.keys(BOEING_PROFILES))for(const l of getAircraft(id).liveries)if(l.image)assert.ok(IMAGE_PATHS.has(l.image),l.image);
+});

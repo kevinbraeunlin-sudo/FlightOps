@@ -1,3 +1,7 @@
+# FlightOps v0.0.6c.11b — Boeing aircraft and icon import
+
+Adds four previously missing 737 Classic/NG models and completes baseline geometry, icon keys and provisional movement profiles for the 19 commercial Boeing catalogue types. Existing Airbus assets remain unchanged. The seven root-level B733–B739 PNGs in the owner's ZIP are recognized; aircraft icon size limit is 2 MiB. Livery catalogue is partial and missing IF weight measurements remain unverified. Ground/Runway refactoring remains in its separate PR.
+
 # FlightOps v0.0.6c.11a — physical runway map scale / live Ground diagnostics
 Vector runway styling scales in metres through zoom 20; cached mapped runway pavement uses catalogue width (45 m fallback). Test map uses catalogue width too. Aircraft icons unchanged. POE map no longer silently falls back on controller errors, shows true speed/progress/blockers and wait cycles; endpoint envelope inclusion and actual runway intrusion check. No Tower clearance, unresolved Stuttgart wait cycles remain. CI/device pending.
 

@@ -1,14 +1,14 @@
 // Versioned, provisional simulation parameters. Not real-world flight planning data.
 // IAS is approximated by CAS; ISA atmosphere, no upper winds in version 1.
 import {landingBrakePlan} from "./landingBrake.js";
-import {AIRBUS_PROFILES} from "./airbusProfiles.js";
+import {AIRCRAFT_PROFILES} from "./aircraftProfiles.js";
 import {distance,bearing,interpolate,offset,departureMotion,approachPoints,airportRunwayCandidates} from "./runwayPlanning.js";
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*t;
 const FT=.3048,KT=.514444,SEA=340.294;
 export const PERFORMANCE_VERSION=2;
 export function performanceProfile(id){
- const a=AIRBUS_PROFILES[id];if(!a)return null;
- const wide=/^a(33|35|38)/.test(id),heavy=id==="a380-800";
+ const a=AIRCRAFT_PROFILES[id];if(!a)return null;
+ const wide=/^a(33|35|38)|^7(47|77|87)/.test(id),heavy=id==="a380-800"||id.startsWith("747-");
  return {id,cruiseMach:a.cruiseMach,ceilingFt:a.ceilingFt,climbIAS:wide?300:290,descentIAS:280,climbFpm:heavy?1400:wide?1700:2200,approachIAS:heavy?150:145};
 }
 export function isa(altFt){
