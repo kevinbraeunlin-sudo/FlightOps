@@ -1,3 +1,4 @@
+import {expandDirectedEdges} from "./standConnectionRepairs.js";
 // Simulation-only prospective, direction-exclusive taxi corridors.
 // A degree-two chain has no mapped branching escape. Treat partial traversals
 // and uncertain geometry conservatively; never infer real pavement clearance.
@@ -49,8 +50,8 @@ export function corridorWindows(g,data,arrival=false){
  const idx=corridorIndex(data);if(!idx)return null;
  let byData=cache.get(g);if(!byData){byData=new WeakMap();cache.set(g,byData);}
  const prev=byData.get(data);if(prev&&prev.arrival===arrival)return prev.rows;
- const groups=new Map();
- for(const e of g.taxiRoute.directedEdges){
+ const groups=new Map(),route=expandDirectedEdges(g.taxiRoute.directedEdges,data);
+ for(const e of route){
   const k=key(...e.split(":")),entry=idx.byEdge.get(k);
   // Unmapped stand connectors and closed rings retain their own whole-time
   // edge locks rather than disabling refinement of every other mapped corridor.
@@ -68,7 +69,7 @@ export function corridorWindows(g,data,arrival=false){
  for(const {group,edges,directions} of groups.values()){
   let direction=directions.size===1?[...directions][0]:0;
   const expected=direction===1?group.directed:group.directed.slice().reverse().map(rev);
-  const route=g.taxiRoute.directedEdges,first=route.indexOf(expected[0]);
+  const first=route.indexOf(expected[0]);
   const complete=direction!==0&&!group.closed&&edges.length===expected.length&&first>=0&&expected.every((e,i)=>route[first+i]===e);
   let start=0,end=g.durationMs,refined=false;
   // A pushback touching a recorded corridor is direction-exclusive in both

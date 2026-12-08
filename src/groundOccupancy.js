@@ -1,3 +1,4 @@
+import {expandUndirectedEdges} from "./standConnectionRepairs.js";
 // Read-only, simulation-only observation at one authoritative simulation time.
  // Never infer new taxi links, modify trajectories or issue clearances.
 const R=6371000,rad=Math.PI/180;
@@ -32,7 +33,7 @@ export function groundOccupancy(markers,ground,at){
   const f=m.motionFlight,arrival=m.phase==="Taxi-in",airport=arrival?f?.destination:f?.origin,g=arrival?f?.groundArrival:f?.groundDeparture;
   if(!airport||!g||g.blocked)continue;
   const index=mappedEdges(ground?.[airport.id]),nearNodes=new Set();let edge=null,best=18;
-  for(const id of g.taxiRoute?.edges||[]){
+  for(const id of expandUndirectedEdges(g.taxiRoute?.edges,ground?.[airport.id])){
    const e=index?.get(id);if(!e)continue;
    if(metres(m,e.from)<=40)nearNodes.add(e.fromId);if(metres(m,e.to)<=40)nearNodes.add(e.toId);
    const d=segmentDistance(m,e);if(d<best||d===best&&(edge===null||id<edge)){best=d;edge=id;}

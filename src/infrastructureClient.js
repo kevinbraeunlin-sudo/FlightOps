@@ -1,3 +1,4 @@
+import {repairStandConnections} from "./standConnectionRepairs.js";
 // Independent cache; never part of save schema or startup preload.
 import {createDatabaseConnection} from "./databaseConnection.js";
 import {cacheMatches,evictionKeys} from "./airportInfrastructure.js";
@@ -8,7 +9,7 @@ export function protectNetworkAirports(ids){protectedIds=[...new Set(ids.filter(
 export function infrastructureWaitMs(){return Math.max(0,Math.max(nextAllowed,lastRequest+10000)-Date.now());}
 const connection=createDatabaseConnection({name:DB,version:1,upgrade:db=>{if(!db.objectStoreNames.contains(STORE))db.createObjectStore(STORE,{keyPath:"airportId"});}});
 function remember(d){memory.delete(d.airportId);memory.set(d.airportId,d);for(const id of evictionKeys([...memory.values()],d.airportId,protectedIds))memory.delete(id);}
-export async function readInfrastructure(a){const m=memory.get(a.id);if(cacheMatches(m,a))return {data:m,persistent:false};try{const tx=await connection.start(STORE);const d=await new Promise((resolve,reject)=>{const req=tx.objectStore(STORE).get(a.id);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});return cacheMatches(d,a)?{data:d,persistent:true}:{data:null,persistent:true};}catch{return {data:null,persistent:false};}}
+export async function readInfrastructure(a){const m=memory.get(a.id);if(cacheMatches(m,a))return {data:repairStandConnections(m,a.icao||a.ident||a.gps),persistent:false};try{const tx=await connection.start(STORE);const d=await new Promise((resolve,reject)=>{const req=tx.objectStore(STORE).get(a.id);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});return cacheMatches(d,a)?{data:repairStandConnections(d,a.icao||a.ident||a.gps),persistent:true}:{data:null,persistent:true};}catch{return {data:null,persistent:false};}}
 async function persist(d){const tx=await connection.start(STORE,"readwrite");await new Promise((resolve,reject)=>{const store=tx.objectStore(STORE),req=store.getAll();req.onsuccess=()=>{for(const id of evictionKeys(req.result,d.airportId,protectedIds))store.delete(id);store.put(d);};tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error("Cache write failed"));tx.onerror=()=>{};});}
 export async function downloadInfrastructure(a,onProgress=()=>{}){
  if(navigator.onLine===false)throw Error("Offline — connect to download new infrastructure");

@@ -1,3 +1,4 @@
+import {expandUndirectedEdges} from "./standConnectionRepairs.js";
 import {taxiDynamics} from "./taxiDynamics.js";
 import {getAircraft} from "./aircraft.js";
 import {groundDeparturePosition,withTaxiControl} from "./groundMovement.js";
@@ -14,12 +15,12 @@ const headingDelta=(a,b)=>Math.abs((a-b+540)%360-180);
 const intersects=(a,b)=>a.some(x=>b.has(x));
 export function followingDeparture(g,departure,airport,runway,aircraftId,flights,data){
  if(!g||![3,4].includes(g.version)||!g.taxiRoute?.edges?.length||!data?.graph||!Number.isFinite(length(g.modelId)))return {ground:g,status:"unsupported"};
- const edges=new Set(g.taxiRoute.edges),peers=[];
+ const edges=new Set(expandUndirectedEdges(g.taxiRoute.edges,data)),peers=[];
  for(const f of flights||[]){
   if(f.aircraftId==null||f.aircraftId===aircraftId)continue;
   for(const [a,other,start,arrival] of [[f.origin,f.groundDeparture,f.departure,false],[f.destination,f.groundArrival,f.arrival-(f.groundArrival?.durationMs||0),true]]){
-   if(a?.id!==airport.id||!other?.taxiRoute?.edges?.length||other.blocked||!Number.isFinite(start)||!Number.isFinite(other.durationMs)||start+other.durationMs<=departure||start>=departure+45*60000||(!g.runwayHold&&!other.runwayHold&&!intersects(other.taxiRoute.edges,edges))||!Number.isFinite(length(other.modelId)))continue;
-   peers.push({f,other,start,end:start+other.durationMs,arrival,lengthM:length(other.modelId),shared:intersects(other.taxiRoute.edges,edges),cache:new Map()});
+   if(a?.id!==airport.id||!other?.taxiRoute?.edges?.length||other.blocked||!Number.isFinite(start)||!Number.isFinite(other.durationMs)||start+other.durationMs<=departure||start>=departure+45*60000||(!g.runwayHold&&!other.runwayHold&&!intersects(expandUndirectedEdges(other.taxiRoute.edges,data),edges))||!Number.isFinite(length(other.modelId)))continue;
+   peers.push({f,other,start,end:start+other.durationMs,arrival,lengthM:length(other.modelId),shared:intersects(expandUndirectedEdges(other.taxiRoute.edges,data),edges),cache:new Map()});
   }
  }
  if(!peers.length)return {ground:g,status:"clear"};

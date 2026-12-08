@@ -1,3 +1,4 @@
+import {expandProgrammedEdges} from "./standConnectionRepairs.js";
 import {validateProgrammedSegment,programmedSegmentNodes} from "./programmedTaxi.js";
 // Simulation-only routes on shared OSM nodes. Never infer geometric links.
 export const DEFAULT_TAXI_SPEED=22.5;
@@ -57,7 +58,7 @@ export function computeTaxiRoute(data,route){
  if(route.programmedSegment?.length){
   // Old saved variants can stop at the first edge of the runway-side taxiway.
   // Complete that mapped corridor before dispatch, without modifying saved data.
-  const effective=effectiveProgrammedSegment(data,route.programmedSegment,route);
+  const effective=effectiveProgrammedSegment(data,expandProgrammedEdges(route.programmedSegment,data),route);
   if(!effective)throw Error("Programmed runway connection cannot be completed.");
   return {...solveTaxiRoute(data,{...route,programmedSegment:effective,routeMode:"programmed",wayIds:[]},false),corridorPreserved:true,effectiveProgrammedSegment:effective};
  }

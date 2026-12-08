@@ -1,3 +1,4 @@
+import {repairStandConnections} from "./standConnectionRepairs.js";
 // OSM community data for simulation only. Nearby features are not verified airport membership.
 export const INFRA_SCHEMA=1;
 export const INFRA_ENDPOINTS=Object.freeze(["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter"]);
@@ -45,7 +46,7 @@ export function normalizeInfrastructure(raw,a,now){
   seen.add(id);
  }
  const counts=Object.fromEntries(INFRA_TYPES.map(k=>[k,0]));for(const f of features)counts[f.kind]++;
- return {schema:INFRA_SCHEMA,airportId:a.id,lat:a.lat,lng:a.lng,radius:queryRadius(a),coverage:"bbox",fetchedAt:now,osmTimestamp:typeof raw.osm3s?.timestamp_osm_base==="string"?raw.osm3s.timestamp_osm_base:null,features,counts,graph:buildGroundGraph(features)};
+ return repairStandConnections({schema:INFRA_SCHEMA,airportId:a.id,lat:a.lat,lng:a.lng,radius:queryRadius(a),coverage:"bbox",fetchedAt:now,osmTimestamp:typeof raw.osm3s?.timestamp_osm_base==="string"?raw.osm3s.timestamp_osm_base:null,features,counts,graph:buildGroundGraph(features)},a.icao||a.ident||a.gps);
 }
 export function buildGroundGraph(features){
  const nodes={},edges=[],seen=new Set(),neighbors=new Map();

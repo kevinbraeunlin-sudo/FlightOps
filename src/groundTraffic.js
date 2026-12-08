@@ -1,3 +1,4 @@
+import {expandDirectedEdges,expandUndirectedEdges} from "./standConnectionRepairs.js";
 import {directedTaxiEdges,validateDirectedTaxiEdges} from "./dynamicTaxiRouting.js";
 import {standLottery} from "./standAssignment.js";
 import {programmedSegmentNodes} from "./programmedTaxi.js";
@@ -43,7 +44,7 @@ export function predictedTaxiTraffic(flights,airportId,aircraftId,data=null){
   if(f.aircraftId==null||f.aircraftId===aircraftId)continue;
   for(const [airport,g,start,arrival] of [[f.origin,f.groundDeparture,f.departure,false],[f.destination,f.groundArrival,f.arrival-(f.groundArrival?.durationMs||0),true]]){
    if(airport?.id!==airportId||!g?.taxiRoute?.edges?.length||!Number.isFinite(start)||!Number.isFinite(g.durationMs))continue;
-   result.push({start,end:start+g.durationMs,edges:g.taxiRoute.edges,...(data?{ground:g,data,arrival}:{}),...(g.taxiRoute.directedEdges?.length?{directedEdges:g.taxiRoute.directedEdges}:{})});
+   result.push({start,end:start+g.durationMs,edges:expandUndirectedEdges(g.taxiRoute.edges,data),...(data?{ground:g,data,arrival}:{}),...(g.taxiRoute.directedEdges?.length?{directedEdges:expandDirectedEdges(g.taxiRoute.directedEdges,data)}:{})});
   }
  }
  return result;
