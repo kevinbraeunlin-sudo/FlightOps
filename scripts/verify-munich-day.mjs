@@ -62,7 +62,12 @@ assert.equal(liveHour.cursor,DAY_START+60*MIN);
 const liveEnd=advancePoeAirportLab(liveHour,scenario,poeEnv,DAY_START+90*MIN,false),liveReport=liveLabReport(liveEnd,scenario);
 console.log("POE live outbound smoke:",JSON.stringify(liveReport));
 assert.ok(Object.values(liveEnd.records).some(r=>r.groundPreview),"Expected mapped live outbound request");
-assert.ok(Object.values(liveEnd.records).every(r=>r.actual.OFF==null&&r.actual.ON==null&&r.actual.IN==null),"No fabricated Tower or arrival events");
+assert.ok(Object.values(liveEnd.records).every(r=>r.actual.ON==null&&r.actual.IN==null),"No fabricated arrival events");
+for(const r of Object.values(liveEnd.records).filter(r=>r.actual.OFF!=null)){
+ const z=r.groundPreview.tower;assert.ok(z&&z.offAt===r.actual.OFF&&z.rollAt<z.offAt&&r.actual.OUT<=z.grantedAt);
+ assert.ok(z.stage==="Initial climb"||z.stage==="Handoff");
+}
+console.log("POE actual OFF:",Object.values(liveEnd.records).filter(r=>r.actual.OFF!=null).length);
 assert.ok(liveEnd.tails.every(t=>t.phase!=="Holding point"||liveEnd.records[t.flightKey].groundPreview.pose.groundSpeedKt<.002));
 assert.ok(Object.values(liveEnd.records).some(r=>r.actual.OUT!=null),"Expected actual mapped movement on single home-tail Munich smoke");
 const liveMid=advancePoeAirportLab(liveStart,scenario,poeEnv,DAY_START+40*MIN,false);assert.deepEqual(advancePoeAirportLab(JSON.parse(JSON.stringify(liveMid)),scenario,poeEnv,DAY_START+90*MIN,false),liveEnd);

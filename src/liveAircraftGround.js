@@ -297,10 +297,11 @@ function crossingLimits(vehicles, origin, recovery=null) {
 // All decisions start from the same authoritative pose snapshot. Stable
 // priority by ready time and ID; each accepted step protects its complete
 // travel + braking corridor against all other current braking corridors.
-function stepWithPolicy(vehicles,origin,recovery=null){
+function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
  const index=spatialIndex(),priority=[],result=[];
  const {holds,coordinated}=crossingLimits(vehicles,origin,recovery);
  for(const a of vehicles)index.add(a.id,stoppingSweep(a,origin));
+ for(const c of protectedCorridors)index.add(c.id,c.shapes);
  for(const a of [...vehicles].sort((a,b)=>(a.priority??Infinity)-(b.priority??Infinity)||a.id-b.id)){
   if(!a.path){result.push({...a,crossingYields:[],movedM:0});continue;}
   const crossingYields=holds.get(a.id)||[],crossing=crossingYields[0];
@@ -354,10 +355,10 @@ export function recoveryCorridorClear(vehicle,vehicles,origin,to){
 export function groundStepCycles(choices){
  return stoppedWaitCycles(choices.map(v=>({id:v.id,active:!!v.path&&!v.complete,stopped:v.v<=EPS&&v.movedM<=EPS,blocker:v.blocker})));
 }
-export function stepLiveGround(vehicles,origin){
+export function stepLiveGround(vehicles,origin,protectedCorridors=[]){
  // Transient trial diagnostics are not input policy, even for direct callers.
  vehicles=vehicles.map(({deadlockRecovery,recoveryMembers,...v})=>v);
- const baseline=stepWithPolicy(vehicles,origin),cycles=groundStepCycles(baseline);
+ const baseline=stepWithPolicy(vehicles,origin,null,protectedCorridors),cycles=groundStepCycles(baseline);
  if(!cycles.length)return baseline;
  const candidates=[...vehicles].sort((a,b)=>(a.priority??Infinity)-(b.priority??Infinity)||a.id-b.id);
  // At most one successful recovery per second; cap trial count even at hubs.
@@ -371,7 +372,7 @@ export function stepLiveGround(vehicles,origin){
    const until=Math.min(a.end,a.s+Math.max(60,2*radius(liveShape(a.pose,a.modelId,origin))));
    if(!recoveryCorridorClear(a,vehicles,origin,until))continue;
    attempts++;
-   const retry=stepWithPolicy(vehicles,origin,{members,leader:a.id});
+   const retry=stepWithPolicy(vehicles,origin,{members,leader:a.id},protectedCorridors);
    const moved=retry.find(v=>v.id===a.id);
    if(moved?.movedM>.02&&!groundStepCycles(retry).some(c=>c.includes(a.id))){
     return retry.map(v=>v.id===a.id?{...v,deadlockRecovery:"priority",recoveryMembers:cycle}:v);
@@ -380,3 +381,6 @@ export function stepLiveGround(vehicles,origin){
  }
  return baseline;
 }
+
+export function liveStoppingShapes(vehicle,origin){return stoppingSweep(vehicle,origin);}
+export function liveShapesConflict(a,b){return hit(a,b);}

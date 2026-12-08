@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {towerQueue,towerTakeoffProfile,towerRollPose,towerClimbPose,towerCanGrant,towerPlan} from "../src/progressiveTower.js";
+import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from "../src/liveAircraftGround.js";
+import {physicalRunway} from "../src/runwayIdentity.js";
+import {offset,distance} from "../src/runwayPlanning.js";
+const o={id:1,lat:48.69,lng:9.22,elevationFt:1200},p=(bearing,m)=>offset(o,bearing,m/1852);
+test("Tower queue uses actual holding arrival then scheduled time and id",()=>{
+ assert.deepEqual(towerQueue([{id:3,holdingAt:1,scheduled:2},{id:1,holdingAt:2,scheduled:1},{id:2,holdingAt:1,scheduled:2}]).map(x=>x.id),[2,3,1]);
+ assert.equal(physicalRunway("07L"),physicalRunway("25R"));assert.notEqual(physicalRunway("07L"),physicalRunway("07R"));
+});
+test("takeoff is continuous and model-dependent; OFF at full target speed",()=>{
+ const perf=towerTakeoffProfile("a320neo"),heavy=towerTakeoffProfile("a380-800");
+ assert.ok(heavy.rollM>perf.rollM);
+ const plan={perf,start:o,rotation:p(90,perf.rollM),heading:90,fieldFt:1200,handoffSeconds:40};
+ const start=towerRollPose(plan,0),mid=towerRollPose(plan,perf.seconds/2),end=towerRollPose(plan,perf.seconds);
+ assert.equal(start.groundSpeedKt,0);assert.ok(Math.abs(mid.groundSpeedKt-perf.targetKt/2)<1e-8);
+ assert.ok(Math.abs(distance(start,end)*1852-perf.rollM)<.01);assert.ok(Math.abs(end.groundSpeedKt-perf.targetKt)<1e-8);
+ const off=towerClimbPose(plan,0),climb=towerClimbPose(plan,40);
+ assert.ok(distance(end,off)*1852<.01);assert.ok(off.airborne&&climb.aglFt>=1000);
+});
+test("physical runway ownership and protected corridor conflict prevent double grants",()=>{
+ const shape={x:0,y:0,u:{x:1,y:0},v:{x:0,y:1},halfLength:100,halfWidth:40};
+ const plan={key:"07L/25R",shapes:[shape]};
+ assert.equal(towerCanGrant(plan,[plan],[],1,o),false);
+ assert.equal(towerCanGrant(plan,[{key:"07R/25L",shapes:[shape]}],[],1,o),false);
+ assert.equal(towerCanGrant(plan,[{key:"07R/25L",shapes:[{...shape,y:500}]}],[],1,o),true);
+ assert.equal(towerCanGrant(plan,[],[{id:2,modelId:"a320neo",pose:{...o,heading:90}}],1,o),false);
+});
+test("mapped holding point produces a verified line-up and takeoff; wrong direction rejected",()=>{
+ const threshold=o,opposite=p(90,3000),entry=p(90,20),line=p(90,100),south=offset(entry,180,200/1852);
+ const origin=o,route={origin,destination:p(90,50000)},data={features:[{kind:"runway",ref:"09/27",geometry:[{lat:o.lat,lon:o.lng},{lat:opposite.lat,lon:opposite.lng}]}]};
+ const ctx={profile:{homebase:o},environmentAt:at=>({wall:at,runways:{1:[{le:"09",he:"27",lePoint:threshold,hePoint:opposite,lengthFt:9842,surface:"ASP"}]},winds:{}})};
+ const path=liveGroundPath([south,entry,line],"a320neo",22.5),barriers=runwayBarriers(data,o),limit=liveRunwayLimit(path,barriers,o,"09");
+ const g={taxi:{runwayEnd:"09"},motion:{s:limit.distance,v:0,complete:true,kind:limit.kind}},t={id:1,modelId:"a320neo"};
+ const plan=towerPlan(ctx,route,t,g,path,barriers,0);
+ assert.ok(plan);assert.equal(plan.key,"09/27");assert.equal(plan.lineEnd,path.length);
+ assert.equal(towerPlan(ctx,route,t,{...g,taxi:{runwayEnd:"27"}},path,barriers,0),null);
+ assert.equal(towerPlan(ctx,route,t,g,path,[],0),null);
+});

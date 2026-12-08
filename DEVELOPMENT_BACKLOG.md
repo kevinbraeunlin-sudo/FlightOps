@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-08 · v0.0.6c.18 Ground recovery (CI/device pending); .17 Pages CI passed 48121923212.
+Last reviewed: 2026-12-08 · v0.0.6c.19 Tower first outbound (CI pending); .18 Pages CI passed 48138045411.
 Latest owner practical acceptance: v0.0.6c.7b Munich hold-short and resume confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -947,3 +947,7 @@ Additional curve hold validation: reject a proposed waiting position if it confl
 - Added wait-graph and directed recovery-anchor tests; full regression pending. Exact Stuttgart [1,13] and high-density real-pack detours still require evidence. Physical gridlock without a legal forward route, blocked pushback and initial overlaps remain unresolved. Do not claim complete deadlock elimination.
 
 Bounded retry refinement: at most eight mapped detour attempts and two successful detours per outbound aircraft, renewed only when nearby pose signatures change; priority recovery transient flags are not carried as input policy. Added a positive synthetic connected one-way forward detour using the actual route solver plus a negative disconnected alternative case. The focused harness hit its tool-call limit before returning results; no local pass count claimed. Full CI will exercise these Node tests. Owner tests deferred.
+
+## v0.0.6c.19 — POE-05 Tower (PARTIAL)
+- POE Tower first outbound slice: FIFO actual holding-point requests per physical runway, exclusive owner and intersecting protected-corridor checks; independent runways may work concurrently. Line-up uses existing AFC path and physical stops, authorized only on selected runway. Model-size provisional takeoff profile, continuous acceleration and initial climb until 1000 ft AGL and beyond runway; OFF only at modeled liftoff. Explicit Departure handoff; no en-route, arrival, crossings, multiple simultaneous line-ups on one runway, wake spacing or production migration. Whole runway/climb corridor reserved conservatively during operation. Existing Ground-only regression remains available as an internal fixture, no UI toggle.
+- Pending: full CI, real-pack evidence of actual OFF and independent runway concurrency, wake separation, multiple same-direction line-ups, runway crossings and arrival integration. Owner practical acceptance at end. Previous Stuttgart exact deadlock unverified.

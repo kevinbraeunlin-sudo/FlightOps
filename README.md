@@ -1,4 +1,11 @@
-# FlightOps v0.0.6c.18 — bounded Ground deadlock recovery
+# FlightOps v0.0.6c.19 — POE Tower first outbound slice
+
+- POE Tower first outbound slice: FIFO actual holding-point requests per physical runway, exclusive owner and intersecting protected-corridor checks; independent runways may work concurrently. Line-up uses existing AFC path and physical stops, authorized only on selected runway. Model-size provisional takeoff profile, continuous acceleration and initial climb until 1000 ft AGL and beyond runway; OFF only at modeled liftoff. Explicit Departure handoff; no en-route, arrival, crossings, multiple simultaneous line-ups on one runway, wake spacing or production migration. Whole runway/climb corridor reserved conservatively during operation. Existing Ground-only regression remains available as an internal fixture, no UI toggle.
+- Owner practical tests deferred; automated verification pending.
+
+## Prior release
+
+### FlightOps v0.0.6c.18 — bounded Ground deadlock recovery
 
 - Ground detects actual stopped wait cycles separately from ordinary runway queues. Bounded same-path priority trials retain mandatory braking and require a clear forward escape against current stopping envelopes. If a cycle remains, a stationary forward taxi can request a mapped detour from a verified directed edge/node using the existing departure planner and blocked directed edges; acceptance requires heading/position continuity, unchanged runway permission, physical escape corridor and no interference with stationary cycle peers. No reverse taxi, teleportation, invented connections, reduced margins or Tower clearance. Two successful detours maximum per aircraft, failed attempts suppressed for unchanged geometry; unresolved cycles stay visible. POE Developer only, production and saved-game schema unchanged.
 - Owner practical tests remain deferred to the end; focused regression and full CI pending.
