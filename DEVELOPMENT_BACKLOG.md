@@ -895,3 +895,7 @@ Suggested implementation sequence (not a promise of version dates): 0.0.4i compa
 - CORE-01 OPEN: complete repository reference/duplicate audit; separate lab worker execution, central version source, formatter/lint/typecheck and migration gates in separately verified increments.
 - GO-CROSS OPEN: implement predictive local crossing coordination in live Ground, with stable precedence and A380 wing clearance before the crossing, automatic physical release, deterministic replay and [1,13] Stuttgart regression; see docs/PROGRESSIVE_OPERATIONS.md.
 - UX-COMPACT OPEN: verify 375px iPhone layout and consolidate operational screens around current status, blocker and next action. No claim of production UI redesign or passing device tests.
+
+## Predictive Ground Coordination (branch follow-up)
+- GO-CROSS PARTIAL: straight complete crossing corridor prediction and stable checkpointed yield implemented. Existing live physical envelope authority retained. No Tower, no full deadlock resolution. Real Stuttgart/Munich full-day and lifecycle checkpoint replay verification pending; [1,13] regression still open. Curves, merges, pushback coordination and multi-party conflicts remain explicit scope gaps.
+- UX-COMPACT: selected aircraft shows giving-way target and next action, and lab reports number yielding. Device acceptance pending.

@@ -25,7 +25,7 @@ export function liveLabReport(s,scenario){
  const home=scenario.profile.homebase.id,local=s.tails.filter(t=>t.airportId===home),g=local.map(t=>s.records[t.flightKey]?.groundPreview).filter(Boolean);
  const waits=new Map(local.flatMap(t=>{const x=s.records[t.flightKey]?.groundPreview;return x?.blocker!=null&&x.pose?.groundSpeedKt<=.01?[[t.id,x.blocker]]:[];})),cycles=[];
  for(const id of waits.keys()){const seen=[];let n=id;while(waits.has(n)&&!seen.includes(n)){seen.push(n);n=waits.get(n);}if(seen.includes(n)){const cycle=seen.slice(seen.indexOf(n)).sort((a,b)=>a-b);if(!cycles.some(x=>x.join(":")===cycle.join(":")))cycles.push(cycle);}}
- return {cycles,slow:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt>.01&&x.pose.groundSpeedKt<1).length,idle:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt<=.01&&x.blocker==null).length,runwayIntrusions:g.filter(x=>x.runwayIntrusion?.length).length,local:local.length,unlocated:local.length-liveLabMarkers(s,scenario).length,moving:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt>.01).length,waiting:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt<=.01&&x.blocker!=null).length,holding:local.filter(t=>t.phase==="Holding point").length,blocked:g.filter(x=>x.stage==="Blocked"||x.stage==="Awaiting runway crossing").length,ready:g.filter(x=>x.stage==="Taxi route ready").length};
+ return {cycles,crossingYields:g.filter(x=>x.crossingYields?.length).length,slow:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt>.01&&x.pose.groundSpeedKt<1).length,idle:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt<=.01&&x.blocker==null).length,runwayIntrusions:g.filter(x=>x.runwayIntrusion?.length).length,local:local.length,unlocated:local.length-liveLabMarkers(s,scenario).length,moving:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt>.01).length,waiting:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt<=.01&&x.blocker!=null).length,holding:local.filter(t=>t.phase==="Holding point").length,blocked:g.filter(x=>x.stage==="Blocked"||x.stage==="Awaiting runway crossing").length,ready:g.filter(x=>x.stage==="Taxi route ready").length};
 }
 export function advanceLiveProgressiveDay(state,target,ctx){
  if(state.groundMode!=="live-outbound"||target<state.cursor)throw Error("Invalid live ground checkpoint");
@@ -44,7 +44,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
   if(!points)return;
   try{
    const path=liveGroundPath(points,t.modelId,reverse?g.speedKt:g.taxi.speedKt,reverse),limit=liveRunwayLimit(path,barriers,origin,reverse?null:g.taxi.runwayEnd);
-   g.live=true;g.pose=livePose(path,0);g.motion={s:0,v:0,end:limit.distance,kind:limit.kind,complete:false};g.blocker=null;
+   g.live=true;g.pose=livePose(path,0);g.motion={s:0,v:0,end:limit.distance,kind:limit.kind,complete:false};g.blocker=null;g.crossingYields=[];
    if(limit.distance<.1||reverse&&limit.kind!=="pushback complete"){g.stage="Blocked";g.reason=limit.kind;delete g.motion;return;}
    paths.set(t.id,{stage:g.stage,path});
   }catch(e){g.stage="Blocked";g.reason=String(e?.message||e);delete g.motion;}
@@ -66,7 +66,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
    const r=record(t),g=r?.groundPreview,stand=s.initialStands[t.id],pose=g?.pose||(stand?.position&&{...stand.position,heading:stand.heading,groundSpeedKt:0});
    const model=getAircraft(t.modelId);if(!pose||!Number.isFinite(pose.heading)||!Number.isFinite(model?.lengthM)||!Number.isFinite(model?.wingspanM))return [];
    const m=g?.motion,active=m&&!m.complete;
-   return [{id:t.id,modelId:t.modelId,pose,priority:r?.actual.OUT??Math.max(r?.scheduled??Infinity,t.readyAt??Infinity),...(active?{path:ensurePath(t,g),s:m.s,v:m.v,end:m.end}:{})}];
+   return [{id:t.id,modelId:t.modelId,pose,priority:Math.max(r?.scheduled??Infinity,t.readyAt??Infinity),...(active?{path:ensurePath(t,g),s:m.s,v:m.v,end:m.end,crossingYields:g.crossingYields||[]}:{})}];
   });
   const active=vehicles.some(v=>v.path);
   if(!active){
@@ -82,7 +82,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
    if(current.stage==="Pushback"&&x.movedM>EPS&&current.actualStartedAt==null)current.actualStartedAt=now;
    current.pose=x.pose;current.lastStepM=x.movedM;current.lastStepAt=end;current.runwayIntrusion=liveRunwayIntrusion(x.pose,t.modelId,origin,barriers);
    if(current.runwayIntrusion.length)throw Error("POE runway protection violated by aircraft "+t.id+" at "+new Date(end).toISOString()+" ("+current.runwayIntrusion.join(",")+")");
-   current.motion={...current.motion,s:x.s,v:x.v,complete:!!x.complete};current.blocker=x.blocker??null;current.reason=x.reason??null;
+   current.motion={...current.motion,s:x.s,v:x.v,complete:!!x.complete};current.blocker=x.blocker??null;current.reason=x.reason??null;current.crossingYields=x.crossingYields||[];
    if(current.stage==="Taxi route ready"&&x.movedM>EPS){current.stage="Taxi-out";const cached=paths.get(t.id);if(cached)cached.stage="Taxi-out";}
   }
   advance(end);
