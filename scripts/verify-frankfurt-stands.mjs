@@ -60,3 +60,19 @@ for(const label of ["V 120","V 125","V 130","V 134","V 136","V155","V158","V170"
  assert.ok(out.every(x=>x.plan.ground.departure.mode==="rollout"),"V stand must never push back");
  console.log("EDDF drive-through routes:",JSON.stringify({label,departure:out.map(x=>x.end),arrival:incoming.map(x=>x.end)}));
 }
+
+const families=["F","W","G","H","J","K","V"];
+for(const family of families){
+ const group=stands.filter(s=>new RegExp("^"+family+"\\s*\\d").test(s.label));
+ console.log("EDDF stand family coverage:",JSON.stringify({family,total:group.length,connected:group.filter(s=>s.position).length,unresolved:group.filter(s=>!s.position).map(s=>s.label)}));
+}
+for(const label of ["F221","F223","F224","F225","F232","F233","F234","F235","G1","H6","J10","K6","V143","V144"]){
+ const s=stands.find(s=>s.label===label);
+ if(!s?.position){console.log("EDDF cargo and remaining V diagnostic:",JSON.stringify({label,geometry:false}));continue;}
+ const modelId=standCapacitySuitable(s,getAircraft("a350-900"),false)?"a350-900":"a319-100";
+ const dep=rankedRunways(details.runways[home.id],null,90,{airport:home,operation:"departure",modelId}),arr=rankedRunways(details.runways[home.id],null,90,{airport:home,operation:"arrival",modelId});
+ const out=dep.map(end=>({end:end.ident,plan:planGroundDeparture(ground,profile,home.id,modelId,s,end,null,null,null,null,1,false)})).filter(x=>x.plan);
+ if(s.driveThrough)assert.ok(out.every(x=>x.plan.ground.departure.mode==="rollout"),"Drive-through must not push back");
+ const incoming=arr.filter(end=>!!planGroundArrival(ground,profile,home.id,modelId,s,end,home.elevationFt,null,null,null,1,false)).map(end=>end.ident);
+ console.log("EDDF cargo and remaining V diagnostic:",JSON.stringify({label,modelId,code:s.standCode??null,departure:out.map(x=>x.end),arrival:incoming,estimated:s.provisionalThrough??false}));
+}

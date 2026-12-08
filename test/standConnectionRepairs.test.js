@@ -30,3 +30,27 @@ test("changed stand fingerprints and mismatched taxiway are not guessed",()=>{
  const mismatch={...data,graph:{...data.graph,edges:data.graph.edges.map(e=>({...e,wayId:"way/1"}))}};
  assert.equal(repairStandConnections(mismatch).graph.edges.length,1);
 });
+
+test("revision 2 airport cache upgrades without replacing committed repaired geometry",()=>{
+ const patched=repairStandConnections(data);
+ const old={...patched,standConnectionRevision:2};
+ const upgraded=repairStandConnections(old);
+ assert.equal(upgraded.standConnectionRevision,3);
+ assert.deepEqual(upgraded.graph.edges,old.graph.edges);
+ assert.deepEqual(upgraded.graph.edgeAliases,old.graph.edgeAliases);
+ assert.deepEqual(upgraded.features,old.features);
+ assert.equal(repairStandConnections(upgraded),upgraded);
+});
+test("specific cargo lead-in extends the named taxiway without altering stand stop",()=>{
+ const r=manifest.rows.find(r=>r.ref==="F232");
+ assert.ok(r&&r.maxGapM>15&&r.maxGapM<=28);
+ const {endpoint:e,stop:s}=r,vx=s.lon-e.lon,vy=s.lat-e.lat;
+ const join={lat:e.lat-vy*.07,lon:e.lon-vx*.07},a={lat:join.lat-vx*.3,lon:join.lon+vy*.3},b={lat:join.lat+vx*.3,lon:join.lon-vy*.3};
+ const feature={id:r.featureId,kind:"parking_position",ref:r.ref,geometry:r.end==="first"?[e,s]:[s,e],nodeIds:[5,6],area:false};
+ const fixture={icao:"EDDF",features:[feature,{id:r.wayId,kind:"taxiway",ref:"N north",geometry:[a,b],nodeIds:[r.from,r.to],area:false}],graph:{nodes:{[r.from]:a,[r.to]:b},edges:[{from:r.from,to:r.to,wayId:r.wayId,kind:"taxiway",oneway:"yes",lengthM:50}],positions:[{featureId:r.featureId,connectedNodeIds:[]}]}};
+ const repaired=repairStandConnections(fixture);
+ assert.equal(repaired.graph.positions[0].connectedNodeIds.length,1);
+ const parked=standCatalog(repaired,"EDDF").find(x=>x.id===r.featureId);
+ assert.deepEqual(parked.position,{lat:s.lat,lng:s.lon});
+ assert.ok(repaired.graph.edges.every(e=>e.oneway==="yes"));
+});

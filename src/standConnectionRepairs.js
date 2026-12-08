@@ -6,7 +6,7 @@ const dist=(a,b)=>Math.hypot(...xy(a,b));
 const key=(a,b)=>Number(a)<Number(b)?a+":"+b:b+":"+a;
 const cache=new WeakMap();
 export function repairStandConnections(data,airportCode=data?.icao||data?.code){
- if(!data||String(airportCode).toUpperCase()!=="EDDF"||!data.graph?.nodes||data.standConnectionRevision===2)return data;
+ if(!data||String(airportCode).toUpperCase()!=="EDDF"||!data.graph?.nodes||data.standConnectionRevision===3)return data;
  if(cache.has(data))return cache.get(data);
  const nodes={...data.graph.nodes},features=new Map(data.features.map(f=>[f.id,f])),byEdge=new Map(),fixed=new Map(),used=new Set();
  const edges=data.graph.edges,oldAliases=data.graph.edgeAliases||{};
@@ -37,7 +37,7 @@ export function repairStandConnections(data,airportCode=data?.icao||data?.code){
  // Through stands retain the original parking stop and separate access paths.
  // The selected V106–130 axial continuations are explicit simulator estimates.
  for(const rule of manifest.through||[]){
-  const f=features.get(rule.featureId);if(!f||f.ref!==rule.ref||f.kind!=="parking_position"||f.area||f.geometry.length!==rule.geometry.length||f.geometry.some((p,i)=>dist(p,rule.geometry[i])>.5))continue;
+  const f=features.get(rule.featureId);if(!f||f.simulationThrough||f.ref!==rule.ref||f.kind!=="parking_position"||f.area||f.geometry.length!==rule.geometry.length||f.geometry.some((p,i)=>dist(p,rule.geometry[i])>.5))continue;
   const pts=f.geometry,first=joinFor(rule.first,pts[0],pts[1]),last=joinFor(rule.last,pts.at(-1),pts.at(-2));
   if(!first||!last||first.id===last.id)continue;
   const stop=pts[rule.stopIndex],left=[stop,...pts.slice(0,rule.stopIndex).reverse()],right=[stop,...pts.slice(rule.stopIndex+1)];
@@ -55,7 +55,7 @@ export function repairStandConnections(data,airportCode=data?.icao||data?.code){
   for(let i=1;i<chain.length;i++){const from=chain[i-1],to=chain[i];newEdges.push({...e,from,to,lengthM:dist(nodes[from],nodes[to])});}
  }
  for(const [id,chain] of Object.entries(oldAliases))aliases[id]=chain.flatMap((n,i)=>i===0?[n]:(aliases[chain[i-1]+":"+n]||[chain[i-1],n]).slice(1));
- const result={...data,standConnectionRevision:2,features:data.features.map(f=>fixed.get(f.id)||f),graph:{...data.graph,nodes,edges:newEdges,edgeAliases:aliases,positions:data.graph.positions.map(p=>{const f=fixed.get(p.featureId);return f?{...p,connectedNodeIds:f.simulationThrough?[f.simulationThrough.arrivalNodeId,f.simulationThrough.departureNodeId]:[f.nodeIds.at(-1)]}:p;})}};
+ const result={...data,standConnectionRevision:3,features:data.features.map(f=>fixed.get(f.id)||f),graph:{...data.graph,nodes,edges:newEdges,edgeAliases:aliases,positions:data.graph.positions.map(p=>{const f=fixed.get(p.featureId);return f?{...p,connectedNodeIds:f.simulationThrough?[f.simulationThrough.arrivalNodeId,f.simulationThrough.departureNodeId]:[f.nodeIds.at(-1)]}:p;})}};
  cache.set(data,result);return result;
 }
 // Expand the old unsplit edge into its exact same-way child edges. Do not
