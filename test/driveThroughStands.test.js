@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import manifest from "../src/reference-data/EDDF-lead-ins.json" with {type:"json"};
+import {repairStandConnections} from "../src/standConnectionRepairs.js";
+import {standCatalog,validateStand} from "../src/gatePlanning.js";
+import {standRoutingSource} from "../src/standLeadIn.js";
+import {standsConflict} from "../src/standConflicts.js";
+import {getAircraft} from "../src/aircraft.js";
+import {bearing} from "../src/runwayPlanning.js";
+const rule=manifest.through.find(r=>r.ref==="V155");
+const [a,stop,b]=rule.geometry,first=rule.first.node,last=rule.last.node;
+const f={id:rule.featureId,kind:"parking_position",ref:rule.ref,geometry:rule.geometry,nodeIds:[first,99,last],area:false};
+const data={icao:"EDDF",features:[f],graph:{nodes:{[first]:a,[last]:b},edges:[],positions:[{featureId:f.id,connectedNodeIds:[first,last]}]}};
+test("mapped through stand uses one parking stop and separate forward entry and exit",()=>{
+ const patched=repairStandConnections(data);
+ const s=standCatalog(patched,"EDDF").find(s=>s.id===f.id);
+ assert.ok(s.driveThrough);assert.equal(s.provisionalThrough,false);
+ assert.equal(s.arrivalNodeId,first);assert.equal(s.nodeId,last);
+ assert.deepEqual(s.position,{lat:stop.lat,lng:stop.lon});
+ assert.deepEqual(s.accessPath[0],s.arrivalAccessPath[0]);
+ assert.ok(Math.abs((bearing(s.arrivalAccessPath[1],s.position)-bearing(s.position,s.accessPath[1])+540)%360-180)<5);
+ assert.equal(standRoutingSource(patched,s,"arrival").graph.positions[0].connectedNodeIds[0],first);
+ assert.equal(standRoutingSource(patched,s,"departure").graph.positions[0].connectedNodeIds[0],last);
+ const saved=validateStand(s);assert.deepEqual(validateStand(JSON.parse(JSON.stringify(saved))),saved);
+ assert.throws(()=>validateStand({...s,arrivalNodeId:last}));
+ assert.equal(repairStandConnections(patched),patched);
+});
+test("unresolved V stand is not assigned to a pushback operation",()=>{
+ assert.ok(!standCatalog(data,"EDDF")[0].position);
+ const m=getAircraft("a319-100"),s=standCatalog(repairStandConnections(data),"EDDF")[0];
+ const neighbor={id:"way/1",position:{lat:b.lat,lng:b.lon},heading:s.heading};
+ assert.equal(standsConflict(s,m,neighbor,m),true);
+});

@@ -8,9 +8,23 @@ function envelope(model,stand){
  return {forward,side,length:length/2+BUFFER_M/2,span:span/2+BUFFER_M/2};
 }
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1];
+function throughClearance(a,modelA,b,modelB){
+ if(!a?.driveThrough||!a.position||!b?.position)return false;
+ const x=envelope(modelA,a),y=envelope(modelB,b);if(!x||!y)return false;
+ const scale=111320*Math.cos(b.position.lat*RAD),xy=p=>[(p.lng-b.position.lng)*scale,(p.lat-b.position.lat)*110574];
+ // Reserve the entire parking corridor against parked neighbours. Use a
+ // conservative swept circle, not an assumed apron width or wing clearance.
+ const required=Math.hypot(x.length,x.span)+Math.hypot(y.length,y.span);
+ for(const path of [a.accessPath,a.arrivalAccessPath])for(let i=1;i<(path||[]).length;i++){
+  const p=xy(path[i-1]),q=xy(path[i]),dx=q[0]-p[0],dy=q[1]-p[1],t=Math.max(0,Math.min(1,-(p[0]*dx+p[1]*dy)/Math.max(1e-9,dx*dx+dy*dy)));
+  if(Math.hypot(p[0]+t*dx,p[1]+t*dy)<required)return true;
+ }
+ return false;
+}
 export function standsConflict(a,modelA,b,modelB){
  if(!a||!b)return false;
  if(a.id===b.id)return true;
+ if(throughClearance(a,modelA,b,modelB)||throughClearance(b,modelB,a,modelA))return true;
  const x=envelope(modelA,a),y=envelope(modelB,b);if(!x||!y)return false;
  const d=[(b.position.lng-a.position.lng)*111320*Math.cos((a.position.lat+b.position.lat)*RAD/2),(b.position.lat-a.position.lat)*110574];
  if(!d.every(Number.isFinite)||Math.hypot(...d)>Math.hypot(x.length,x.span)+Math.hypot(y.length,y.span))return false;

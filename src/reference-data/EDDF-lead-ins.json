@@ -1,7 +1,7 @@
 {
   "airport": "EDDF",
   "source": "FlightOps airport-data commit eddef0c5de95b5ff8ce34310d75516adf610d1ef, packs/EDDF.json; OpenStreetMap contributors ODbL 1.0",
-  "description": "Simulator-only straight continuation of individually inspected lead-in endpoints onto their identified taxiway segment; no official apron clearance or surveyed geometry claim.",
+  "description": "Simulator-only straight continuation of individually inspected lead-in endpoints onto their identified taxiway segment; no official apron clearance or surveyed geometry claim. Additional B/C/D/E short-gap repairs and owner-reported EDDF forward-roll V stands. V106–130 continuations along the parking-line axis to named opposite taxi lanes are provisional simulator geometry, not surveyed markings.",
   "rows": [
     {
       "ref": "A50",
@@ -452,6 +452,2093 @@
       },
       "joinNode": 8001081862651,
       "maxGapM": 15
+    },
+    {
+      "ref": "D4",
+      "featureId": "way/307670356",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 3100280534,
+      "to": 9917548555,
+      "endpoint": {
+        "lat": 50.0497743,
+        "lon": 8.5867626
+      },
+      "stop": {
+        "lat": 50.0506445,
+        "lon": 8.5862607
+      },
+      "joinNode": 8000307670356,
+      "maxGapM": 15
+    },
+    {
+      "ref": "C14",
+      "featureId": "way/497521803",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 11164862077,
+      "to": 5527616641,
+      "endpoint": {
+        "lat": 50.0484054,
+        "lon": 8.581018
+      },
+      "stop": {
+        "lat": 50.0492667,
+        "lon": 8.5805047
+      },
+      "joinNode": 8000497521803,
+      "maxGapM": 15
+    },
+    {
+      "ref": "E9A",
+      "featureId": "way/497521804",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 3100280529,
+      "to": 3100280530,
+      "endpoint": {
+        "lat": 50.0510238,
+        "lon": 8.5925649
+      },
+      "stop": {
+        "lat": 50.0517907,
+        "lon": 8.5918088
+      },
+      "joinNode": 8000497521804,
+      "maxGapM": 15
+    },
+    {
+      "ref": "E9",
+      "featureId": "way/497521805",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 6055845136,
+      "to": 3100280531,
+      "endpoint": {
+        "lat": 50.0510105,
+        "lon": 8.5922895
+      },
+      "stop": {
+        "lat": 50.0520671,
+        "lon": 8.591668
+      },
+      "joinNode": 8000497521805,
+      "maxGapM": 15
+    },
+    {
+      "ref": "D5A",
+      "featureId": "way/497521807",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 3100280534,
+      "to": 9917548555,
+      "endpoint": {
+        "lat": 50.0496,
+        "lon": 8.5860137
+      },
+      "stop": {
+        "lat": 50.0503293,
+        "lon": 8.5854037
+      },
+      "joinNode": 8000497521807,
+      "maxGapM": 15
+    },
+    {
+      "ref": "D5",
+      "featureId": "way/497521808",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 9917548555,
+      "to": 5527626838,
+      "endpoint": {
+        "lat": 50.0495341,
+        "lon": 8.5857119
+      },
+      "stop": {
+        "lat": 50.0504017,
+        "lon": 8.5852039
+      },
+      "joinNode": 8000497521808,
+      "maxGapM": 15
+    },
+    {
+      "ref": "D8a",
+      "featureId": "way/497521809",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 5527626838,
+      "to": 11164862069,
+      "endpoint": {
+        "lat": 50.0493572,
+        "lon": 8.5849566
+      },
+      "stop": {
+        "lat": 50.0499677,
+        "lon": 8.5843107
+      },
+      "joinNode": 8000497521809,
+      "maxGapM": 15
+    },
+    {
+      "ref": "D8",
+      "featureId": "way/497521810",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 5527626838,
+      "to": 11164862069,
+      "endpoint": {
+        "lat": 50.0492773,
+        "lon": 8.5846518
+      },
+      "stop": {
+        "lat": 50.0501433,
+        "lon": 8.5841686
+      },
+      "joinNode": 8000497521810,
+      "maxGapM": 15
+    },
+    {
+      "ref": "D1",
+      "featureId": "way/497521811",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 13807221953,
+      "to": 6055845393,
+      "endpoint": {
+        "lat": 50.0500313,
+        "lon": 8.5878066
+      },
+      "stop": {
+        "lat": 50.0509012,
+        "lon": 8.5873362
+      },
+      "joinNode": 8000497521811,
+      "maxGapM": 15
+    },
+    {
+      "ref": "D1A",
+      "featureId": "way/497521812",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 13807221953,
+      "to": 6055845393,
+      "endpoint": {
+        "lat": 50.0501137,
+        "lon": 8.588108
+      },
+      "stop": {
+        "lat": 50.0507289,
+        "lon": 8.5874516
+      },
+      "joinNode": 8000497521812,
+      "maxGapM": 15
+    },
+    {
+      "ref": "E2A",
+      "featureId": "way/497521814",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 13807221953,
+      "to": 6055845393,
+      "endpoint": {
+        "lat": 50.0504122,
+        "lon": 8.5892952
+      },
+      "stop": {
+        "lat": 50.0511405,
+        "lon": 8.5884896
+      },
+      "joinNode": 8000497521814,
+      "maxGapM": 15
+    },
+    {
+      "ref": "E2",
+      "featureId": "way/497521815",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 13807221953,
+      "to": 6055845393,
+      "endpoint": {
+        "lat": 50.0502821,
+        "lon": 8.5888416
+      },
+      "stop": {
+        "lat": 50.051144,
+        "lon": 8.5883474
+      },
+      "joinNode": 8000497521815,
+      "maxGapM": 15
+    },
+    {
+      "ref": "E5B",
+      "featureId": "way/497521816",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 9917548560,
+      "to": 13807221953,
+      "endpoint": {
+        "lat": 50.0505086,
+        "lon": 8.5898269
+      },
+      "stop": {
+        "lat": 50.0511147,
+        "lon": 8.5894793
+      },
+      "joinNode": 8000497521816,
+      "maxGapM": 15
+    },
+    {
+      "ref": "E5",
+      "featureId": "way/497521817",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 9917548560,
+      "to": 13807221953,
+      "endpoint": {
+        "lat": 50.0505605,
+        "lon": 8.5900991
+      },
+      "stop": {
+        "lat": 50.0514488,
+        "lon": 8.589592
+      },
+      "joinNode": 8000497521817,
+      "maxGapM": 15
+    },
+    {
+      "ref": "E5A",
+      "featureId": "way/497521818",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 9917548560,
+      "to": 13807221953,
+      "endpoint": {
+        "lat": 50.050701,
+        "lon": 8.5905546
+      },
+      "stop": {
+        "lat": 50.0514307,
+        "lon": 8.5897318
+      },
+      "joinNode": 8000497521818,
+      "maxGapM": 15
+    },
+    {
+      "ref": "E6",
+      "featureId": "way/497521819",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 9917548560,
+      "to": 13807221953,
+      "endpoint": {
+        "lat": 50.0508254,
+        "lon": 8.5911452
+      },
+      "stop": {
+        "lat": 50.0517063,
+        "lon": 8.5906582
+      },
+      "joinNode": 8000497521819,
+      "maxGapM": 15
+    },
+    {
+      "ref": "E6A",
+      "featureId": "way/497521820",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 9917548560,
+      "to": 13807221953,
+      "endpoint": {
+        "lat": 50.0508909,
+        "lon": 8.5914389
+      },
+      "stop": {
+        "lat": 50.0515306,
+        "lon": 8.5907587
+      },
+      "joinNode": 8000497521820,
+      "maxGapM": 15
+    },
+    {
+      "ref": "C13",
+      "featureId": "way/497991757",
+      "end": "first",
+      "wayId": "way/576285963",
+      "from": 6919771659,
+      "to": 5527616661,
+      "endpoint": {
+        "lat": 50.0480721,
+        "lon": 8.5794806
+      },
+      "stop": {
+        "lat": 50.0492363,
+        "lon": 8.5798657
+      },
+      "joinNode": 8000497991757,
+      "maxGapM": 15
+    },
+    {
+      "ref": "C16",
+      "featureId": "way/497991758",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 11164862069,
+      "to": 11164862072,
+      "endpoint": {
+        "lat": 50.0489459,
+        "lon": 8.5832977
+      },
+      "stop": {
+        "lat": 50.0498831,
+        "lon": 8.5827583
+      },
+      "joinNode": 8000497991758,
+      "maxGapM": 15
+    },
+    {
+      "ref": "C15",
+      "featureId": "way/497991759",
+      "end": "first",
+      "wayId": "way/1082143647",
+      "from": 13807221992,
+      "to": 11164862077,
+      "endpoint": {
+        "lat": 50.0486763,
+        "lon": 8.5821521
+      },
+      "stop": {
+        "lat": 50.0496241,
+        "lon": 8.5816038
+      },
+      "joinNode": 8000497991759,
+      "maxGapM": 15
+    },
+    {
+      "ref": "B 47",
+      "featureId": "way/497991958",
+      "end": "last",
+      "wayId": "way/158084856",
+      "from": 5527616679,
+      "to": 13807221967,
+      "endpoint": {
+        "lat": 50.0463628,
+        "lon": 8.5756928
+      },
+      "stop": {
+        "lat": 50.0473256,
+        "lon": 8.576366
+      },
+      "joinNode": 8000497991958,
+      "maxGapM": 15
+    },
+    {
+      "ref": "B28",
+      "featureId": "way/497996286",
+      "end": "first",
+      "wayId": "way/158084856",
+      "from": 2844047393,
+      "to": 6147273836,
+      "endpoint": {
+        "lat": 50.0459528,
+        "lon": 8.5740539
+      },
+      "stop": {
+        "lat": 50.0466383,
+        "lon": 8.5720745
+      },
+      "joinNode": 8000497996286,
+      "maxGapM": 15
+    },
+    {
+      "ref": "B26",
+      "featureId": "way/497996310",
+      "end": "last",
+      "wayId": "way/111213364",
+      "from": 2844047386,
+      "to": 405905944,
+      "endpoint": {
+        "lat": 50.0453697,
+        "lon": 8.5689557
+      },
+      "stop": {
+        "lat": 50.0461268,
+        "lon": 8.5710204
+      },
+      "joinNode": 8000497996310,
+      "maxGapM": 15
+    },
+    {
+      "ref": "B27",
+      "featureId": "way/497996314",
+      "end": "last",
+      "wayId": "way/158084856",
+      "from": 4894858603,
+      "to": 5247552718,
+      "endpoint": {
+        "lat": 50.0454085,
+        "lon": 8.5719162
+      },
+      "stop": {
+        "lat": 50.0463214,
+        "lon": 8.5720021
+      },
+      "joinNode": 8000497996314,
+      "maxGapM": 15
+    },
+    {
+      "ref": "B48",
+      "featureId": "way/501754457",
+      "end": "last",
+      "wayId": "way/158084856",
+      "from": 2844047393,
+      "to": 6147273836,
+      "endpoint": {
+        "lat": 50.0460791,
+        "lon": 8.5744362
+      },
+      "stop": {
+        "lat": 50.0474278,
+        "lon": 8.5756002
+      },
+      "joinNode": 8000501754457,
+      "maxGapM": 15
+    },
+    {
+      "ref": "D4B",
+      "featureId": "way/759035481",
+      "end": "last",
+      "wayId": "way/1082143647",
+      "from": 3100280534,
+      "to": 9917548555,
+      "endpoint": {
+        "lat": 50.0497235,
+        "lon": 8.5864933
+      },
+      "stop": {
+        "lat": 50.0503776,
+        "lon": 8.5861185
+      },
+      "joinNode": 8000759035481,
+      "maxGapM": 15
+    }
+  ],
+  "through": [
+    {
+      "ref": "V 117",
+      "featureId": "way/305406795",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 13807221954,
+        "to": 6055845391,
+        "joinNode": 8100610813590,
+        "maxGapM": 8
+      },
+      "last": {
+        "wayId": "way/23523453",
+        "from": 6147273855,
+        "to": 4044825303,
+        "joinNode": 8100610813591,
+        "maxGapM": 141
+      },
+      "geometry": [
+        {
+          "lat": 50.0494563,
+          "lon": 8.5876979
+        },
+        {
+          "lat": 50.0487131,
+          "lon": 8.5881251
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 115",
+      "featureId": "way/305406963",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 13807221954,
+        "to": 6055845391,
+        "joinNode": 8100610813926,
+        "maxGapM": 8
+      },
+      "last": {
+        "wayId": "way/23523453",
+        "from": 4044825303,
+        "to": 4044825308,
+        "joinNode": 8100610813927,
+        "maxGapM": 141
+      },
+      "geometry": [
+        {
+          "lat": 50.0496159,
+          "lon": 8.5883658
+        },
+        {
+          "lat": 50.0488766,
+          "lon": 8.5887876
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 106",
+      "featureId": "way/402050372",
+      "stopIndex": 0,
+      "reverse": true,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 9917548524,
+        "to": 13807221954,
+        "joinNode": 8100804100744,
+        "maxGapM": 110
+      },
+      "last": {
+        "node": 4044825325
+      },
+      "geometry": [
+        {
+          "lat": 50.0495965,
+          "lon": 8.59237
+        },
+        {
+          "lat": 50.048533,
+          "lon": 8.592987
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 107",
+      "featureId": "way/402050374",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 9917548524,
+        "to": 13807221954,
+        "joinNode": 8100804100748,
+        "maxGapM": 8
+      },
+      "last": {
+        "wayId": "way/158054060",
+        "from": 5873851023,
+        "to": 4044825325,
+        "joinNode": 8100804100749,
+        "maxGapM": 143
+      },
+      "geometry": [
+        {
+          "lat": 50.0504559,
+          "lon": 8.5918892
+        },
+        {
+          "lat": 50.0497257,
+          "lon": 8.5923056
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 108",
+      "featureId": "way/402050376",
+      "stopIndex": 0,
+      "reverse": true,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 9917548524,
+        "to": 13807221954,
+        "joinNode": 8100804100752,
+        "maxGapM": 109
+      },
+      "last": {
+        "node": 4044825321
+      },
+      "geometry": [
+        {
+          "lat": 50.0494467,
+          "lon": 8.5917048
+        },
+        {
+          "lat": 50.0483769,
+          "lon": 8.5923286
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 109",
+      "featureId": "way/402050378",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 9917548524,
+        "to": 13807221954,
+        "joinNode": 8100804100756,
+        "maxGapM": 9
+      },
+      "last": {
+        "wayId": "way/23523453",
+        "from": 4044825318,
+        "to": 4044825321,
+        "joinNode": 8100804100757,
+        "maxGapM": 143
+      },
+      "geometry": [
+        {
+          "lat": 50.0502906,
+          "lon": 8.5912193
+        },
+        {
+          "lat": 50.0495741,
+          "lon": 8.5916297
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 110",
+      "featureId": "way/402050379",
+      "stopIndex": 0,
+      "reverse": true,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 9917548524,
+        "to": 13807221954,
+        "joinNode": 8100804100758,
+        "maxGapM": 108
+      },
+      "last": {
+        "node": 4044825318
+      },
+      "geometry": [
+        {
+          "lat": 50.0492693,
+          "lon": 8.5909484
+        },
+        {
+          "lat": 50.048195,
+          "lon": 8.5915614
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 111",
+      "featureId": "way/402050381",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 9917548524,
+        "to": 13807221954,
+        "joinNode": 8100804100762,
+        "maxGapM": 9
+      },
+      "last": {
+        "wayId": "way/23523453",
+        "from": 4044825318,
+        "to": 4044825321,
+        "joinNode": 8100804100763,
+        "maxGapM": 143
+      },
+      "geometry": [
+        {
+          "lat": 50.0501106,
+          "lon": 8.590457
+        },
+        {
+          "lat": 50.0493881,
+          "lon": 8.5908787
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 112",
+      "featureId": "way/402050383",
+      "stopIndex": 0,
+      "reverse": true,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 9917548524,
+        "to": 13807221954,
+        "joinNode": 8100804100766,
+        "maxGapM": 108
+      },
+      "last": {
+        "node": 4044825316
+      },
+      "geometry": [
+        {
+          "lat": 50.0491126,
+          "lon": 8.5902725
+        },
+        {
+          "lat": 50.0480348,
+          "lon": 8.5908962
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 113",
+      "featureId": "way/402050384",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 13807221954,
+        "to": 6055845391,
+        "joinNode": 8100804100768,
+        "maxGapM": 9
+      },
+      "last": {
+        "wayId": "way/23523453",
+        "from": 4044825311,
+        "to": 4044825316,
+        "joinNode": 8100804100769,
+        "maxGapM": 142
+      },
+      "geometry": [
+        {
+          "lat": 50.0497895,
+          "lon": 8.5891246
+        },
+        {
+          "lat": 50.0490609,
+          "lon": 8.5895403
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 114",
+      "featureId": "way/402050386",
+      "stopIndex": 0,
+      "reverse": true,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 13807221954,
+        "to": 6055845391,
+        "joinNode": 8100804100772,
+        "maxGapM": 109
+      },
+      "last": {
+        "node": 4044825311
+      },
+      "geometry": [
+        {
+          "lat": 50.0489438,
+          "lon": 8.589602
+        },
+        {
+          "lat": 50.0478742,
+          "lon": 8.5902108
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 116",
+      "featureId": "way/402050388",
+      "stopIndex": 0,
+      "reverse": true,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 13807221954,
+        "to": 6055845391,
+        "joinNode": 8100804100776,
+        "maxGapM": 110
+      },
+      "last": {
+        "node": 4044825308
+      },
+      "geometry": [
+        {
+          "lat": 50.0487544,
+          "lon": 8.5888616
+        },
+        {
+          "lat": 50.0476946,
+          "lon": 8.5894633
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 118",
+      "featureId": "way/402050389",
+      "stopIndex": 0,
+      "reverse": true,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 13807221954,
+        "to": 6055845391,
+        "joinNode": 8100804100778,
+        "maxGapM": 110
+      },
+      "last": {
+        "node": 4044825303
+      },
+      "geometry": [
+        {
+          "lat": 50.0485941,
+          "lon": 8.5881938
+        },
+        {
+          "lat": 50.0475373,
+          "lon": 8.5888084
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 119",
+      "featureId": "way/402050391",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 5527626836,
+        "to": 13807221961,
+        "joinNode": 8100804100782,
+        "maxGapM": 8
+      },
+      "last": {
+        "wayId": "way/207308526",
+        "from": 4894928178,
+        "to": 6147273837,
+        "joinNode": 8100804100783,
+        "maxGapM": 61
+      },
+      "geometry": [
+        {
+          "lat": 50.0489262,
+          "lon": 8.5854812
+        },
+        {
+          "lat": 50.0481312,
+          "lon": 8.5859333
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 120",
+      "featureId": "way/402050393",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 5527626836,
+        "to": 13807221961,
+        "joinNode": 8100804100786,
+        "maxGapM": 7
+      },
+      "last": {
+        "wayId": "way/207308526",
+        "from": 4894928178,
+        "to": 6147273837,
+        "joinNode": 8100804100787,
+        "maxGapM": 55
+      },
+      "geometry": [
+        {
+          "lat": 50.0488976,
+          "lon": 8.5853115
+        },
+        {
+          "lat": 50.0480426,
+          "lon": 8.5858082
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 121",
+      "featureId": "way/402050395",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 5527626836,
+        "to": 13807221961,
+        "joinNode": 8100804100790,
+        "maxGapM": 11
+      },
+      "last": {
+        "wayId": "way/207308526",
+        "from": 1524608939,
+        "to": 4894928178,
+        "joinNode": 8100804100791,
+        "maxGapM": 67
+      },
+      "geometry": [
+        {
+          "lat": 50.048713,
+          "lon": 8.5846982
+        },
+        {
+          "lat": 50.0479956,
+          "lon": 8.5851314
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 122",
+      "featureId": "way/402050396",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 5527626836,
+        "to": 13807221961,
+        "joinNode": 8100804100792,
+        "maxGapM": 12
+      },
+      "last": {
+        "wayId": "way/207308526",
+        "from": 4894928168,
+        "to": 1524608939,
+        "joinNode": 8100804100793,
+        "maxGapM": 61
+      },
+      "geometry": [
+        {
+          "lat": 50.0486171,
+          "lon": 8.584327
+        },
+        {
+          "lat": 50.0478501,
+          "lon": 8.5847639
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 123",
+      "featureId": "way/402050398",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 5527626836,
+        "to": 13807221961,
+        "joinNode": 8100804100796,
+        "maxGapM": 9
+      },
+      "last": {
+        "wayId": "way/207308526",
+        "from": 4894928168,
+        "to": 1524608939,
+        "joinNode": 8100804100797,
+        "maxGapM": 68
+      },
+      "geometry": [
+        {
+          "lat": 50.048539,
+          "lon": 8.5839089
+        },
+        {
+          "lat": 50.0478165,
+          "lon": 8.5843335
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 124",
+      "featureId": "way/402050400",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 5527626836,
+        "to": 13807221961,
+        "joinNode": 8100804100800,
+        "maxGapM": 9
+      },
+      "last": {
+        "wayId": "way/207308526",
+        "from": 6147273838,
+        "to": 6147273839,
+        "joinNode": 8100804100801,
+        "maxGapM": 57
+      },
+      "geometry": [
+        {
+          "lat": 50.0483924,
+          "lon": 8.5832903
+        },
+        {
+          "lat": 50.0475702,
+          "lon": 8.5837622
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 125",
+      "featureId": "way/402050402",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 5527626836,
+        "to": 13807221961,
+        "joinNode": 8100804100804,
+        "maxGapM": 10
+      },
+      "last": {
+        "wayId": "way/207308526",
+        "from": 6147273838,
+        "to": 6147273839,
+        "joinNode": 8100804100805,
+        "maxGapM": 63
+      },
+      "geometry": [
+        {
+          "lat": 50.0483477,
+          "lon": 8.5831197
+        },
+        {
+          "lat": 50.0475909,
+          "lon": 8.5835717
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 126",
+      "featureId": "way/402050403",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 13807221961,
+        "to": 6147273810,
+        "joinNode": 8100804100806,
+        "maxGapM": 8
+      },
+      "last": {
+        "wayId": "way/207308526",
+        "from": 6147273838,
+        "to": 6147273839,
+        "joinNode": 8100804100807,
+        "maxGapM": 68
+      },
+      "geometry": [
+        {
+          "lat": 50.048121,
+          "lon": 8.5821106
+        },
+        {
+          "lat": 50.0473934,
+          "lon": 8.5825301
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 127",
+      "featureId": "way/402050405",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 13807221961,
+        "to": 6147273810,
+        "joinNode": 8100804100810,
+        "maxGapM": 9
+      },
+      "last": {
+        "wayId": "way/207308526",
+        "from": 6147273838,
+        "to": 6147273839,
+        "joinNode": 8100804100811,
+        "maxGapM": 55
+      },
+      "geometry": [
+        {
+          "lat": 50.0480587,
+          "lon": 8.5818799
+        },
+        {
+          "lat": 50.0472343,
+          "lon": 8.5823727
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 128",
+      "featureId": "way/402050407",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 13807221961,
+        "to": 6147273810,
+        "joinNode": 8100804100814,
+        "maxGapM": 6
+      },
+      "last": {
+        "wayId": "way/207308526",
+        "from": 6147273838,
+        "to": 6147273839,
+        "joinNode": 8100804100815,
+        "maxGapM": 73
+      },
+      "geometry": [
+        {
+          "lat": 50.047977,
+          "lon": 8.5814378
+        },
+        {
+          "lat": 50.0472756,
+          "lon": 8.5818443
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 129",
+      "featureId": "way/402050409",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 13807221961,
+        "to": 6147273810,
+        "joinNode": 8100804100818,
+        "maxGapM": 8
+      },
+      "last": {
+        "wayId": "way/207308526",
+        "from": 6147273838,
+        "to": 6147273839,
+        "joinNode": 8100804100819,
+        "maxGapM": 54
+      },
+      "geometry": [
+        {
+          "lat": 50.047819,
+          "lon": 8.5808469
+        },
+        {
+          "lat": 50.0469826,
+          "lon": 8.5813326
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V 130",
+      "featureId": "way/402050410",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "wayId": "way/1082143640",
+        "from": 13807221961,
+        "to": 6147273810,
+        "joinNode": 8100804100820,
+        "maxGapM": 6
+      },
+      "last": {
+        "wayId": "way/207308526",
+        "from": 1703015197,
+        "to": 6147273838,
+        "joinNode": 8100804100821,
+        "maxGapM": 56
+      },
+      "geometry": [
+        {
+          "lat": 50.0477969,
+          "lon": 8.5806777
+        },
+        {
+          "lat": 50.0469588,
+          "lon": 8.5811658
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V163",
+      "featureId": "way/542820167",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247713734
+      },
+      "last": {
+        "node": 5247713733
+      },
+      "geometry": [
+        {
+          "lat": 50.0413232,
+          "lon": 8.5549396
+        },
+        {
+          "lat": 50.0403644,
+          "lon": 8.5554856
+        },
+        {
+          "lat": 50.039623,
+          "lon": 8.5559079
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V162",
+      "featureId": "way/542820168",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247713742
+      },
+      "last": {
+        "node": 1702640229
+      },
+      "geometry": [
+        {
+          "lat": 50.0414972,
+          "lon": 8.5556817
+        },
+        {
+          "lat": 50.0405511,
+          "lon": 8.5562237
+        },
+        {
+          "lat": 50.039801,
+          "lon": 8.5566534
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V161",
+      "featureId": "way/542820169",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247713744
+      },
+      "last": {
+        "node": 5247713743
+      },
+      "geometry": [
+        {
+          "lat": 50.0415556,
+          "lon": 8.5559306
+        },
+        {
+          "lat": 50.0406629,
+          "lon": 8.5564368
+        },
+        {
+          "lat": 50.0398583,
+          "lon": 8.5568932
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V160",
+      "featureId": "way/542820170",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247713746
+      },
+      "last": {
+        "node": 5247713745
+      },
+      "geometry": [
+        {
+          "lat": 50.0416468,
+          "lon": 8.5563196
+        },
+        {
+          "lat": 50.0406493,
+          "lon": 8.5568857
+        },
+        {
+          "lat": 50.0399512,
+          "lon": 8.557282
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V159",
+      "featureId": "way/542820171",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247713747
+      },
+      "last": {
+        "node": 5247713748
+      },
+      "geometry": [
+        {
+          "lat": 50.0417848,
+          "lon": 8.5569078
+        },
+        {
+          "lat": 50.0407539,
+          "lon": 8.557498
+        },
+        {
+          "lat": 50.0400931,
+          "lon": 8.5578762
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V158",
+      "featureId": "way/542820172",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247713750
+      },
+      "last": {
+        "node": 5247713749
+      },
+      "geometry": [
+        {
+          "lat": 50.0418141,
+          "lon": 8.5570331
+        },
+        {
+          "lat": 50.0408518,
+          "lon": 8.5575901
+        },
+        {
+          "lat": 50.0401252,
+          "lon": 8.5580105
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V157",
+      "featureId": "way/542820173",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247713752
+      },
+      "last": {
+        "node": 10200240729
+      },
+      "geometry": [
+        {
+          "lat": 50.0419853,
+          "lon": 8.5577629
+        },
+        {
+          "lat": 50.0411133,
+          "lon": 8.5582666
+        },
+        {
+          "lat": 50.0402987,
+          "lon": 8.5587369
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V156",
+      "featureId": "way/542820174",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247713763
+      },
+      "last": {
+        "node": 5247713762
+      },
+      "geometry": [
+        {
+          "lat": 50.042038,
+          "lon": 8.5579772
+        },
+        {
+          "lat": 50.0410784,
+          "lon": 8.55852
+        },
+        {
+          "lat": 50.0403461,
+          "lon": 8.5589352
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V155",
+      "featureId": "way/542820175",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247713765
+      },
+      "last": {
+        "node": 5247713764
+      },
+      "geometry": [
+        {
+          "lat": 50.0421432,
+          "lon": 8.5584045
+        },
+        {
+          "lat": 50.0411518,
+          "lon": 8.5589663
+        },
+        {
+          "lat": 50.0404493,
+          "lon": 8.5593673
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V170",
+      "featureId": "way/542822006",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247731013
+      },
+      "last": {
+        "node": 5247731012
+      },
+      "geometry": [
+        {
+          "lat": 50.0388145,
+          "lon": 8.5444155
+        },
+        {
+          "lat": 50.0378384,
+          "lon": 8.5449783
+        },
+        {
+          "lat": 50.0371132,
+          "lon": 8.5454017
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V169",
+      "featureId": "way/542822007",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247731015
+      },
+      "last": {
+        "node": 5247731014
+      },
+      "geometry": [
+        {
+          "lat": 50.0390362,
+          "lon": 8.5453553
+        },
+        {
+          "lat": 50.038071,
+          "lon": 8.5459101
+        },
+        {
+          "lat": 50.0373362,
+          "lon": 8.5463352
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V168",
+      "featureId": "way/542822009",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247731018
+      },
+      "last": {
+        "node": 5247731017
+      },
+      "geometry": [
+        {
+          "lat": 50.03929,
+          "lon": 8.546441
+        },
+        {
+          "lat": 50.0383563,
+          "lon": 8.5469817
+        },
+        {
+          "lat": 50.0375952,
+          "lon": 8.5474196
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V167",
+      "featureId": "way/542822010",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247731020
+      },
+      "last": {
+        "node": 5247731019
+      },
+      "geometry": [
+        {
+          "lat": 50.0395176,
+          "lon": 8.5473827
+        },
+        {
+          "lat": 50.0385643,
+          "lon": 8.5479331
+        },
+        {
+          "lat": 50.037821,
+          "lon": 8.5483648
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V166",
+      "featureId": "way/542822011",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247734422
+      },
+      "last": {
+        "node": 5247734421
+      },
+      "geometry": [
+        {
+          "lat": 50.0397419,
+          "lon": 8.5483258
+        },
+        {
+          "lat": 50.0387858,
+          "lon": 8.5488776
+        },
+        {
+          "lat": 50.0380451,
+          "lon": 8.5493027
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V 134",
+      "featureId": "way/1009161680",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 9311203578
+      },
+      "last": {
+        "node": 9311203577
+      },
+      "geometry": [
+        {
+          "lat": 50.0448682,
+          "lon": 8.56977
+        },
+        {
+          "lat": 50.0438691,
+          "lon": 8.5703466
+        },
+        {
+          "lat": 50.0431752,
+          "lon": 8.570747
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V 135",
+      "featureId": "way/1009161681",
+      "stopIndex": 2,
+      "reverse": false,
+      "first": {
+        "node": 9311203580
+      },
+      "last": {
+        "node": 9311203579
+      },
+      "geometry": [
+        {
+          "lat": 50.0448138,
+          "lon": 8.5694542
+        },
+        {
+          "lat": 50.0447963,
+          "lon": 8.5694643
+        },
+        {
+          "lat": 50.0437874,
+          "lon": 8.5700479
+        },
+        {
+          "lat": 50.0431034,
+          "lon": 8.5704437
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V 136",
+      "featureId": "way/1009161682",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 9311203582
+      },
+      "last": {
+        "node": 9311203581
+      },
+      "geometry": [
+        {
+          "lat": 50.0447234,
+          "lon": 8.5691698
+        },
+        {
+          "lat": 50.0437072,
+          "lon": 8.5697529
+        },
+        {
+          "lat": 50.0430316,
+          "lon": 8.5701405
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V164",
+      "featureId": "way/542822013",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247734442
+      },
+      "last": {
+        "node": 5247734441
+      },
+      "geometry": [
+        {
+          "lat": 50.040307,
+          "lon": 8.5506848
+        },
+        {
+          "lat": 50.0393138,
+          "lon": 8.5512478
+        },
+        {
+          "lat": 50.039067,
+          "lon": 8.5513877
+        },
+        {
+          "lat": 50.0386056,
+          "lon": 8.5516493
+        }
+      ],
+      "provisional": false
+    },
+    {
+      "ref": "V173B",
+      "featureId": "way/542823004",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247747796
+      },
+      "last": {
+        "wayId": "way/111221100",
+        "from": 6147273874,
+        "to": 6147273872,
+        "joinNode": 8101085646009,
+        "maxGapM": 15
+      },
+      "geometry": [
+        {
+          "lat": 50.0374771,
+          "lon": 8.5400566
+        },
+        {
+          "lat": 50.0367476,
+          "lon": 8.5404779
+        },
+        {
+          "lat": 50.0361383,
+          "lon": 8.5408298
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V173",
+      "featureId": "way/542823005",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247747798
+      },
+      "last": {
+        "wayId": "way/111221100",
+        "from": 6147273874,
+        "to": 6147273872,
+        "joinNode": 8101085646011,
+        "maxGapM": 15
+      },
+      "geometry": [
+        {
+          "lat": 50.0375044,
+          "lon": 8.5401691
+        },
+        {
+          "lat": 50.036671,
+          "lon": 8.5406467
+        },
+        {
+          "lat": 50.0361642,
+          "lon": 8.5409371
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V173A",
+      "featureId": "way/542823007",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247747800
+      },
+      "last": {
+        "wayId": "way/111221100",
+        "from": 6147273872,
+        "to": 1704163442,
+        "joinNode": 8101085646015,
+        "maxGapM": 15
+      },
+      "geometry": [
+        {
+          "lat": 50.03759,
+          "lon": 8.5405221
+        },
+        {
+          "lat": 50.0368561,
+          "lon": 8.5409402
+        },
+        {
+          "lat": 50.0362461,
+          "lon": 8.5412876
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V172",
+      "featureId": "way/542823010",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247747802
+      },
+      "last": {
+        "wayId": "way/111221100",
+        "from": 6147273872,
+        "to": 1704163442,
+        "joinNode": 8101085646021,
+        "maxGapM": 15
+      },
+      "geometry": [
+        {
+          "lat": 50.0377014,
+          "lon": 8.5409817
+        },
+        {
+          "lat": 50.0369015,
+          "lon": 8.5414415
+        },
+        {
+          "lat": 50.0363564,
+          "lon": 8.5417548
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V171A",
+      "featureId": "way/542823012",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247747808
+      },
+      "last": {
+        "wayId": "way/111221100",
+        "from": 1704163442,
+        "to": 6147273824,
+        "joinNode": 8101085646025,
+        "maxGapM": 15
+      },
+      "geometry": [
+        {
+          "lat": 50.0379219,
+          "lon": 8.5418907
+        },
+        {
+          "lat": 50.0371749,
+          "lon": 8.5423197
+        },
+        {
+          "lat": 50.0365865,
+          "lon": 8.5426576
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V171",
+      "featureId": "way/542823013",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247747810
+      },
+      "last": {
+        "wayId": "way/111221100",
+        "from": 1704163442,
+        "to": 6147273824,
+        "joinNode": 8101085646027,
+        "maxGapM": 15
+      },
+      "geometry": [
+        {
+          "lat": 50.0378954,
+          "lon": 8.5417817
+        },
+        {
+          "lat": 50.0371578,
+          "lon": 8.5422054
+        },
+        {
+          "lat": 50.0365667,
+          "lon": 8.5425449
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V178",
+      "featureId": "way/542823801",
+      "stopIndex": 2,
+      "reverse": false,
+      "first": {
+        "node": 5247757644
+      },
+      "last": {
+        "wayId": "way/111221100",
+        "from": 6147273874,
+        "to": 6147273872,
+        "joinNode": 8101085647603,
+        "maxGapM": 15
+      },
+      "geometry": [
+        {
+          "lat": 50.0365496,
+          "lon": 8.5361875
+        },
+        {
+          "lat": 50.036542,
+          "lon": 8.5361918
+        },
+        {
+          "lat": 50.0358766,
+          "lon": 8.5365745
+        },
+        {
+          "lat": 50.0352132,
+          "lon": 8.5369559
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V177",
+      "featureId": "way/542823802",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247757646
+      },
+      "last": {
+        "wayId": "way/111221100",
+        "from": 6147273874,
+        "to": 6147273872,
+        "joinNode": 8101085647605,
+        "maxGapM": 15
+      },
+      "geometry": [
+        {
+          "lat": 50.0367134,
+          "lon": 8.5368543
+        },
+        {
+          "lat": 50.0360448,
+          "lon": 8.5372378
+        },
+        {
+          "lat": 50.035372,
+          "lon": 8.5376237
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V176",
+      "featureId": "way/542823804",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247757648
+      },
+      "last": {
+        "wayId": "way/111221100",
+        "from": 6147273874,
+        "to": 6147273872,
+        "joinNode": 8101085647609,
+        "maxGapM": 15
+      },
+      "geometry": [
+        {
+          "lat": 50.0368702,
+          "lon": 8.5375121
+        },
+        {
+          "lat": 50.0361994,
+          "lon": 8.5379023
+        },
+        {
+          "lat": 50.0355314,
+          "lon": 8.538291
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V175",
+      "featureId": "way/542823805",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247757650
+      },
+      "last": {
+        "wayId": "way/111221100",
+        "from": 6147273874,
+        "to": 6147273872,
+        "joinNode": 8101085647611,
+        "maxGapM": 15
+      },
+      "geometry": [
+        {
+          "lat": 50.0370526,
+          "lon": 8.5382767
+        },
+        {
+          "lat": 50.036378,
+          "lon": 8.5386707
+        },
+        {
+          "lat": 50.0357277,
+          "lon": 8.5390506
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V174",
+      "featureId": "way/542823806",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247757652
+      },
+      "last": {
+        "wayId": "way/111221100",
+        "from": 6147273874,
+        "to": 6147273872,
+        "joinNode": 8101085647613,
+        "maxGapM": 15
+      },
+      "geometry": [
+        {
+          "lat": 50.0372385,
+          "lon": 8.5390563
+        },
+        {
+          "lat": 50.0365573,
+          "lon": 8.5394369
+        },
+        {
+          "lat": 50.0358875,
+          "lon": 8.5398112
+        }
+      ],
+      "provisional": true
+    },
+    {
+      "ref": "V171B",
+      "featureId": "way/698418340",
+      "stopIndex": 1,
+      "reverse": false,
+      "first": {
+        "node": 5247747805
+      },
+      "last": {
+        "wayId": "way/111221100",
+        "from": 6147273872,
+        "to": 1704163442,
+        "joinNode": 8101396836681,
+        "maxGapM": 15
+      },
+      "geometry": [
+        {
+          "lat": 50.0378133,
+          "lon": 8.5414428
+        },
+        {
+          "lat": 50.0370556,
+          "lon": 8.5418714
+        },
+        {
+          "lat": 50.0364743,
+          "lon": 8.5422002
+        }
+      ],
+      "provisional": true
     }
   ]
 }

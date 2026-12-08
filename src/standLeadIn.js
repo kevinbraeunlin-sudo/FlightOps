@@ -22,7 +22,8 @@ export function mappedParkingSpur(data,f,index){
  }
  return null;
 }
-export function standRoutingSource(data,stand){
+export function standRoutingSource(data,stand,direction="departure"){
+ if(direction==="arrival"&&stand?.driveThrough)stand={...stand,nodeId:stand.arrivalNodeId,accessPath:stand.arrivalAccessPath};
  if(!stand?.nodeId||!data.graph?.nodes?.[stand.nodeId])return data;
  const last=stand.accessPath?.at(-1),n=data.graph.nodes[stand.nodeId];
  if(last&&Math.hypot((last.lat-n.lat)*110574,(last.lng-n.lon)*111320*Math.cos(n.lat*Math.PI/180))>.2)return data;

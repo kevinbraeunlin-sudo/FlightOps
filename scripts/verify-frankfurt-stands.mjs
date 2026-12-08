@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {unpackAirport} from "../src/airportData.js";
 import {normalizeStaticPack} from "../src/staticInfrastructure.js";
-import {standCatalog,standCapacitySuitable} from "../src/gatePlanning.js";
+import {standCatalog,standCapacitySuitable,validateStand} from "../src/gatePlanning.js";
 import {getAircraft} from "../src/aircraft.js";
 import {planGroundArrival} from "../src/groundArrival.js";
 import manifest from "../src/reference-data/EDDF-lead-ins.json" with {type:"json"};
@@ -43,4 +43,20 @@ for(const [label,modelId] of [["A50","a350-900"],["A52","a350-900"],["A54","a380
  const out=dep.filter(end=>!!planGroundDeparture(ground,profile,home.id,modelId,s,end,null,null,null,null,1,false)).map(end=>end.ident);
  const incoming=arr.filter(end=>!!planGroundArrival(ground,profile,home.id,modelId,s,end,home.elevationFt,null,null,null,1,false)).map(end=>end.ident);
  console.log("EDDF repaired stand route diagnostic:",JSON.stringify({label,modelId,departure:out,arrival:incoming}));
+}
+
+const through=stands.filter(s=>s.driveThrough);
+console.log("EDDF V drive-through catalogue:",JSON.stringify({total:through.length,provisional:through.filter(s=>s.provisionalThrough).length,labels:through.map(s=>s.label),unresolved:stands.filter(s=>/^V\s*\d/.test(s.label)&&!s.position).map(s=>s.label)}));
+for(const label of ["D4","D5","D8","E2","E5","E6","E9","C13","C14","B27"]){
+ assert.ok(stands.find(s=>s.label===label)?.position,"Missing additional terminal stand "+label);
+}
+for(const label of ["V 120","V 125","V 130","V 134","V 136","V155","V158","V170"]){
+ const s=stands.find(s=>s.label===label);
+ assert.ok(s?.driveThrough,"Missing drive-through stand "+label);
+ const saved=validateStand(s);assert.equal(saved.driveThrough,true);
+ const dep=rankedRunways(details.runways[home.id],null,90,{airport:home,operation:"departure",modelId:"a319-100"}),arr=rankedRunways(details.runways[home.id],null,90,{airport:home,operation:"arrival",modelId:"a319-100"});
+ const out=dep.map(end=>({end:end.ident,plan:planGroundDeparture(ground,profile,home.id,"a319-100",s,end,null,null,null,null,1,false)})).filter(x=>x.plan);
+ const incoming=arr.map(end=>({end:end.ident,plan:planGroundArrival(ground,profile,home.id,"a319-100",s,end,home.elevationFt,null,null,null,1,false)})).filter(x=>x.plan);
+ assert.ok(out.every(x=>x.plan.ground.departure.mode==="rollout"),"V stand must never push back");
+ console.log("EDDF drive-through routes:",JSON.stringify({label,departure:out.map(x=>x.end),arrival:incoming.map(x=>x.end)}));
 }

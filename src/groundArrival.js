@@ -32,7 +32,7 @@ function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevatio
  const touchdownKt=casToTas(performanceProfile(modelId).approachIAS,elevationFt||0);
  const runwayEdges=new Set(data.graph.edges.filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
  for(const edge of trafficBlocks)runwayEdges.add(edge);
- const source=standRoutingSource(data,stand);
+ const source=standRoutingSource(data,stand,"arrival"),accessPath=stand.driveThrough?stand.arrivalAccessPath:stand.accessPath;
  for(const rw of data.features||[]){
   if(rw.kind!=="runway"||rw.area||!String(rw.ref||"").toUpperCase().split(/[\s/;,]+/).includes(runway.ident))continue;
   for(const node of runwayConnections(data,rw.id)){
@@ -51,10 +51,10 @@ function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevatio
   try{
    const path=computeTaxiRoute(source,{...request,routeMode:option.mode,wayIds:option.wayIds,operatingNetwork:option.operatingNetwork,programmedSegment:option.programmedSegment,speedKt,blockedNodeIds:c.rw.nodeIds.filter(n=>n!==c.node),blockedEdges:runwayEdges});
    const points=path.nodes.map(id=>coord(data.graph.nodes[id]));
-   if(points.length<2||metres(points.at(-1),stand.accessPath.at(-1))>.2)continue;
+   if(points.length<2||metres(points.at(-1),accessPath.at(-1))>.2)continue;
    const start=interpolate(runway.threshold,c.entry,1-RUNWAY_EXIT_LEAD_M/(c.ahead*1852));
    if(angle(bearing(start,c.entry),bearing(c.entry,points[1]))>105)continue;
-   points.unshift(start);points.push(...stand.accessPath.slice(0,-1).reverse());
+   points.unshift(start);points.push(...accessPath.slice(0,-1).reverse());
    const plan=buildSmoothGroundPlan(points,speedKt,modelId,true,null,ARRIVAL_VERSION,dynamicsVersion);
    if(plan.entrySpeedKt<29.99)continue;
    const brake=landingBrakePlan(metres(runway.threshold,start),touchdownKt,plan.entrySpeedKt);

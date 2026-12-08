@@ -29,7 +29,8 @@ function index(data){
   for(const [a,b] of [[e.from,e.to],[e.to,e.from]]){const id=String(a);if(!adj.has(id))adj.set(id,new Set());adj.get(id).add(String(b));}
   edges.set(key(e.from,e.to),[pos(nodes[e.from]),pos(nodes[e.to])]);
  }
- const junctions=[...adj].filter(([,n])=>n.size>=3).map(([id])=>({id,point:pos(nodes[id])}));
+ const standJoins=new Set((data.features||[]).filter(f=>f.simulationThrough||f.simulationLeadInGapM!=null).flatMap(f=>f.simulationThrough?[f.simulationThrough.arrivalNodeId,f.simulationThrough.departureNodeId]:[f.nodeIds.at(-1)]).map(String));
+ const junctions=[...adj].filter(([id,n])=>n.size>=3||standJoins.has(id)).map(([id])=>({id,point:pos(nodes[id])}));
  const runways=(data.features||[]).filter(f=>f.kind==="runway"&&!f.area&&f.geometry?.length>=2).flatMap(f=>f.geometry.slice(1).map((b,i)=>[pos(f.geometry[i]),pos(b)]));
  const result={junctions,edges,runways};indexCache.set(data,result);return result;
 }

@@ -6,27 +6,46 @@ const dist=(a,b)=>Math.hypot(...xy(a,b));
 const key=(a,b)=>Number(a)<Number(b)?a+":"+b:b+":"+a;
 const cache=new WeakMap();
 export function repairStandConnections(data,airportCode=data?.icao||data?.code){
- if(!data||String(airportCode).toUpperCase()!=="EDDF"||!data.graph?.nodes||data.standConnectionRevision===1)return data;
+ if(!data||String(airportCode).toUpperCase()!=="EDDF"||!data.graph?.nodes||data.standConnectionRevision===2)return data;
  if(cache.has(data))return cache.get(data);
  const nodes={...data.graph.nodes},features=new Map(data.features.map(f=>[f.id,f])),byEdge=new Map(),fixed=new Map(),used=new Set();
- const edges=data.graph.edges;
+ const edges=data.graph.edges,oldAliases=data.graph.edgeAliases||{};
+ function findEdge(rule){const chain=oldAliases[rule.from+":"+rule.to]||[rule.from,rule.to];return edges.filter(e=>e.wayId===rule.wayId&&["taxiway","taxilane"].includes(e.kind)&&chain.some((n,i)=>i>0&&e.from===chain[i-1]&&e.to===n));}
+ function joinFor(rule,a,b){
+  if(rule.node!=null)return nodes[rule.node]&&dist(a,nodes[rule.node])<.2?{id:rule.node,point:nodes[rule.node]}:null;
+  const backwards=xy(b,a),len=Math.hypot(...backwards);if(len<.1)return null;const u=backwards.map(x=>-x/len);
+  for(const e of findEdge(rule)){const c=nodes[e.from],d=nodes[e.to];if(!c||!d)continue;const v=xy(c,a),w=xy(d,a).map((x,i)=>x-v[i]),den=cross(u,w);if(Math.abs(den)<.01||Math.abs(den)/Math.hypot(...w)<Math.sin(25*Math.PI/180))continue;
+   const t=cross(v,w)/den,k=cross(v,u)/den;if(t<.05||t>rule.maxGapM||k<-.00001||k>1.00001)continue;
+   const join={lat:c.lat+(d.lat-c.lat)*k,lon:c.lon+(d.lon-c.lon)*k};
+   if(dist(join,c)<.25)return {id:e.from,point:c};if(dist(join,d)<.25)return {id:e.to,point:d};
+   const group=byEdge.get(e)||[],near=group.find(g=>dist(g.join,join)<.25);if(near)return {id:near.id,point:near.join};
+   if(nodes[rule.joinNode]||used.has(rule.joinNode))continue;
+   group.push({k,join,id:rule.joinNode});byEdge.set(e,group);used.add(rule.joinNode);nodes[rule.joinNode]=join;return {id:rule.joinNode,point:join,t};
+  }return null;
+ }
  for(const rule of manifest.rows){
-  const f=features.get(rule.featureId),e=edges.find(e=>e.wayId===rule.wayId&&e.from===rule.from&&e.to===rule.to&&["taxiway","taxilane"].includes(e.kind));
-  if(!f||f.ref!==rule.ref||f.kind!=="parking_position"||f.area||f.geometry.length<2||f.nodeIds.length!==f.geometry.length||f.nodeIds.some(n=>nodes[n])||!e||nodes[rule.joinNode]||used.has(rule.joinNode))continue;
+  const f=features.get(rule.featureId);
+  if(!f||f.ref!==rule.ref||f.kind!=="parking_position"||f.area||f.geometry.length<2||f.nodeIds.length!==f.geometry.length||f.nodeIds.some(n=>nodes[n]))continue;
   const path=rule.end==="first"?f.geometry.slice().reverse():f.geometry.slice(),ids=rule.end==="first"?f.nodeIds.slice().reverse():f.nodeIds.slice();
-  const a=path.at(-1),b=path.at(-2),c=nodes[e.from],d=nodes[e.to];
-  if(!c||!d||dist(a,rule.endpoint)>.5||dist(path[0],rule.stop)>.5)continue;
-  const backwards=xy(b,a),len=Math.hypot(...backwards),u=backwards.map(x=>-x/len),v=xy(c,a),w=xy(d,a).map((x,i)=>x-v[i]),den=cross(u,w);
-  if(len<.1||Math.abs(den)<.01||Math.abs(den)/Math.hypot(...w)<Math.sin(25*Math.PI/180))continue;
-  const t=cross(v,w)/den,k=cross(v,u)/den;
-  if(t<.05||t>rule.maxGapM||k<.001||k>.999)continue;
-  const join={lat:c.lat+(d.lat-c.lat)*k,lon:c.lon+(d.lon-c.lon)*k};
-  const length=path.slice(1).reduce((s,p,i)=>s+dist(p,path[i]),0)+t;
-  if(length<8||length>200||dist(path[0],join)<8)continue;
-  const group=byEdge.get(e)||[];
-  if(group.some(g=>dist(g.join,join)<.25))continue;
-  group.push({k,join,id:rule.joinNode});byEdge.set(e,group);used.add(rule.joinNode);nodes[rule.joinNode]=join;
-  fixed.set(f.id,{...f,geometry:[...path.slice(0,-1),join],nodeIds:[...ids.slice(0,-1),rule.joinNode],simulationLeadInGapM:t});
+  const a=path.at(-1),b=path.at(-2);
+  if(dist(a,rule.endpoint)>.5||dist(path[0],rule.stop)>.5)continue;
+  const join=joinFor(rule,a,b);if(!join)continue;
+  const length=path.slice(1).reduce((s,p,i)=>s+dist(p,path[i]),0)+(join.t||0);
+  if(length<8||length>200||dist(path[0],join.point)<8)continue;
+  fixed.set(f.id,{...f,geometry:[...path.slice(0,-1),join.point],nodeIds:[...ids.slice(0,-1),join.id],simulationLeadInGapM:join.t??0});
+ }
+ // Through stands retain the original parking stop and separate access paths.
+ // The selected V106–130 axial continuations are explicit simulator estimates.
+ for(const rule of manifest.through||[]){
+  const f=features.get(rule.featureId);if(!f||f.ref!==rule.ref||f.kind!=="parking_position"||f.area||f.geometry.length!==rule.geometry.length||f.geometry.some((p,i)=>dist(p,rule.geometry[i])>.5))continue;
+  const pts=f.geometry,first=joinFor(rule.first,pts[0],pts[1]),last=joinFor(rule.last,pts.at(-1),pts.at(-2));
+  if(!first||!last||first.id===last.id)continue;
+  const stop=pts[rule.stopIndex],left=[stop,...pts.slice(0,rule.stopIndex).reverse()],right=[stop,...pts.slice(rule.stopIndex+1)];
+  if(dist(left.at(-1),first.point)>.05)left.push(first.point);
+  if(dist(right.at(-1),last.point)>.05)right.push(last.point);
+  const entry=rule.reverse?last:first,exit=rule.reverse?first:last,arrival=rule.reverse?right:left,departure=rule.reverse?left:right;
+  if(arrival.length<2||departure.length<2||dist(stop,entry.point)<8||dist(stop,exit.point)<8)continue;
+  fixed.set(f.id,{...f,simulationThrough:{arrivalNodeId:entry.id,departureNodeId:exit.id,arrivalPath:arrival,departurePath:departure,provisional:rule.provisional===true}});
  }
  const aliases={},newEdges=[];
  for(const e of edges){
@@ -35,7 +54,8 @@ export function repairStandConnections(data,airportCode=data?.icao||data?.code){
   aliases[e.from+":"+e.to]=chain;aliases[e.to+":"+e.from]=chain.slice().reverse();
   for(let i=1;i<chain.length;i++){const from=chain[i-1],to=chain[i];newEdges.push({...e,from,to,lengthM:dist(nodes[from],nodes[to])});}
  }
- const result={...data,standConnectionRevision:1,features:data.features.map(f=>fixed.get(f.id)||f),graph:{...data.graph,nodes,edges:newEdges,edgeAliases:aliases,positions:data.graph.positions.map(p=>fixed.has(p.featureId)?{...p,connectedNodeIds:[fixed.get(p.featureId).nodeIds.at(-1)]}:p)}};
+ for(const [id,chain] of Object.entries(oldAliases))aliases[id]=chain.flatMap((n,i)=>i===0?[n]:(aliases[chain[i-1]+":"+n]||[chain[i-1],n]).slice(1));
+ const result={...data,standConnectionRevision:2,features:data.features.map(f=>fixed.get(f.id)||f),graph:{...data.graph,nodes,edges:newEdges,edgeAliases:aliases,positions:data.graph.positions.map(p=>{const f=fixed.get(p.featureId);return f?{...p,connectedNodeIds:f.simulationThrough?[f.simulationThrough.arrivalNodeId,f.simulationThrough.departureNodeId]:[f.nodeIds.at(-1)]}:p;})}};
  cache.set(data,result);return result;
 }
 // Expand the old unsplit edge into its exact same-way child edges. Do not
