@@ -76,3 +76,15 @@ for(const label of ["F221","F223","F224","F225","F232","F233","F234","F235","G1"
  const incoming=arr.filter(end=>!!planGroundArrival(ground,profile,home.id,modelId,s,end,home.elevationFt,null,null,null,1,false)).map(end=>end.ident);
  console.log("EDDF cargo and remaining V diagnostic:",JSON.stringify({label,modelId,code:s.standCode??null,departure:out.map(x=>x.end),arrival:incoming,estimated:s.provisionalThrough??false}));
 }
+
+for(const label of ["B23","B 42","V143","V144"]){
+ const s=stands.find(s=>s.label===label);
+ assert.ok(s?.position&&s.requiresPushback&&!s.driveThrough,"Missing pushback stand "+label);
+ assert.equal(validateStand(s).requiresPushback,true);
+ const modelId=standCapacitySuitable(s,getAircraft("a350-900"),false)?"a350-900":"a319-100";
+ const dep=rankedRunways(details.runways[home.id],null,90,{airport:home,operation:"departure",modelId}),arr=rankedRunways(details.runways[home.id],null,90,{airport:home,operation:"arrival",modelId});
+ const out=dep.map(end=>({end:end.ident,plan:planGroundDeparture(ground,profile,home.id,modelId,s,end,null,null,null,null,1,false)})).filter(x=>x.plan);
+ const incoming=arr.filter(end=>!!planGroundArrival(ground,profile,home.id,modelId,s,end,home.elevationFt,null,null,null,1,false)).map(end=>end.ident);
+ assert.ok(out.every(x=>x.plan.ground.departure.mode==="pushback"),"Incorrect departure mode "+label);
+ console.log("EDDF final stand diagnostic:",JSON.stringify({label,modelId,heading:s.heading,departure:out.map(x=>x.end),arrival:incoming,mode:"pushback"}));
+}

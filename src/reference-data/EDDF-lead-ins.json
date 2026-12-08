@@ -1,7 +1,7 @@
 {
   "airport": "EDDF",
   "source": "FlightOps airport-data commit eddef0c5de95b5ff8ce34310d75516adf610d1ef, packs/EDDF.json; OpenStreetMap contributors ODbL 1.0",
-  "description": "Simulator-only straight continuation of individually inspected lead-in endpoints onto their identified taxiway segment; no official apron clearance or surveyed geometry claim. Additional B/C/D/E short-gap repairs and owner-reported EDDF forward-roll V stands. V106–130 continuations along the parking-line axis to named opposite taxi lanes are provisional simulator geometry, not surveyed markings. Revision 3: short-gap named cargo/southern-apron lead-ins; V143/V144 simulator-only axial continuation to N8 BLUE and N7, pending operational route verification. Nine specifically inspected F-cargo lead-ins to N14 / N north permit a local maximum 28m, not a generic airport-wide threshold.",
+  "description": "Simulator-only straight continuation of individually inspected lead-in endpoints onto their identified taxiway segment; no official apron clearance or surveyed geometry claim. Additional B/C/D/E short-gap repairs and owner-reported EDDF forward-roll V stands. V106–130 continuations along the parking-line axis to named opposite taxi lanes are provisional simulator geometry, not surveyed markings. Revision 3: short-gap named cargo/southern-apron lead-ins; V143/V144 simulator-only axial continuation to N8 BLUE and N7, pending operational route verification. Nine specifically inspected F-cargo lead-ins to N14 / N north permit a local maximum 28m, not a generic airport-wide threshold. Revision 4: owner confirms V143/V144 require pushback. Remove previous provisional through connections; use exact mapped curved parking approaches. B23/B42 restored using explicitly reviewed shared N4 apron geometry.",
   "rows": [
     {
       "ref": "A50",
@@ -3544,76 +3544,6 @@
         {
           "lat": 50.0364743,
           "lon": 8.5422002
-        }
-      ],
-      "provisional": true
-    },
-    {
-      "ref": "V144",
-      "featureId": "way/542816770",
-      "stopIndex": 1,
-      "reverse": false,
-      "first": {
-        "wayId": "way/1081861966",
-        "from": 9915290021,
-        "to": 9915291167,
-        "joinNode": 8101085633540,
-        "maxGapM": 77
-      },
-      "last": {
-        "wayId": "way/138011584",
-        "from": 6067359183,
-        "to": 8962585820,
-        "joinNode": 8101085633541,
-        "maxGapM": 125
-      },
-      "geometry": [
-        {
-          "lat": 50.0459071,
-          "lon": 8.5634517
-        },
-        {
-          "lat": 50.0456598,
-          "lon": 8.5631304
-        },
-        {
-          "lat": 50.0455377,
-          "lon": 8.5629737
-        }
-      ],
-      "provisional": true
-    },
-    {
-      "ref": "V143",
-      "featureId": "way/542816771",
-      "stopIndex": 1,
-      "reverse": false,
-      "first": {
-        "wayId": "way/1081861966",
-        "from": 9915290021,
-        "to": 9915291167,
-        "joinNode": 8101085633542,
-        "maxGapM": 77
-      },
-      "last": {
-        "wayId": "way/138011584",
-        "from": 6067359183,
-        "to": 8962585820,
-        "joinNode": 8101085633543,
-        "maxGapM": 122
-      },
-      "geometry": [
-        {
-          "lat": 50.0457111,
-          "lon": 8.5626406
-        },
-        {
-          "lat": 50.0454495,
-          "lon": 8.5623039
-        },
-        {
-          "lat": 50.0453298,
-          "lon": 8.5621513
         }
       ],
       "provisional": true

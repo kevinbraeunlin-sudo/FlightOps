@@ -1,3 +1,4 @@
+import {eddfPushbackV} from "./eddfFinalStands.js";
 import {appendHold,normalizeHold} from "./groundHolds.js";
 import {dynamicTaxiAlternative} from "./dynamicTaxiRouting.js";
 import {validateTaxiDynamicsVersion} from "./taxiDynamics.js";
@@ -66,7 +67,10 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
  if(!data||!stand||!runway)return null;
  // New EDDF V departures require a resolved forward exit. Do not silently
  // push back an old parked V snapshot; the owner may reposition it explicitly.
- if(data.standConnectionRevision===2&&/^V\s*\d+[A-Z]?$/i.test(stand.label||"")&&!stand.driveThrough)return null;
+ if(data.standConnectionRevision>=2&&/^V\s*\d+[A-Z]?$/i.test(stand.label||"")){
+  if(eddfPushbackV(stand.label)){if(!stand.requiresPushback||stand.driveThrough)return null;}
+  else if(!stand.driveThrough)return null;
+ }
  const pref=airportPreference(profile,airportId).taxiRoutes||[],length=distance(runway.threshold,runway.opposite),candidates=[];
  for(const rw of data.features||[]){
   if(requestOverride?.runwayId&&rw.id!==requestOverride.runwayId||rw.kind!=="runway"||rw.area||!String(rw.ref||"").toUpperCase().split(/[\s/;,]+/).includes(runway.ident))continue;
@@ -109,7 +113,7 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
    const path=attempt.path||computeTaxiRoute(source,{...routeRequest,blockedEdges:new Set([...runwayEdges,attempt.blocked])});
    const points=path.nodes.map(id=>({lat:data.graph.nodes[id].lat,lng:data.graph.nodes[id].lon}));
    let version=3,departure=null;
-   if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2)continue;version=GROUND_VERSION;const config=stand.driveThrough?{mode:"rollout",directions:[]}:standDeparturePreference(profile,airportId,stand.id);
+   if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2)continue;version=GROUND_VERSION;const configured=standDeparturePreference(profile,airportId,stand.id),config=stand.requiresPushback?{...configured,mode:"pushback"}:stand.driveThrough?{mode:"rollout",directions:[]}:configured;
     if(config.mode==="rollout"){points.unshift(...stand.accessPath.slice(0,-1));if(turn(stand.heading,bearing(points[0],points[1]))>5)continue;departure={mode:"rollout"};}
     else{const push=mappedPushback(data,stand,path.nodes,runway.ident,config,modelId);if(!push)continue;departure={mode:"pushback",side:push.side,reverse:push.reverse};points.splice(0,points.length,...push.forward);}
    }

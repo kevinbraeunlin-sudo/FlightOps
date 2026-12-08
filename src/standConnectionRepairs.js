@@ -1,3 +1,4 @@
+import {finishFrankfurtStands} from "./eddfFinalStands.js";
 // Explicit, airport-scoped simulation repair. Original OSM data remains unchanged.
 import manifest from "./reference-data/EDDF-lead-ins.json" with {type:"json"};
 const xy=(p,o)=>[(p.lon-o.lon)*111320*Math.cos(o.lat*Math.PI/180),(p.lat-o.lat)*110574];
@@ -6,7 +7,7 @@ const dist=(a,b)=>Math.hypot(...xy(a,b));
 const key=(a,b)=>Number(a)<Number(b)?a+":"+b:b+":"+a;
 const cache=new WeakMap();
 export function repairStandConnections(data,airportCode=data?.icao||data?.code){
- if(!data||String(airportCode).toUpperCase()!=="EDDF"||!data.graph?.nodes||data.standConnectionRevision===3)return data;
+ if(!data||String(airportCode).toUpperCase()!=="EDDF"||!data.graph?.nodes||data.standConnectionRevision===4)return data;
  if(cache.has(data))return cache.get(data);
  const nodes={...data.graph.nodes},features=new Map(data.features.map(f=>[f.id,f])),byEdge=new Map(),fixed=new Map(),used=new Set();
  const edges=data.graph.edges,oldAliases=data.graph.edgeAliases||{};
@@ -55,8 +56,8 @@ export function repairStandConnections(data,airportCode=data?.icao||data?.code){
   for(let i=1;i<chain.length;i++){const from=chain[i-1],to=chain[i];newEdges.push({...e,from,to,lengthM:dist(nodes[from],nodes[to])});}
  }
  for(const [id,chain] of Object.entries(oldAliases))aliases[id]=chain.flatMap((n,i)=>i===0?[n]:(aliases[chain[i-1]+":"+n]||[chain[i-1],n]).slice(1));
- const result={...data,standConnectionRevision:3,features:data.features.map(f=>fixed.get(f.id)||f),graph:{...data.graph,nodes,edges:newEdges,edgeAliases:aliases,positions:data.graph.positions.map(p=>{const f=fixed.get(p.featureId);return f?{...p,connectedNodeIds:f.simulationThrough?[f.simulationThrough.arrivalNodeId,f.simulationThrough.departureNodeId]:[f.nodeIds.at(-1)]}:p;})}};
- cache.set(data,result);return result;
+ const result={...data,standConnectionRevision:4,features:data.features.map(f=>fixed.get(f.id)||f),graph:{...data.graph,nodes,edges:newEdges,edgeAliases:aliases,positions:data.graph.positions.map(p=>{const f=fixed.get(p.featureId);return f?{...p,connectedNodeIds:f.simulationThrough?[f.simulationThrough.arrivalNodeId,f.simulationThrough.departureNodeId]:[f.nodeIds.at(-1)]}:p;})}};
+ const completed=finishFrankfurtStands(result);cache.set(data,completed);return completed;
 }
 // Expand the old unsplit edge into its exact same-way child edges. Do not
 // mutate historic flight geometry or original programmed preferences.

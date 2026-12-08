@@ -1,3 +1,4 @@
+import {eddfPushbackV} from "./eddfFinalStands.js";
 import {parkingSpurIndex,mappedParkingSpur} from "./standLeadIn.js";
 import {compareStandLottery,linkedDepartureStands} from "./standAssignment.js";
 import {standCapacity,CODE_LIMITS,aircraftCode,applyStandCodeOverrides} from "./standCodes.js";
@@ -24,6 +25,11 @@ function standPosition(data,f,taxiSegments,terminalSegments,spurIndex,airportCod
  const mapPosition=points[Math.floor(points.length/2)];
  const info={parkingVersion:2,...(validPoint(mapPosition)?{mapPosition}:{}),terminalNear:false};
  if(points.some(p=>!validPoint(p)))return info;
+ if(String(airportCode).toUpperCase()==="EDDF"&&f.simulationPushback){
+  const t=f.simulationPushback,accessPath=t.path.map(coord),position=accessPath[0];
+  if(accessPath.length<2||!graph.nodes[t.nodeId]||taxiSegments.some(([a,b])=>segmentDistance(position,a,b)<8))return info;
+  return {...info,position,mapPosition:position,heading:(bearing(position,accessPath[1])+180)%360,nodeId:t.nodeId,accessPath,terminalNear:terminalSegments.some(([a,b])=>segmentDistance(position,a,b)<=100),requiresPushback:true};
+ }
  if(String(airportCode).toUpperCase()==="EDDF"&&/^V\s*\d+[A-Z]?$/i.test(f.ref||f.name||"")){
   const t=f.simulationThrough;if(!t)return info;
   const accessPath=t.departurePath.map(coord),arrivalAccessPath=t.arrivalPath.map(coord),position=accessPath[0],heading=bearing(position,accessPath[1]);
@@ -79,9 +85,10 @@ export function validateStand(s){
  if(s.standCode!=null&&!Object.hasOwn(CODE_LIMITS,s.standCode)||s.capacitySource!=null&&!["ifatc-simulation","vatsim-simulation","published-pack","owner-reported","manual","scenery-reference"].includes(s.capacitySource)||s.capacityCatalog!=null&&typeof s.capacityCatalog!=="boolean"||s.capacityReference!=null&&(typeof s.capacityReference!=="string"||s.capacityReference.length>500))throw Error("Invalid stand capacity metadata");
  if(s.parkingVersion!=null&&s.parkingVersion!==2)throw Error("Invalid parking geometry version");
  if(s.accessPath!=null&&(!Array.isArray(s.accessPath)||s.accessPath.length<2||s.accessPath.length>200||s.accessPath.some(p=>!validPoint(p))||!s.position||metres(s.position,s.accessPath[0])>.1||!validId(s.nodeId)))throw Error("Invalid parking lead-in");
+ if(s.requiresPushback!=null&&(s.requiresPushback!==true||s.driveThrough||!s.accessPath?.length||!s.position))throw Error("Invalid pushback stand flag");
  if(s.driveThrough!=null&&s.driveThrough!==true)throw Error("Invalid drive-through flag");
  if(s.driveThrough&&(!s.position||s.parkingVersion!==2||!s.accessPath?.length||!validId(s.arrivalNodeId)||s.arrivalNodeId===s.nodeId||!Array.isArray(s.arrivalAccessPath)||s.arrivalAccessPath.length<2||s.arrivalAccessPath.length>200||s.arrivalAccessPath.some(p=>!validPoint(p))||metres(s.position,s.arrivalAccessPath[0])>.1||Math.abs((bearing(s.arrivalAccessPath[1],s.position)-s.heading+540)%360-180)>5||Math.abs((bearing(s.position,s.accessPath[1])-s.heading+540)%360-180)>5||typeof s.provisionalThrough!=="boolean"))throw Error("Invalid drive-through geometry");
- return {id:s.id,label:s.label,remote:s.remote,maxWingspanM:s.maxWingspanM,...(s.driveThrough?{driveThrough:true,provisionalThrough:s.provisionalThrough,arrivalNodeId:s.arrivalNodeId,arrivalAccessPath:s.arrivalAccessPath.map(p=>({lat:p.lat,lng:p.lng}))}:{}),...(s.standCode?{standCode:s.standCode}:{}),...(s.capacitySource?{capacitySource:s.capacitySource}:{}),...(s.capacityReference?{capacityReference:s.capacityReference}:{}),...(s.capacityCatalog?{capacityCatalog:true}:{}),...(s.parkingVersion===2?{parkingVersion:2,terminalNear:!!s.terminalNear,...(s.accessPath?{accessPath:s.accessPath.map(p=>({lat:p.lat,lng:p.lng}))}:{})}:{}),...(s.position?{position:{lat:s.position.lat,lng:s.position.lng},heading:s.heading,...(s.nodeId!=null?{nodeId:s.nodeId}:{})}:{})};
+ return {id:s.id,label:s.label,remote:s.remote,maxWingspanM:s.maxWingspanM,...(s.requiresPushback?{requiresPushback:true}:{}),...(s.driveThrough?{driveThrough:true,provisionalThrough:s.provisionalThrough,arrivalNodeId:s.arrivalNodeId,arrivalAccessPath:s.arrivalAccessPath.map(p=>({lat:p.lat,lng:p.lng}))}:{}),...(s.standCode?{standCode:s.standCode}:{}),...(s.capacitySource?{capacitySource:s.capacitySource}:{}),...(s.capacityReference?{capacityReference:s.capacityReference}:{}),...(s.capacityCatalog?{capacityCatalog:true}:{}),...(s.parkingVersion===2?{parkingVersion:2,terminalNear:!!s.terminalNear,...(s.accessPath?{accessPath:s.accessPath.map(p=>({lat:p.lat,lng:p.lng}))}:{})}:{}),...(s.position?{position:{lat:s.position.lat,lng:s.position.lng},heading:s.heading,...(s.nodeId!=null?{nodeId:s.nodeId}:{})}:{})};
 }
 export function validateFlightGates(g){
  if(!g||!["pending","reserved","occupied","released","unavailable"].includes(g.status))throw Error("Invalid gate status");
@@ -118,7 +125,7 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
  const available=s=>!adjacentStandConflict(s,model,reservations,airportId,modelFor,r=>key(r)===flightKey)&&!adjacentStandConflict(s,model,occupied,airportId,modelFor,o=>o.aircraftId===aircraftId||departures.some(f=>f.aircraftId===o.aircraftId&&f.origin.id===airportId&&f.departure>=now&&f.departure+BUFFER<=eta));
  return (stands||[]).filter(s=>aircraftStandAllowed(profile,airportId,aircraft.modelId,s.id)&&suitable(s,model,allowUnknown)&&available(s)).sort((a,b)=>Number(preferred.has(b.id))-Number(preferred.has(a.id))||Number(following.has(b.id))-Number(following.has(a.id))||Number(flowPreferred.has(b.id))-Number(flowPreferred.has(a.id))||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||compareStandLottery(a,b,seed))[0]||null;
 }
-function initialStandOrientation(profile,airportId,stand){if(stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
+function initialStandOrientation(profile,airportId,stand){if(!stand?.requiresPushback&&stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
 export function advanceGates(profile,previous,flights,until,standsByAirport,projected=[]){
  const tailsById=new Map((previous.tails||[]).map(t=>[t.id,t]));
  const mappedArrivals=new Set(flights.filter(f=>f.groundArrival&&!f.groundArrival.blocked).map(key));

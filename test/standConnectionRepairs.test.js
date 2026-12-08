@@ -35,7 +35,7 @@ test("revision 2 airport cache upgrades without replacing committed repaired geo
  const patched=repairStandConnections(data);
  const old={...patched,standConnectionRevision:2};
  const upgraded=repairStandConnections(old);
- assert.equal(upgraded.standConnectionRevision,3);
+ assert.equal(upgraded.standConnectionRevision,4);
  assert.deepEqual(upgraded.graph.edges,old.graph.edges);
  assert.deepEqual(upgraded.graph.edgeAliases,old.graph.edgeAliases);
  assert.deepEqual(upgraded.features,old.features);
