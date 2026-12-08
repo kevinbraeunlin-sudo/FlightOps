@@ -1,13 +1,16 @@
 // POE-04: independent first-outbound live state. No legacy traffic reservations,
 // no fabricated arrivals and no movement past runway protection until POE-05.
 import {advanceLifecycle,applyLifecycleEvent} from "./progressiveLifecycle.js";
-import {initMappedProgressiveDay} from "./progressiveMappedLab.js";
+import {initMappedProgressiveDayFromOccupancy} from "./progressiveMappedLab.js";
 import {prepareProgressiveGround,completeProgressivePushback} from "./progressiveGround.js";
 import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,liveRunwayIntrusion,stepLiveGround,LIVE_STEP_MS} from "./liveAircraftGround.js";
 import {getAircraft} from "./aircraft.js";
 const clone=x=>JSON.parse(JSON.stringify(x));
 export function initLiveProgressiveDay(scenario,initial,from,to){
- const s=initMappedProgressiveDay(scenario,initial,from,to);s.groundMode="live-outbound";
+ return initLiveProgressiveDayFromOccupancy(scenario,initial?.gateState?.occupied||[],from,to);
+}
+export function initLiveProgressiveDayFromOccupancy(scenario,occupied,from,to){
+ const s=initMappedProgressiveDayFromOccupancy(scenario,occupied,from,to);s.groundMode="live-outbound";
  return s;
 }
 export function liveLabMarkers(s,scenario){

@@ -7,8 +7,8 @@ import {bearing} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {adjacentStandConflict} from "./standConflicts.js";
 import {airportPreference,isPreferredStand,standDeparturePreference,gateProfileStands,aircraftStandAllowed} from "./airportPreferences.js";
-const MIN=60000,LEAD=20*MIN,BUFFER=2*MIN;
-const key=f=>f.routeId+":"+f.scheduled;
+import {MIN,flightKey as key} from "./dispatchConstants.js";
+const LEAD=20*MIN,BUFFER=2*MIN;
 const validId=n=>Number.isSafeInteger(n)&&n>0;
 const validTime=n=>Number.isSafeInteger(n)&&n>=Date.UTC(2000,0,1)-1&&n<=Date.UTC(2100,0,3);
 const validPoint=p=>p&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lng)&&Math.abs(p.lng)<=180;
@@ -128,6 +128,23 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
  return (stands||[]).filter(s=>aircraftStandAllowed(profile,airportId,aircraft.modelId,s.id)&&suitable(s,model,allowUnknown)&&available(s)).sort((a,b)=>Number(preferred.has(b.id))-Number(preferred.has(a.id))||Number(following.has(b.id))-Number(following.has(a.id))||Number(flowPreferred.has(b.id))-Number(flowPreferred.has(a.id))||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||compareStandLottery(a,b,seed))[0]||null;
 }
 function initialStandOrientation(profile,airportId,stand){if(!stand?.requiresPushback&&stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
+// Shared initial parking allocation. No flight prediction or movement authority.
+// Preserve existing preference, lottery, orientation and adjacency checks.
+export function allocateInitialStand(profile,aircraft,at,standsByAirport,occupied,reservations=[]){
+ if(aircraft.acquiredAt>at||occupied.some(o=>o.aircraftId===aircraft.id))return null;
+ const airportId=aircraft.location.id;
+ const stand=selectStand(profile,airportId,aircraft.id,at,standsByAirport[airportId],occupied,reservations,[],null,at);
+ return stand?{aircraftId:aircraft.id,airportId,stand:validateStand(initialStandOrientation(profile,airportId,stand))}:null;
+}
+export function initialStandOccupancy(profile,at,standsByAirport){
+ const occupied=[];
+ // Preserve legacy fleet ordering for identical initial allocations.
+ for(const aircraft of profile.fleet||[]){
+  const entry=allocateInitialStand(profile,aircraft,at,standsByAirport,occupied);
+  if(entry)occupied.push(entry);
+ }
+ return occupied;
+}
 export function advanceGates(profile,previous,flights,until,standsByAirport,projected=[]){
  const tailsById=new Map((previous.tails||[]).map(t=>[t.id,t]));
  const mappedArrivals=new Set(flights.filter(f=>f.groundArrival&&!f.groundArrival.blocked).map(key));
@@ -158,8 +175,8 @@ export function advanceGates(profile,previous,flights,until,standsByAirport,proj
   if(occupied.some(o=>o.aircraftId===a.id))return;
   const last=(recordsByTail.get(a.id)||[]).find(f=>f.departure<=at);
   if(last){if(last.arrival>at||last.groundArrival?.blocked)return;if(last.gates.status==="released")return;if(last.gates.status==="occupied"&&last.gates.arrival){const stand=last.gates.arrival;if(!occupied.some(o=>o.airportId===last.destination.id&&o.stand.id===stand.id)&&!reservations.some(r=>r.airportId===last.destination.id&&r.stand.id===stand.id))occupied.push({aircraftId:a.id,airportId:last.destination.id,stand});return;}reserve(last,at,true);return;}
-  const airportId=a.location.id,stand=selectStand(profile,airportId,a.id,at,standsByAirport[airportId],occupied,reservations,[],null,at);
-  if(stand)occupied.push({aircraftId:a.id,airportId,stand:validateStand(initialStandOrientation(profile,airportId,stand))});
+  const entry=allocateInitialStand(profile,a,at,standsByAirport,occupied,reservations);
+  if(entry)occupied.push(entry);
  };
  const from=previous.cursor,events=[];
  for(const a of profile.fleet)if(a.acquiredAt<=from)seed(a,from);else if(a.acquiredAt<=until)events.push({at:a.acquiredAt,kind:0,a});

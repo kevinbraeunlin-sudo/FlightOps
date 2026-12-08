@@ -2,9 +2,12 @@ import {advanceLifecycle,applyLifecycleEvent} from "./progressiveLifecycle.js";
 import {initProgressiveDay} from "./progressiveLifecycleLab.js";
 import {prepareProgressiveGround,finishProgressivePushback} from "./progressiveGround.js";
 export function initMappedProgressiveDay(scenario,initial,from,to){
+ return initMappedProgressiveDayFromOccupancy(scenario,initial?.gateState?.occupied||[],from,to);
+}
+export function initMappedProgressiveDayFromOccupancy(scenario,occupied,from,to){
  const s=initProgressiveDay(scenario,from,to);
  s.groundMode="mapped-outbound-preview";
- s.initialStands=Object.fromEntries((initial?.gateState?.occupied||[]).filter(o=>o.airportId===scenario.profile.homebase.id).map(o=>[o.aircraftId,o.stand]));
+ s.initialStands=Object.fromEntries(occupied.filter(o=>o.airportId===scenario.profile.homebase.id).map(o=>[o.aircraftId,o.stand]));
  return s;
 }
 export function advanceMappedProgressiveDay(state,target,ctx){

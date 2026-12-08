@@ -1,4 +1,12 @@
-# FlightOps v0.0.6c.14 — Core Cleanup II: isolated operations test engines
+# FlightOps v0.0.6c.15 — Core Cleanup III: POE-only test map and independent initial parking
+
+- Developer airport test map always uses live POE; no engine or map-source switch, no legacy worker computation or legacy diagnostics. Legacy/scripted fixtures retained for automated regression only.
+- Shared initial parking allocation from existing gate selection, geometry, orientation, preferences and adjacency rules. POE initializes directly from stand occupancy, not a legacy dispatcher snapshot. Shared fictional airport scenario/environment extracted from legacy lab.
+- Single authoritative POE cursor; existing play/pause, speed, time jumps, airport/density selection and JSON export retained. Production dispatcher and save format unchanged pending full POE capability.
+
+## Prior release
+
+### FlightOps v0.0.6c.14 — Core Cleanup II: isolated operations test engines
 
 - Default developer test runs only POE live Ground after one initial legacy stand allocation. Legacy full-day and scripted lifecycle are independent modes. Only explicit comparison advances both.
 - Engine-owned clock, mode-specific diagnostics and JSON report; failed sessions stop without automatic fallback. Normal gameplay, aircraft assets, save format and Ground/Tower policies unchanged.

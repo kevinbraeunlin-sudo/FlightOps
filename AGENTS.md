@@ -9,4 +9,4 @@
 - Ground crossing coordination and acceptance criteria: docs/PROGRESSIVE_OPERATIONS.md. Do not claim real ATC capability.
 - Review DEVELOPMENT_BACKLOG.md and update it with evidence and outstanding work.
 
-- Airport lab modes: `live`, `legacy`, `scripted`, `compare`. Only explicit comparison advances multiple engines. Never use a scripted or legacy snapshot as live movement evidence; live initialization's legacy stand seed is temporary.
+- Developer airport test map is always live POE; no engine or map source selection. Legacy/scripted are regression fixtures only. Do not silently substitute other states. Share initial parking allocation, never boot legacy dispatcher for POE.
