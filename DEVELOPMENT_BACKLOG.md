@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-08 · v0.0.6c.19 Tower first outbound (CI pending); .18 Pages CI passed 48138045411.
+Last reviewed: 2026-12-08 · v0.0.6c.19 Tower I (CI passed 48149838474; owner acceptance pending).
 Latest owner practical acceptance: v0.0.6c.7b Munich hold-short and resume confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -953,3 +953,5 @@ Bounded retry refinement: at most eight mapped detour attempts and two successfu
 - Pending: full CI, real-pack evidence of actual OFF and independent runway concurrency, wake separation, multiple same-direction line-ups, runway crossings and arrival integration. Owner practical acceptance at end. Previous Stuttgart exact deadlock unverified.
 
 Focused JavaScript harness: four Tower module tests passed (actual queue ordering, reciprocal ownership, protected corridor conflicts, continuous takeoff and mapped holding geometry). The harness omitted operating preference branches not exercised by these fixtures; no full Node/real-pack result claimed. Added an integrated live lifecycle test including actual OFF, handoff, JSON replay and Ground-only regression; pending full CI. Idle skipping now cannot skip the next clearance when an owner has just released its runway.
+
+Verification: FlightOps Pages workflow 48149838474 completed successfully for 052a0f66fd1ebe549f81ae55ad18065d58d1f1f7. Includes the committed integrated synthetic Tower lifecycle regression (actual holding point through OFF and handoff, checkpoint replay, Ground-only reference), plus configured real-pack smoke checks. This is not evidence of full-day actual departures at every mapped airport, same-runway multiple line-ups, or real-pack parallel runway throughput. Owner device tests remain deferred.
