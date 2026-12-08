@@ -61,7 +61,7 @@ export function labWind(at,change=true,code="EDDM"){
 export function createMunichEnvironment(scenario,runways,ground,footprintReservations=false){
  const {id,icao}=scenario.profile.homebase,stands=standCatalog(ground,icao);
  if(!stands.some(s=>s.position))throw Error(icao+" package has no verified mapped stands");
- return {speedBasedDefault:true,requireMappedArrival:false,persistAssignments:false,followingTraffic:true,taxiDynamicsVersion:1,dynamicTaxiRouting:true,runwayOccupancy:true,runwayHolding:true,junctionReservations:true,footprintReservations,corridorReservations:true,stableRunwayFlow:true,munichLab:{airportId:id,airportCode:icao,assignments:scenario.assignments},runways:{[id]:runways},ground:{[id]:ground},stands:{[id]:stands},winds:{},wall:DAY_START};
+ return {speedBasedDefault:true,requireMappedArrival:false,persistAssignments:false,followingTraffic:!footprintReservations,taxiDynamicsVersion:1,dynamicTaxiRouting:!footprintReservations,runwayOccupancy:true,runwayHolding:true,junctionReservations:!footprintReservations,footprintReservations,corridorReservations:!footprintReservations,stableRunwayFlow:true,munichLab:{airportId:id,airportCode:icao,assignments:scenario.assignments},runways:{[id]:runways},ground:{[id]:ground},stands:{[id]:stands},winds:{},wall:DAY_START};
 }
 export function labView(scenario,dispatch,at){
  const v=dispatchView({...scenario.profile,dispatch},at,dispatch),routes=new Map(scenario.profile.routes.map(r=>[r.id,r]));
@@ -96,7 +96,7 @@ export function advanceMunichDay(scenario,dispatch,target,environment,change=tru
   for(const f of flights){
    const key=f.routeId+":"+f.scheduled,reason=String(f.reason||""),categories=[];
    if(f.aircraftId==null){
-    if(/following traffic|opposing or unknown-direction traffic|runway reserved|taxi junction reserved/i.test(reason))categories.push("trafficWait");
+    if(/following traffic|opposing or unknown-direction traffic|runway reserved|taxi junction reserved|aircraft protection conflict/i.test(reason))categories.push("trafficWait");
     if(/flow transition/i.test(reason))categories.push("flowWait");
     if(/no available mapped route/i.test(reason))categories.push("routeUnavailable");
    }else{

@@ -13,6 +13,7 @@ const incoming=scenario.profile.routes.find(r=>r.destination.id===home.id&&scena
 const routes=[out,incoming].flatMap(r=>[0,1,2].map((copy)=>({...scenario.profile.routes[r.id-1+copy*36],departure:["00:02","00:05","00:08"][copy]})));
 scenario.profile={...scenario.profile,routes};
 const env=createMunichEnvironment(scenario,runways,ground,process.argv.includes("--footprints"));
+if(env.footprintReservations){for(const key of ["followingTraffic","dynamicTaxiRouting","junctionReservations","corridorReservations"])assert.equal(env[key],false,key);assert.equal(env.runwayOccupancy,true);assert.equal(env.runwayHolding,true);}
 let d=initMunichDay(scenario,env,false);assert.equal(d.tails.length,36);d=advanceMunichDay(scenario,d,DAY_START+12*MIN,env,false);
 const report=labReport(scenario,d,d.cursor,env);console.log("Stuttgart real-pack stress smoke ("+(env.footprintReservations?"footprint":"baseline")+"):",JSON.stringify(report));
 assert.equal(d.flights.length,6);
@@ -20,3 +21,5 @@ assert.ok(d.flights.every(f=>f.aircraftId==null||f.aircraftId===scenario.assignm
 assert.ok(d.flights.every(f=>f.aircraftId==null||(f.origin.id===home.id?!!f.groundDeparture:!!f.groundArrival&&!f.groundArrival.blocked)));
 assert.deepEqual(validateDispatch(JSON.parse(JSON.stringify(d)),scenario.profile.fleet),d);
 assert.ok(report.assigned>0,"Expected at least one mapped Stuttgart movement; inspect failures, do not bypass geometry");
+
+if(env.footprintReservations)for(const f of d.flights){assert.notEqual(f.groundDeparture?.taxiRoute?.status,"traffic-alternative");assert.notEqual(f.groundArrival?.taxiRoute?.status,"traffic-alternative");assert.equal(f.groundDeparture?.trafficControl,undefined);}

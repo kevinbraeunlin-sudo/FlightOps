@@ -5,7 +5,7 @@ import {aircraftFootprint,footprintsOverlap} from "./aircraftFootprints.js";
 import {getAircraft} from "./aircraft.js";
 import {buildGroundPlan} from "./groundMovement.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
-import {createJunctionPlanner} from "./junctionReservations.js";
+
 const project=(p,data)=>({x:(p.lng-data.lng)*111195*Math.cos(data.lat*Math.PI/180),y:(p.lat-data.lat)*111195});
 const cache=new WeakMap(),STEP=2000;
 function windows(g,data,arrival){
@@ -63,17 +63,18 @@ export function footprintWindowConflict(a,at,b,bt){
  return first;
 }
 export function createFootprintPlanner(ground={}){
- const legacy=createJunctionPlanner(ground);
- return {check(g,start,airportId,aircraftId,flights,arrival=false){
+ // Unsupported geometry must not silently switch back to node reservations or grant clearance.
+ const unknown=(start,g)=>{const end=start+(Number.isFinite(g?.durationMs)?Math.max(1,g.durationMs):2700000);return {candidate:{start,end,node:"afc:unsupported"},committed:{start,end,node:"afc:unsupported"},unsupported:true};};
+ return {footprints:true,check(g,start,airportId,aircraftId,flights,arrival=false){
   const data=ground[airportId],wanted=windows(g,data,arrival);
-  if(!wanted)return legacy.check(g,start,airportId,aircraftId,flights,arrival);
+  if(!wanted)return unknown(start,g);
   let first=null;
   for(const f of flights||[]){
    if(f.aircraftId==null||f.aircraftId===aircraftId)continue;
    for(const [a,p,t,inbound] of [[f.origin,f.groundDeparture,f.departure,false],[f.destination,f.groundArrival,f.arrival-(f.groundArrival?.durationMs||0),true]]){
     if(a?.id!==airportId||!p||p.blocked||!Number.isFinite(t)||t>=start+g.durationMs||t+p.durationMs<=start)continue;
     const other=windows(p,data,inbound);
-    if(!other)return legacy.check(g,start,airportId,aircraftId,flights,arrival);
+    if(!other)return unknown(start,g);
     const hit=footprintWindowConflict(wanted,start,other,t);
     if(hit&&(!first||hit.candidate.start<first.candidate.start||hit.candidate.start===first.candidate.start&&hit.committed.end>first.committed.end)){
      const node="aircraft:"+f.aircraftId+":"+f.departure+":"+(inbound?"in":"out");

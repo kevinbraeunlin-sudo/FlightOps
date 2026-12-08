@@ -102,7 +102,7 @@ export function createJunctionPlanner(ground={}){
 }
 // Select a mapped straight segment upstream of the first conflict.
 // No stopping on a runway, in a junction or on an invented connector.
-export function junctionHoldPoints(g,data,beforeMs){
+export function junctionHoldPoints(g,data,beforeMs,footprints=false){
  if(g?.version!==4||g.trafficControl)return [];
  const idx=index(data);if(!idx)return [];
  const plan=planFor({...g,runwayHold:null},false),current=planFor(g,false),reverse=current.reverse?.durationMs||0,r=radius(g),parts=[...new Set(plan.forward.segments.map(s=>s.p))];
@@ -117,7 +117,7 @@ export function junctionHoldPoints(g,data,beforeMs){
    if(holdEntries(g.runwayHold).some(h=>h.partIndex===i&&h.fraction===fraction&&h.kind!=="junction"))continue;
    const point=interpolate(p.a,p.b,fraction);
    if(!mapped.some(([a,b])=>pointSegment(point,a,b)<=2))continue;
-   if(idx.junctions.some(n=>metres(point,n.point)<=r+15))continue;
+   if(!footprints&&idx.junctions.some(n=>metres(point,n.point)<=r+15))continue;
    if(idx.runways.some(([a,b])=>pointSegment(point,a,b)<=r+35))continue;
    result.push({partIndex:i,fraction});
    if(result.length>=24)return result;
@@ -132,8 +132,9 @@ export function planJunctionHold(g,start,airportId,aircraftId,flights,planner,da
  for(let round=0;round<MAX_GROUND_HOLDS+2;round++){
   const first=planner.check(current,start,airportId,aircraftId,flights);
   if(!first)return current;
+  if(first.unsupported)return null;
   let advanced=null;
-  for(const point of junctionHoldPoints(current,data,first.candidate.start-start)){
+  for(const point of junctionHoldPoints(current,data,first.candidate.start-start,planner.footprints===true)){
    let wait=Math.max(1000,Math.ceil(first.committed.end-first.candidate.start)+1000);
    for(let i=0;i<4;i++){
     let candidate;try{candidate=withRunwayHold(current,point.partIndex,point.fraction,wait,"junction");}catch{break;}
@@ -142,6 +143,7 @@ export function planJunctionHold(g,start,airportId,aircraftId,flights,planner,da
     if(!stop)break;
     const hit=planner.check(candidate,start,airportId,aircraftId,flights);
     if(!hit)return candidate;
+    if(hit.unsupported)break;
     if(hit.candidate.start<offset+stop.end*1000-2)break;
     if(hit.candidate.node!==first.candidate.node||hit.committed.start!==first.committed.start||hit.committed.end!==first.committed.end){advanced=candidate;break;}
     wait+=Math.max(1000,Math.ceil(hit.committed.end-hit.candidate.start)+1000);

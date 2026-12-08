@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.9c.6 — footprint-only taxi trial
+Full-day lab AFC mode disables legacy junction, following, opposing-corridor checks and traffic-driven route detours; no fallback to junction locks on unsupported geometry. Mapped straight hold points near junctions allowed subject to full envelope recheck, runway protection unchanged. Legacy baseline remains selectable; normal airline game unchanged. Holds still preplanned; no live early release or parked-aircraft avoidance yet. Departure stand and full paths in JSON diagnostics. Icons, scaling and 5m box margins unchanged and owner accepted. CI/device pending.
+
 # FlightOps v0.0.6c.9c.5 — full-day experimental footprint planning and map interaction
 EDDS/EDDM full-day lab defaults to experimental timed aircraft-envelope conflicts instead of node junction checks, with baseline toggle. Actual production planned paths, conservative straight/turn time-space envelopes, existing hold planner and other safeguards. Not a live reactive controller: holds remain preplanned, parked aircraft not included in this planner, unsupported paths fall back to junction checks. Original aircraft icons from shared asset resolver (including imported assets), true-scale optional protection overlays, two-pointer anchored pinch/pan, slider retained. CI/device pending.
 

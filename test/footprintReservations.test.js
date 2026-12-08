@@ -11,3 +11,5 @@ test("actual planned ground paths detect crossing and allow separated parallel l
 test("pinch anchors geographic point under moving fingers and clamps zoom",()=>{const start={zoom:2,center:{x:50,y:-25},mid:{x:40,y:20},distance:100};const current={mid:{x:55,y:35},distance:200},next=pinchMap(start,current,.1);assert.equal(next.zoom,4);assert.equal(next.pan.x+current.mid.x/.4,start.center.x+start.mid.x/.2);assert.equal(next.pan.y+current.mid.y/.4,start.center.y+start.mid.y/.2);assert.equal(pinchMap(start,{...current,distance:2000},.1).zoom,18);});
 
 test("adjacent overlapping envelopes combine into one conflict window",()=>{const hit=footprintWindowConflict([row(0,0,0,1000),row(0,0,1000,2000)],0,[row(0,0,0,1500),row(0,0,1500,2500)],0);assert.deepEqual(hit,{candidate:{start:0,end:2000},committed:{start:0,end:2500}});});
+
+test("AFC does not fall back to junction locks on unsupported geometry",()=>{const p=createFootprintPlanner({});const g={durationMs:1000};const h=p.check(g,100,1,1,[]);assert.equal(p.footprints,true);assert.equal(h.unsupported,true);assert.equal(h.candidate.node,"afc:unsupported");assert.equal(h.candidate.end,1100);});
