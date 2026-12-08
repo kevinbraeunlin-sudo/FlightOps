@@ -58,7 +58,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
    const g=record(t)?.groundPreview,d=g?.departure;if(d?.stage!=="Climb")continue;
    if(t.phase!=="Airborne"||t.airportId!=null||g.tower?.stage!=="Handoff")throw Error("Departure ownership mismatch");
    const next=stepDeparture(d,g.pose,t.modelId,at);g.departure=next.departure;g.pose=next.pose;
-   g.stage=next.departure.stage==="Complete"?"Departure I complete":"Departure climb";
+   g.stage=next.departure.stage==="Complete"?"Departure II complete":"Departure climb";
   }
  }
  function advance(at){if(s.queue[0]?.at<=at)s=advanceLifecycle(s,at);else s.cursor=at;}
@@ -211,7 +211,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
     if(elapsed>=z.plan.handoffSeconds){
      // Transfer the exact last Tower pose; Departure advances on the next tick.
      z.stage="Handoff";z.handoffAt=end;g.stage="Departure handoff";
-     if(departureEnabled){g.departure=beginDeparture(g.pose,t.modelId,end);g.stage=g.departure.stage==="Complete"?"Departure I complete":"Departure climb";}
+     if(departureEnabled){g.departure=beginDeparture(g.pose,t.modelId,end,route(record(t)).destination);g.stage=g.departure.stage==="Complete"?"Departure II complete":"Departure climb";}
     }
    }
   }

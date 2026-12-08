@@ -1,17 +1,31 @@
-// POE-06 Departure I: deterministic game motion from the actual Tower pose.
-// Straight-out initial climb only; no SID, separation, Center clearance or arrivals.
-import {performanceProfile,targetTas,tasToCas} from "./flightPerformance.js";
-import {offset} from "./runwayPlanning.js";
-const ACCEL_KT_S=1.5;
+// POE-06 Departure II: deterministic game motion and route-directed turns.
+// Provisional direct-to navigation, not published SID, separation or arrival clearance.
+import {performanceProfile,targetTas,tasToCas,casToTas} from "./flightPerformance.js";
+import {offset,bearing,distance} from "./runwayPlanning.js";
+import {getAircraft} from "./aircraft.js";
+const ACCEL_KT_S=1.5,KT=.514444,DEG=Math.PI/180,GRAVITY=9.80665;
+export const DEPARTURE_TURN_AGL_FT=1500,DEPARTURE_NEAR_DEST_NM=5;
+const norm=h=>((h%360)+360)%360;
+export const departureHeadingError=(from,to)=>((norm(to)-norm(from)+540)%360)-180;
+const limit=(v,m)=>Math.max(-m,Math.min(m,v));
+const validPoint=p=>!!p&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lng)&&Math.abs(p.lng)<=180;
+// Bank-derived heading rate (calm-air approximation), limited to 3 degrees/s.
+export function departureTurnProfile(modelId){
+ const m=getAircraft(modelId);if(!m||!Number.isFinite(m.wingspanM))return null;
+ return m.wingspanM>=45?{bankDeg:20,turnIasKt:230}:{bankDeg:25,turnIasKt:220};
+}
+export function departureTurnRate(gsKt,bankDeg){return Math.min(3,GRAVITY*Math.tan(bankDeg*DEG)/(gsKt*KT)/DEG);}
 const finitePose=p=>p?.airborne===true&&[p.lat,p.lng,p.heading,p.groundSpeedKt,p.altitudeFt,p.aglFt].every(Number.isFinite)&&p.groundSpeedKt>0&&p.aglFt>=1000-1e-6;
-export function beginDeparture(pose,modelId,at){
+export function beginDeparture(pose,modelId,at,destination=null){
  const p=performanceProfile(modelId);
  if(!finitePose(pose)||!p||!Number.isFinite(p.ceilingFt)||!Number.isFinite(at))throw Error("Invalid Departure handoff pose or performance");
+ if(destination!==null&&!validPoint(destination))throw Error("Invalid Departure route destination");
  const fieldFt=pose.altitudeFt-pose.aglFt;
  // 10,000 ft MSL for normal airports; allow an initial climb at high fields.
  const targetAltitudeFt=Math.min(p.ceilingFt,Math.max(10000,fieldFt+3000,pose.altitudeFt));
  if(targetAltitudeFt<pose.altitudeFt)throw Error("Departure handoff above modeled ceiling");
- return {stage:targetAltitudeFt===pose.altitudeFt?"Complete":"Climb",startedAt:at,lastAt:at,fieldFt,targetAltitudeFt,initialPose:{...pose},...(targetAltitudeFt===pose.altitudeFt?{completedAt:at}:{})};
+ const complete=targetAltitudeFt===pose.altitudeFt;
+ return {stage:complete?"Complete":"Climb",startedAt:at,lastAt:at,fieldFt,targetAltitudeFt,initialPose:{...pose},destination:destination&&{lat:destination.lat,lng:destination.lng},navigation:destination?"Runway heading":"Straight-out",...(complete?{completedAt:at,completionReason:"Initial altitude"}:{})};
 }
 export function stepDeparture(departure,pose,modelId,at){
  if(departure.stage!=="Climb"||at===departure.lastAt)return {departure,pose};
@@ -20,11 +34,24 @@ export function stepDeparture(departure,pose,modelId,at){
  const rate=p.climbFpm*(1-.52*Math.max(0,Math.min(1,pose.altitudeFt/40000)));
  const altitudeFt=Math.min(departure.targetAltitudeFt,pose.altitudeFt+rate*dt/60);
  // Calm-air approximation: GS = TAS. IAS is derived, not treated as GS.
- const desired=targetTas(p,"Climb",altitudeFt,departure.fieldFt);
- const speed=pose.groundSpeedKt+Math.max(-ACCEL_KT_S*dt,Math.min(ACCEL_KT_S*dt,desired-pose.groundSpeedKt));
- const point=offset(pose,pose.heading,(pose.groundSpeedKt+speed)*.5*dt/3600);
- const nextPose={...point,heading:pose.heading,groundSpeedKt:speed,iasKt:tasToCas(speed,altitudeFt),altitudeFt,aglFt:altitudeFt-departure.fieldFt,airborne:true};
+ const destination=departure.destination,remaining=destination?distance(pose,destination):Infinity;
+ const canTurn=!!destination&&pose.aglFt>=DEPARTURE_TURN_AGL_FT&&remaining>DEPARTURE_NEAR_DEST_NM;
+ const targetHeading=canTurn?bearing(pose,destination):pose.heading;
+ const error=departureHeadingError(pose.heading,targetHeading),turn=departureTurnProfile(modelId);
+ if(!turn)throw Error("Missing Departure turn profile");
+ const turning=canTurn&&Math.abs(error)>5;
+ let desired=targetTas(p,"Climb",altitudeFt,departure.fieldFt);
+ if(turning)desired=Math.min(desired,casToTas(turn.turnIasKt,altitudeFt));
+ const speed=pose.groundSpeedKt+limit(desired-pose.groundSpeedKt,ACCEL_KT_S*dt);
+ const meanSpeed=(pose.groundSpeedKt+speed)*.5;
+ const change=limit(error,departureTurnRate(meanSpeed,turn.bankDeg)*dt);
+ // Move on the midpoint heading, approximating the continuous turn arc per tick.
+ const heading=change===0?pose.heading:norm(pose.heading+change);
+ const point=offset(pose,norm(pose.heading+change*.5),meanSpeed*dt/3600);
+ const nextPose={...point,heading,groundSpeedKt:speed,iasKt:tasToCas(speed,altitudeFt),altitudeFt,aglFt:altitudeFt-departure.fieldFt,airborne:true};
  if(!finitePose(nextPose)||!Number.isFinite(nextPose.iasKt))throw Error("Invalid Departure computed pose");
- const complete=altitudeFt>=departure.targetAltitudeFt;
- return {pose:nextPose,departure:{...departure,lastAt:at,stage:complete?"Complete":"Climb",...(complete?{completedAt:at}:{})}};
+ const near=!!destination&&distance(nextPose,destination)<=DEPARTURE_NEAR_DEST_NM;
+ const complete=near||altitudeFt>=departure.targetAltitudeFt;
+ const navigation=!destination?"Straight-out":near?"Destination vicinity":!canTurn?"Runway heading":turning?"Turning direct":"Direct to destination";
+ return {pose:nextPose,departure:{...departure,lastAt:at,navigation,targetHeading,turnRateDegS:change/dt,stage:complete?"Complete":"Climb",...(complete?{completedAt:at,completionReason:near?"Destination vicinity":"Initial altitude"}:{})}};
 }

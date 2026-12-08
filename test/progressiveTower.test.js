@@ -58,6 +58,7 @@ test("live Tower advances an actual stopped holding aircraft through line-up, OF
  assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(advanceLiveProgressiveDay(s,30000,ctx))),180000,ctx),end);
  const gEnd=end.records[key].groundPreview;
  assert.equal(gEnd.departure.stage,"Climb");assert.equal(gEnd.departure.startedAt,z.handoffAt);
+ assert.deepEqual(gEnd.departure.destination,{lat:route.destination.lat,lng:route.destination.lng});
  assert.ok(gEnd.pose.altitudeFt>gEnd.departure.initialPose.altitudeFt);
  assert.ok(distance(gEnd.pose,gEnd.departure.initialPose)>0);
  assert.equal(liveLabMarkers(end,{profile:ctx.profile,carriers:{1:"LAB"}}).length,1);
@@ -71,6 +72,10 @@ test("live Tower advances an actual stopped holding aircraft through line-up, OF
  const finished=advanceLiveProgressiveDay(end,900000,ctx),gFinished=finished.records[key].groundPreview;
  assert.equal(gFinished.departure.stage,"Complete");assert.equal(gFinished.pose.altitudeFt,10000);
  assert.equal(finished.records[key].actual.OFF,z.offAt);assert.equal(finished.records[key].actual.ON,undefined);assert.equal(finished.records[key].actual.IN,undefined);
+ const angled={...route,destination:p(45,50000)},angledCtx={...ctx,profile:{...ctx.profile,routes:[angled]}};
+ const angledEnd=advanceLiveProgressiveDay(s,180000,angledCtx),ag=angledEnd.records[key].groundPreview;
+ assert.equal(ag.departure.stage,"Climb");assert.ok(Math.abs(ag.pose.heading-ag.departure.initialPose.heading)>10);
+ assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(advanceLiveProgressiveDay(s,120000,angledCtx))),180000,angledCtx),angledEnd);
  const disabled=advanceLiveProgressiveDay(s,180000,{...ctx,towerEnabled:false});
  assert.equal(disabled.tails[0].phase,"Holding point");assert.equal(disabled.records[key].actual.OFF,undefined);
 });
