@@ -12,3 +12,45 @@ Verification: 23/23 focused source-harness checks passed (catalogue, every Boein
 
 - Additional focused validation: smooth taxi plans and cruise predictions passed for all 19 Boeing models; the supplied seven-image ZIP decoded byte-for-byte identically in Node 22. Browser IndexedDB import still requires on-device acceptance.
 - First PR run: 523/525 tests passed; the two legacy count assertions were updated to verify the four explicitly historical capacity references and the unchanged 439 Airbus preview paths separately from the expanded 688-path index.
+
+## Extension to 36 variants
+The original 19 models, prices, baseline non-winglet geometry and livery paths stay unchanged. Added 17 game-reference variants including all six 767 models, 737-100/-200, MAX 7/9/10, 747-100/-300/SP, 757-300, 777-200/-300. 31 unique Boeing ICAO icons, 45 with Airbus. All additional liveries Generic until indexed; measured IF weights remain pending. B77F remains the existing internal freighter livery key. Shared ICAO keys use separate livery asset directories where necessary; they are not ICAO designators. 707/717/727 and 777X remain outside scope. 
+
+| Model ID | Map icon filename | Livery asset folder |
+|---|---|---|
+| 737-100 | B731.png | images/B731/ |
+| 737-200 | B732.png | images/B732/ |
+| 737-300 | B733.png | images/B733/ |
+| 737-400 | B734.png | images/B734/ |
+| 737-500 | B735.png | images/B735/ |
+| 737-600 | B736.png | images/B736/ |
+| 737-700 | B737.png | images/B737/ |
+| 737-800 | B738.png | images/B738/ |
+| 737-900 | B739.png | images/B739/ |
+| 737-max-7 | B37M.png | images/B37M/ |
+| 737-max-8 | B38M.png | images/B38M/ |
+| 737-max-9 | B39M.png | images/B39M/ |
+| 737-max-10 | B3XM.png | images/B3XM/ |
+| 747-100 | B741.png | images/B741/ |
+| 747-200 | B742.png | images/B742/ |
+| 747-300 | B743.png | images/B743/ |
+| 747-400 | B744.png | images/B744/ |
+| 747-8 | B748.png | images/B748/ |
+| 747sp | B74S.png | images/B74S/ |
+| 757-200 | B752.png | images/B752/ |
+| 757-300 | B753.png | images/B753/ |
+| 767-200 | B762.png | images/B762/ |
+| 767-200er | B762.png | images/B762ER/ |
+| 767-300 | B763.png | images/B763/ |
+| 767-300er | B763.png | images/B763ER/ |
+| 767-300f | B763.png | images/B763F/ |
+| 767-400er | B764.png | images/B764/ |
+| 777-200 | B772.png | images/B772-200/ |
+| 777-200er | B772.png | images/B772/ |
+| 777-200lr | B77L.png | images/B77L/ |
+| 777-300 | B773.png | images/B773/ |
+| 777-300er | B77W.png | images/B77W/ |
+| 777f | B77L.png | images/B77F/ |
+| 787-8 | B788.png | images/B788/ |
+| 787-9 | B789.png | images/B789/ |
+| 787-10 | B78X.png | images/B78X/ |

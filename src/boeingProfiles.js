@@ -1,4 +1,5 @@
-// Commercial Boeing integration, Dec 2026. Dimensions are representative
+// Commercial Boeing integration, Dec 2026. Added 17 historical/extended game variants.
+// Dimensions are representative
 // real-aircraft geometry; classic/600 cabin and range references are game
 // baselines, not measured Infinite Flight limits. Ground kinetics are provisional
 // game calibration; never use for real aircraft operation.
@@ -30,7 +31,24 @@ const rows=[
  ["777f","B77L",63.73,64.80,4968,.84,43100,0,9,.34,.53,22,"IF"],
  ["787-8","B788",56.72,60.12,7354,.85,43000,null,9,.37,.56,22,"IF"],
  ["787-9","B789",62.81,60.12,7635,.85,43000,null,9,.35,.54,22,"IF"],
- ["787-10","B78X",68.28,60.12,6431,.85,43000,null,8,.33,.52,21,"IF"]
+ ["787-10","B78X",68.28,60.12,6431,.85,43000,null,8,.33,.52,21,"IF"],
+ ["737-100","B731",28.65,28.35,1540,0.74,35000,118,14,0.55,0.8,25,"reference"],
+ ["737-200","B732",30.53,28.35,2300,0.74,37000,130,14,0.53,0.76,25,"reference"],
+ ["737-max-7","B37M",35.56,35.92,3800,0.79,41000,172,13,0.5,0.73,25,"reference"],
+ ["737-max-9","B39M",42.16,35.92,3300,0.79,41000,220,10,0.43,0.64,24,"reference"],
+ ["737-max-10","B3XM",43.8,35.92,3100,0.79,41000,230,10,0.42,0.63,24,"reference"],
+ ["747-100","B741",70.66,59.64,4620,0.84,45000,440,8,0.31,0.49,21,"reference"],
+ ["747-300","B743",70.66,59.64,6300,0.84,45000,500,8,0.3,0.48,21,"reference"],
+ ["747sp","B74S",56.31,59.64,6650,0.84,45000,350,9,0.34,0.52,22,"reference"],
+ ["757-300","B753",54.47,38.05,3395,0.8,42000,295,9,0.39,0.59,23,"reference"],
+ ["767-200","B762",48.51,47.57,3950,0.8,43000,255,10,0.4,0.6,23,"reference"],
+ ["767-200er","B762",48.51,47.57,6590,0.8,43000,255,10,0.39,0.59,23,"reference"],
+ ["767-300","B763",54.94,47.57,3950,0.8,43000,290,9,0.37,0.57,22,"reference"],
+ ["767-300er","B763",54.94,47.57,5980,0.8,43000,290,9,0.37,0.57,22,"reference"],
+ ["767-300f","B763",54.94,47.57,3255,0.8,43000,0,9,0.37,0.57,22,"reference"],
+ ["767-400er","B764",61.37,51.92,5625,0.8,43000,375,9,0.35,0.54,22,"reference"],
+ ["777-200","B772",63.73,60.93,5240,0.84,43100,440,9,0.35,0.53,22,"reference"],
+ ["777-300","B773",73.86,60.93,6015,0.84,43100,550,8,0.32,0.5,21,"reference"]
 ];
 export const BOEING_PROFILES=Object.freeze(Object.fromEntries(rows.map(([id,icao,lengthM,wingspanM,rangeNm,cruiseMach,ceilingFt,pax,turn90Kt,acceleration,deceleration,straightKt,kind])=>[id,Object.freeze({
   icao,lengthM,wingspanM,rangeNm,cruiseMach,ceilingFt,
@@ -38,7 +56,7 @@ export const BOEING_PROFILES=Object.freeze(Object.fromEntries(rows.map(([id,icao
   geometrySource:"Representative aircraft reference dimensions",
   performanceSource:kind==="IF"?"Infinite Flight fleet reference; game-calibrated movement":"Historical aircraft reference; provisional game baseline",
   passengerSource:kind==="reference"?"Historical reference / game cabin baseline":"Infinite Flight fleet reference",
-  source:kind==="reference"?"https://modernairliners.com/boeing-737/":"https://infiniteflight.com/fleet/"+(id==="737-max-8"?"737-8-max":id),
+  source:kind==="reference"?(id.startsWith("737-")?"https://modernairliners.com/boeing-737/":"https://www.boeing.com/commercial/airports/plan-manuals"):"https://infiniteflight.com/fleet/"+(id==="737-max-8"?"737-8-max":id),
   structuralMzfwKg:null,
   turn90Kt,acceleration,deceleration,straightKt
 })])));

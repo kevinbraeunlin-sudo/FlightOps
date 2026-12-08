@@ -3,7 +3,7 @@ export function aircraftFamily(a){
  if(/^a31[89]-|^a32[01]-/.test(id))return "A320 Family";
  if(/^a32[01]neo/.test(id))return "A320neo Family";
  if(/^a330.*neo/.test(id))return "A330neo Family";
- if(id==="737-max-8")return "737 MAX Family";
+ if(id.startsWith("737-max-"))return "737 MAX Family";
  if(/^e(175|190)$/.test(id))return "E-Jet Family";
  if(/^crj-/.test(id))return "CRJ Family";
  if(/^dash-8/.test(id))return "Dash 8 Family";

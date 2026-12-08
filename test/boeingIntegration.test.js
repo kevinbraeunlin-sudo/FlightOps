@@ -12,10 +12,10 @@ import {buildSmoothGroundPlan} from "../src/smoothGroundMotion.js";
 import {aircraftCode} from "../src/standCodes.js";
 import {defaultCabin,cabinStats} from "../src/cabin.js";
 import {weightBalance} from "../src/weightBalance.js";
-test("19 commercial Boeing models have geometry, taxi, flight and cabin reference support",()=>{
- assert.equal(Object.keys(BOEING_PROFILES).length,19);
- assert.equal(AIRCRAFT.filter(a=>a.maker==="Boeing"&&a.marketEligible).length,19);
- assert.equal(getAircraft("737-100"),null);assert.equal(getAircraft("737-200"),null);
+test("36 commercial Boeing models have geometry, taxi, flight and cabin reference support",()=>{
+ assert.equal(Object.keys(BOEING_PROFILES).length,36);
+ assert.equal(AIRCRAFT.filter(a=>a.maker==="Boeing"&&a.marketEligible).length,36);
+ assert.equal(getAircraft("737-100").icao,"B731");assert.equal(getAircraft("737-200").icao,"B732");assert.equal(getAircraft("767-300f").role,"cargo");
  for(const id of Object.keys(BOEING_PROFILES)){
   const a=getAircraft(id),p=BOEING_PROFILES[id];
   assert.ok(a.marketEligible&&a.lengthM>0&&a.wingspanM>0&&a.rangeNm>0);
@@ -36,7 +36,7 @@ test("seven supplied 737 root filenames and nested canonical paths are accepted"
  assert.ok(imageEntryLimit("aircraft")>=623939);
  assert.equal(resolveImportImagePath("B733.png","livery"),null);
  assert.equal(resolveImportImagePath("../B733.png","aircraft"),null);
- assert.equal(resolveImportImagePath("B731.png","aircraft"),null);
+ assert.equal(resolveImportImagePath("B731.png","aircraft"),"aircraft-icons/B731.png");
  assert.equal(resolveImportImagePath("unknown.png","aircraft"),null);
  assert.equal(imageEntryLimit("livery"),500000);
 });
@@ -50,3 +50,5 @@ test("Boeing livery images resolve, legacy IDs preserved and freighter separated
  assert.equal(resolveImportImagePath("images/B733/random.png"),null);
  for(const id of Object.keys(BOEING_PROFILES))for(const l of getAircraft(id).liveries)if(l.image)assert.ok(IMAGE_PATHS.has(l.image),l.image);
 });
+
+test("767 variants share the correct icon but never their livery asset folders",()=>{for(const [id,key,icao] of [["767-200","B762","B762"],["767-200er","B762ER","B762"],["767-300","B763","B763"],["767-300er","B763ER","B763"],["767-300f","B763F","B763"],["767-400er","B764","B764"]]){const a=getAircraft(id);assert.equal(a.icao,icao);assert.equal(aircraftIconPath(a.icao),"aircraft-icons/"+icao+".png");assert.equal(a.liveries.find(l=>l.name==="Generic").image,"images/"+key+"/generic.png");assert.equal(resolveImportImagePath("images/"+key+"/generic.png"),"images/"+key+"/generic.png");}});

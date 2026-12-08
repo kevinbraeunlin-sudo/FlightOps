@@ -3,6 +3,7 @@
 // for historical variants not present in the IF snapshot.
 // No images are bundled here; import paths are stable.
 export const BOEING_LIVERY_NAMES=Object.freeze({
+ "B731":"Generic", "B732":"Generic", "B37M":"Generic", "B39M":"Generic", "B3XM":"Generic", "B741":"Generic", "B743":"Generic", "B74S":"Generic", "B753":"Generic", "B762":"Generic", "B762ER":"Generic", "B763":"Generic", "B763ER":"Generic", "B763F":"Generic", "B764":"Generic", "B772-200":"Generic", "B773":"Generic",
  B733:"Generic", B734:"Generic", B735:"Generic", B736:"Generic",
  B737:"Generic|Fiji Airways|GOL|GOL - 2018|KLM|KLM - 2014|Luxair|Scandinavian Airlines|US Air Force|WestJet",
  B738:"Generic",
