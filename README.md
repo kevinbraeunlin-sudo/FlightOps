@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.9c.3 — Ground hold diagnostics
+Selected aircraft in the full-day test lab now exposes exact active preplanned hold type, start/release, countdown and planned hold history from its committed departure trajectory. JSON export includes hold timelines and display time/selection. No live release or shorter separation introduced; existing fixed reservation behavior remains. CI/device pending.
+
 # FlightOps v0.0.6c.9c.2 — Stuttgart 07 departure entry
 Owner requests the perpendicular 07 entry, K from north and Y from south, rather than curved exit connections. The published OA-2222 runway is split at the displaced landing threshold: explicit fingerprinted merge retains the numbered feature ID and shared OSM edges, applies to cached and fresh data. For new EDDS 07 departure plans only, use the mapped K/Y intersection with physical runway start and conservative remaining length; select same-side access by stand geometry, no wrong-side or high-speed fallback. Unknown/mismatched geometry fails closed. Arrival runway selection/landing threshold and all other airports/directions unchanged. Existing committed flights unchanged; legacy preferred routes may fall back if incompatible. CI/device pending.
 
