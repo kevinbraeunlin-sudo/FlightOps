@@ -1,4 +1,11 @@
-# FlightOps v0.0.6c.20 — POE Tower II
+# FlightOps v0.0.6c.21 — POE Tower III
+
+- Tower III grants verified complete transverse crossings of a non-departure physical runway on the existing mapped outbound taxi path. Crossing requests arise at the actual stopped Ground protection boundary. A grant reserves the same physical runway and swept corridor against departures and other crossings, including intersecting corridors. Release requires the entire aircraft footprint outside all runway barriers, then Ground resumes the original path to its next hold. No reverse, longitudinal runway taxi, unidentified or combined runway crossing, invented path, landing integration or save change. Crossing requests are considered before new line-ups; existing grants retained.
+- Owner practical tests at the end; automated integration verification pending.
+
+## Prior release
+
+### FlightOps v0.0.6c.20 — POE Tower II
 
 - Tower II separates line-up and takeoff clearances. Same-direction followers may line up behind existing runway occupants only with verified disjoint line-up/standing envelopes and mapped entry geometry. At most one takeoff/initial climb on a physical runway; independent runways retained. Revalidate direction and physical clearance before starting roll, and apply provisional wake intervals of 60–180 seconds from actual OFF on the physical runway. Queue, line-up-ready and wake diagnostics exposed. No runway crossing authorization, arrival traffic, full wake physics, production migration or certified separation. Existing save format unchanged.
 - Owner practical tests at the end; automated integration verification pending.

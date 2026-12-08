@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-08 · v0.0.6c.20 Tower II (CI pending); .19 CI passed 48149838474.
+Last reviewed: 2026-12-08 · v0.0.6c.21 Tower III (CI pending); .20 CI passed 48156494574.
 Latest owner practical acceptance: v0.0.6c.7b Munich hold-short and resume confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -961,3 +961,7 @@ Verification: FlightOps Pages workflow 48149838474 completed successfully for 05
 - Add synthetic same-runway two-entry lifecycle and wake hold/release regressions. Real-pack multiple line-up and throughput acceptance pending. Runway crossing is still a separate feature; no shortcut or automatic crossing. Owner device tests at the end.
 
 Focused actual-source JavaScript harness: 6/6 Tower module checks passed, including rear same-direction line-up admission, opposite direction rejection, exclusive takeoff, actual OFF-based wake release, and JSON persistence. Two integrated lifecycle cases (single and dual actual mapped entry) were deliberately not run in this limited harness; full Node/Pages CI pending. Multiple line-up requires distinct safe mapped positions, not two aircraft at the same endpoint. Owner device tests deferred.
+
+## POE-05 — v0.0.6c.21 Tower III (PARTIAL)
+- Tower III grants verified complete transverse crossings of a non-departure physical runway on the existing mapped outbound taxi path. Crossing requests arise at the actual stopped Ground protection boundary. A grant reserves the same physical runway and swept corridor against departures and other crossings, including intersecting corridors. Release requires the entire aircraft footprint outside all runway barriers, then Ground resumes the original path to its next hold. No reverse, longitudinal runway taxi, unidentified or combined runway crossing, invented path, landing integration or save change. Crossing requests are considered before new line-ups; existing grants retained.
+- Crossing geometry uses existing smooth path, 2m swept intervals, extra 6m exit clearance, maximum 450m crossing search and opposite side verification. Real-pack Frankfurt acceptance pending; no claim that every route is traversable. Owner device tests at the end. Next: Departure controller.

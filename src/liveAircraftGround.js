@@ -63,13 +63,14 @@ export function runwayBarriers(data,origin){
   });
  });
 }
-export function liveRunwayLimit(path,barriers,origin,selected){
+export function liveRunwayLimit(path,barriers,origin,selected,from=0){
  const shapes=barriers.map(b=>b.shape),own=physicalRunway(selected);
  if(!shapes.length)return {distance:0,kind:"unknown runway geometry"};
- if(hit([liveShape(livePose(path,0),path.modelId,origin)],shapes))return {distance:0,kind:"already inside runway protection"};
+ if(!Number.isFinite(from)||from<0||from>path.length)return {distance:0,kind:"unknown runway geometry"};
+ if(hit([liveShape(livePose(path,from),path.modelId,origin)],shapes))return {distance:from,kind:"already inside runway protection"};
  // Inspect successive swept portions. Never cross any runway without Tower.
  // 2m resolution, stop at last fully clear interval boundary.
- for(let a=0;a<path.length-EPS;a+=2){const b=Math.min(path.length,a+2),s=liveSweep(path,a,b,origin);const touching=barriers.filter(r=>hit(s,[r.shape]));if(touching.length)return {distance:a,kind:!path.reverse&&own&&touching.every(r=>r.key===own)?"holding point":"runway crossing required"};}
+ for(let a=from;a<path.length-EPS;a+=2){const b=Math.min(path.length,a+2),s=liveSweep(path,a,b,origin);const touching=barriers.filter(r=>hit(s,[r.shape]));if(touching.length)return {distance:a,kind:!path.reverse&&own&&touching.every(r=>r.key===own)?"holding point":"runway crossing required"};}
  return {distance:path.length,kind:path.reverse?"pushback complete":"runway entry not verified"};
 }
 const stopping=(v,brake)=>v*v/(2*brake);

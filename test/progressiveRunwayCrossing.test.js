@@ -1,0 +1,56 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {offset} from "../src/runwayPlanning.js";
+import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,liveRunwayIntrusion,stepLiveGround} from "../src/liveAircraftGround.js";
+import {crossingPlan,crossingCanGrant,crossingOwners} from "../src/progressiveRunwayCrossing.js";
+import {towerTakeoffWait,towerCanLineUp,towerOwners} from "../src/progressiveTower.js";
+const o={id:1,lat:48.69,lng:9.22},p=(x,y)=>offset(offset(o,90,x/1852),0,y/1852),modelId="a320neo";
+const feature=(ref,y)=>({kind:"runway",ref,geometry:[p(-1500,y),p(1500,y)].map(q=>({lat:q.lat,lon:q.lng}))});
+const data={features:[feature("09/27",0),feature("09L/27R",450)]},barriers=runwayBarriers(data,o),points=[p(0,-200),p(0,200),p(0,450),p(100,450)];
+const path=liveGroundPath(points,modelId,22.5),limit=liveRunwayLimit(path,barriers,o,"09L");
+const hold={s:limit.distance,end:limit.distance,kind:limit.kind,v:0,complete:true};
+test("mapped crossing ends fully clear, preserves original next departure hold",()=>{
+ assert.equal(limit.kind,"runway crossing required");
+ const plan=crossingPlan(path,hold,barriers,o,"09L");assert.ok(plan);assert.equal(plan.key,"09/27");
+ assert.ok(plan.end>plan.from);assert.deepEqual(liveRunwayIntrusion(livePose(path,plan.end),modelId,o,barriers),[]);
+ assert.equal(plan.next.kind,"holding point");assert.ok(plan.next.distance>plan.end);
+ assert.equal(crossingPlan(path,{...hold,complete:false},barriers,o,"09L"),null);
+ assert.equal(crossingPlan(path,hold,barriers,o,"09"),null);
+ assert.equal(crossingPlan(path,hold,barriers.map(b=>({...b,key:null})),o,"09L"),null);
+});
+test("no crossing if it returns to the same side or ends inside the runway",()=>{
+ for(const pts of [[p(0,-200),p(0,0),p(100,0)],[p(0,-200),p(0,0),p(100,0),p(100,-200)]]){
+ const q=liveGroundPath(pts,modelId,22.5),m=liveRunwayLimit(q,barriers,o,"09L");
+ assert.equal(crossingPlan(q,{s:m.distance,kind:m.kind,v:0,complete:true},barriers,o,"09L"),null);
+ }
+});
+test("crossing and takeoff share physical runway ownership and protected corridor",()=>{
+ const plan=crossingPlan(path,hold,barriers,o,"09L");assert.ok(plan);
+ const state={records:{a:{aircraftId:1,groundPreview:{crossing:{plan,grantedAt:0}}}}};
+ const owner=towerOwners(state);assert.equal(owner.length,1);assert.equal(owner[0].stage,"Runway crossing");
+ assert.equal(crossingCanGrant(plan,owner,[],2,o),false);
+ assert.equal(towerTakeoffWait({key:plan.key,ident:"09",shapes:plan.shapes},owner,[],2,o,0,0),"Preceding runway traffic");
+ assert.equal(towerCanLineUp({key:plan.key,ident:"09",lineShapes:plan.shapes,readyShapes:[],shapes:plan.shapes},owner,[],2,o),false);
+ assert.equal(crossingCanGrant(plan,[],[{id:3,modelId,pose:{...p(0,0),heading:90}}],1,o),false);
+ assert.ok(crossingCanGrant(plan,[],[],1,o));
+});
+test("AFC physically moves crossing aircraft to protected exit without intrusion on other runway",()=>{
+ const plan=crossingPlan(path,hold,barriers,o,"09L");assert.ok(plan);
+ let v={id:1,modelId,path,s:plan.from,v:0,end:plan.end,pose:livePose(path,plan.from),priority:1};
+ const owner=[{id:1,key:plan.key,shapes:plan.shapes}];let entered=false;
+ for(let i=0;i<180&&!v.complete;i++){
+ [v]=stepLiveGround([v],o,owner);
+ const keys=liveRunwayIntrusion(v.pose,modelId,o,barriers);assert.ok(keys.every(k=>k===plan.key));entered ||= keys.length>0;
+ }
+ assert.ok(entered&&v.complete);assert.equal(v.v,0);assert.deepEqual(liveRunwayIntrusion(v.pose,modelId,o,barriers),[]);
+});
+import {advanceLiveProgressiveDay} from "../src/progressiveLiveLab.js";
+test("integrated crossing releases runway and continues original taxi to departure hold",()=>{
+ const key="1:0",route={id:1,origin:o,destination:p(50000,0)},ctx={data,profile:{homebase:o,routes:[route]},environmentAt:at=>({wall:at,runways:{},winds:{}})};
+ const state={version:1,cursor:1000,groundMode:"live-outbound",initialStands:{},queue:[],tails:[{id:1,modelId,airportId:1,phase:"Taxi-out",phaseAt:0,readyAt:0,flightKey:key}],records:{[key]:{aircraftId:1,routeId:1,scheduled:0,originId:1,destinationId:2,actual:{OUT:0},groundPreview:{stage:"Awaiting runway crossing",live:true,pose:livePose(path,hold.s),motion:hold,taxi:{points,speedKt:22.5,runwayEnd:"09L"}}}}};
+ const a=advanceLiveProgressiveDay(state,2000,ctx);assert.equal(a.records[key].groundPreview.stage,"Runway crossing");assert.equal(towerOwners(a).length,1);
+ const end=advanceLiveProgressiveDay(state,180000,ctx),g=end.records[key].groundPreview;
+ assert.equal(g.crossingHistory.length,1);assert.ok(g.crossingHistory[0].clearedAt>g.crossingHistory[0].grantedAt);
+ assert.equal(g.stage,"Holding point");assert.equal(towerOwners(end).length,0);assert.equal(end.records[key].actual.OFF,undefined);
+ assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(advanceLiveProgressiveDay(state,30000,ctx))),180000,ctx),end);
+});
