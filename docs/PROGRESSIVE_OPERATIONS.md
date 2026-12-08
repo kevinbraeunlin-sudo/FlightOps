@@ -61,3 +61,13 @@ Independent 1-second motion trial uses the same mapped reverse/forward geometry 
 
 ## POE-04 follow-up (.11a)
 Owner observed apparent runway occupancy and stationary taxi traffic. Direct actual pose runway-protection check and explicit frozen POE errors, speed/progress/blocker diagnostics; CI .11 passed but Stuttgart fixture has an unresolved cycle [1,13]. No automatic recovery or Tower activation. Physical runway map scale uses catalogue widths where mapped and 45m display fallback. Aircraft visuals and protection sizes unchanged.
+
+## Ground crossing coordination — owner requirement (2026-12-08)
+
+Ground is the single decision authority. Before two aircraft enter a predicted crossing conflict, decide which proceeds and which yields, based on the same position/path snapshot. Prefer already committed/occupying traffic, otherwise deterministic readiness/arrival priority and stable aircraft ID; no changing winner every tick while the conflict is active. The yielding aircraft must stop before the conflicting protected swept corridor, accounting for both aircraft dimensions, existing 5 m per side buffer and braking distance. Use geometry, not a fixed junction-centre stop or whole-taxiway lock. Release only once the passing tail and wing envelope clears; resume automatically. Never teleport, shrink aircraft, or force unsafe clearance. A non-resolvable situation remains stopped with an explicit reason. Simulated Ground, not real aviation procedures.
+
+Acceptance: perpendicular Mike/November scenario with A320 and A380 approaching concurrently; reverse priority and input order, unequal arrival speeds, parked obstruction, follower on the same lane, simultaneous non-conflicting parallel traffic, checkpoint replay, full Stuttgart/Munich stress runs. Assert early yield decision, stop outside the passing aircraft's swept footprint, no protected overlap at any step, full clearance before resume and both aircraft complete when geometry permits. Existing [1,13] wait cycle remains a regression case. Implementation belongs inside the existing live controller; do not introduce a second competing traffic engine. This requirement is not implemented by Core Cleanup I.
+
+## Mobile-first acceptance
+
+At a 375px viewport, put current phase, flight, speed, operational blocker and next action above secondary diagnostics; one aircraft selector per active view, map and main controls first, collapse legacy/raw data, retain access to details and export, no horizontal overflow or unnecessary scroll. Use the same state and terminology across map/flight/fleet screens. No visual or save-schema rewrite in cleanup.

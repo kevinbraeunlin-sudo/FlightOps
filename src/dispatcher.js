@@ -371,4 +371,4 @@ export function dispatchForecast(profile,checkpoint,now,hours=24,environment=nul
 }
 export function canStartDispatch(profile){return !!profile?.fleet?.length;}
 export function needsDispatchSync(profile,now){const d=profile?.dispatch;return d?now>=d.cursor+MIN||profile.fleet.some(a=>!d.tails.some(t=>t.id===a.id)):canStartDispatch(profile); }
-export function metersPerPixel(lat,zoom,tileSize=512){return 40075016.686*Math.max(.01,Math.cos(lat*rad))/(tileSize*2**zoom);}
+export {metersPerPixel} from "./runwayMapGeometry.js";

@@ -6,7 +6,7 @@ import {aircraftFootprint,footprintsOverlap} from "./aircraftFootprints.js";
 import {getAircraft} from "./aircraft.js";
 import {taxiDynamics} from "./taxiDynamics.js";
 import {buildSmoothGroundPlan,groundPrimitivePosition} from "./smoothGroundMotion.js";
-import {physicalRunway} from "./runwayReservations.js";
+import {physicalRunway} from "./runwayIdentity.js";
 export const LIVE_STEP_MS=1000;
 const KT=.514444,EPS=1e-6,angle=(a,b)=>Math.abs((a-b+540)%360-180);
 const project=(p,o)=>({x:(p.lng-o.lng)*111195*Math.cos(o.lat*Math.PI/180),y:(p.lat-o.lat)*111195});

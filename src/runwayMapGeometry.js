@@ -7,8 +7,11 @@ export function runwayWidthM(feature,catalogue=[]){
  const width=found.length===1?found[0].widthFt*.3048:NaN;
  return Number.isFinite(width)&&width>=8&&width<=150?width:45;
 }
-export function metricRunwayPixels(widthM,lat,zoom){
- return widthM*512*2**zoom/(R*Math.max(.01,Math.cos(lat*Math.PI/180)));
+export function metersPerPixel(lat, zoom, tileSize = 512) {
+  return R * Math.max(.01, Math.cos(lat * Math.PI / 180)) / (tileSize * 2 ** zoom);
+}
+export function metricRunwayPixels(widthM, lat, zoom) {
+  return widthM / metersPerPixel(lat, zoom);
 }
 export function runwayWidthExpression(lat,widthM=45){
  // Interpolate exponentially in zoom, not linearly in pixels; no upper

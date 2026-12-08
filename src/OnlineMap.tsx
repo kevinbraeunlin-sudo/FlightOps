@@ -4,7 +4,7 @@ import {aircraftIconPath,aircraftIconSize,resolveAircraftIcon} from "./aircraftI
 import {readLiveryImage} from "./liveryImages.js";
 import {animatedAircraftAt,createMotionSampler,aircraftVisibleAtZoom} from "./aircraftMotion.js";
 import {aircraftLabel} from "./flightTelemetry.js";
-import {metersPerPixel} from "./dispatcher.js";
+import {metersPerPixel} from "./runwayMapGeometry.js";
 import {visibleAirportsAsync} from "./airportClient.js";
 import type {Airport} from "./AirportSearch";
 import "maplibre-gl/dist/maplibre-gl.css";

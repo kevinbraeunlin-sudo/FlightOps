@@ -7,12 +7,8 @@ import {buildSmoothGroundPlan} from "./smoothGroundMotion.js";
 import {distance,interpolate} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 export const RUNWAY_BUFFER_MS=60000;
-const END=/^(0[1-9]|[12][0-9]|3[0-6])([LRC]?)$/;
-export function physicalRunway(ident){
- const m=String(ident||"").toUpperCase().match(END);if(!m)return null;
- const n=String((Number(m[1])+17)%36+1).padStart(2,"0"),side=m[2]==="L"?"R":m[2]==="R"?"L":m[2];
- return [m[0],n+side].sort().join("/");
-}
+import {physicalRunway} from "./runwayIdentity.js";
+export {physicalRunway} from "./runwayIdentity.js";
 const packCache=new WeakMap();
 function mappedRunways(data){
  if(!data)return [];
