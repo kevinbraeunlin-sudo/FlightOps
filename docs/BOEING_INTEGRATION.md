@@ -54,3 +54,5 @@ The original 19 models, prices, baseline non-winglet geometry and livery paths s
 | 787-8 | B788.png | images/B788/ |
 | 787-9 | B789.png | images/B789/ |
 | 787-10 | B78X.png | images/B78X/ |
+
+Reconciled source-harness validation: all 36 Boeing models passed geometry/icon scale/cabin/taxi/flight profile/gate/unknown-weight checks; counts 72 models, 45 map icons, 705 livery paths; all seven owner ZIP names and six 767 livery directories resolved; previous B77F key retained. Full combined CI and phone import acceptance pending.

@@ -1,4 +1,12 @@
-# FlightOps v0.0.6c.11b — Boeing aircraft and icon import
+# FlightOps v0.0.6c.12 — extended Boeing catalogue and Ground consolidation
+
+- 36 civil Boeing variants in the 737–787 scope, including the 767 family, 31 Boeing ICAO icon paths and 45 total with Airbus. Existing Boeing and Airbus asset keys preserved. [Boeing image naming contract](docs/BOEING_INTEGRATION.md).
+- Earlier Core Cleanup I, predictive straight crossings in experimental POE and corrected legacy runway motion windows consolidated into main. No Tower or complete deadlock implementation.
+- Main is the canonical game branch. GitHub Pages publishes only after its full test/build/airport checks succeed; full CI and device acceptance for this combined revision remain pending.
+
+## Prior release
+
+### FlightOps v0.0.6c.11b — Boeing aircraft and icon import
 
 Adds four previously missing 737 Classic/NG models and completes baseline geometry, icon keys and provisional movement profiles for the 19 commercial Boeing catalogue types. Existing Airbus assets remain unchanged. The seven root-level B733–B739 PNGs in the owner's ZIP are recognized; aircraft icon size limit is 2 MiB. Livery catalogue is partial and missing IF weight measurements remain unverified. Ground/Runway refactoring remains in its separate PR.
 
