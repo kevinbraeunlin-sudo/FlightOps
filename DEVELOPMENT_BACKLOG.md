@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-08 · v0.0.6c.15 Core Cleanup III (CI/device pending); v0.0.6c.14 Pages CI passed (48095711142).
+Last reviewed: 2026-12-08 · v0.0.6c.15 Core Cleanup III (CI passed 48097167189; owner/device pending).
 Latest owner practical acceptance: v0.0.6c.7b Munich hold-short and resume confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -923,5 +923,7 @@ Verification: 5/5 new motion-window tests passed using actual source and smooth-
 - Next: remove remaining initial stand seed dependency via shared stand allocation; consolidate schedule/forecast contracts; resolve live crossing/queue issues before Tower and rotation integration. Legacy deletion remains blocked by parity, reference audit and save migration. Do not equate scripted lifecycle with actual movement.
 
 ## CORE-03 — v0.0.6c.15 (VERIFY)
-- Owner correction: Developer simulated airport test map always POE live, no user engine/map-source toggle. Legacy and scripted fixtures remain automated regression references, not selectable runtime options. POE now allocates initial stands through the shared gate allocator; no dispatcher init or advancement in test worker. Existing production allocator uses same extracted helper. Scenario and environment separated from baseline policy; no change to legacy flight behavior or save format. Initial allocation parity, direct POE smoke and checkpoint boundary tests required; CI/device pending.
+- Owner correction: Developer simulated airport test map always POE live, no user engine/map-source toggle. Legacy and scripted fixtures remain automated regression references, not selectable runtime options. POE now allocates initial stands through the shared gate allocator; no dispatcher init or advancement in test worker. Existing production allocator uses same extracted helper. Scenario and environment separated from baseline policy; no change to legacy flight behavior or save format. Initial allocation parity, direct POE smoke and checkpoint boundary tests passed in CI; owner/device pending.
 - Still OPEN: converge production schedule/forecast contracts after equivalence tests; missing/overlapping POE poses, crossing/queue recovery, Tower, inbound/rotation and offline save migration. Do not activate incomplete POE in normal saved gameplay or delete baseline prematurely.
+
+- CI evidence: GitHub Pages workflow 48097167189 completed successfully for d957a15b75ccac0d662eda6016f36b8bd20858e9, including npm test, build and configured real-pack smoke checks. Munich direct POE initialization matched baseline initial stands; actual OUT, no fabricated OFF/ON/IN, 60-minute chunk cap and serialized replay equality asserted. Stuttgart direct POE initial parking parity and outbound smoke passed in baseline and footprint runs. These are bounded smoke checks, not full-day POE acceptance, deadlock resolution, or owner/iPhone verification.
