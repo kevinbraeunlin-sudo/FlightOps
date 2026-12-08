@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {towerQueue,towerTakeoffProfile,towerRollPose,towerClimbPose,towerCanGrant,towerPlan} from "../src/progressiveTower.js";
+import {towerQueue,towerTakeoffProfile,towerRollPose,towerClimbPose,towerPlan} from "../src/progressiveTower.js";
 import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from "../src/liveAircraftGround.js";
 import {physicalRunway} from "../src/runwayIdentity.js";
 import {offset,distance} from "../src/runwayPlanning.js";
@@ -21,11 +21,12 @@ test("takeoff is continuous and model-dependent; OFF at full target speed",()=>{
 });
 test("physical runway ownership and protected corridor conflict prevent double grants",()=>{
  const shape={x:0,y:0,u:{x:1,y:0},v:{x:0,y:1},halfLength:100,halfWidth:40};
- const plan={key:"07L/25R",shapes:[shape]};
- assert.equal(towerCanGrant(plan,[plan],[],1,o),false);
- assert.equal(towerCanGrant(plan,[{key:"07R/25L",shapes:[shape]}],[],1,o),false);
- assert.equal(towerCanGrant(plan,[{key:"07R/25L",shapes:[{...shape,y:500}]}],[],1,o),true);
- assert.equal(towerCanGrant(plan,[],[{id:2,modelId:"a320neo",pose:{...o,heading:90}}],1,o),false);
+ const plan={key:"07L/25R",ident:"07L",heading:90,start:o,shapes:[shape],lineShapes:[shape],readyShapes:[shape]};
+ const owner={...plan,id:2,stage:"Takeoff"};
+ assert.equal(towerCanLineUp(plan,[owner],[],1,o),false);
+ assert.equal(towerCanLineUp(plan,[{...owner,key:"07R/25L"}],[],1,o),false);
+ assert.equal(towerCanLineUp(plan,[{...owner,key:"07R/25L",shapes:[{...shape,y:500}]}],[],1,o),true);
+ assert.equal(towerCanLineUp(plan,[],[{id:2,modelId:"a320neo",pose:{...o,heading:90}}],1,o),false);
 });
 test("mapped holding point produces a verified line-up and takeoff; wrong direction rejected",()=>{
  const threshold=o,opposite=p(90,3000),entry=p(90,20),line=p(90,100),south=offset(entry,180,200/1852);
@@ -55,7 +56,21 @@ test("live Tower advances an actual stopped holding aircraft through line-up, OF
  assert.equal(end.records[key].actual.OFF,z.offAt);assert.equal(end.records[key].actual.ON,undefined);assert.equal(end.records[key].actual.IN,undefined);
  assert.ok(end.records[key].groundPreview.pose.aglFt>=1000);
  assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(advanceLiveProgressiveDay(s,30000,ctx))),180000,ctx),end);
- assert.equal(liveLabMarkers(end,{profile:ctx.profile,carriers:{1:"LAB"}}).length,0);
+ const gEnd=end.records[key].groundPreview;
+ assert.equal(gEnd.departure.stage,"Climb");assert.equal(gEnd.departure.startedAt,z.handoffAt);
+ assert.ok(gEnd.pose.altitudeFt>gEnd.departure.initialPose.altitudeFt);
+ assert.ok(distance(gEnd.pose,gEnd.departure.initialPose)>0);
+ assert.equal(liveLabMarkers(end,{profile:ctx.profile,carriers:{1:"LAB"}}).length,1);
+ assert.equal(towerOwners(end).length,0);
+ const atHandoff=advanceLiveProgressiveDay(s,z.handoffAt,ctx),gHandoff=atHandoff.records[key].groundPreview;
+ assert.deepEqual(gHandoff.pose,gHandoff.departure.initialPose);
+ assert.deepEqual(gHandoff.pose,towerClimbPose(z.plan,z.plan.handoffSeconds));
+ assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(atHandoff)),180000,ctx),end);
+ const towerOnly=advanceLiveProgressiveDay(s,180000,{...ctx,departureEnabled:false});
+ assert.equal(liveLabMarkers(towerOnly,{profile:ctx.profile,carriers:{1:"LAB"}}).length,0);
+ const finished=advanceLiveProgressiveDay(end,900000,ctx),gFinished=finished.records[key].groundPreview;
+ assert.equal(gFinished.departure.stage,"Complete");assert.equal(gFinished.pose.altitudeFt,10000);
+ assert.equal(finished.records[key].actual.OFF,z.offAt);assert.equal(finished.records[key].actual.ON,undefined);assert.equal(finished.records[key].actual.IN,undefined);
  const disabled=advanceLiveProgressiveDay(s,180000,{...ctx,towerEnabled:false});
  assert.equal(disabled.tails[0].phase,"Holding point");assert.equal(disabled.records[key].actual.OFF,undefined);
 });

@@ -1,4 +1,8 @@
-# FlightOps v0.0.6c.21 — POE Tower III
+# FlightOps v0.0.6c.22 — POE Departure I
+
+- Departure I continues from the exact Tower handoff pose in the existing one-second POE clock, uses shared aircraft climb/IAS-to-TAS performance, limits acceleration to 1.5 kt/s, and holds the last Tower heading. Provisional boundary is 10,000 ft MSL (or field + 3,000 ft at high fields, bounded by modeled ceiling). Calm-air GS=TAS approximation. Active aircraft remain visible on the POE map; at completion, retain the final pose and explicit incomplete-flight diagnostic, stop drawing the marker rather than pretend to fly en-route. No SID, turns, airborne separation, Center handoff, arrival, production activation or save-schema change. Existing OFF remains immutable; no ON/IN generated. Active Departure prevents idle time skipping even without Ground/Tower traffic. Tests added for exact pose continuity, model-dependent climb, bounded acceleration, JSON replay, completed climb, immutable milestones and Ground/Tower ownership. Full CI and device acceptance pending.
+
+### FlightOps v0.0.6c.21 — POE Tower III
 
 - Tower III grants verified complete transverse crossings of a non-departure physical runway on the existing mapped outbound taxi path. Crossing requests arise at the actual stopped Ground protection boundary. A grant reserves the same physical runway and swept corridor against departures and other crossings, including intersecting corridors. Release requires the entire aircraft footprint outside all runway barriers, then Ground resumes the original path to its next hold. No reverse, longitudinal runway taxi, unidentified or combined runway crossing, invented path, landing integration or save change. Crossing requests are considered before new line-ups; existing grants retained.
 - Owner practical tests at the end; automated integration verification pending.
