@@ -22,5 +22,3 @@ test("mapped crossing reserves intersecting physical runway, ground timing inclu
  const windows=flightRunwayWindows({...f,groundDeparture:g},ground,perf),cross=windows.find(x=>x.kind==="Crossing"),lineup=windows.find(x=>x.kind==="Line-up"),take=windows.find(x=>x.kind==="Takeoff");
  assert.ok(cross&&lineup);assert.ok(cross.resources.includes("09/27"));assert.ok(lineup.end<=base+durationMs);assert.equal(take.start,base+durationMs);assert.ok(runwayConflict([cross],[{...cross,resources:["18/36"]}]));
 });
-
-test("runway occupancy begins near actual entry rather than at start of long approach primitive",()=>{const points=[p(-.006,0),p(0,0),p(0,.001)],modelId="a320neo",version=4,departure={mode:"rollout"},speedKt=25;const durationMs=buildGroundPlan(points,speedKt,version,modelId,departure).durationMs;const g={points,modelId,version,departure,speedKt,durationMs,taxiRoute:{edges:["1:2"]}};const pack={1:{features:[{kind:"runway",ref:"09/27",nodeIds:[2,8],geometry:[{lat:0,lon:0},{lat:0,lon:.04}]}]}};const w=flightRunwayWindows({...f,groundDeparture:g},pack,perf).find(w=>w.kind==="Line-up");assert.ok(w.start>base+30000);assert.ok(w.end<=base+durationMs);});

@@ -1,68 +1,31 @@
 import {createFootprintPlanner} from "./footprintReservations.js";
 import {createJunctionPlanner,planJunctionHold} from "./junctionReservations.js";
-import {validateFlowPlans,updateFlowPlan,flowWindowAllowed,flowSelectionEnvironment} from "./runwayFlowPlan.js";
+import {updateFlowPlan,flowWindowAllowed,flowSelectionEnvironment} from "./runwayFlowPlan.js";
 import {createRunwayPlanner,flightRunwayWindows,planRunwayHold} from "./runwayReservations.js";
 import {taxiDirectionConflicts} from "./dynamicTaxiRouting.js";
 import {followingDeparture} from "./followingDeparture.js";
-import {observeTaxiOut,validateTaxiOutObservation} from "./taxiOutTiming.js";
+import {observeTaxiOut} from "./taxiOutTiming.js";
 import {EARLY_DEPARTURE_MS,earlyTurnaroundEligible,departureAttemptTimes} from "./departurePunctuality.js";
 import {dispatchPresentation} from "./dispatchPresentation.js";
 import {predictedTaxiTraffic} from "./groundTraffic.js";
 import {operatingStandIds,operatingStandRank} from "./airportOperatingProfiles.js";
 import {gateProfileStands,aircraftGateRule} from "./airportPreferences.js";
-import {chooseGroundArrival,validateGroundArrival,groundArrivalPosition} from "./groundArrival.js";
-import {planGroundDeparture,validateGroundDeparture,groundDeparturePosition} from "./groundMovement.js";
-import {advanceGates,validateGateState,validateFlightGates,reconcileOnBlock,selectStand} from "./gatePlanning.js";
-import {cruisePredictions,selectPerformanceRunways,performancePosition,validateMotionProfile,PERFORMANCE_VERSION} from "./flightPerformance.js";
+import {chooseGroundArrival,groundArrivalPosition} from "./groundArrival.js";
+import {planGroundDeparture,groundDeparturePosition} from "./groundMovement.js";
+import {advanceGates,reconcileOnBlock,selectStand} from "./gatePlanning.js";
+import {cruisePredictions,selectPerformanceRunways,performancePosition,PERFORMANCE_VERSION} from "./flightPerformance.js";
 import {flightTelemetry} from "./flightTelemetry.js";
-import {validateRunwayPlan,lockRunways,plannedPosition,airportRunwayCandidates,airportRunwaySelection,bearing,rankedRunways} from "./runwayPlanning.js";
+import {lockRunways,plannedPosition,airportRunwayCandidates,airportRunwaySelection,bearing,rankedRunways} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
-import {distanceNm,blockTimePrediction,localDepartureUtc,scheduleLocalParts,scheduleZone} from "./schedule.js";
+import {distanceNm,blockTimePrediction} from "./schedule.js";
 import {turnaroundCountdown,departureCountdown,DEPARTURE_PREPARATION_MS} from "./turnaroundCountdown.js";
 import {turnaroundPrediction,arrivalServiceTiming} from "./groundTiming.js";
-import {validateHomebase} from "./homebase.js";
-const MIN=60000,DAY=86400000,MAX_DAYS=7,HISTORY=500,DELAY=45*MIN;
-const time=n=>Number.isSafeInteger(n)&&n>=Date.UTC(2000,0,1)-1&&n<=Date.UTC(2100,0,3);
-const id=n=>Number.isSafeInteger(n)&&n>0;
-const airport=a=>{const x=validateHomebase(a);if(!x)throw Error("Invalid dispatch airport");return x;};
-export function startDispatch(profile,now){
- return {startedAt:now,cursor:now-1,tails:(profile.fleet||[]).map(a=>({id:a.id,location:a.location,readyAt:Math.max(now,a.acquiredAt),last:null})),flights:[]};
-}
-function validateFlight(x,ids){
- if(!x||!id(x.routeId)||typeof x.number!=="string"||!/^\d{1,4}[A-Z]?$/.test(x.number)||!time(x.scheduled)||!time(x.departure)||!time(x.arrival)||(x.departure<x.scheduled&&(x.aircraftId===null||x.departure<x.scheduled-EARLY_DEPARTURE_MS))||x.arrival<x.departure||x.departure-x.scheduled>DELAY||x.arrival-x.departure>1800*MIN||x.aircraftId!==null&&!ids.has(x.aircraftId)||typeof x.reason!=="string"||x.reason.length>120||x.aircraftId!==null&&x.arrival===x.departure)throw Error("Invalid dispatch flight");
- const flight={routeId:x.routeId,number:x.number,scheduled:x.scheduled,departure:x.departure,arrival:x.arrival,aircraftId:x.aircraftId,origin:airport(x.origin),destination:airport(x.destination),reason:x.reason,...(x.gates?{gates:validateFlightGates(x.gates)}:{}),...(x.runwayPlan?{runwayPlan:validateRunwayPlan(x.runwayPlan)}:{})};
- if(x.scheduledArrival!=null){if(!time(x.scheduledArrival)||x.scheduledArrival<x.scheduled||x.scheduledArrival-x.scheduled>1800*MIN)throw Error("Invalid scheduled arrival");flight.scheduledArrival=x.scheduledArrival;}
- if(x.groundDeparture)flight.groundDeparture=validateGroundDeparture(x.groundDeparture,{...flight,motionProfile:x.motionProfile});
- if(x.groundArrival)flight.groundArrival=validateGroundArrival(x.groundArrival,{...flight,motionProfile:x.motionProfile});
- if(x.motionProfile){if(!flight.runwayPlan?.departureLocked||!flight.runwayPlan?.arrivalLocked||x.aircraftId===null||flight.scheduledArrival==null)throw Error("Invalid locked performance flight");flight.motionProfile=validateMotionProfile(x.motionProfile,flight);}
- if(x.taxiOutObservation!=null)flight.taxiOutObservation=validateTaxiOutObservation(x.taxiOutObservation,flight);
- return flight;
-}
-export function validateDispatch(d,fleet){
- if(d==null)return null;
- if(!time(d.startedAt)||!time(d.cursor)||d.cursor<d.startedAt-1||!Array.isArray(d.tails)||d.tails.length>500||!Array.isArray(d.flights)||d.flights.length>HISTORY)throw Error("Invalid dispatcher state");
- const ids=new Set(fleet.map(a=>a.id)),seen=new Set();
- const tails=d.tails.map(t=>{if(!ids.has(t.id)||seen.has(t.id)||!time(t.readyAt))throw Error("Invalid dispatch tail");seen.add(t.id);const last=t.last==null?null:validateFlight(t.last,ids);if(last&&(last.aircraftId!==t.id||Math.min(last.scheduled,last.departure)>d.cursor||last.destination.id!==t.location?.id||t.readyAt<last.arrival||(last.taxiOutObservation?.takeoffAt??0)>d.cursor))throw Error("Invalid tail rotation");const service=t.service;if(service!=null&&(!last||service.mode!=="arrival"||!Number.isInteger(service.preparationMinutes)||service.preparationMinutes<0||service.preparationMinutes>720||!time(service.cleanupReadyAt)||service.cleanupReadyAt<last.arrival||service.cleanupReadyAt!==t.readyAt))throw Error("Invalid arrival service");return {id:t.id,location:airport(t.location),readyAt:t.readyAt,last,...(service?{service:{mode:"arrival",cleanupReadyAt:service.cleanupReadyAt,preparationMinutes:service.preparationMinutes}}:{})};});
- const flights=d.flights.map(x=>validateFlight(x,ids));if(flights.some(x=>Math.min(x.scheduled,x.departure)>d.cursor||(x.taxiOutObservation?.takeoffAt??0)>d.cursor)||new Set(flights.map(x=>x.routeId+":"+x.scheduled)).size!==flights.length)throw Error("Invalid dispatcher history");
- const result={startedAt:d.startedAt,cursor:d.cursor,tails,flights,...(d.gateState?{gateState:validateGateState(d.gateState,fleet)}:{}),...(d.flowPlans!=null?{flowPlans:validateFlowPlans(d.flowPlans)}:{})};
- if(d.assignmentPlan!=null){
-  const plan=d.assignmentPlan;
-  if(!time(plan.at)||plan.at>d.cursor||typeof plan.signature!=="string"||plan.signature.length>500000||!Array.isArray(plan.rows)||plan.rows.length>HISTORY)throw Error("Invalid assignment plan");
-  const rows=plan.rows.map(x=>validateFlight(x,ids));
-  if(rows.some(f=>f.aircraftId===null||f.taxiOutObservation||f.scheduled<=d.cursor||f.departure<=d.cursor||f.scheduled>plan.at+26*60*MIN)||new Set(rows.map(f=>f.routeId+":"+f.scheduled)).size!==rows.length)throw Error("Invalid future assignment");
-  result.assignmentPlan={at:plan.at,signature:plan.signature,rows};
- }
- return result;
-}
-export function departuresBetween(routes,from,to){
- const events=[];
- for(const r of routes||[]){if(!r.enabled)continue;const zone=scheduleZone(r),p=scheduleLocalParts(from,zone),q=scheduleLocalParts(to,zone),start=Date.UTC(p.year,p.month-1,p.day),end=Date.UTC(q.year,q.month-1,q.day);
- for(let day=start;day<=end;day+=DAY){const d=new Date(day);if(!r.days.includes((d.getUTCDay()+6)%7))continue;
- const scheduled=localDepartureUtc(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),r.departure,zone);
- if(scheduled!==null&&scheduled>from&&scheduled<=to)events.push({r,scheduled});
- }}
- return events.sort((a,b)=>a.scheduled-b.scheduled||a.r.id-b.r.id);
-}
+import {MIN,DAY,MAX_DAYS,HISTORY,DELAY,flightKey} from "./dispatchConstants.js";
+import {departuresBetween} from "./scheduledFlights.js";
+import {savedAssignments,assignmentSignature} from "./dispatchAssignments.js";
+export {departuresBetween} from "./scheduledFlights.js";
+export {startDispatch,validateDispatch} from "./dispatchSnapshot.js";
+export {savedAssignments} from "./dispatchAssignments.js";
 // A near-term compatible departure is a provisional planning signal, not a tail reservation.
 const SERVICE_WINDOW=4*60*MIN;
 export function onwardPossible(profile,aircraft,flight,fullMinutes=0){
@@ -78,14 +41,6 @@ function setArrivalService(profile,t,a,fullMinutes){
 function readyForRoute(t,r){
  if(!t.service)return t.readyAt;
  return Math.max(t.readyAt,r.configuredAt??t.last.arrival)+t.service.preparationMinutes*MIN;
-}
-const flightKey=f=>f.routeId+":"+f.scheduled;
-const assignmentSignature=p=>JSON.stringify(["stand-label-v2-early-turnaround-v1-following-v1-dynamics-v1-directional-v1-runway-v1-flow-v1-hold-v2-rotation-stand-v1-eddf-leadin-v4-drive-through-v1",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt])]);
-function plannedForRoute(f,r){return !!r&&r.enabled&&r.flightNumber===f.number&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&departuresBetween([r],f.scheduled-1,f.scheduled).length>0;}
-export function savedAssignments(profile,now){
- const models=new Map((profile?.fleet||[]).map(a=>[a.id,a.modelId])),routes=new Map((profile?.routes||[]).map(r=>[r.id,r]));
- const committed=new Set((profile?.dispatch?.flights||[]).filter(f=>f.aircraftId!=null).map(flightKey));
- return (profile?.dispatch?.assignmentPlan?.rows||[]).filter(f=>f.scheduled>now&&f.departure>now&&!committed.has(flightKey(f))&&plannedForRoute(f,routes.get(f.routeId))&&routes.get(f.routeId).modelIds.includes(models.get(f.aircraftId)));
 }
 const aircraftWait=f=>f.aircraftId===null&&["No compatible aircraft at origin within 45 min","No eligible aircraft / range"].includes(f.reason);
 const taxiWait=f=>f.aircraftId===null&&typeof f.reason==="string"&&f.reason.startsWith("Taxi-out blocked:");
