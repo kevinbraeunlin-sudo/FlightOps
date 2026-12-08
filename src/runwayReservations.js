@@ -3,16 +3,13 @@ import {holdEntries} from "./groundHolds.js";
 // Conservative single occupancy, including mapped crossings and known final approach.
 import {planAtLevel} from "./flightPerformance.js";
 import {buildGroundPlan,withRunwayHold} from "./groundMovement.js";
-import {buildSmoothGroundPlan} from "./smoothGroundMotion.js";
+import {buildSmoothGroundPlan,groundPrimitivePosition} from "./smoothGroundMotion.js";
+import {runwaySegmentIntervals} from "./runwayMotionWindows.js";
 import {distance,interpolate} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 export const RUNWAY_BUFFER_MS=60000;
-const END=/^(0[1-9]|[12][0-9]|3[0-6])([LRC]?)$/;
-export function physicalRunway(ident){
- const m=String(ident||"").toUpperCase().match(END);if(!m)return null;
- const n=String((Number(m[1])+17)%36+1).padStart(2,"0"),side=m[2]==="L"?"R":m[2]==="R"?"L":m[2];
- return [m[0],n+side].sort().join("/");
-}
+import {physicalRunway} from "./runwayIdentity.js";
+export {physicalRunway} from "./runwayIdentity.js";
 const packCache=new WeakMap();
 function mappedRunways(data){
  if(!data)return [];
@@ -38,7 +35,7 @@ function groundPrimitives(g,arrival){
  const plan=arrival?buildSmoothGroundPlan(g.points,g.speedKt,g.modelId,true,null,g.version,g.dynamicsVersion??0):buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0,g.runwayHold??null);
  const control=arrival?null:g.trafficControl;
  const toActual=t=>control&&t>control.pushMs?control.pushMs+(t-control.pushMs)*100/control.scale:t;
- const collect=(p,offset)=>p.segments.map(s=>({start:toActual(offset+s.start*1000),end:toActual(offset+s.end*1000),points:s.p?[s.p.a,s.p.b,...(s.p.control?[s.p.control]:[])]:[s.a,s.b]}));
+ const collect=(p,offset)=>p.segments.map(segment=>({segment,toActual:t=>toActual(offset+t*1000)}));
  return plan.forward?[...(plan.reverse?collect(plan.reverse,0):[]),...collect(plan.forward,plan.reverse?.durationMs||0)]:collect(plan,0);
 }
 function groundWindows(g,arrival,runway,airport,data,start){
@@ -51,12 +48,27 @@ function groundWindows(g,arrival,runway,airport,data,start){
  // Width unavailable in normalized packages. 30m half-width + swept aircraft
  // radius + 10m game margin; a bounding-box test is deliberately conservative.
  const margin=30+radius+10;
- return selected.map(row=>{
-  const hits=(primitives||[]).filter(s=>{const b=projectedBounds(s.points,row.a,row.b);return b&&b.x1>=-margin&&b.x0<=b.len+margin&&b.y1>=-margin&&b.y0<=margin;});
-  // Unknown/unmatched geometry reserves the whole ground interval, never
-  // assumes that the aircraft has cleared a runway.
-  const lo=hits.length?Math.max(0,Math.floor(hits[0].start)):0,hi=hits.length?Math.min(g.durationMs,Math.ceil(hits.at(-1).end)):g.durationMs;
-  return {airportId:airport.id,runway:row.key,resources:row.resources,start:start+lo,end:start+Math.max(lo+1,hi),kind:row.key===own?(arrival?"Runway exit":"Line-up"):"Crossing"};
+ return selected.flatMap(row=>{
+  let unknown=!primitives?.length;
+  const hits=[];
+  for(const p of primitives||[]){
+   const intervals=runwaySegmentIntervals(p.segment,row.a,row.b,margin,groundPrimitivePosition);
+   if(intervals==null){unknown=true;break;}
+   for(const w of intervals)hits.push({start:p.toActual(w.start),end:p.toActual(w.end)});
+  }
+  // Do not infer clearance when the own runway entry/exit is unverified.
+  // A different runway selected only by shared nodes need not be occupied
+  // when the complete, verified motion never approaches its protection.
+  if(!unknown&&!hits.length&&row.key!==own)return [];
+  const ranges=unknown||!hits.length?[{start:0,end:g.durationMs}]:hits;
+  const merged=[];
+  for(const h of ranges){
+   const lo=Math.max(0,Math.floor(h.start)),hi=Math.min(g.durationMs,Math.ceil(h.end)),prev=merged.at(-1);
+   if(hi<lo)continue;
+   if(prev&&lo<=prev.end)prev.end=Math.max(prev.end,hi);
+   else merged.push({start:lo,end:Math.max(lo+1,hi)});
+  }
+  return merged.map(w=>({airportId:airport.id,runway:row.key,resources:row.resources,start:start+w.start,end:start+w.end,kind:row.key===own?(arrival?"Runway exit":"Line-up"):"Crossing"}));
  });
 }
 function resourceFor(data,ident){const key=physicalRunway(ident);return {runway:key,resources:mappedRunways(data).find(r=>r.key===key)?.resources||[key]};}

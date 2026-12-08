@@ -6,7 +6,7 @@ import {aircraftFootprint,footprintsOverlap} from "./aircraftFootprints.js";
 import {getAircraft} from "./aircraft.js";
 import {taxiDynamics} from "./taxiDynamics.js";
 import {buildSmoothGroundPlan,groundPrimitivePosition} from "./smoothGroundMotion.js";
-import {physicalRunway} from "./runwayReservations.js";
+import {physicalRunway} from "./runwayIdentity.js";
 export const LIVE_STEP_MS=1000;
 const KT=.514444,EPS=1e-6,angle=(a,b)=>Math.abs((a-b+540)%360-180);
 const project=(p,o)=>({x:(p.lng-o.lng)*111195*Math.cos(o.lat*Math.PI/180),y:(p.lat-o.lat)*111195});
@@ -91,49 +91,139 @@ function spatialIndex(){
  return {add(id,shapes){for(const r of shapes)for(const k of keys(r)){if(!cells.has(k))cells.set(k,[]);cells.get(k).push({id,r});}},
   blocker(id,shapes){for(const r of shapes){const seen=new Set();for(const k of keys(r))for(const x of cells.get(k)||[]){if(x.id===id||seen.has(x.r))continue;seen.add(x.r);if(intersects(r,x.r))return x.id;}}return null;}};
 }
+// Predictive coordination for verified straight crossing corridors.
+// Existing swept-envelope checks remain the final physical authority.
+const CROSSING_MARGIN_M = 2;
+const cross = (a,b) => a.x*b.y-a.y*b.x;
+const dot2 = (a,b) => a.x*b.x+a.y*b.y;
+const delta2 = (a,b) => ({x:a.x-b.x,y:a.y-b.y});
+const pairId = (a,b) => [a,b].sort((x,y)=>x-y).join(":");
+const crossingRunCache = new WeakMap();
+
+function straightRuns(path, origin) {
+  const cached = crossingRunCache.get(path);
+  if (cached?.lat===origin.lat && cached.lng===origin.lng) return cached.runs;
+  const runs=[];
+  for (const row of path.parts) {
+    if (row.p.control) continue;
+    const a=project(row.p.a,origin), b=project(row.p.b,origin), d=delta2(b,a);
+    const length=Math.hypot(d.x,d.y);
+    if (length<.01) continue;
+    const u={x:d.x/length,y:d.y/length}, previous=runs.at(-1);
+    // Join adjacent collinear graph segments for prediction only.
+    if (previous && Math.abs(previous.end-row.start)<EPS &&
+        Math.abs(cross(previous.u,u))<.001 && dot2(previous.u,u)>0 &&
+        Math.hypot(previous.b.x-a.x,previous.b.y-a.y)<.05 &&
+        Math.abs(cross(previous.u,delta2(b,previous.a)))<.10) {
+      previous.end=row.end; previous.b=b;
+      const span=delta2(b,previous.a);
+      previous.length=Math.hypot(span.x,span.y);
+      previous.u={x:span.x/previous.length,y:span.y/previous.length};
+    } else {
+      runs.push({a,b,u,length,start:row.start,end:row.end});
+    }
+  }
+  crossingRunCache.set(path,{lat:origin.lat,lng:origin.lng,runs});
+  return runs;
+}
+
+function corridorInterval(own, other, along, footprint, otherFootprint) {
+  const sin=Math.abs(cross(own.u,other.u)), cos=Math.abs(dot2(own.u,other.u));
+  const radius=(footprint.halfLength*sin+footprint.halfWidth*cos+
+    otherFootprint.halfWidth+CROSSING_MARGIN_M)/sin;
+  const scale=(own.end-own.start)/own.length;
+  return {enter:own.start+(along-radius)*scale,exit:own.start+(along+radius)*scale};
+}
+
+function crossingLimits(vehicles, origin) {
+  const holds=new Map(), coordinated=new Set();
+  const active=vehicles.filter(a=>a.path&&!a.path.reverse&&a.end>a.s+EPS)
+    .map(a=>{
+      const horizon=Math.max(180,stopping(a.v,a.path.kin.deceleration)+100);
+      return {a,horizon,position:project(a.pose,origin),shape:liveShape(a.pose,a.modelId,origin),
+        runs:straightRuns(a.path,origin).filter(row=>row.end>=a.s && row.start<=a.s+horizon+120)};
+    }).sort((x,y)=>(x.a.priority??Infinity)-(y.a.priority??Infinity)||x.a.id-y.a.id);
+  for (let i=0;i<active.length;i++) for (let j=i+1;j<active.length;j++) {
+    const A=active[i], B=active[j], a=A.a, b=B.a;
+    if (Math.hypot(A.position.x-B.position.x,A.position.y-B.position.y)>A.horizon+B.horizon+240) continue;
+    const candidates=[];
+    for (const x of A.runs) for (const y of B.runs) {
+      const sin=cross(x.u,y.u);
+      if (Math.abs(sin)<Math.sin(40*Math.PI/180)) continue;
+      const d=delta2(y.a,x.a), alongA=cross(d,y.u)/sin, alongB=cross(d,x.u)/sin;
+      if (alongA<0||alongA>x.length||alongB<0||alongB>y.length) continue;
+      const ca=corridorInterval(x,y,alongA,A.shape,B.shape), cb=corridorInterval(y,x,alongB,B.shape,A.shape);
+      if (ca.enter<x.start||cb.enter<y.start||ca.exit>x.end||cb.exit>y.end||
+          ca.exit>a.end||cb.exit>b.end||a.s>ca.exit||b.s>cb.exit||
+          ca.enter-a.s>A.horizon||cb.enter-b.s>B.horizon) continue;
+      const key=pairId(a.id,b.id)+":"+x.start+":"+y.start;
+      candidates.push({ca,cb,key,score:Math.max(0,ca.enter-a.s)+Math.max(0,cb.enter-b.s)});
+    }
+    candidates.sort((x,y)=>x.score-y.score||x.key.localeCompare(y.key));
+    const c=candidates[0];
+    if (!c) continue;
+    const canYield=(v,zone)=>v.s+stopping(v.v,v.path.kin.deceleration)<=zone.enter+EPS;
+    const ay=canYield(a,c.ca), by=canYield(b,c.cb);
+    if (!ay&&!by) continue; // existing physical braking, no fictitious clearance
+    const aWasYielding=a.crossingYields?.some(h=>h.key===c.key);
+    const bWasYielding=b.crossingYields?.some(h=>h.key===c.key);
+    const yieldA=ay&&(!by||aWasYielding&&!bWasYielding);
+    const loser=yieldA?a:b, winner=yieldA?b:a, zone=yieldA?c.ca:c.cb;
+    const winnerZone=yieldA?c.cb:c.ca;
+    if (!holds.has(loser.id)) holds.set(loser.id,[]);
+    holds.get(loser.id).push({key:c.key,otherId:winner.id,holdAt:zone.enter,releaseAt:winnerZone.exit});
+    coordinated.add(pairId(a.id,b.id));
+  }
+  for (const list of holds.values()) list.sort((a,b)=>a.holdAt-b.holdAt||a.otherId-b.otherId);
+  return {holds,coordinated};
+}
+
 // All decisions start from the same authoritative pose snapshot. Stable
 // priority by ready time and ID; each accepted step protects its complete
 // travel + braking corridor against all other current braking corridors.
 export function stepLiveGround(vehicles,origin){
  const index=spatialIndex(),priority=[],result=[];
+ const {holds,coordinated}=crossingLimits(vehicles,origin);
  for(const a of vehicles)index.add(a.id,stoppingSweep(a,origin));
  for(const a of [...vehicles].sort((a,b)=>(a.priority??Infinity)-(b.priority??Infinity)||a.id-b.id)){
-  if(!a.path){result.push({...a,movedM:0});continue;}
+  if(!a.path){result.push({...a,crossingYields:[],movedM:0});continue;}
+  const crossingYields=holds.get(a.id)||[],crossing=crossingYields[0];
   const {path,s,v,end}=a,{acceleration:acc,deceleration:brake}=path.kin,remaining=end-s;
   if(remaining< -EPS||v<0)throw Error("Invalid live ground state");
   const min=Math.max(0,v-brake),max=Math.min(v+acc,path.reverse?4*KT:path.kin.straightKt*KT);
   const check=(w,reserve=true)=>{
    const d=travel(v,w,brake),next=s+d,stop=next+stopping(w,brake);
    if(stop>end+EPS||w>speedLimit(path,next,end)+1e-6)return {ok:false,reason:"path speed / stop limit",d,next};
+   if(crossing&&stop>crossing.holdAt+EPS)return {ok:false,reason:"Yield at crossing",blocker:crossing.otherId,d,next};
    const shapes=liveSweep(path,s,Math.min(end,stop),origin),padded=reserve?shapes.map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35})):shapes;
    let blocker=index.blocker(a.id,padded);
-   if(reserve&&blocker==null)for(const p of priority){if(p.id!==a.id&&angle(a.pose.heading,p.heading)>40&&angle(a.pose.heading,p.heading)<140&&hit(padded,p.shapes)){blocker=p.id;break;}}
+   if(reserve&&blocker==null)for(const p of priority){if(p.id!==a.id&&!coordinated.has(pairId(a.id,p.id))&&angle(a.pose.heading,p.heading)>40&&angle(a.pose.heading,p.heading)<140&&hit(padded,p.shapes)){blocker=p.id;break;}}
    return {ok:blocker==null,blocker,shapes,d,next,reason:blocker==null?null:"aircraft protection area"};
   };
-  if(remaining<=.05&&v<.001&&remaining>=stopping(v,brake)-EPS){
+  if(remaining<=.05&&v<.001&&remaining>=stopping(v,brake)-EPS&&(!crossing||crossing.holdAt>=end)){
    // Finish the final centimetres with a bounded brake-to-stop + triangular
    // crawl inside this step, rather than snapping to the end of the path.
    const rest=Math.max(0,remaining-stopping(v,brake)),peak=Math.sqrt(2*rest/(1/acc+1/brake));
    const duration=v/brake+peak/acc+peak/brake,shapes=liveSweep(path,s,end,origin);
-   if(duration<=1&&index.blocker(a.id,shapes)==null){index.add(a.id,shapes);result.push({...a,s:end,v:0,pose:livePose(path,end,0),movedM:Math.max(0,remaining),complete:true,reason:null,blocker:null});continue;}
+   if(duration<=1&&index.blocker(a.id,shapes)==null){index.add(a.id,shapes);result.push({...a,crossingYields,s:end,v:0,pose:livePose(path,end,0),movedM:Math.max(0,remaining),complete:true,reason:null,blocker:null});continue;}
   }
   let w=max,c=check(w);
   if(!c.ok){
    const limited=c;let lo=min,hi=max,low=check(lo,false);
    if(!low.ok){
-    if(v>EPS)throw Error("Braking envelope invariant failed for aircraft "+a.id);
+    if(v>EPS)throw Error("Braking envelope invariant failed for aircraft "+a.id+" ("+low.reason+", blocker "+low.blocker+", s "+s+", v "+v+", hold "+crossing?.holdAt+")");
     // Initial parked box overlaps are diagnostics, not permission to move.
-    result.push({...a,v:0,movedM:0,blocker:low.blocker??limited.blocker??null,reason:low.reason||limited.reason,complete:false});continue;
+    result.push({...a,crossingYields,v:0,movedM:0,blocker:low.blocker??limited.blocker??null,reason:low.reason||limited.reason,complete:false});continue;
    }
    for(let i=0;i<16;i++){const m=(lo+hi)/2,z=check(m);if(z.ok){lo=m;low=z;}else hi=m;}
    w=lo;c={...low,reason:limited.reason,blocker:limited.blocker??null};
   }
   index.add(a.id,c.shapes);
-  // Local moving crossing priority only. Do not claim a lead corridor if
+  // Fallback for non-coordinated geometry only. Do not claim a lead corridor if
   // any other current stopping envelope already occupies it; no junction ID.
   if(c.d>.01&&w>.1){const ahead=liveSweep(path,s,Math.min(end,c.next+stopping(w,brake)+35),origin);if(index.blocker(a.id,ahead)==null)priority.push({id:a.id,heading:a.pose.heading,shapes:ahead});}
   const complete=end-c.next<=EPS&&w<=EPS;
-  result.push({...a,s:c.next,v:w,pose:livePose(path,c.next,w),movedM:c.d,complete,reason:complete?null:c.reason,blocker:complete?null:c.blocker});
+  result.push({...a,crossingYields,s:c.next,v:w,pose:livePose(path,c.next,w),movedM:c.d,complete,reason:complete?null:c.reason,blocker:complete?null:c.blocker});
  }
  return result;
 }

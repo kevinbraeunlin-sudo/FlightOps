@@ -26,3 +26,12 @@ test("runway conflict shifts takeoff reservation but not off-block; no fake hold
  const planner={check(candidate){const w=flightRunwayWindows(candidate,{1:data},perf).find(w=>w.kind==="Takeoff");return w.start<peer.end&&w.end>peer.start?{candidate:w,committed:peer}:null;}};
  const h=planRunwayHold(f,[],perf,planner,data);assert.ok(h?.runwayHold);assert.equal(planner.check({...f,groundDeparture:h}),null);assert.ok(h.durationMs>durationMs);assert.equal(planRunwayHold(f,[],perf,planner,{features:[],graph:data.graph}),null);
 });
+
+ test("runway queue hold outside protection does not reserve the runway before release",()=>{
+ const perf={durationMs:600000,segments:[{phase:"Takeoff",start:0,end:40}]};
+ const point=findRunwayHoldPoint(g,rw,data);assert.ok(point);
+ const h=withRunwayHold(g,point.partIndex,point.fraction,60000),plan=buildGroundPlan(points,speedKt,version,modelId,departure,1,h.runwayHold);
+ const stop=plan.forward.segments.find(s=>s.phase==="Hold short");assert.ok(stop);
+ const windows=flightRunwayWindows({...f,groundDeparture:h},{1:data},perf).filter(w=>w.kind==="Line-up");
+ assert.ok(windows.length>0);assert.ok(windows.every(w=>w.start>=f.departure+stop.end*1000-1));
+ });

@@ -1,0 +1,10 @@
+# FlightOps development rules
+
+- Prefer one authoritative aircraft state, one planner and one movement authority. Reuse shared domain functions; replace obsolete implementations rather than stacking new ones.
+- Keep production, experimental and migration paths explicitly distinguished. Never silently fall back; remove legacy only after reference audit, parity and save migration tests.
+- Keep geometry, aircraft dimensions and airport-specific profiles independent of scheduling/traffic policy. Preserve the accepted 5 m footprint margin and aircraft visuals unless explicitly requested.
+- Work in small, reviewable changes. Separate formatting from behavior changes; do not mass-move files or introduce frameworks without evidence.
+- Test deterministic checkpoint replay, old saves, mapped airport fixtures and mobile/offline behavior. Do not equate implementation, CI and owner acceptance.
+- Mobile first: current status and next action visible, advanced diagnostics collapsed, no duplicated controls or needless scrolling.
+- Ground crossing coordination and acceptance criteria: docs/PROGRESSIVE_OPERATIONS.md. Do not claim real ATC capability.
+- Review DEVELOPMENT_BACKLOG.md and update it with evidence and outstanding work.
