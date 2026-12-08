@@ -42,3 +42,43 @@ test("terminal stop reaches exact progress without a position jump",()=>{const a
 
 import {liveRunwayIntrusion} from "../src/liveAircraftGround.js";
 test("actual holding pose independently checked against runway protection",()=>{const barrier={key:"07/25",shape:liveShape({...p(90,100),heading:0},"a380-800",o)},limit=liveRunwayLimit(path,[barrier],o,"07");assert.deepEqual(liveRunwayIntrusion(livePose(path,limit.distance),"a320neo",o,[barrier]),[]);assert.deepEqual(liveRunwayIntrusion(livePose(path,250),"a320neo",o,[barrier]),["07/25"]);});
+
+import {resolveCrossingYields} from "../src/liveAircraftGround.js";
+const yieldEdge=(loserId,otherId)=>({loserId,otherId,key:loserId+":"+otherId});
+test("local crossing arbitration reverses a discretionary hold rather than closing a three-aircraft cycle",()=>{
+ const a=yieldEdge(1,2),b=yieldEdge(2,3),c=yieldEdge(3,1),d=yieldEdge(1,3);
+ assert.deepEqual(resolveCrossingYields([[a],[b],[c,d]]),[a,b,d]);
+});
+test("mandatory braking holds are never dropped to manufacture a cycle-free result",()=>{
+ const a=yieldEdge(1,2),b=yieldEdge(2,3),c=yieldEdge(3,1);
+ assert.deepEqual(resolveCrossingYields([[a],[b],[c]]),[a,b,c]);
+ assert.deepEqual(resolveCrossingYields([[a],[b],[c],[yieldEdge(2,1),a]]),[a,b,c]);
+});
+test("discretionary priorities remain stable unless they would create a wait cycle",()=>{
+ const a=yieldEdge(1,2),b=yieldEdge(2,1),c=yieldEdge(2,3),d=yieldEdge(3,2),e=yieldEdge(3,1),f=yieldEdge(1,3);
+ assert.deepEqual(resolveCrossingYields([[a,b],[c,d],[e,f]]),[a,c,f]);
+});
+test("verified straight pushback crossing yields to forward taxi and resumes when physically clear",()=>{
+ const push=liveGroundPath([p(180,180),p(0,220)],"a320neo",22.5,true);
+ let a={...moving(1),path:push,end:push.length,pose:livePose(push,0)},b=moving(2),yielded=false;
+ for(let i=0;i<320;i++){
+  [a,b]=stepLiveGround([b,a],o);
+  assert.ok(!footprintsOverlap(liveShape(a.pose,a.modelId,o),liveShape(b.pose,b.modelId,o)));
+  if(a.crossingYields.some(h=>h.otherId===2))yielded=true;
+  if(a.complete&&b.complete)break;
+ }
+ assert.ok(yielded);assert.ok(a.s>180);assert.ok(b.s>150);
+});
+test("three aircraft at a common straight crossing all clear without changing protection envelopes",()=>{
+ let fleet=[0,60,120].map((heading,i)=>{
+  const path=liveGroundPath([p((heading+180)%360,220),p(heading,280)],"a320neo",22.5);
+  return {...moving(i+1),path,end:path.length,pose:livePose(path,0)};
+ });
+ for(let i=0;i<240;i++){
+  const next=stepLiveGround([...fleet].reverse(),o);
+  assert.deepEqual(next,stepLiveGround(fleet,o));
+  for(let j=0;j<next.length;j++)for(let k=j+1;k<next.length;k++)assert.ok(!footprintsOverlap(liveShape(next[j].pose,next[j].modelId,o),liveShape(next[k].pose,next[k].modelId,o)));
+  fleet=next;if(fleet.every(a=>a.complete))break;
+ }
+ assert.ok(fleet.every(a=>a.s>220),JSON.stringify(fleet.map(a=>[a.id,a.s,a.blocker])));
+});

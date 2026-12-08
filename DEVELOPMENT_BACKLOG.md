@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-08 · v0.0.6c.15 Core Cleanup III (CI passed 48097167189; owner/device pending).
+Last reviewed: 2026-12-08 · v0.0.6c.16 Ground coordination (CI/device pending); .15 CI passed 48097167189.
 Latest owner practical acceptance: v0.0.6c.7b Munich hold-short and resume confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -927,3 +927,8 @@ Verification: 5/5 new motion-window tests passed using actual source and smooth-
 - Still OPEN: converge production schedule/forecast contracts after equivalence tests; missing/overlapping POE poses, crossing/queue recovery, Tower, inbound/rotation and offline save migration. Do not activate incomplete POE in normal saved gameplay or delete baseline prematurely.
 
 - CI evidence: GitHub Pages workflow 48097167189 completed successfully for d957a15b75ccac0d662eda6016f36b8bd20858e9, including npm test, build and configured real-pack smoke checks. Munich direct POE initialization matched baseline initial stands; actual OUT, no fabricated OFF/ON/IN, 60-minute chunk cap and serialized replay equality asserted. Stuttgart direct POE initial parking parity and outbound smoke passed in baseline and footprint runs. These are bounded smoke checks, not full-day POE acceptance, deadlock resolution, or owner/iPhone verification.
+
+## v0.0.6c.16 — GO-CROSS / multi-aircraft coordination (PARTIAL)
+- Predictive local crossing arbitration considers all current straight-corridor conflicts together, retains mandatory braking holds, and reverses optional precedence only when both aircraft can stop safely. Verified full straight pushback crossing corridors are included, with forward taxi preferred when both can yield and no prior commitment exists. Existing physical swept envelopes, acceleration, 5m margins, runway barriers, save format and production dispatcher unchanged. No Tower clearance, curved/merge corridor prediction or automatic physical deadlock escape; Stuttgart [1,13] remains unverified.
+- Focused actual-source JavaScript named-import harness: 12/12 tests passed, including three-aircraft graph, mandatory holds, straight pushback crossing and three-way movement. Full npm/Pages CI and device acceptance pending.
+- Next: reproduce actual Stuttgart [1,13], handle verified merges and curved paths; resolve physical deadlocks only with a verified escape path. Keep Tower and production migration blocked pending acceptance.

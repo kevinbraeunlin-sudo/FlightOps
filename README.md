@@ -1,4 +1,11 @@
-# FlightOps v0.0.6c.15 — Core Cleanup III: POE-only test map and independent initial parking
+# FlightOps v0.0.6c.16 — Ground coordination: multi-aircraft crossing arbitration
+
+- Predictive local crossing arbitration considers all current straight-corridor conflicts together, retains mandatory braking holds, and reverses optional precedence only when both aircraft can stop safely. Verified full straight pushback crossing corridors are included, with forward taxi preferred when both can yield and no prior commitment exists. Existing physical swept envelopes, acceleration, 5m margins, runway barriers, save format and production dispatcher unchanged. No Tower clearance, curved/merge corridor prediction or automatic physical deadlock escape; Stuttgart [1,13] remains unverified.
+- Focused actual-source JavaScript named-import harness: 12/12 tests passed, including three-aircraft graph, mandatory holds, straight pushback crossing and three-way movement. Full npm/Pages CI and device acceptance pending.
+
+## Prior release
+
+### FlightOps v0.0.6c.15 — Core Cleanup III: POE-only test map and independent initial parking
 
 - Developer airport test map always uses live POE; no engine or map-source switch, no legacy worker computation or legacy diagnostics. Legacy/scripted fixtures retained for automated regression only.
 - Shared initial parking allocation from existing gate selection, geometry, orientation, preferences and adjacency rules. POE initializes directly from stand occupancy, not a legacy dispatcher snapshot. Shared fictional airport scenario/environment extracted from legacy lab.

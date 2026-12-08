@@ -135,9 +135,35 @@ function corridorInterval(own, other, along, footprint, otherFootprint) {
   return {enter:own.start+(along-radius)*scale,exit:own.start+(along+radius)*scale};
 }
 
+// Resolve all local proposals. Mandatory braking holds are never removed.
+// Optional precedence may reverse only if both aircraft can still yield.
+export function resolveCrossingYields(proposals) {
+ const waits=new Map(),selected=[];
+ const reaches=(from,to)=>{
+  const seen=new Set(),pending=[from];
+  while(pending.length){
+   const id=pending.pop();if(id===to)return true;
+   if(seen.has(id))continue;seen.add(id);
+   for(const next of waits.get(id)||[])pending.push(next);
+  }
+  return false;
+ };
+ const add=h=>{
+  if(!waits.has(h.loserId))waits.set(h.loserId,new Set());
+  waits.get(h.loserId).add(h.otherId);selected.push(h);
+ };
+ for(const options of proposals)if(options.length===1)add(options[0]);
+ for(const options of proposals)if(options.length>1){
+  const choice=options.find(h=>!reaches(h.otherId,h.loserId));
+  if(choice)add(choice); // otherwise physical braking remains authoritative
+ }
+ return selected;
+}
 function crossingLimits(vehicles, origin) {
-  const holds=new Map(), coordinated=new Set();
-  const active=vehicles.filter(a=>a.path&&!a.path.reverse&&a.end>a.s+EPS)
+  const holds=new Map(), coordinated=new Set(), proposals=[];
+  // Reverse movement has the same symmetric protection rectangle. Require a
+  // complete verified straight corridor, including for pushback.
+  const active=vehicles.filter(a=>a.path&&a.end>a.s+EPS)
     .map(a=>{
       const horizon=Math.max(180,stopping(a.v,a.path.kin.deceleration)+100);
       return {a,horizon,position:project(a.pose,origin),shape:liveShape(a.pose,a.modelId,origin),
@@ -167,12 +193,18 @@ function crossingLimits(vehicles, origin) {
     if (!ay&&!by) continue; // existing physical braking, no fictitious clearance
     const aWasYielding=a.crossingYields?.some(h=>h.key===c.key);
     const bWasYielding=b.crossingYields?.some(h=>h.key===c.key);
-    const yieldA=ay&&(!by||aWasYielding&&!bWasYielding);
-    const loser=yieldA?a:b, winner=yieldA?b:a, zone=yieldA?c.ca:c.cb;
-    const winnerZone=yieldA?c.cb:c.ca;
-    if (!holds.has(loser.id)) holds.set(loser.id,[]);
-    holds.get(loser.id).push({key:c.key,otherId:winner.id,holdAt:zone.enter,releaseAt:winnerZone.exit});
-    coordinated.add(pairId(a.id,b.id));
+    // Preserve earlier yields, then prefer forward taxi over a new pushback
+    // when both can stop. Otherwise stable ready-time/ID priority applies.
+    const preferA=aWasYielding!==bWasYielding?!!aWasYielding:
+      a.path.reverse!==b.path.reverse?a.path.reverse:false;
+    const aHold={key:c.key,loserId:a.id,otherId:b.id,holdAt:c.ca.enter,releaseAt:c.cb.exit};
+    const bHold={key:c.key,loserId:b.id,otherId:a.id,holdAt:c.cb.enter,releaseAt:c.ca.exit};
+    proposals.push((preferA?[aHold,bHold]:[bHold,aHold]).filter(h=>h.loserId===a.id?ay:by));
+  }
+  for(const {loserId,...h} of resolveCrossingYields(proposals)){
+    if(!holds.has(loserId))holds.set(loserId,[]);
+    holds.get(loserId).push(h);
+    coordinated.add(pairId(loserId,h.otherId));
   }
   for (const list of holds.values()) list.sort((a,b)=>a.holdAt-b.holdAt||a.otherId-b.otherId);
   return {holds,coordinated};
