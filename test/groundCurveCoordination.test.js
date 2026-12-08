@@ -30,9 +30,12 @@ function run(a,b,loserId){
 test("A320 yields before a curved merge with A380 through traffic and joins after clearance",()=>{
  run(aircraft(1,"a320neo",[p(270,220),o,p(0,340)],2),aircraft(2,"a380-800",[p(180,240),p(0,550)],1),1);
 });
-test("curved crossing with separate exit corridors has early hold and physical release",()=>{
+test("curved crossing rejects a hold that would obstruct the preferred aircraft's exit",()=>{
  const n=p(0,18),east=offset(n,90,240/1852),west=offset(n,270,260/1852);
- run(aircraft(1,"a320neo",[p(270,240),o,p(0,300)],2),aircraft(2,"a320neo",[east,west],1),1);
+ run(aircraft(1,"a320neo",[p(270,240),o,p(0,300)],2),aircraft(2,"a320neo",[east,west],1),2);
+});
+test("diagonal crossing near a rounded turn yields and resumes with separate exits",()=>{
+ run(aircraft(1,"a320neo",[p(270,240),o,p(0,300)],2),aircraft(2,"a320neo",[p(135,260),p(315,300)],1),1);
 });
 test("same-direction shared turn remains ordinary following, not exclusive curve hold",()=>{
  let a=aircraft(1,"a320neo",[p(270,280),o,p(0,400)]),b=aircraft(2,"a320neo",[p(270,280),o,p(0,400)]);

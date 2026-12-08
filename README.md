@@ -411,3 +411,5 @@ Airport infrastructure map includes free preferential physical parking stand sel
 .9c.5 diagnostics distinguish sampled protection-envelope overlaps involving motion from parked-only pairs; short real-pack Stuttgart smoke runs both baseline and experimental modes in CI.
 
 .11 follow-up: first CI caught crossing braking-envelope boundary; added numerical search margin and bounded local crossing priority, exact final crawl and wait-cycle diagnostics; extended real-pack outbound smoke. Rerun pending.
+
+Additional curve hold validation: reject a proposed waiting position if it conflicts with the passing aircraft's immediately continuing swept corridor (dimension-based extra clearance), even if the original priority would have favored that pass. Reverse precedence only when the alternative can yield safely. The first curve regression exposed an opposing adjacent exit physically blocked by the proposed hold; retained as an explicit regression, not removed.

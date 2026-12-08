@@ -176,11 +176,19 @@ function turnZones(path,row,other,origin){
    const corridor=paddedSweep(other,cb.enter,cb.exit,origin);
    for(const ca of intervalsAgainst(path,corridor,origin)){
     if(ca.exit<row.start||ca.enter>row.end)continue;
-    zones.push({
-     ca:{enter:ca.enter-CROSSING_MARGIN_M,exit:ca.exit+CROSSING_MARGIN_M},
-     cb:{enter:cb.enter-CROSSING_MARGIN_M,exit:cb.exit+CROSSING_MARGIN_M},
-     key:row.start+":"+cb.enter+":"+ca.enter
-    });
+    const za={enter:ca.enter-CROSSING_MARGIN_M,exit:ca.exit+CROSSING_MARGIN_M};
+    const zb={enter:cb.enter-CROSSING_MARGIN_M,exit:cb.exit+CROSSING_MARGIN_M};
+    // A proposed hold cannot sit in the passing aircraft's immediately
+    // continuing corridor. Verify an extra dimension-based clearance beyond
+    // the local zone (particularly opposing adjacent approaches).
+    const clears=(waiting,wzone,passing,pzone)=>{
+     if(wzone.enter<0||pzone.exit>passing.length)return false;
+     const shape=liveShape(livePose(waiting,wzone.enter),waiting.modelId,origin);
+     const pass=liveShape(livePose(passing,pzone.exit),passing.modelId,origin);
+     const extra=2*(radius(shape)+radius(pass));
+     return !hit([shape],paddedSweep(passing,Math.max(0,pzone.enter),Math.min(passing.length,pzone.exit+extra),origin));
+    };
+    zones.push({ca:za,cb:zb,clearA:clears(path,za,other,zb),clearB:clears(other,zb,path,za),key:row.start+":"+cb.enter+":"+ca.enter});
    }
   }
  }
@@ -198,7 +206,8 @@ function curvedCandidates(A,B,origin){
     if(ca.exit>a.end||cb.exit>b.end||a.s>ca.exit||b.s>cb.exit||
        ca.enter-a.s>A.horizon||cb.enter-b.s>B.horizon)continue;
     out.push({ca,cb,key:pairId(a.id,b.id)+":turn:"+first.a.id+":"+z.key,
-      kind:"curve/merge",score:Math.max(0,ca.enter-a.s)+Math.max(0,cb.enter-b.s)});
+      kind:"curve/merge",clearA:swap?z.clearB:z.clearA,clearB:swap?z.clearA:z.clearB,
+      score:Math.max(0,ca.enter-a.s)+Math.max(0,cb.enter-b.s)});
    }
   }
  };
@@ -263,7 +272,7 @@ function crossingLimits(vehicles, origin) {
     const c=candidates[0];
     if (!c) continue;
     const canYield=(v,zone)=>v.s+stopping(v.v,v.path.kin.deceleration)<=zone.enter+EPS;
-    const ay=canYield(a,c.ca), by=canYield(b,c.cb);
+    const ay=c.clearA!==false&&canYield(a,c.ca), by=c.clearB!==false&&canYield(b,c.cb);
     if (!ay&&!by) continue; // existing physical braking, no fictitious clearance
     const aWasYielding=a.crossingYields?.some(h=>h.key===c.key);
     const bWasYielding=b.crossingYields?.some(h=>h.key===c.key);
