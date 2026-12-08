@@ -6,7 +6,11 @@ import {getAircraft} from "./aircraft.js";
 const ACCEL_KT_S=1.5,KT=.514444,DEG=Math.PI/180,GRAVITY=9.80665;
 export const DEPARTURE_TURN_AGL_FT=1500,DEPARTURE_NEAR_DEST_NM=5;
 const norm=h=>((h%360)+360)%360;
-export const departureHeadingError=(from,to)=>((norm(to)-norm(from)+540)%360)-180;
+export const departureHeadingError=(from,to)=>{
+ const error=((norm(to)-norm(from)+540)%360)-180;
+ // A numerically exact reciprocal bearing always chooses left, independent of floating-point noise.
+ return Math.abs(Math.abs(error)-180)<1e-9?-180:error;
+};
 const limit=(v,m)=>Math.max(-m,Math.min(m,v));
 const validPoint=p=>!!p&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lng)&&Math.abs(p.lng)<=180;
 // Bank-derived heading rate (calm-air approximation), limited to 3 degrees/s.
