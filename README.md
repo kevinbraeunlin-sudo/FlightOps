@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.9c.7 — runway approach timing and experimental FCFS queue
+Correct ground runway occupancy windows to actual swept subintervals (not entire long primitive); EDDS mapped pushback can use short model-dependent aligned branch if 45m unavailable, rank validated alternatives by physical movement cost. Full-day AFC lab minute checkpoints may shorten earliest active runway hold and safely swap one later slot when strict historical trajectory prefix, runway/footprint/flow and tail checks pass. Limited to latest hub departures with no mapped destination arrival; no universal FCFS, no changes to committed history; blocked revisions retained. Icons unchanged. CI/device pending.
+
 # FlightOps v0.0.6c.9c.6 — footprint-only taxi trial
 Full-day lab AFC mode disables legacy junction, following, opposing-corridor checks and traffic-driven route detours; no fallback to junction locks on unsupported geometry. Mapped straight hold points near junctions allowed subject to full envelope recheck, runway protection unchanged. Legacy baseline remains selectable; normal airline game unchanged. Holds still preplanned; no live early release or parked-aircraft avoidance yet. Departure stand and full paths in JSON diagnostics. Icons, scaling and 5m box margins unchanged and owner accepted. CI/device pending.
 

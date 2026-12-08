@@ -3,7 +3,7 @@ import {holdEntries} from "./groundHolds.js";
 // Conservative single occupancy, including mapped crossings and known final approach.
 import {planAtLevel} from "./flightPerformance.js";
 import {buildGroundPlan,withRunwayHold} from "./groundMovement.js";
-import {buildSmoothGroundPlan} from "./smoothGroundMotion.js";
+import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 import {distance,interpolate} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 export const RUNWAY_BUFFER_MS=60000;
@@ -38,7 +38,17 @@ function groundPrimitives(g,arrival){
  const plan=arrival?buildSmoothGroundPlan(g.points,g.speedKt,g.modelId,true,null,g.version,g.dynamicsVersion??0):buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0,g.runwayHold??null);
  const control=arrival?null:g.trafficControl;
  const toActual=t=>control&&t>control.pushMs?control.pushMs+(t-control.pushMs)*100/control.scale:t;
- const collect=(p,offset)=>p.segments.map(s=>({start:toActual(offset+s.start*1000),end:toActual(offset+s.end*1000),points:s.p?[s.p.a,s.p.b,...(s.p.control?[s.p.control]:[])]:[s.a,s.b]}));
+ const collect=(p,offset)=>p.segments.flatMap(s=>{
+  if(!s.p)return [{start:toActual(offset+s.start*1000),end:toActual(offset+s.end*1000),points:[s.a,s.b],extra:0}];
+  // Use 1s swept subwindows. A stationary hold reserves its actual stop only,
+  // and a long straight primitive does not reserve the far end prematurely.
+  const n=s.v0===0&&s.v1===0&&!s.pivot?1:Math.max(1,Math.ceil(s.end-s.start)),rows=[];
+  for(let i=0;i<n;i++){
+   const a=s.start+(s.end-s.start)*i/n,b=s.start+(s.end-s.start)*(i+1)/n,mid=(a+b)/2;
+   const q=smoothGroundPosition({segments:[s],durationMs:Math.ceil(s.end*1000)},mid*1000);
+   rows.push({start:toActual(offset+a*1000),end:toActual(offset+b*1000),points:[q],extra:Math.max(s.v0,s.v1)*(b-a)/2+1});
+  }return rows;
+ });
  return plan.forward?[...(plan.reverse?collect(plan.reverse,0):[]),...collect(plan.forward,plan.reverse?.durationMs||0)]:collect(plan,0);
 }
 function groundWindows(g,arrival,runway,airport,data,start){
@@ -52,7 +62,7 @@ function groundWindows(g,arrival,runway,airport,data,start){
  // radius + 10m game margin; a bounding-box test is deliberately conservative.
  const margin=30+radius+10;
  return selected.map(row=>{
-  const hits=(primitives||[]).filter(s=>{const b=projectedBounds(s.points,row.a,row.b);return b&&b.x1>=-margin&&b.x0<=b.len+margin&&b.y1>=-margin&&b.y0<=margin;});
+  const hits=(primitives||[]).filter(s=>{const b=projectedBounds(s.points,row.a,row.b);return b&&b.x1>=-margin-(s.extra||0)&&b.x0<=b.len+margin+(s.extra||0)&&b.y1>=-margin-(s.extra||0)&&b.y0<=margin+(s.extra||0);});
   // Unknown/unmatched geometry reserves the whole ground interval, never
   // assumes that the aircraft has cleared a runway.
   const lo=hits.length?Math.max(0,Math.floor(hits[0].start)):0,hi=hits.length?Math.min(g.durationMs,Math.ceil(hits.at(-1).end)):g.durationMs;

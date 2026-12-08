@@ -18,3 +18,5 @@ test("Munich 251A mapped dead-end spur reaches E2 before pushback aligns with ta
  assert.ok(distance(standDeparturePosition(plan,0),parking)<1e-8);const before=standDeparturePosition(plan,plan.reverse.durationMs-1),after=standDeparturePosition(plan,plan.reverse.durationMs);assert.ok(distance(before,after)<.00001);assert.ok(Math.abs((after.heading-before.heading+540)%360-180)<2);
  assert.equal(mappedPushback({...d,graph:{...d.graph,edges:edges.map((e,i)=>i===0?{...e,oneway:"yes"}:e)}},s,[1,2,4],"08R",{directions:[]}),null);
 });
+
+test("Stuttgart can use a shorter mapped aligned pushback branch instead of a detour",()=>{const short=offset(j,270,.017),d={...data,icao:"EDDS",graph:{...data.graph,nodes:{...data.graph.nodes,2:coords(short)}}};assert.equal(mappedPushback(d,stand,[1,3],"07",config),null);const result=mappedPushback(d,stand,[1,3],"07",config,"a320neo");assert.ok(result);assert.ok(distance(result.reverse.at(-1),j)*1852<45);assert.ok(distance(result.reverse.at(-1),j)*1852>23);assert.ok(buildStandDeparturePlan(result.forward,22.5,"a320neo",{mode:"pushback",side:result.side,reverse:result.reverse}));});

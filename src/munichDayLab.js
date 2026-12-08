@@ -4,6 +4,7 @@ import {advanceDispatch,startDispatch,dispatchView,flightStatus} from "./dispatc
 import {standCatalog} from "./gatePlanning.js";
 import {groundOccupancy} from "./groundOccupancy.js";
 import {getAircraft} from "./aircraft.js";
+import {adjustLabRunwayQueue} from "./labRunwayQueue.js";
 import {observeFootprints} from "./footprintObservation.js";
 export const DAY_START=Date.UTC(2026,11,7),DAY_END=DAY_START+86400000,MIN=60000;
 const utc=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
@@ -84,6 +85,7 @@ export function advanceMunichDay(scenario,dispatch,target,environment,change=tru
  const p=scenario.profile,end=Math.min(DAY_END,Math.floor(target/MIN)*MIN);let d=dispatch;
  for(let t=d.cursor+MIN;t<=end;t+=MIN){
   const env={...environment,wall:t,winds:{[p.homebase.id]:labWind(t,change,p.homebase.icao)}};
+  d=adjustLabRunwayQueue(d,env);
   d=advanceDispatch(p,d,t,env);onCheckpoint(d,t);
  }
  return d;

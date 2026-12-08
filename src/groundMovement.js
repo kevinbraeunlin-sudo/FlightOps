@@ -129,13 +129,15 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
    if(remaining<c.remaining*.95)continue;
    points.push(lineUp);
    const plan=buildGroundPlan(points,speedKt,version,modelId,departure,dynamicsVersion);
-   const score=(option.mode==="network"||option.operatingNetwork?path.routingCost??path.distanceM:path.distanceM)+c.ahead*1852*3;
+   const edds=data.icao==="EDDS"||airportId===2222;
+   const physicalDistance=points.slice(1).reduce((sum,p,i)=>sum+metres(points[i],p),0)+(departure?.reverse||[]).slice(1).reduce((sum,p,i)=>sum+metres(departure.reverse[i],p),0);
+   const score=(option.mode==="network"||option.operatingNetwork?path.routingCost??path.distanceM:path.distanceM)+c.ahead*1852*3+(edds?physicalDistance-path.distanceM:0);
    const fixedRank=option.rank,corridorRank=path.corridorPreserved===false?-1:0;
    const alignedHeading=bearing(lineUp,runway.opposite),components=windComponents(alignedHeading,runway.wind);
    const candidate={score,corridorRank,fixed:option.mode==="full",fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,...(dynamicsVersion?{dynamicsVersion}:{}),standId:stand.id,points,speedKt,durationMs:plan.durationMs,taxiRoute:taxiRouteInfo(path,option,options[0],data),...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:alignedHeading,headwindKt:components?.headwindKt??null,crosswindKt:components?.crosswindKt??null,lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
    const prior=alternatives.get(c.node);if(!prior||fixedRank>prior.fixedRank||fixedRank===prior.fixedRank&&(corridorRank>prior.corridorRank||corridorRank===prior.corridorRank&&score<prior.score))alternatives.set(c.node,candidate);
    if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(corridorRank>best.corridorRank||corridorRank===best.corridorRank&&score<best.score))best=candidate;
-   solved=true;break;
+   solved=true;if(!edds)break;
    }catch{}}
   }catch{}
   if(solved)solvedRank=option.rank;
