@@ -1,4 +1,11 @@
-# FlightOps v0.0.6c.17 — Ground: predictive curved crossings and merges
+# FlightOps v0.0.6c.18 — bounded Ground deadlock recovery
+
+- Ground detects actual stopped wait cycles separately from ordinary runway queues. Bounded same-path priority trials retain mandatory braking and require a clear forward escape against current stopping envelopes. If a cycle remains, a stationary forward taxi can request a mapped detour from a verified directed edge/node using the existing departure planner and blocked directed edges; acceptance requires heading/position continuity, unchanged runway permission, physical escape corridor and no interference with stationary cycle peers. No reverse taxi, teleportation, invented connections, reduced margins or Tower clearance. Two successful detours maximum per aircraft, failed attempts suppressed for unchanged geometry; unresolved cycles stay visible. POE Developer only, production and saved-game schema unchanged.
+- Owner practical tests remain deferred to the end; focused regression and full CI pending.
+
+## Prior release
+
+### FlightOps v0.0.6c.17 — Ground: predictive curved crossings and merges
 
 - Predictive Ground arbitration now considers verified swept turn/merge corridors and shallow straight crossings down to 15 degrees. Fixed local protected intervals are derived by subdividing existing swept geometry, cached per path pair; same-direction matching turns remain under ordinary following control. Existing mandatory braking, stable optional priorities, aircraft dimensions, 5m margins, runway barriers, save format and production dispatcher unchanged. No general deadlock escape, no Tower permission, no full-day POE acceptance.
 - Owner device acceptance deferred to the end of the Ground/Tower implementation; automated regression and Pages CI still required.

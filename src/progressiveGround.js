@@ -69,3 +69,43 @@ export function completeProgressivePushback(ctx,route,modelId,g,at,pose){
  }
  return {...base,reason:"No valid taxi route from actual release pose"};
 }
+
+// Only recover from a current directed mapped edge or exact mapped node.
+// Never snap across an apron or synthesize an unverified connector.
+export function forwardRecoveryAnchor(data,edgeIds,pose){
+ if(!pose||!Number.isFinite(pose.heading)||pose.groundSpeedKt>.001||!Array.isArray(edgeIds))return null;
+ const nodes=data.graph.nodes,allowed=new Set(edgeIds),valid=[];
+ for(const e of data.graph.edges){
+  if(!["taxiway","taxilane"].includes(e.kind)||!nodes[e.from]||!nodes[e.to])continue;
+  const dir=String(e.oneway||"").toLowerCase();
+  if(!["","no","0","false","yes","1","true","-1"].includes(dir))continue;
+  const directions=[];
+  if(dir!=="-1")directions.push([e.from,e.to]);
+  if(!["yes","1","true"].includes(dir))directions.push([e.to,e.from]);
+  for(const [from,to] of directions){
+   if(!allowed.has(from+":"+to))continue;
+   const a=point(nodes[from]),b=point(nodes[to]),da=metres(a,pose),db=metres(b,pose),length=metres(a,b);
+   // Exact node, no coordinate reset beyond numerical precision.
+   if(da<=.001)valid.push({nodeId:from,prefix:[a],heading:pose.heading,distance:0});
+   if(db<=.001)valid.push({nodeId:to,prefix:[b],heading:pose.heading,distance:0});
+   if(da>.001&&db>=1&&da+db-length<.002&&da+db>=length-.002&&turn(pose.heading,bearing(pose,b))<=2){
+    // Extra perpendicular check: distance-sum alone is too permissive on long edges.
+    const side=da*Math.abs(Math.sin(turn(bearing(a,pose),bearing(a,b))*Math.PI/180));
+    if(side<=.02&&da<length&&db<length)valid.push({nodeId:to,prefix:[coord(pose),b],heading:pose.heading,distance:db});
+   }
+  }
+ }
+ const unique=[...new Map(valid.map(x=>[x.nodeId+":"+x.distance.toFixed(3),x])).values()].sort((a,b)=>a.distance-b.distance||a.nodeId-b.nodeId);
+ if(!unique.length||unique.length>1&&Math.abs(unique[0].distance-unique[1].distance)<.001)return null;
+ const {distance,...anchor}=unique[0];return anchor;
+}
+export function planProgressiveRecovery(ctx,route,modelId,g,at,anchor,blockedEdges){
+ if(!anchor||!blockedEdges.length||!g.taxi?.runwayEnd)return null;
+ const runway=runwayChoices(ctx,route,modelId,at).find(r=>r.ident===g.taxi.runwayEnd);
+ if(!runway)return null;
+ const next=planGroundDepartureFromRelease(ctx.data,ctx.profile,route.origin.id,modelId,g.stand,runway,route.id,anchor,blockedEdges);
+ if(!next)return null;
+ const points=next.ground.points,old=g.taxi.points;
+ if(JSON.stringify(points)===JSON.stringify(old))return null;
+ return {points,distanceM:next.path.distanceM,runwayNodeId:next.runwayNodeId,runwayEnd:runway.ident,speedKt:next.ground.speedKt,route:{...next.ground.taxiRoute,status:"traffic-alternative"}};
+}

@@ -7,6 +7,7 @@ import {getAircraft} from "./aircraft.js";
 import {taxiDynamics} from "./taxiDynamics.js";
 import {buildSmoothGroundPlan,groundPrimitivePosition} from "./smoothGroundMotion.js";
 import {physicalRunway} from "./runwayIdentity.js";
+import {stoppedWaitCycles} from "./groundDeadlock.js";
 export const LIVE_STEP_MS=1000;
 const KT=.514444,EPS=1e-6,angle=(a,b)=>Math.abs((a-b+540)%360-180);
 const project=(p,o)=>({x:(p.lng-o.lng)*111195*Math.cos(o.lat*Math.PI/180),y:(p.lat-o.lat)*111195});
@@ -238,7 +239,7 @@ export function resolveCrossingYields(proposals) {
  }
  return selected;
 }
-function crossingLimits(vehicles, origin) {
+function crossingLimits(vehicles, origin, recovery=null) {
   const holds=new Map(), coordinated=new Set(), proposals=[];
   // Reverse movement has the same symmetric protection rectangle. Require a
   // complete verified straight corridor, including for pushback.
@@ -278,8 +279,8 @@ function crossingLimits(vehicles, origin) {
     const bWasYielding=b.crossingYields?.some(h=>h.key===c.key);
     // Preserve earlier yields, then prefer forward taxi over a new pushback
     // when both can stop. Otherwise stable ready-time/ID priority applies.
-    const preferA=aWasYielding!==bWasYielding?!!aWasYielding:
-      a.path.reverse!==b.path.reverse?a.path.reverse:false;
+    const preferA=recovery?.members.has(a.id)&&recovery.members.has(b.id)&&(a.id===recovery.leader||b.id===recovery.leader)?a.id!==recovery.leader:
+      aWasYielding!==bWasYielding?!!aWasYielding:a.path.reverse!==b.path.reverse?a.path.reverse:false;
     const aHold={key:c.key,kind:c.kind||"crossing",loserId:a.id,otherId:b.id,holdAt:c.ca.enter,releaseAt:c.cb.exit};
     const bHold={key:c.key,kind:c.kind||"crossing",loserId:b.id,otherId:a.id,holdAt:c.cb.enter,releaseAt:c.ca.exit};
     proposals.push((preferA?[aHold,bHold]:[bHold,aHold]).filter(h=>h.loserId===a.id?ay:by));
@@ -296,9 +297,9 @@ function crossingLimits(vehicles, origin) {
 // All decisions start from the same authoritative pose snapshot. Stable
 // priority by ready time and ID; each accepted step protects its complete
 // travel + braking corridor against all other current braking corridors.
-export function stepLiveGround(vehicles,origin){
+function stepWithPolicy(vehicles,origin,recovery=null){
  const index=spatialIndex(),priority=[],result=[];
- const {holds,coordinated}=crossingLimits(vehicles,origin);
+ const {holds,coordinated}=crossingLimits(vehicles,origin,recovery);
  for(const a of vehicles)index.add(a.id,stoppingSweep(a,origin));
  for(const a of [...vehicles].sort((a,b)=>(a.priority??Infinity)-(b.priority??Infinity)||a.id-b.id)){
   if(!a.path){result.push({...a,crossingYields:[],movedM:0});continue;}
@@ -341,4 +342,39 @@ export function stepLiveGround(vehicles,origin){
   result.push({...a,crossingYields,s:c.next,v:w,pose:livePose(path,c.next,w),movedM:c.d,complete,reason:complete?null:c.reason,blocker:complete?null:c.blocker});
  }
  return result;
+}
+
+// Full current stopping envelopes remain the physical authority, even in a
+// recovery trial. No teleport, reverse motion, or removal of mandatory holds.
+export function recoveryCorridorClear(vehicle,vehicles,origin,to){
+ if(!vehicle.path||!Number.isFinite(to)||to<=vehicle.s||to>vehicle.end+EPS)return false;
+ const shapes=paddedSweep(vehicle.path,vehicle.s,to,origin);
+ return vehicles.every(v=>v.id===vehicle.id||!hit(shapes,stoppingSweep(v,origin)));
+}
+export function groundStepCycles(choices){
+ return stoppedWaitCycles(choices.map(v=>({id:v.id,active:!!v.path&&!v.complete,stopped:v.v<=EPS&&v.movedM<=EPS,blocker:v.blocker})));
+}
+export function stepLiveGround(vehicles,origin){
+ const baseline=stepWithPolicy(vehicles,origin),cycles=groundStepCycles(baseline);
+ if(!cycles.length)return baseline;
+ const candidates=[...vehicles].sort((a,b)=>(a.priority??Infinity)-(b.priority??Infinity)||a.id-b.id);
+ // At most one successful recovery per second; cap trial count even at hubs.
+ let attempts=0;
+ for(const cycle of cycles){
+  const members=new Set(cycle);
+  // A trial is legal only for aircraft already stationary in the input.
+  if(!cycle.every(id=>vehicles.some(v=>v.id===id&&v.path&&v.v<=EPS)))continue;
+  for(const a of candidates){
+   if(!members.has(a.id)||attempts>=4)continue;
+   const until=Math.min(a.end,a.s+Math.max(60,2*radius(liveShape(a.pose,a.modelId,origin))));
+   if(!recoveryCorridorClear(a,vehicles,origin,until))continue;
+   attempts++;
+   const retry=stepWithPolicy(vehicles,origin,{members,leader:a.id});
+   const moved=retry.find(v=>v.id===a.id);
+   if(moved?.movedM>.02&&!groundStepCycles(retry).some(c=>c.includes(a.id))){
+    return retry.map(v=>v.id===a.id?{...v,deadlockRecovery:"priority",recoveryMembers:cycle}:v);
+   }
+  }
+ }
+ return baseline;
 }

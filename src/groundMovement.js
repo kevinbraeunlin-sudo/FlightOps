@@ -66,9 +66,9 @@ export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,
 }
 // POE: use the same preference/entry solver, but begin at the verified release
 // anchor rather than the parking stand. No old traffic reservations or pushback.
-export function planGroundDepartureFromRelease(data,profile,airportId,modelId,stand,runway,routeId,release){
+export function planGroundDepartureFromRelease(data,profile,airportId,modelId,stand,runway,routeId,release,trafficBlocks=[]){
  if(!release?.prefix?.length||!data?.graph?.nodes?.[release.nodeId])return null;
- return solveGroundDeparture(data,profile,airportId,modelId,stand,runway,null,routeId,[],1,release);
+ return solveGroundDeparture(data,profile,airportId,modelId,stand,runway,null,routeId,trafficBlocks,1,release);
 }
 function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,trafficBlocks=[],dynamicsVersion=0,release=null){
  if(!data||!stand||!runway)return null;

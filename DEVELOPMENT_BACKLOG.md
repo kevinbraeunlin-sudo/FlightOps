@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-08 · v0.0.6c.17 Ground curves/merges (CI pending); .16 Pages CI passed 48116293169.
+Last reviewed: 2026-12-08 · v0.0.6c.18 Ground recovery (CI/device pending); .17 Pages CI passed 48121923212.
 Latest owner practical acceptance: v0.0.6c.7b Munich hold-short and resume confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -941,3 +941,7 @@ Verification: 5/5 new motion-window tests passed using actual source and smooth-
 Additional curve hold validation: reject a proposed waiting position if it conflicts with the passing aircraft's immediately continuing swept corridor (dimension-based extra clearance), even if the original priority would have favored that pass. Reverse precedence only when the alternative can yield safely. The first curve regression exposed an opposing adjacent exit physically blocked by the proposed hold; retained as an explicit regression, not removed.
 
 - Focused actual-source JavaScript named-import harness: 21/21 passed (5 curved/merge/following regressions, 12 live Ground tests, 4 predictive straight-crossing tests), including reversed input order, checkpoint serialization, A320/A380 swept clearance and alternate precedence when a proposed hold would obstruct the exit. Full npm/Pages CI and airport/device acceptance pending. Owner requests practical testing together at the end; no separate device-test request for this increment.
+
+## v0.0.6c.18 — GO-DEADLOCK (PARTIAL)
+- Ground detects actual stopped wait cycles separately from ordinary runway queues. Bounded same-path priority trials retain mandatory braking and require a clear forward escape against current stopping envelopes. If a cycle remains, a stationary forward taxi can request a mapped detour from a verified directed edge/node using the existing departure planner and blocked directed edges; acceptance requires heading/position continuity, unchanged runway permission, physical escape corridor and no interference with stationary cycle peers. No reverse taxi, teleportation, invented connections, reduced margins or Tower clearance. Two successful detours maximum per aircraft, failed attempts suppressed for unchanged geometry; unresolved cycles stay visible. POE Developer only, production and saved-game schema unchanged.
+- Added wait-graph and directed recovery-anchor tests; full regression pending. Exact Stuttgart [1,13] and high-density real-pack detours still require evidence. Physical gridlock without a legal forward route, blocked pushback and initial overlaps remain unresolved. Do not claim complete deadlock elimination.
