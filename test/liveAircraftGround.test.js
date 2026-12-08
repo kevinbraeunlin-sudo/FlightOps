@@ -1,0 +1,32 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {offset,distance} from "../src/runwayPlanning.js";
+import {liveGroundPath,livePose,liveShape,liveSweep,liveRunwayLimit,stepLiveGround} from "../src/liveAircraftGround.js";
+import {footprintsOverlap} from "../src/aircraftFootprints.js";
+const o={lat:48.69,lng:9.22},p=(bearing,m)=>offset(o,bearing,m/1852);
+const path=liveGroundPath([p(270,150),p(90,250)],"a320neo",22.5),moving=(id,s=0)=>({id,modelId:"a320neo",path,s,v:0,end:path.length,pose:livePose(path,s),priority:id});
+test("live follower stops behind parked aircraft and resumes on physical release without timer",()=>{
+ let a=moving(1),b={id:2,modelId:"a320neo",pose:livePose(path,220)},stopped=false;
+ for(let i=0;i<80;i++){a=stepLiveGround([a,b],o).find(x=>x.id===1);assert.ok(!footprintsOverlap(liveShape(a.pose,a.modelId,o),liveShape(b.pose,b.modelId,o)));if(a.v<.01&&a.s>50&&a.blocker===2)stopped=true;}
+ assert.ok(stopped);assert.ok(a.s<220);const old=a.s;
+ for(let i=0;i<30;i++)a=stepLiveGround([a,{...b,pose:livePose(path,390)}],o).find(x=>x.id===1);
+ assert.ok(a.s>old+10);
+});
+test("parallel taxiways remain independent; existing overlaps cannot authorize motion",()=>{
+ let a=moving(1),b={id:2,modelId:"a320neo",pose:{...offset(a.pose,0,.06),heading:90}};
+ assert.ok(stepLiveGround([a,b],o).find(x=>x.id===1).movedM>0);
+ b={...b,pose:{...a.pose}};assert.equal(stepLiveGround([a,b],o).find(x=>x.id===1).movedM,0);
+});
+test("runway barrier stops outbound before protected pavement and never grants crossing",()=>{
+ const r={key:"07/25",shape:liveShape({...p(90,100),heading:0},"a380-800",o)},limit=liveRunwayLimit(path,[r],o,"07");
+ assert.equal(limit.kind,"holding point");assert.ok(limit.distance>0&&limit.distance<path.length);
+ assert.ok(!liveSweep(path,0,limit.distance,o).some(x=>footprintsOverlap(x,r.shape)));
+ assert.equal(liveRunwayLimit(path,[r],o,"08L").kind,"runway crossing required");
+ let a={...moving(1),end:limit.distance};
+ for(let i=0;i<160&&!a.complete;i++)a=stepLiveGround([a],o)[0];
+ assert.ok(a.complete);assert.ok(a.s<=limit.distance+1e-6);assert.ok(a.v<.001);
+});
+test("deterministic simultaneous crossing arbitration, no overlap or acceleration jump",()=>{
+ const cross=liveGroundPath([p(180,150),p(0,250)],"a320neo",22.5);let a=moving(1),b={...moving(2),path:cross,pose:livePose(cross,0)};
+ for(let i=0;i<100;i++){const next=stepLiveGround([b,a],o),other=stepLiveGround([a,b],o);assert.deepEqual(next,other);const [x,y]=next;assert.ok(x.v-a.v<=.480001&&a.v-x.v<=.700001);assert.ok(y.v-b.v<=.480001&&b.v-y.v<=.700001);assert.ok(!footprintsOverlap(liveShape(x.pose,x.modelId,o),liveShape(y.pose,y.modelId,o)));a=x;b=y;}
+ assert.ok(a.s>150||b.s>150);
+});

@@ -14,7 +14,7 @@ function primitive(a,b,phase,cap,control=null){
  else length=metres(a,b);
  return {a,b,control,h0,h1,samples,length,phase,cap:cap*KT};
 }
-function at(p,m){
+export function groundPrimitivePosition(p,m){
  const d=clamp(m,0,p.length);
  if(!p.control){const u=d/p.length;return {...interpolate(p.a,p.b,u),heading:p.h0};}
  const i=Math.max(1,p.samples.findIndex(s=>s.m>=d)),lo=p.samples[i-1],hi=p.samples[i];
@@ -87,7 +87,7 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
 }
 export function smoothGroundPosition(plan,ms){
  const t=clamp(ms/1000,0,plan.durationMs/1000),s=plan.segments.find(s=>t<s.end)||plan.segments.at(-1),u=clamp((t-s.start)/s.seconds,0,1);
- const v=s.v0+(s.v1-s.v0)*u,mean=(s.v0+s.v1)/2,f=mean>0?(s.v0*u+(s.v1-s.v0)*u*u/2)/mean:u,pos=at(s.p,s.from+(s.to-s.from)*f);
+ const v=s.v0+(s.v1-s.v0)*u,mean=(s.v0+s.v1)/2,f=mean>0?(s.v0*u+(s.v1-s.v0)*u*u/2)/mean:u,pos=groundPrimitivePosition(s.p,s.from+(s.to-s.from)*f);
  const h=s.p.phase==="Pushback"?(s.pivot?lerpHeading(norm(pos.heading+180),pos.heading,u):norm(pos.heading+180)):pos.heading;
  return {...pos,heading:h,phase:s.phase,groundSpeedKt:v/KT};
 }

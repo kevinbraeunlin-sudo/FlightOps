@@ -1,0 +1,110 @@
+// POE-04: independent first-outbound live state. No legacy traffic reservations,
+// no fabricated arrivals and no movement past runway protection until POE-05.
+import {advanceLifecycle,applyLifecycleEvent} from "./progressiveLifecycle.js";
+import {initMappedProgressiveDay} from "./progressiveMappedLab.js";
+import {prepareProgressiveGround,completeProgressivePushback} from "./progressiveGround.js";
+import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,stepLiveGround,LIVE_STEP_MS} from "./liveAircraftGround.js";
+import {getAircraft} from "./aircraft.js";
+const clone=x=>JSON.parse(JSON.stringify(x));
+export function initLiveProgressiveDay(scenario,initial,from,to){
+ const s=initMappedProgressiveDay(scenario,initial,from,to);s.groundMode="live-outbound";
+ return s;
+}
+export function liveLabMarkers(s,scenario){
+ if(!s)return [];
+ const home=scenario.profile.homebase;
+ return s.tails.flatMap(t=>{
+  if(t.airportId!==home.id)return [];
+  const r=s.records[t.flightKey],g=r?.groundPreview,stand=s.initialStands[t.id],pose=g?.pose||(stand?.position&&{...stand.position,heading:stand.heading,groundSpeedKt:0});
+  if(!pose||!Number.isFinite(pose.heading))return [];
+  const carrier=scenario.carriers[t.id];return [{id:t.id,modelId:t.modelId,carrier,number:r?carrier+r.number:carrier+" "+t.id,...pose,airborne:false,parked:r?.actual.OUT==null,phase:g?.reason||g?.stage||t.phase,standLabel:stand?.label}];
+ });
+}
+export function liveLabReport(s,scenario){
+ if(!s)return null;
+ const home=scenario.profile.homebase.id,local=s.tails.filter(t=>t.airportId===home),g=local.map(t=>s.records[t.flightKey]?.groundPreview).filter(Boolean);
+ return {local:local.length,unlocated:local.length-liveLabMarkers(s,scenario).length,moving:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt>.01).length,waiting:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt<=.01&&x.blocker!=null).length,holding:local.filter(t=>t.phase==="Holding point").length,blocked:g.filter(x=>x.stage==="Blocked"||x.stage==="Awaiting runway crossing").length,ready:g.filter(x=>x.stage==="Taxi route ready").length};
+}
+export function advanceLiveProgressiveDay(state,target,ctx){
+ if(state.groundMode!=="live-outbound"||target<state.cursor)throw Error("Invalid live ground checkpoint");
+ target=Math.floor(target/LIVE_STEP_MS)*LIVE_STEP_MS;
+ let s=clone(state);
+ const origin=ctx.profile.homebase,barriers=runwayBarriers(ctx.data,origin),paths=new Map();
+ const record=t=>s.records[t.flightKey];
+ const route=r=>ctx.profile.routes.find(x=>x.id===r.routeId);
+ const local=()=>s.tails.filter(t=>t.airportId===origin.id);
+ function advance(at){if(s.queue[0]?.at<=at)s=advanceLifecycle(s,at);else s.cursor=at;}
+ function event(id,kind,at,extra={}){
+  const t=s.tails.find(x=>x.id===id);s=applyLifecycleEvent(s,{tailId:id,flightKey:t.flightKey,kind,at,...extra});
+ }
+ function build(t,g){
+  const reverse=g.stage==="Pushback",points=reverse?g.reverse:g.taxi?.points;
+  if(!points)return;
+  try{
+   const path=liveGroundPath(points,t.modelId,reverse?g.speedKt:g.taxi.speedKt,reverse),limit=liveRunwayLimit(path,barriers,origin,reverse?null:g.taxi.runwayEnd);
+   g.live=true;g.pose=livePose(path,0);g.motion={s:0,v:0,end:limit.distance,kind:limit.kind,complete:false};g.blocker=null;
+   if(limit.distance<.1||reverse&&limit.kind!=="pushback complete"){g.stage="Blocked";g.reason=limit.kind;delete g.motion;return;}
+   paths.set(t.id,{stage:g.stage,path});
+  }catch(e){g.stage="Blocked";g.reason=String(e?.message||e);delete g.motion;}
+ }
+ function ensurePath(t,g){
+  const old=paths.get(t.id);if(old&&old.stage===g.stage)return old.path;
+  const reverse=g.stage==="Pushback",path=liveGroundPath(reverse?g.reverse:g.taxi.points,t.modelId,reverse?g.speedKt:g.taxi.speedKt,reverse);
+  paths.set(t.id,{stage:g.stage,path});return path;
+ }
+ while(s.cursor<target){
+  const now=s.cursor;
+  // Generate only current requests. No pre-reservation of later movements.
+  for(const t of local()){
+   const r=record(t);if(!r||t.phase!=="Ready for departure"||r.groundPreview||now<r.scheduled)continue;
+   const g=prepareProgressiveGround(ctx,route(r),t.modelId,s.initialStands[t.id],now);
+   r.groundPreview=g;if(g.stage!=="Blocked")build(t,g);
+  }
+  const vehicles=local().flatMap(t=>{
+   const r=record(t),g=r?.groundPreview,stand=s.initialStands[t.id],pose=g?.pose||(stand?.position&&{...stand.position,heading:stand.heading,groundSpeedKt:0});
+   const model=getAircraft(t.modelId);if(!pose||!Number.isFinite(pose.heading)||!Number.isFinite(model?.lengthM)||!Number.isFinite(model?.wingspanM))return [];
+   const m=g?.motion,active=m&&!m.complete;
+   return [{id:t.id,modelId:t.modelId,pose,priority:r?.actual.OUT??Math.max(r?.scheduled??Infinity,t.readyAt??Infinity),...(active?{path:ensurePath(t,g),s:m.s,v:m.v,end:m.end}:{})}];
+  });
+  const active=vehicles.some(v=>v.path);
+  if(!active){
+   const next=Math.min(target,s.queue[0]?.at??Infinity,...local().flatMap(t=>{const r=record(t);return t.phase==="Ready for departure"&&r&&!r.groundPreview?[Math.max(now+LIVE_STEP_MS,r.scheduled)]:[];}));
+   advance(Math.min(target,Math.max(now+LIVE_STEP_MS,Math.ceil(next/LIVE_STEP_MS)*LIVE_STEP_MS)));continue;
+  }
+  const choices=stepLiveGround(vehicles,origin),end=now+LIVE_STEP_MS;
+  for(const x of choices){
+   if(!x.path)continue;
+   const t=s.tails.find(t=>t.id===x.id),r=record(t),g=r.groundPreview;
+   if(x.movedM>EPS&&r.actual.OUT==null)event(t.id,"OUT",now,{mode:g.mode});
+   const current=record(s.tails.find(t=>t.id===x.id)).groundPreview;
+   current.pose=x.pose;current.motion={...current.motion,s:x.s,v:x.v,complete:!!x.complete};current.blocker=x.blocker??null;current.reason=x.reason??null;
+   if(current.stage==="Taxi route ready"&&x.movedM>EPS){current.stage="Taxi-out";const cached=paths.get(t.id);if(cached)cached.stage="Taxi-out";}
+  }
+  advance(end);
+  for(const x of choices.filter(x=>x.path&&x.complete)){
+   const t=s.tails.find(t=>t.id===x.id),r=record(t),g=r.groundPreview;
+   if(g.stage==="Pushback"){
+    // Release pose must be exactly the mapped endpoint; tolerance below is
+    // sub-centimetre and only applies after physical stop, not a teleport.
+    const path=ensurePath(t,g);
+    if(path.length-g.motion.s>.05){g.stage="Blocked";g.reason="Incomplete pushback release";continue;}
+    const done=completeProgressivePushback(ctx,route(r),t.modelId,g,end,livePose(path,path.length));
+    done.pose=livePose(path,path.length);done.live=true;done.endsAt=end;delete done.motion;
+    event(t.id,"PUSHBACK_COMPLETE",end);
+    // event() clones state, so find by explicit ID again.
+    const actual=s.tails.find(y=>y.id===x.id);record(actual).groundPreview=done;
+    paths.delete(x.id);if(done.stage==="Taxi route ready")build(actual,done);
+   }else if(g.motion.kind==="holding point"){
+    g.stage="Holding point";g.reason=null;event(t.id,"HOLDING_POINT",end);
+   }else{g.stage=g.motion.kind==="runway crossing required"?"Awaiting runway crossing":"Blocked";g.reason=g.motion.kind;}
+  }
+  // With every mover stopped and no change, wait for the next new readiness
+  // event instead of iterating indefinitely. No hold timer is created.
+  if(choices.every(x=>!x.path||x.movedM<EPS&&x.v<EPS&&!x.complete)){
+   const next=Math.min(target,s.queue[0]?.at??Infinity,...local().flatMap(t=>{const r=record(t);return t.phase==="Ready for departure"&&r&&!r.groundPreview?[Math.max(s.cursor+LIVE_STEP_MS,r.scheduled)]:[];}));
+   if(next>s.cursor)advance(Math.min(target,Math.ceil(next/LIVE_STEP_MS)*LIVE_STEP_MS));
+  }
+ }
+ return s;
+}
+const EPS=1e-6;

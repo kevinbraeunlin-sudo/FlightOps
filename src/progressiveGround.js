@@ -49,13 +49,16 @@ export function prepareProgressiveGround(ctx,route,modelId,stand,at){
 }
 export function groundPreviewPose(g,at){
  if(!g)return null;
- if(g.stage!=="Pushback")return g.pose||null;
+ if(g.live||g.stage!=="Pushback")return g.pose||null;
  const plan=buildSmoothGroundPlan(g.reverse,g.speedKt,g.modelId,false,"reverse");
  return smoothGroundPosition(plan,Math.max(0,at-g.startedAt));
 }
 export function finishProgressivePushback(ctx,route,modelId,g,at){
  if(g?.stage!=="Pushback"||at!==g.endsAt)throw Error("Pushback not completed");
- const pose=groundPreviewPose(g,at),release=releaseAnchor(ctx.data,g.reverse,pose);
+ return completeProgressivePushback(ctx,route,modelId,g,at,groundPreviewPose(g,at));
+}
+export function completeProgressivePushback(ctx,route,modelId,g,at,pose){
+ const release=releaseAnchor(ctx.data,g.reverse,pose);
  const base={...g,pose,release,routeComputedAt:at,stage:"Blocked"};
  if(!release)return {...base,reason:"No verified release anchor"};
  // Re-evaluate current runway flow and taxi preferences after the actual stop.

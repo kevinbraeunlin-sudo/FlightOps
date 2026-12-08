@@ -55,3 +55,6 @@ Separate virtual Ground, Tower, Departure, Center and Approach controllers/frequ
 
 ## Ground follow-up: compact pushback (.10b)
 EDDF small-aircraft mapped alignment trial (15m, 10m fallback, then 45m) is a geometry foundation shared with legacy; not a clearance rule. A11 N5 dead-end still needs verified compact turning geometry. POE-04 must arbitrate the swept rotating aircraft envelope against parked and moving aircraft before permitting a compact tug turn; no instantaneous heading teleport. Keep 5m box and icon dimensions.
+
+## POE-04 live outbound increment (.11)
+Independent 1-second motion trial uses the same mapped reverse/forward geometry with progress-distance state instead of fixed motion timestamps. Current stopped/parked and moving swept braking envelopes are the only taxi conflict authority; deterministic priority and spatial broad phase; no legacy traffic reservations. Conservative curve swept envelope and protected runway boundary, no crossing or line-up authority. Actual first movement OUT, actual release-pose routing, map source switch to POE checkpoints. Initially overlapping parked and unknown poses reported; deadlocks, compact tug turns, reroute, arrivals, production migration and full-day acceptance remain open. No changes to icons, model dimensions or 5m per side margin.

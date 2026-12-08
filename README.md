@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.11 — POE-04 live outbound AFC trial
+New independent live Ground worker mode, first mapped outbound movements only. 1s simulation steps, model acceleration/braking, current parked/moving/pushback protection envelopes and short stopping corridors with spatial index, conservative swept curved intervals, automatic stop/resume without fixed taxi reservations. Stops before protected runway, no Tower permission or remote arrivals. Map source selectable between actual POE checkpoints and legacy comparison, original icons unchanged. Unknown geometry/initial overlaps can block, unresolved deadlocks and live arrival/compact turning remain open. CI/device pending.
+
 # FlightOps v0.0.6c.10b — EDDF compact pushback alignment
 Mapped Code-C-or-smaller aircraft at Frankfurt prefer 15 m extra alignment, then 10 m if needed, retaining 45 m fallback and existing direction/heading checks. Rank equal-preference alternatives by physical reverse plus forward distance. This does not shorten a mapped dead-end spur automatically or authorize in-place rotation. A11 N5 dead-end diagnostic added. Map footer version corrected (previous hardcoded label was stale). No icon/box changes. CI/device pending.
 
