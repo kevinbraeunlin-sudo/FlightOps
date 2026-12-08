@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-08 · v0.0.6c.19 Tower I (CI passed 48149838474; owner acceptance pending).
+Last reviewed: 2026-12-08 · v0.0.6c.20 Tower II (CI pending); .19 CI passed 48149838474.
 Latest owner practical acceptance: v0.0.6c.7b Munich hold-short and resume confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -955,3 +955,7 @@ Bounded retry refinement: at most eight mapped detour attempts and two successfu
 Focused JavaScript harness: four Tower module tests passed (actual queue ordering, reciprocal ownership, protected corridor conflicts, continuous takeoff and mapped holding geometry). The harness omitted operating preference branches not exercised by these fixtures; no full Node/real-pack result claimed. Added an integrated live lifecycle test including actual OFF, handoff, JSON replay and Ground-only regression; pending full CI. Idle skipping now cannot skip the next clearance when an owner has just released its runway.
 
 Verification: FlightOps Pages workflow 48149838474 completed successfully for 052a0f66fd1ebe549f81ae55ad18065d58d1f1f7. Includes the committed integrated synthetic Tower lifecycle regression (actual holding point through OFF and handoff, checkpoint replay, Ground-only reference), plus configured real-pack smoke checks. This is not evidence of full-day actual departures at every mapped airport, same-runway multiple line-ups, or real-pack parallel runway throughput. Owner device tests remain deferred.
+
+## POE-05 — v0.0.6c.20 Tower II (PARTIAL)
+- Tower II separates line-up and takeoff clearances. Same-direction followers may line up behind existing runway occupants only with verified disjoint line-up/standing envelopes and mapped entry geometry. At most one takeoff/initial climb on a physical runway; independent runways retained. Revalidate direction and physical clearance before starting roll, and apply provisional wake intervals of 60–180 seconds from actual OFF on the physical runway. Queue, line-up-ready and wake diagnostics exposed. No runway crossing authorization, arrival traffic, full wake physics, production migration or certified separation. Existing save format unchanged.
+- Add synthetic same-runway two-entry lifecycle and wake hold/release regressions. Real-pack multiple line-up and throughput acceptance pending. Runway crossing is still a separate feature; no shortcut or automatic crossing. Owner device tests at the end.

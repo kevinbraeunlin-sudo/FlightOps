@@ -1,4 +1,11 @@
-# FlightOps v0.0.6c.19 — POE Tower first outbound slice
+# FlightOps v0.0.6c.20 — POE Tower II
+
+- Tower II separates line-up and takeoff clearances. Same-direction followers may line up behind existing runway occupants only with verified disjoint line-up/standing envelopes and mapped entry geometry. At most one takeoff/initial climb on a physical runway; independent runways retained. Revalidate direction and physical clearance before starting roll, and apply provisional wake intervals of 60–180 seconds from actual OFF on the physical runway. Queue, line-up-ready and wake diagnostics exposed. No runway crossing authorization, arrival traffic, full wake physics, production migration or certified separation. Existing save format unchanged.
+- Owner practical tests at the end; automated integration verification pending.
+
+## Prior release
+
+### FlightOps v0.0.6c.19 — POE Tower first outbound slice
 
 - POE Tower first outbound slice: FIFO actual holding-point requests per physical runway, exclusive owner and intersecting protected-corridor checks; independent runways may work concurrently. Line-up uses existing AFC path and physical stops, authorized only on selected runway. Model-size provisional takeoff profile, continuous acceleration and initial climb until 1000 ft AGL and beyond runway; OFF only at modeled liftoff. Explicit Departure handoff; no en-route, arrival, crossings, multiple simultaneous line-ups on one runway, wake spacing or production migration. Whole runway/climb corridor reserved conservatively during operation. Existing Ground-only regression remains available as an internal fixture, no UI toggle.
 - Owner practical tests deferred; automated verification pending.

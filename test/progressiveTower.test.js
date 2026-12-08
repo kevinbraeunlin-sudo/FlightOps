@@ -59,3 +59,41 @@ test("live Tower advances an actual stopped holding aircraft through line-up, OF
  const disabled=advanceLiveProgressiveDay(s,180000,{...ctx,towerEnabled:false});
  assert.equal(disabled.tails[0].phase,"Holding point");assert.equal(disabled.records[key].actual.OFF,undefined);
 });
+
+import {towerCanLineUp,towerTakeoffWait,towerWakeUntil,wakeCategory,wakeSeconds,towerOwners} from "../src/progressiveTower.js";
+test("wake intervals follow actual OFF and survive handoff and JSON replay",()=>{
+ assert.equal(wakeCategory("a380-800"),"super");assert.equal(wakeCategory("767-300er"),"heavy");assert.equal(wakeCategory("a320neo"),"medium");
+ assert.equal(wakeSeconds("super","medium"),180);assert.equal(wakeSeconds("heavy","medium"),120);assert.equal(wakeSeconds("medium","medium"),60);
+ const state={tails:[{id:1,modelId:"a380-800"}],records:{a:{aircraftId:1,groundPreview:{tower:{stage:"Handoff",offAt:1000,plan:{key:"09/27"}}}}}};
+ assert.equal(towerWakeUntil(JSON.parse(JSON.stringify(state)),{key:"09/27"},"a320neo"),181000);
+ assert.equal(towerWakeUntil(state,{key:"08L/26R"},"a320neo"),0);
+});
+test("same-direction rear line-up can coexist, but start remains exclusive and wake-gated",()=>{
+ const shape=(x)=>({x,y:0,u:{x:1,y:0},v:{x:0,y:1},halfLength:25,halfWidth:25});
+ const front={id:1,key:"09/27",ident:"09",heading:90,start:p(90,500),stage:"Takeoff",shapes:[shape(500)],fullShapes:[shape(500)]};
+ const rear={key:"09/27",ident:"09",heading:90,start:p(90,100),lineShapes:[shape(100)],readyShapes:[shape(100)],shapes:[shape(100),shape(500)]};
+ assert.ok(towerCanLineUp(rear,[front],[],2,o));
+ assert.equal(towerCanLineUp({...rear,ident:"27"},[front],[],2,o),false);
+ assert.equal(towerCanLineUp({...rear,lineShapes:[shape(500)]},[front],[],2,o),false);
+ assert.equal(towerTakeoffWait(rear,[front],[],2,o,200000,180000),"Preceding runway traffic");
+ assert.equal(towerTakeoffWait(rear,[],[],2,o,179999,180000),"Wake separation");
+ assert.equal(towerTakeoffWait(rear,[],[],2,o,180000,180000),null);
+});
+test("two actual same-direction entries line up concurrently, then depart sequentially with wake spacing and checkpoint replay",()=>{
+ const threshold=o,opposite=p(90,3600),origin=o,route={id:1,origin,destination:p(90,50000)};
+ const data={features:[{kind:"runway",ref:"09/27",geometry:[{lat:o.lat,lon:o.lng},{lat:opposite.lat,lon:opposite.lng}]}]};
+ const ctx={data,profile:{homebase:o,routes:[route]},environmentAt:at=>({wall:at,runways:{1:[{le:"09",he:"27",lePoint:threshold,hePoint:opposite,lengthFt:11811,surface:"ASP"}]},winds:{}})};
+ const records={},tails=[];
+ for(const [id,m,modelId] of [[1,500,"a320neo"],[2,20,"a320neo"]]){
+  const entry=p(90,m),line=p(90,m+80),south=offset(entry,180,200/1852),points=[south,entry,line],path=liveGroundPath(points,modelId,22.5),limit=liveRunwayLimit(path,runwayBarriers(data,o),o,"09"),key="1:"+id;
+  tails.push({id,modelId,airportId:1,phase:"Holding point",phaseAt:id*100,readyAt:0,flightKey:key});
+  records[key]={aircraftId:id,routeId:1,scheduled:id,originId:1,destinationId:2,actual:{OUT:0},groundPreview:{stage:"Holding point",live:true,pose:livePose(path,limit.distance),motion:{s:limit.distance,v:0,complete:true,end:limit.distance,kind:limit.kind},taxi:{points,speedKt:22.5,runwayEnd:"09"}}};
+ }
+ const s={version:1,cursor:1000,groundMode:"live-outbound",initialStands:{},queue:[],tails,records};
+ const a=advanceLiveProgressiveDay(s,2000,ctx);
+ assert.equal(towerOwners(a).length,2);assert.ok(a.tails.every(t=>t.phase==="Line-up"));
+ const end=advanceLiveProgressiveDay(s,350000,ctx),z1=end.records["1:1"].groundPreview.tower,z2=end.records["1:2"].groundPreview.tower;
+ assert.equal(z1.stage,"Handoff");assert.equal(z2.stage,"Handoff");
+ assert.ok(z2.linedUpAt<z1.handoffAt);assert.ok(z2.rollAt>=z1.offAt+60000&&z2.rollAt>=z1.handoffAt);
+ assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(advanceLiveProgressiveDay(s,30000,ctx))),350000,ctx),end);
+});

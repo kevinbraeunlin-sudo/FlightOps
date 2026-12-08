@@ -1,5 +1,5 @@
 // POE-05 first outbound Tower slice. Provisional game calibration only.
-// One owner per physical runway; overlapping protected corridors cannot coexist.
+// Separate line-up and takeoff reservations; same-direction line-ups may coexist only behind the protected leading corridor.
 import {physicalRunway} from "./runwayIdentity.js";
 import {bearing,distance,offset,airportRunwayCandidates} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
@@ -55,7 +55,7 @@ export function towerPlan(ctx,route,t,g,path,barriers,at){
  // Keep the runway protected during initial climb; intersecting physical
  // runways are conservatively unavailable while this corridor is occupied.
  const shapes=[...line,mid,climbMid];
- return {ident,key,heading,start:{lat:start.lat,lng:start.lng},rotation,handoff,perf,handoffSeconds,shapes,lineEnd:path.length,fieldFt:field(origin)};
+ return {ident,key,heading,start:{lat:start.lat,lng:start.lng},rotation,handoff,perf,handoffSeconds,shapes,lineShapes:line,readyShapes:[liveShape(start,t.modelId,origin)],lineEnd:path.length,fieldFt:field(origin)};
 }
 export function towerCanGrant(plan,owners,vehicles,id,origin){
  if(!plan||owners.some(o=>o.key===plan.key||liveShapesConflict(o.shapes,plan.shapes)))return false;
@@ -69,6 +69,66 @@ export function towerClimbPose(plan,elapsed){
  const t=Math.max(0,Math.min(plan.handoffSeconds,elapsed)),agl=plan.perf.climbFpm*t/60;
  return {...offset(plan.rotation,plan.heading,plan.perf.targetKt*KT*t/1852),heading:plan.heading,groundSpeedKt:plan.perf.targetKt,aglFt:agl,altitudeFt:plan.fieldFt+agl,airborne:true};
 }
+// Provisional gameplay wake categories, not certified ATC separation.
+// A380 is treated separately. Other heavy types use known family identity
+// (including 767 variants), not merely wingspan.
+export function wakeCategory(modelId){
+ if(modelId==="a380-800")return "super";
+ if(/^(a33|a35|747|767|777|787)/.test(modelId))return "heavy";
+ return "medium";
+}
+export function wakeSeconds(leader,follower){
+ if(leader==="super")return follower==="super"?90:follower==="heavy"?120:180;
+ if(leader==="heavy")return follower==="medium"?120:90;
+ return 60;
+}
+export function towerWakeUntil(state,plan,modelId){
+ let until=0;
+ for(const r of Object.values(state.records)){
+  const z=r.groundPreview?.tower;
+  if(z?.plan.key!==plan.key||!Number.isFinite(z.offAt))continue;
+  const leader=state.tails.find(t=>t.id===r.aircraftId);
+  until=Math.max(until,z.offAt+1000*wakeSeconds(wakeCategory(leader?.modelId||""),wakeCategory(modelId)));
+ }
+ return until;
+}
 export function towerOwners(state){
- return Object.values(state.records).flatMap(r=>{const t=r.groundPreview?.tower;return t&&t.stage!=="Handoff"?[{id:r.aircraftId,...t.plan}]:[];});
+ return Object.values(state.records).flatMap(r=>{
+  const z=r.groundPreview?.tower;if(!z||z.stage==="Handoff")return [];
+  const plan=z.plan,shapes=z.stage==="Line-up"?plan.lineShapes:z.stage==="Line-up ready"?plan.readyShapes:plan.shapes;
+  return [{id:r.aircraftId,...plan,fullShapes:plan.shapes,shapes:shapes||plan.shapes,stage:z.stage,grantedAt:z.grantedAt}];
+ });
+}
+const behind=(candidate,leader)=>{
+ if(candidate.ident!==leader.ident||turn(candidate.heading,leader.heading)>2)return false;
+ return metres(candidate.start,leader.start)>1&&turn(bearing(candidate.start,leader.start),leader.heading)<2;
+};
+// Admit a follower only behind ALL current same-runway owners, never across
+// any of their full departure corridors. Foreign runway protection remains
+// conservative. Current aircraft braking envelopes always apply.
+export function towerCanLineUp(plan,owners,vehicles,id,origin){
+ if(!plan?.lineShapes||!plan.readyShapes)return false;
+ for(const o of owners){
+  if(o.id===id)continue;
+  const occupied=o.fullShapes||o.shapes;
+  if(o.key===plan.key){
+   if(!behind(plan,o)||liveShapesConflict(plan.lineShapes,occupied)||liveShapesConflict(plan.readyShapes,occupied))return false;
+  }else if(liveShapesConflict(plan.shapes,occupied))return false;
+ }
+ // The first entrant must have its full corridor clear, later entrants only
+ // their line-up/standing area: the predecessor occupies their future roll.
+ const shapes=owners.some(o=>o.key===plan.key)?plan.lineShapes:plan.shapes;
+ return vehicles.every(v=>v.id===id||!liveShapesConflict(shapes,liveStoppingShapes(v,origin)));
+}
+export function towerTakeoffWait(plan,owners,vehicles,id,origin,now,wakeUntil){
+ if(now<wakeUntil)return "Wake separation";
+ for(const o of owners){
+  if(o.id===id)continue;
+  if(o.key===plan.key){
+   if(o.ident!==plan.ident||o.stage==="Takeoff"||o.stage==="Initial climb"||!behind(o,plan))return "Preceding runway traffic";
+  }
+  if(liveShapesConflict(plan.shapes,o.shapes))return "Runway corridor occupied";
+ }
+ if(vehicles.some(v=>v.id!==id&&liveShapesConflict(plan.shapes,liveStoppingShapes(v,origin))))return "Runway corridor occupied";
+ return null;
 }
