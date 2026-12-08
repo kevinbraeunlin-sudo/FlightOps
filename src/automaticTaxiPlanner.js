@@ -1,3 +1,4 @@
+import {stuttgart07Policy,stuttgart07PathAllowed} from "./eddsRunwayEntry.js";
 import {standRoutingSource} from "./standLeadIn.js";
 // Simulation preview using mapped nodes; not operational runway clearance.
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
@@ -21,14 +22,18 @@ export function automaticTaxiPath(data,route,stand=null,profile=null,airportId=n
   if(!plan)throw Error("Connected taxiways may exist, but no usable pushback and departure path was found for this aircraft type.");
   return {...plan.path,runwayNodeId:plan.runwayNodeId,score:plan.score,operational:true};
  }
+ const policy=route.direction==="departure"?stuttgart07Policy(data,airportId,route.runwayEnd,stand):null;
+ if(policy?.unavailable)throw Error("Stuttgart 07 K/Y mapped entry unavailable");
  const source=standRoutingSource(data,stand,route.direction);
  const runwayEdges=new Set(data.graph.edges.filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
- const candidates=runwayConnections(data,rw.id).filter(n=>route.runwayNodeId==null||route.runwayNodeId===n).map(n=>({n,p:coord(data.graph.nodes[n])})).map(x=>({...x,from:distance(a,x.p),remaining:distance(x.p,b)})).filter(x=>route.direction==="arrival"||x.from<=Math.min(.25,len*.15)&&x.remaining>=len*.85&&x.remaining<=len+.015&&x.from+x.remaining-len<=.025).sort((a,b)=>route.direction==="departure"?a.from-b.from:b.from-a.from);
+ for(const edge of policy?.blocked||[])runwayEdges.add(edge);
+ const candidates=runwayConnections(data,rw.id).filter(n=>(!policy||n===policy.node)&&(route.runwayNodeId==null||route.runwayNodeId===n)).map(n=>({n,p:coord(data.graph.nodes[n])})).map(x=>({...x,from:distance(a,x.p),remaining:distance(x.p,b)})).filter(x=>route.direction==="arrival"||x.from<=Math.min(.25,len*.15)&&x.remaining>=len*.85&&x.remaining<=len+.015&&x.from+x.remaining-len<=.025).sort((a,b)=>route.direction==="departure"?a.from-b.from:b.from-a.from);
  let best=null,lastError=null;
  for(const x of candidates.slice(0,24)){
   try{
    const path=computeTaxiRoute(source,{...route,routeMode:"full",runwayNodeId:x.n,blockedNodeIds:rw.nodeIds.filter(n=>n!==x.n),blockedEdges:runwayEdges});
    if(route.direction==="departure"){
+    if(!stuttgart07PathAllowed(policy,path))continue;
     const prev=coord(data.graph.nodes[path.nodes.at(-2)]);
     if(angle(bearing(prev,x.p),h)>105)continue;
    }

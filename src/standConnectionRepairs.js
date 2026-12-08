@@ -1,3 +1,4 @@
+import {repairStuttgartRunway} from "./eddsRunwayEntry.js";
 import {finishFrankfurtStands} from "./eddfFinalStands.js";
 // Explicit, airport-scoped simulation repair. Original OSM data remains unchanged.
 import manifest from "./reference-data/EDDF-lead-ins.json" with {type:"json"};
@@ -7,6 +8,7 @@ const dist=(a,b)=>Math.hypot(...xy(a,b));
 const key=(a,b)=>Number(a)<Number(b)?a+":"+b:b+":"+a;
 const cache=new WeakMap();
 export function repairStandConnections(data,airportCode=data?.icao||data?.code){
+ data=repairStuttgartRunway(data,airportCode);
  if(!data||String(airportCode).toUpperCase()!=="EDDF"||!data.graph?.nodes||data.standConnectionRevision===4)return data;
  if(cache.has(data))return cache.get(data);
  const nodes={...data.graph.nodes},features=new Map(data.features.map(f=>[f.id,f])),byEdge=new Map(),fixed=new Map(),used=new Set();

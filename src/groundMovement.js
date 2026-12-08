@@ -1,3 +1,4 @@
+import {stuttgart07Policy,stuttgart07DepartureRunway,stuttgart07PathAllowed} from "./eddsRunwayEntry.js";
 import {eddfPushbackV} from "./eddfFinalStands.js";
 import {appendHold,normalizeHold} from "./groundHolds.js";
 import {dynamicTaxiAlternative} from "./dynamicTaxiRouting.js";
@@ -71,11 +72,13 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
   if(eddfPushbackV(stand.label)){if(!stand.requiresPushback||stand.driveThrough)return null;}
   else if(!stand.driveThrough)return null;
  }
+ const policy=stuttgart07Policy(data,airportId,runway.ident,stand);
+ if(policy){runway=stuttgart07DepartureRunway(runway,policy);if(!runway)return null;}
  const pref=airportPreference(profile,airportId).taxiRoutes||[],length=distance(runway.threshold,runway.opposite),candidates=[];
  for(const rw of data.features||[]){
   if(requestOverride?.runwayId&&rw.id!==requestOverride.runwayId||rw.kind!=="runway"||rw.area||!String(rw.ref||"").toUpperCase().split(/[\s/;,]+/).includes(runway.ident))continue;
   for(const node of runwayConnections(data,rw.id)){
-   if(requestOverride?.runwayNodeId!=null&&node!==requestOverride.runwayNodeId)continue;
+   if(policy&&node!==policy.node||requestOverride?.runwayNodeId!=null&&node!==requestOverride.runwayNodeId)continue;
    const n=data.graph.nodes[node];if(!n)continue;const entry={lat:n.lat,lng:n.lon};
    const ahead=distance(runway.threshold,entry),remaining=distance(entry,runway.opposite);
    // Near the departure threshold and aligned with the selected runway. No shortcut across pavement.
@@ -86,7 +89,7 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
  candidates.sort((a,b)=>a.ahead-b.ahead||a.node-b.node);
  let best=null;const alternatives=new Map();
  const runwayEdges=new Set((data.graph.edges||[]).filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
- for(const edge of trafficBlocks)runwayEdges.add(edge);
+ for(const edge of [...trafficBlocks,...(policy?.blocked||[])])runwayEdges.add(edge);
  const degree=new Map();
  if(stand.parkingVersion===2)for(const e of data.graph.edges||[])if(["taxiway","taxilane"].includes(e.kind)){if(!degree.has(e.from))degree.set(e.from,new Set());if(!degree.has(e.to))degree.set(e.to,new Set());degree.get(e.from).add(e.to);degree.get(e.to).add(e.from);}
  const startNode=stand.nodeId;
@@ -111,6 +114,7 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
    }
    for(const attempt of attempts){try{
    const path=attempt.path||computeTaxiRoute(source,{...routeRequest,blockedEdges:new Set([...runwayEdges,attempt.blocked])});
+   if(!stuttgart07PathAllowed(policy,path))continue;
    const points=path.nodes.map(id=>({lat:data.graph.nodes[id].lat,lng:data.graph.nodes[id].lon}));
    let version=3,departure=null;
    if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2)continue;version=GROUND_VERSION;const configured=standDeparturePreference(profile,airportId,stand.id),config=stand.requiresPushback?{...configured,mode:"pushback"}:stand.driveThrough?{mode:"rollout",directions:[]}:configured;
