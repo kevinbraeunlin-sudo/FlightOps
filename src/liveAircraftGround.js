@@ -135,6 +135,76 @@ function corridorInterval(own, other, along, footprint, otherFootprint) {
   return {enter:own.start+(along-radius)*scale,exit:own.start+(along+radius)*scale};
 }
 
+// Curve conflicts reuse the same conservative swept boxes as the braking
+// controller. Fixed path-relative intervals, not a moving lookahead boundary.
+// Subdivide only intersecting intervals; adjacent bins form one local zone.
+const CURVE_BIN_M=8,curveConflictCache=new WeakMap();
+function intervalsAgainst(path,shapes,origin){
+ const intervals=[];
+ const visit=(lo,hi)=>{
+  if(!hit(liveSweep(path,lo,hi,origin),shapes))return;
+  if(hi-lo>CURVE_BIN_M){const mid=(lo+hi)/2;visit(lo,mid);visit(mid,hi);return;}
+  const prev=intervals.at(-1);
+  if(prev&&lo<=prev.exit+EPS)prev.exit=hi;else intervals.push({enter:lo,exit:hi});
+ };
+ for(const row of path.parts)visit(row.start,row.end);
+ return intervals;
+}
+function sameTurn(a,b,origin){
+ if(!b.control)return false;
+ return ["a","control","b"].every(k=>{
+  const d=delta2(project(a[k],origin),project(b[k],origin));
+  return Math.hypot(d.x,d.y)<.2;
+ });
+}
+function paddedSweep(path,lo,hi,origin){
+ return liveSweep(path,lo,hi,origin).map(r=>({...r,halfLength:r.halfLength+CROSSING_MARGIN_M,halfWidth:r.halfWidth+CROSSING_MARGIN_M}));
+}
+function turnZones(path,row,other,origin){
+ let others=curveConflictCache.get(path);
+ if(!others)curveConflictCache.set(path,others=new WeakMap());
+ let entries=others.get(other);
+ if(!entries)others.set(other,entries=new Map());
+ const key=origin.lat+":"+origin.lng+":"+row.start;
+ if(entries.has(key))return entries.get(key);
+ const zones=[];
+ // A shared turn in the same path direction is ordinary following, not
+ // an exclusive junction. The physical stopping envelopes control spacing.
+ if(!other.parts.some(q=>sameTurn(row.p,q.p,origin))){
+  const turn=paddedSweep(path,row.start,row.end,origin);
+  for(const cb of intervalsAgainst(other,turn,origin)){
+   const corridor=paddedSweep(other,cb.enter,cb.exit,origin);
+   for(const ca of intervalsAgainst(path,corridor,origin)){
+    if(ca.exit<row.start||ca.enter>row.end)continue;
+    zones.push({
+     ca:{enter:ca.enter-CROSSING_MARGIN_M,exit:ca.exit+CROSSING_MARGIN_M},
+     cb:{enter:cb.enter-CROSSING_MARGIN_M,exit:cb.exit+CROSSING_MARGIN_M},
+     key:row.start+":"+cb.enter+":"+ca.enter
+    });
+   }
+  }
+ }
+ entries.set(key,zones);return zones;
+}
+function curvedCandidates(A,B,origin){
+ const out=[],a=A.a,b=B.a;
+ const add=(first,second,swap)=>{
+  for(const row of first.a.path.parts){
+   if(!row.p.control||row.end<first.a.s-250||row.start>first.a.s+first.horizon+120)continue;
+   for(const z of turnZones(first.a.path,row,second.a.path,origin)){
+    const ca=swap?z.cb:z.ca,cb=swap?z.ca:z.cb;
+    // Need a complete release interval before either path's physical limit.
+    // Incomplete/ambiguous geometry remains under physical braking only.
+    if(ca.exit>a.end||cb.exit>b.end||a.s>ca.exit||b.s>cb.exit||
+       ca.enter-a.s>A.horizon||cb.enter-b.s>B.horizon)continue;
+    out.push({ca,cb,key:pairId(a.id,b.id)+":turn:"+first.a.id+":"+z.key,
+      kind:"curve/merge",score:Math.max(0,ca.enter-a.s)+Math.max(0,cb.enter-b.s)});
+   }
+  }
+ };
+ add(A,B,false);add(B,A,true);return out;
+}
+
 // Resolve all local proposals. Mandatory braking holds are never removed.
 // Optional precedence may reverse only if both aircraft can still yield.
 export function resolveCrossingYields(proposals) {
@@ -175,7 +245,7 @@ function crossingLimits(vehicles, origin) {
     const candidates=[];
     for (const x of A.runs) for (const y of B.runs) {
       const sin=cross(x.u,y.u);
-      if (Math.abs(sin)<Math.sin(40*Math.PI/180)) continue;
+      if (Math.abs(sin)<Math.sin(15*Math.PI/180)) continue;
       const d=delta2(y.a,x.a), alongA=cross(d,y.u)/sin, alongB=cross(d,x.u)/sin;
       if (alongA<0||alongA>x.length||alongB<0||alongB>y.length) continue;
       const ca=corridorInterval(x,y,alongA,A.shape,B.shape), cb=corridorInterval(y,x,alongB,B.shape,A.shape);
@@ -185,7 +255,11 @@ function crossingLimits(vehicles, origin) {
       const key=pairId(a.id,b.id)+":"+x.start+":"+y.start;
       candidates.push({ca,cb,key,score:Math.max(0,ca.enter-a.s)+Math.max(0,cb.enter-b.s)});
     }
-    candidates.sort((x,y)=>x.score-y.score||x.key.localeCompare(y.key));
+    // Prefer a stable existing grant when the same local conflict persists.
+    // Exact straight corridors and swept turn corridors share one arbiter.
+    candidates.push(...curvedCandidates(A,B,origin));
+    const prior=c=>Number(!!a.crossingYields?.some(h=>h.key===c.key)||!!b.crossingYields?.some(h=>h.key===c.key));
+    candidates.sort((x,y)=>prior(y)-prior(x)||x.score-y.score||x.key.localeCompare(y.key));
     const c=candidates[0];
     if (!c) continue;
     const canYield=(v,zone)=>v.s+stopping(v.v,v.path.kin.deceleration)<=zone.enter+EPS;
@@ -197,8 +271,8 @@ function crossingLimits(vehicles, origin) {
     // when both can stop. Otherwise stable ready-time/ID priority applies.
     const preferA=aWasYielding!==bWasYielding?!!aWasYielding:
       a.path.reverse!==b.path.reverse?a.path.reverse:false;
-    const aHold={key:c.key,loserId:a.id,otherId:b.id,holdAt:c.ca.enter,releaseAt:c.cb.exit};
-    const bHold={key:c.key,loserId:b.id,otherId:a.id,holdAt:c.cb.enter,releaseAt:c.ca.exit};
+    const aHold={key:c.key,kind:c.kind||"crossing",loserId:a.id,otherId:b.id,holdAt:c.ca.enter,releaseAt:c.cb.exit};
+    const bHold={key:c.key,kind:c.kind||"crossing",loserId:b.id,otherId:a.id,holdAt:c.cb.enter,releaseAt:c.ca.exit};
     proposals.push((preferA?[aHold,bHold]:[bHold,aHold]).filter(h=>h.loserId===a.id?ay:by));
   }
   for(const {loserId,...h} of resolveCrossingYields(proposals)){
@@ -226,7 +300,7 @@ export function stepLiveGround(vehicles,origin){
   const check=(w,reserve=true)=>{
    const d=travel(v,w,brake),next=s+d,stop=next+stopping(w,brake);
    if(stop>end+EPS||w>speedLimit(path,next,end)+1e-6)return {ok:false,reason:"path speed / stop limit",d,next};
-   if(crossing&&stop>crossing.holdAt+EPS)return {ok:false,reason:"Yield at crossing",blocker:crossing.otherId,d,next};
+   if(crossing&&stop>crossing.holdAt+EPS)return {ok:false,reason:crossing.kind==="curve/merge"?"Yield at curve / merge":"Yield at crossing",blocker:crossing.otherId,d,next};
    const shapes=liveSweep(path,s,Math.min(end,stop),origin),padded=reserve?shapes.map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35})):shapes;
    let blocker=index.blocker(a.id,padded);
    if(reserve&&blocker==null)for(const p of priority){if(p.id!==a.id&&!coordinated.has(pairId(a.id,p.id))&&angle(a.pose.heading,p.heading)>40&&angle(a.pose.heading,p.heading)<140&&hit(padded,p.shapes)){blocker=p.id;break;}}

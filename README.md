@@ -1,4 +1,11 @@
-# FlightOps v0.0.6c.16 — Ground coordination: multi-aircraft crossing arbitration
+# FlightOps v0.0.6c.17 — Ground: predictive curved crossings and merges
+
+- Predictive Ground arbitration now considers verified swept turn/merge corridors and shallow straight crossings down to 15 degrees. Fixed local protected intervals are derived by subdividing existing swept geometry, cached per path pair; same-direction matching turns remain under ordinary following control. Existing mandatory braking, stable optional priorities, aircraft dimensions, 5m margins, runway barriers, save format and production dispatcher unchanged. No general deadlock escape, no Tower permission, no full-day POE acceptance.
+- Owner device acceptance deferred to the end of the Ground/Tower implementation; automated regression and Pages CI still required.
+
+## Prior release
+
+### FlightOps v0.0.6c.16 — Ground coordination: multi-aircraft crossing arbitration
 
 - Predictive local crossing arbitration considers all current straight-corridor conflicts together, retains mandatory braking holds, and reverses optional precedence only when both aircraft can stop safely. Verified full straight pushback crossing corridors are included, with forward taxi preferred when both can yield and no prior commitment exists. Existing physical swept envelopes, acceleration, 5m margins, runway barriers, save format and production dispatcher unchanged. No Tower clearance, curved/merge corridor prediction or automatic physical deadlock escape; Stuttgart [1,13] remains unverified.
 - Focused actual-source JavaScript named-import harness: 12/12 tests passed, including three-aircraft graph, mandatory holds, straight pushback crossing and three-way movement. Full npm/Pages CI and device acceptance pending.

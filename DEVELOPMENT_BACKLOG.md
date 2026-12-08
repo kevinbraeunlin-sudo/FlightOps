@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-08 · v0.0.6c.16 Ground coordination (CI/device pending); .15 CI passed 48097167189.
+Last reviewed: 2026-12-08 · v0.0.6c.17 Ground curves/merges (CI pending); .16 Pages CI passed 48116293169.
 Latest owner practical acceptance: v0.0.6c.7b Munich hold-short and resume confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -932,3 +932,8 @@ Verification: 5/5 new motion-window tests passed using actual source and smooth-
 - Predictive local crossing arbitration considers all current straight-corridor conflicts together, retains mandatory braking holds, and reverses optional precedence only when both aircraft can stop safely. Verified full straight pushback crossing corridors are included, with forward taxi preferred when both can yield and no prior commitment exists. Existing physical swept envelopes, acceleration, 5m margins, runway barriers, save format and production dispatcher unchanged. No Tower clearance, curved/merge corridor prediction or automatic physical deadlock escape; Stuttgart [1,13] remains unverified.
 - Focused actual-source JavaScript named-import harness: 12/12 tests passed, including three-aircraft graph, mandatory holds, straight pushback crossing and three-way movement. Full npm/Pages CI and device acceptance pending.
 - Next: reproduce actual Stuttgart [1,13], handle verified merges and curved paths; resolve physical deadlocks only with a verified escape path. Keep Tower and production migration blocked pending acceptance.
+
+## v0.0.6c.17 — GO-CROSS / curve and merge prediction (PARTIAL)
+- Predictive Ground arbitration now considers verified swept turn/merge corridors and shallow straight crossings down to 15 degrees. Fixed local protected intervals are derived by subdividing existing swept geometry, cached per path pair; same-direction matching turns remain under ordinary following control. Existing mandatory braking, stable optional priorities, aircraft dimensions, 5m margins, runway barriers, save format and production dispatcher unchanged. No general deadlock escape, no Tower permission, no full-day POE acceptance.
+- Added synthetic curved crossing, A320/A380 merge, same-direction following and independent-curve regression cases. Focused source checks and CI pending. Owner requested practical tests at the end; do not mark as device accepted.
+- Still open: exact Stuttgart queue reproduction, unknown/overlapping positions and physically feasible deadlock recovery; Tower then full rotation, production migration and owner acceptance.
