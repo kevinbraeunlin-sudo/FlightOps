@@ -93,23 +93,31 @@ function spatialIndex(){
 // priority by ready time and ID; each accepted step protects its complete
 // travel + braking corridor against all other current braking corridors.
 export function stepLiveGround(vehicles,origin){
- const index=spatialIndex(),result=[];
+ const index=spatialIndex(),priority=[],result=[];
  for(const a of vehicles)index.add(a.id,stoppingSweep(a,origin));
  for(const a of [...vehicles].sort((a,b)=>(a.priority??Infinity)-(b.priority??Infinity)||a.id-b.id)){
   if(!a.path){result.push({...a,movedM:0});continue;}
   const {path,s,v,end}=a,{acceleration:acc,deceleration:brake}=path.kin,remaining=end-s;
   if(remaining< -EPS||v<0)throw Error("Invalid live ground state");
   const min=Math.max(0,v-brake),max=Math.min(v+acc,path.reverse?4*KT:path.kin.straightKt*KT);
-  const check=w=>{
+  const check=(w,reserve=true)=>{
    const d=travel(v,w,brake),next=s+d,stop=next+stopping(w,brake);
    if(stop>end+EPS||w>speedLimit(path,next,end)+1e-6)return {ok:false,reason:"path speed / stop limit",d,next};
-   const shapes=liveSweep(path,s,Math.min(end,stop),origin),blocker=index.blocker(a.id,shapes);
+   const shapes=liveSweep(path,s,Math.min(end,stop),origin),padded=reserve?shapes.map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35})):shapes;
+   let blocker=index.blocker(a.id,padded);
+   if(blocker==null)for(const p of priority){if(p.id!==a.id&&angle(a.pose.heading,p.heading)>40&&angle(a.pose.heading,p.heading)<140&&hit(padded,p.shapes)){blocker=p.id;break;}}
    return {ok:blocker==null,blocker,shapes,d,next,reason:blocker==null?null:"aircraft protection area"};
   };
-  if(remaining<=.05&&v<.001){result.push({...a,v:0,pose:livePose(path,s,0),movedM:0,complete:true,reason:null,blocker:null});continue;}
+  if(remaining<=.05&&v<.001&&remaining>=stopping(v,brake)-EPS){
+   // Finish the final centimetres with a bounded brake-to-stop + triangular
+   // crawl inside this step, rather than snapping to the end of the path.
+   const rest=Math.max(0,remaining-stopping(v,brake)),peak=Math.sqrt(2*rest/(1/acc+1/brake));
+   const duration=v/brake+peak/acc+peak/brake,shapes=liveSweep(path,s,end,origin);
+   if(duration<=1&&index.blocker(a.id,shapes)==null){index.add(a.id,shapes);result.push({...a,s:end,v:0,pose:livePose(path,end,0),movedM:Math.max(0,remaining),complete:true,reason:null,blocker:null});continue;}
+  }
   let w=max,c=check(w);
   if(!c.ok){
-   const limited=c;let lo=min,hi=max,low=check(lo);
+   const limited=c;let lo=min,hi=max,low=check(lo,false);
    if(!low.ok){
     if(v>EPS)throw Error("Braking envelope invariant failed for aircraft "+a.id);
     // Initial parked box overlaps are diagnostics, not permission to move.
@@ -119,7 +127,10 @@ export function stepLiveGround(vehicles,origin){
    w=lo;c={...low,reason:limited.reason,blocker:limited.blocker??null};
   }
   index.add(a.id,c.shapes);
-  const complete=end-c.next<=.05&&w<.001;
+  // Local moving crossing priority only. Do not claim a lead corridor if
+  // any other current stopping envelope already occupies it; no junction ID.
+  if(c.d>.01&&w>.1){const ahead=liveSweep(path,s,Math.min(end,c.next+stopping(w,brake)+35),origin);if(index.blocker(a.id,ahead)==null)priority.push({id:a.id,heading:a.pose.heading,shapes:ahead});}
+  const complete=end-c.next<=EPS&&w<=EPS;
   result.push({...a,s:c.next,v:w,pose:livePose(path,c.next,w),movedM:c.d,complete,reason:complete?null:c.reason,blocker:complete?null:c.blocker});
  }
  return result;

@@ -30,3 +30,12 @@ test("deterministic simultaneous crossing arbitration, no overlap or acceleratio
  for(let i=0;i<100;i++){const next=stepLiveGround([b,a],o),other=stepLiveGround([a,b],o);assert.deepEqual(next,other);const [x,y]=next;assert.ok(x.v-a.v<=.480001&&a.v-x.v<=.700001);assert.ok(y.v-b.v<=.480001&&b.v-y.v<=.700001);assert.ok(!footprintsOverlap(liveShape(x.pose,x.modelId,o),liveShape(y.pose,y.modelId,o)));a=x;b=y;}
  assert.ok(a.s>150||b.s>150);
 });
+
+
+test("rounded turn sweeps include intermediate aircraft poses, not only endpoints",()=>{
+ const a=p(270,100),b=o,c=p(0,100),curve=liveGroundPath([a,b,c],"a320neo",22.5),row=curve.parts.find(x=>x.p.control);
+ assert.ok(row);
+ const swept=liveSweep(curve,row.start,row.end,o);
+ for(let i=0;i<=20;i++){const pose=livePose(curve,row.start+(row.end-row.start)*i/20),shape=liveShape(pose,"a320neo",o);assert.ok(swept.some(x=>footprintsOverlap(x,shape)));}
+});
+test("terminal stop reaches exact progress without a position jump",()=>{const a=moving(1,path.length-.02),r=stepLiveGround([a],o)[0];assert.equal(r.s,path.length);assert.equal(r.v,0);assert.ok(r.complete);assert.ok(Math.abs(r.movedM-.02)<1e-7);});

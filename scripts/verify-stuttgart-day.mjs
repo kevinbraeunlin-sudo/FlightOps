@@ -33,3 +33,13 @@ let poeReady=0;
 for(const fl of poeOut){const route=scenario.profile.routes.find(r=>r.id===fl.routeId),stand=fl.gates?.departure;if(!route||!stand)continue;const g=prepareProgressiveGround(poeCtx,route,fl.groundDeparture.modelId,stand,fl.departure);const result=g.stage==="Pushback"?finishProgressivePushback(poeCtx,route,fl.groundDeparture.modelId,g,g.endsAt):g;if(result.stage==="Taxi route ready"){poeReady++;assert.ok(result.taxi.points.length>=2);assert.ok(result.pose.groundSpeedKt<.02);}}
 console.log("POE mapped outbound route-ready:",poeReady,"/",poeOut.length);
 assert.ok(poeReady>0,"Expected a verified POE mapped departure on real pack");
+
+// POE-04 first outbound slice using the actual published pack and initial stands.
+import {initLiveProgressiveDay,advanceLiveProgressiveDay,liveLabReport} from "../src/progressiveLiveLab.js";
+const liveStart=initLiveProgressiveDay(scenario,initMunichDay(scenario,env,false),DAY_START,DAY_START+86400000);
+const liveEnd=advanceLiveProgressiveDay(liveStart,DAY_START+90*MIN,poeCtx),liveReport=liveLabReport(liveEnd,scenario);
+console.log("POE live outbound smoke:",JSON.stringify(liveReport));
+assert.ok(Object.values(liveEnd.records).some(r=>r.groundPreview),"Expected mapped live outbound request");
+assert.ok(Object.values(liveEnd.records).every(r=>r.actual.OFF==null&&r.actual.ON==null&&r.actual.IN==null),"No fabricated Tower or arrival events");
+assert.ok(liveEnd.tails.every(t=>t.phase!=="Holding point"||liveEnd.records[t.flightKey].groundPreview.pose.groundSpeedKt<.002));
+

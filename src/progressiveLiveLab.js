@@ -23,7 +23,9 @@ export function liveLabMarkers(s,scenario){
 export function liveLabReport(s,scenario){
  if(!s)return null;
  const home=scenario.profile.homebase.id,local=s.tails.filter(t=>t.airportId===home),g=local.map(t=>s.records[t.flightKey]?.groundPreview).filter(Boolean);
- return {local:local.length,unlocated:local.length-liveLabMarkers(s,scenario).length,moving:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt>.01).length,waiting:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt<=.01&&x.blocker!=null).length,holding:local.filter(t=>t.phase==="Holding point").length,blocked:g.filter(x=>x.stage==="Blocked"||x.stage==="Awaiting runway crossing").length,ready:g.filter(x=>x.stage==="Taxi route ready").length};
+ const waits=new Map(local.flatMap(t=>{const x=s.records[t.flightKey]?.groundPreview;return x?.blocker!=null&&x.pose?.groundSpeedKt<=.01?[[t.id,x.blocker]]:[];})),cycles=[];
+ for(const id of waits.keys()){const seen=[];let n=id;while(waits.has(n)&&!seen.includes(n)){seen.push(n);n=waits.get(n);}if(seen.includes(n)){const cycle=seen.slice(seen.indexOf(n)).sort((a,b)=>a-b);if(!cycles.some(x=>x.join(":")===cycle.join(":")))cycles.push(cycle);}}
+ return {cycles,local:local.length,unlocated:local.length-liveLabMarkers(s,scenario).length,moving:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt>.01).length,waiting:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt<=.01&&x.blocker!=null).length,holding:local.filter(t=>t.phase==="Holding point").length,blocked:g.filter(x=>x.stage==="Blocked"||x.stage==="Awaiting runway crossing").length,ready:g.filter(x=>x.stage==="Taxi route ready").length};
 }
 export function advanceLiveProgressiveDay(state,target,ctx){
  if(state.groundMode!=="live-outbound"||target<state.cursor)throw Error("Invalid live ground checkpoint");
@@ -77,6 +79,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
    const t=s.tails.find(t=>t.id===x.id),r=record(t),g=r.groundPreview;
    if(x.movedM>EPS&&r.actual.OUT==null)event(t.id,"OUT",now,{mode:g.mode});
    const current=record(s.tails.find(t=>t.id===x.id)).groundPreview;
+   if(current.stage==="Pushback"&&x.movedM>EPS&&current.actualStartedAt==null)current.actualStartedAt=now;
    current.pose=x.pose;current.motion={...current.motion,s:x.s,v:x.v,complete:!!x.complete};current.blocker=x.blocker??null;current.reason=x.reason??null;
    if(current.stage==="Taxi route ready"&&x.movedM>EPS){current.stage="Taxi-out";const cached=paths.get(t.id);if(cached)cached.stage="Taxi-out";}
   }
@@ -84,12 +87,11 @@ export function advanceLiveProgressiveDay(state,target,ctx){
   for(const x of choices.filter(x=>x.path&&x.complete)){
    const t=s.tails.find(t=>t.id===x.id),r=record(t),g=r.groundPreview;
    if(g.stage==="Pushback"){
-    // Release pose must be exactly the mapped endpoint; tolerance below is
-    // sub-centimetre and only applies after physical stop, not a teleport.
+    // Final crawl reaches the endpoint with zero speed; release uses the actual pose.
     const path=ensurePath(t,g);
-    if(path.length-g.motion.s>.05){g.stage="Blocked";g.reason="Incomplete pushback release";continue;}
-    const done=completeProgressivePushback(ctx,route(r),t.modelId,g,end,livePose(path,path.length));
-    done.pose=livePose(path,path.length);done.live=true;done.endsAt=end;delete done.motion;
+    if(path.length-g.motion.s>EPS){g.stage="Blocked";g.reason="Incomplete pushback release";continue;}
+    const done=completeProgressivePushback(ctx,route(r),t.modelId,g,end,g.pose);
+    done.pose=g.pose;done.live=true;done.endsAt=end;delete done.motion;
     event(t.id,"PUSHBACK_COMPLETE",end);
     // event() clones state, so find by explicit ID again.
     const actual=s.tails.find(y=>y.id===x.id);record(actual).groundPreview=done;
