@@ -97,7 +97,7 @@ export function forwardRecoveryAnchor(data,edgeIds,pose){
  }
  const unique=[...new Map(valid.map(x=>[x.nodeId+":"+x.distance.toFixed(3),x])).values()].sort((a,b)=>a.distance-b.distance||a.nodeId-b.nodeId);
  if(!unique.length||unique.length>1&&Math.abs(unique[0].distance-unique[1].distance)<.001)return null;
- const {distance,...anchor}=unique[0];return anchor;
+ const {distance:prefixDistanceM,...anchor}=unique[0];return {...anchor,prefixDistanceM};
 }
 export function planProgressiveRecovery(ctx,route,modelId,g,at,anchor,blockedEdges){
  if(!anchor||!blockedEdges.length||!g.taxi?.runwayEnd)return null;

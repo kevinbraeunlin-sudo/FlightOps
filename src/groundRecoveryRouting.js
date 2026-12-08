@@ -36,7 +36,7 @@ export function tryGroundRecoveryRoute(ctx,route,t,g,vehicle,vehicles,cycle,barr
   const escape={...vehicle,path,s:0,v:0,end:limit.distance};
   // Ensure the prefix and immediate forward escape remain unobstructed;
   // verify that the whole protected route can pass the stopped cycle peers.
-  const extent=Math.min(limit.distance,Math.max(100,anchor.distance??0));
+  const extent=Math.min(limit.distance,Math.max(100,anchor.prefixDistanceM??0));
   if(!recoveryCorridorClear(escape,vehicles,origin,extent)||
      !recoveryCorridorClear(escape,peers,origin,limit.distance))return null;
   return {taxi,path,motion:{s:0,v:0,end:limit.distance,kind:limit.kind,complete:false}};

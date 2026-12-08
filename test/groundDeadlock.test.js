@@ -44,7 +44,7 @@ test("forward recovery anchor respects mapped one-way edge and actual position",
  const data={graph:{nodes,edges:[{from:1,to:2,kind:"taxiway",oneway:"yes"}]}};
  const pose={...o,heading:90,groundSpeedKt:0};
  const anchor=forwardRecoveryAnchor(data,["1:2"],pose);
- assert.equal(anchor?.nodeId,2);assert.deepEqual(anchor?.prefix[0],o);
+ assert.equal(anchor?.nodeId,2);assert.deepEqual(anchor?.prefix[0],o);assert.ok(anchor.prefixDistanceM>90);
  assert.equal(forwardRecoveryAnchor(data,["2:1"],{...pose,heading:270}),null);
  assert.equal(forwardRecoveryAnchor(data,["1:2"],{...pose,heading:270}),null);
  assert.equal(forwardRecoveryAnchor(data,["1:2"],{...pose,groundSpeedKt:3}),null);

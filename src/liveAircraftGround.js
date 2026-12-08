@@ -355,6 +355,8 @@ export function groundStepCycles(choices){
  return stoppedWaitCycles(choices.map(v=>({id:v.id,active:!!v.path&&!v.complete,stopped:v.v<=EPS&&v.movedM<=EPS,blocker:v.blocker})));
 }
 export function stepLiveGround(vehicles,origin){
+ // Transient trial diagnostics are not input policy, even for direct callers.
+ vehicles=vehicles.map(({deadlockRecovery,recoveryMembers,...v})=>v);
  const baseline=stepWithPolicy(vehicles,origin),cycles=groundStepCycles(baseline);
  if(!cycles.length)return baseline;
  const candidates=[...vehicles].sort((a,b)=>(a.priority??Infinity)-(b.priority??Infinity)||a.id-b.id);

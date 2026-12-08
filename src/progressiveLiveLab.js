@@ -121,8 +121,8 @@ export function advanceLiveProgressiveDay(state,target,ctx){
    const signature=recoverySignature(cycle,choices);
    for(const id of cycle){
     const t=s.tails.find(x=>x.id===id),r=t&&record(t),g=r?.groundPreview,v=byId.get(id);
-    if(!g||!v||g.recoveryAttempt===signature||(g.recoveryReroutes||0)>=2||g.stage!=="Taxi-out"&&g.stage!=="Taxi route ready")continue;
-    g.recoveryAttempt=signature;s.groundRecovery.attempts++;
+    if(!g||!v||g.recoveryAttempt===signature||(g.recoveryReroutes||0)>=2||(g.recoveryAttempts||0)>=8||g.stage!=="Taxi-out"&&g.stage!=="Taxi route ready")continue;
+    g.recoveryAttempt=signature;g.recoveryAttempts=(g.recoveryAttempts||0)+1;s.groundRecovery.attempts++;
     const next=tryGroundRecoveryRoute(ctx,route(r),t,g,v,choices,cycle,barriers,end);
     if(!next)continue;
     g.taxi=next.taxi;g.motion=next.motion;g.crossingYields=[];g.blocker=null;g.reason=null;
