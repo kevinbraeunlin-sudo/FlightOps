@@ -7,7 +7,7 @@
 // https://www.boeing-747.com/specifications.html
 // https://www.axonaviation.com/commercial-aircraft/aircraft-data/aircraft-specifications/
 // NG uses the baseline non-winglet span matching the supplied icons.
-// 757 uses the conservative winglet span for clearance.
+// 757 uses baseline non-winglet span; variants require separate verification.
 // id, ICAO, length m, span m, range nm, cruise Mach, ceiling ft,
 // reference passengers (null = keep existing IF cap), turn cap kt,
 // acceleration, braking m/s², straight cap kt, source (classic reference or IF)
