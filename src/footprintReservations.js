@@ -32,7 +32,7 @@ function windows(g,data,arrival){
     // Rotating footprint lies within its circumscribed circle; square covers it.
     if(s.p.control||s.pivot){const radius=Math.hypot(r.halfLength,r.halfWidth)+extra;r.halfLength=radius;r.halfWidth=radius;}
     else{r.halfLength+=extra;r.halfWidth+=2;}
-    const lo=Math.max(0,Math.floor(actual(offset+a))),hi=Math.min(g.durationMs,Math.ceil(actual(offset+b)));
+    const lo=Math.max(0,actual(offset+a)),hi=Math.min(g.durationMs,actual(offset+b));
     if(hi>lo)rows.push({start:lo,end:hi,shape:r});
    }
   }return true;
@@ -40,20 +40,27 @@ function windows(g,data,arrival){
  if(plan.forward){if(plan.reverse&&!collect(plan.reverse,0)||!collect(plan.forward,plan.reverse?.durationMs||0))return null;}
  else if(!collect(plan,0))return null;
  if(!rows.length)return null;
+ rows.at(-1).end=g.durationMs;
  byData.set(data,{arrival,rows});return rows;
 }
 // Sorted time windows; compare only overlapping time intervals.
 export function footprintWindowConflict(a,at,b,bt){
- let i=0,j=0;
+ let i=0,j=0,first=null,lastOverlapEnd=-Infinity;
  while(i<a.length&&j<b.length){
   const x=a[i],y=b[j],xs=x.start+at,xe=x.end+at,ys=y.start+bt,ye=y.end+bt;
   if(xs<ye&&ys<xe){
    const dx=x.shape.x-y.shape.x,dy=x.shape.y-y.shape.y,r=Math.hypot(x.shape.halfLength,x.shape.halfWidth)+Math.hypot(y.shape.halfLength,y.shape.halfWidth);
-   if(dx*dx+dy*dy<=r*r&&footprintsOverlap(x.shape,y.shape))return {candidate:{start:xs,end:xe},committed:{start:ys,end:ye}};
+   if(dx*dx+dy*dy<=r*r&&footprintsOverlap(x.shape,y.shape)){
+    const overlapStart=Math.max(xs,ys);
+    if(first&&overlapStart>lastOverlapEnd+1e-5)return first;
+    if(!first)first={candidate:{start:xs,end:xe},committed:{start:ys,end:ye}};
+    else{first.candidate.end=Math.max(first.candidate.end,xe);first.committed.end=Math.max(first.committed.end,ye);}
+    lastOverlapEnd=Math.max(lastOverlapEnd,Math.min(xe,ye));
+   }
   }
   if(xe<=ye)i++;else j++;
  }
- return null;
+ return first;
 }
 export function createFootprintPlanner(ground={}){
  const legacy=createJunctionPlanner(ground);

@@ -4,6 +4,7 @@ import {advanceDispatch,startDispatch,dispatchView,flightStatus} from "./dispatc
 import {standCatalog} from "./gatePlanning.js";
 import {groundOccupancy} from "./groundOccupancy.js";
 import {getAircraft} from "./aircraft.js";
+import {observeFootprints} from "./footprintObservation.js";
 export const DAY_START=Date.UTC(2026,11,7),DAY_END=DAY_START+86400000,MIN=60000;
 const utc=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 const destinations=[
@@ -64,14 +65,16 @@ export function createMunichEnvironment(scenario,runways,ground,footprintReserva
 }
 export function labView(scenario,dispatch,at){
  const v=dispatchView({...scenario.profile,dispatch},at,dispatch),routes=new Map(scenario.profile.routes.map(r=>[r.id,r]));
- const markers=v.markers.map(m=>({...m,carrier:scenario.carriers[m.id],number:m.motionFlight?scenario.carriers[m.id]+(routes.get(m.motionFlight.routeId)?.flightNumber||m.motionFlight.number):m.number}));
+ const modelIds=new Map(scenario.profile.fleet.map(a=>[a.id,a.modelId]));
+ const markers=v.markers.map(m=>({...m,modelId:modelIds.get(m.id),carrier:scenario.carriers[m.id],number:m.motionFlight?scenario.carriers[m.id]+(routes.get(m.motionFlight.routeId)?.flightNumber||m.motionFlight.number):m.number}));
  return {...v,markers};
 }
 export function labReport(scenario,dispatch,at,environment){
  const v=labView(scenario,dispatch,at),id=scenario.profile.homebase.id,traffic=groundOccupancy(v.markers,environment.ground,v.at);
+ const footprint=observeFootprints(v.markers,scenario.profile.homebase);
  const scheduled=scenario.profile.routes.filter(r=>DAY_START+Number(r.departure.slice(0,2))*60*MIN+Number(r.departure.slice(3))*MIN<=at).length;
  const flights=dispatch.flights,assigned=flights.filter(f=>f.aircraftId!=null),issues=flights.filter(f=>f.aircraftId==null||f.groundArrival?.blocked||f.origin.id===id&&!f.groundDeparture||f.destination.id===id&&!f.groundArrival);
- return {scheduled,assigned:assigned.length,arrived:assigned.filter(f=>f.arrival<=at).length,waiting:issues.filter(f=>f.aircraftId==null&&flightStatus(f,at)!=="Cancelled").length,cancelled:issues.filter(f=>flightStatus(f,at)==="Cancelled").length,mappedOut:assigned.filter(f=>f.origin.id===id&&f.groundDeparture).length,mappedIn:assigned.filter(f=>f.destination.id===id&&f.groundArrival&&!f.groundArrival.blocked).length,groundMoving:traffic.aircraft.length,conflicts:traffic.conflicts.length,unlocated:traffic.unlocated,issues:issues.map(f=>({routeId:f.routeId,reason:f.reason||"Missing mapped "+scenario.profile.homebase.icao+" motion",status:flightStatus(f,at)}))};
+ return {scheduled,assigned:assigned.length,arrived:assigned.filter(f=>f.arrival<=at).length,waiting:issues.filter(f=>f.aircraftId==null&&flightStatus(f,at)!=="Cancelled").length,cancelled:issues.filter(f=>flightStatus(f,at)==="Cancelled").length,mappedOut:assigned.filter(f=>f.origin.id===id&&f.groundDeparture).length,mappedIn:assigned.filter(f=>f.destination.id===id&&f.groundArrival&&!f.groundArrival.blocked).length,groundMoving:traffic.aircraft.length,conflicts:traffic.conflicts.length,footprintMovingPairs:footprint.movingPairs,footprintParkedPairs:footprint.parkedPairs,footprintUnknown:footprint.unknown,unlocated:traffic.unlocated,issues:issues.map(f=>({routeId:f.routeId,reason:f.reason||"Missing mapped "+scenario.profile.homebase.icao+" motion",status:flightStatus(f,at)}))};
 }
 export function initMunichDay(scenario,environment,change=true){
  const p=scenario.profile,env={...environment,wall:DAY_START,winds:{[p.homebase.id]:labWind(DAY_START,change,p.homebase.icao)}};

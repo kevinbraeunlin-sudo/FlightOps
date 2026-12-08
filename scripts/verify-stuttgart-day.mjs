@@ -12,9 +12,9 @@ const out=scenario.profile.routes.find(r=>r.origin.id===home.id&&r.modelIds[0]==
 const incoming=scenario.profile.routes.find(r=>r.destination.id===home.id&&scenario.carriers[scenario.assignments[r.id]]==="AFR");
 const routes=[out,incoming].flatMap(r=>[0,1,2].map((copy)=>({...scenario.profile.routes[r.id-1+copy*36],departure:["00:02","00:05","00:08"][copy]})));
 scenario.profile={...scenario.profile,routes};
-const env=createMunichEnvironment(scenario,runways,ground);
+const env=createMunichEnvironment(scenario,runways,ground,process.argv.includes("--footprints"));
 let d=initMunichDay(scenario,env,false);assert.equal(d.tails.length,36);d=advanceMunichDay(scenario,d,DAY_START+12*MIN,env,false);
-const report=labReport(scenario,d,d.cursor,env);console.log("Stuttgart real-pack stress smoke:",JSON.stringify(report));
+const report=labReport(scenario,d,d.cursor,env);console.log("Stuttgart real-pack stress smoke ("+(env.footprintReservations?"footprint":"baseline")+"):",JSON.stringify(report));
 assert.equal(d.flights.length,6);
 assert.ok(d.flights.every(f=>f.aircraftId==null||f.aircraftId===scenario.assignments[f.routeId]));
 assert.ok(d.flights.every(f=>f.aircraftId==null||(f.origin.id===home.id?!!f.groundDeparture:!!f.groundArrival&&!f.groundArrival.blocked)));
