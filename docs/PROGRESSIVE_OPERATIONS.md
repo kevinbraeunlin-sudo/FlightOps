@@ -2,16 +2,19 @@
 
 Baseline: v0.0.6c.9c.7, CI/Pages run 48031748434 passed; owner acceptance of the specific Stuttgart pushback and waiting cases remains open. Audit scope: 261 non-generated src/test/scripts JS/TS/TSX/MJS files at baseline; focused source inspection of dispatcher, scheduling, motion, traffic and worker modules, not a complete dead-code/duplicate-symbol proof.
 
-## Authority boundaries
+## Authority boundaries — canonical role names (owner decision 2026-12-08)
+
+Airline Operations and simulated ATC Operations are separate. The following labels are FlightOps role names, not claims about the frequency or jurisdiction assignments of a particular real airport. Ground combines apron/pushback and surface taxi control for now; later airports may split these roles. Departure, Center and Approach are future phase/sector roles under the existing flight-motion domain, not separate controllers already implemented.
 
 | Owner | Owns | Does not own |
 |---|---|---|
-| Rotation planner | dated daily/rolling 7-day tail assignments and estimated availability | taxi paths, runway slots, gate clearance |
-| Handling | turnaround tasks, boarding, departure readiness | motion |
-| Apron | stand release, mapped pushback and actual release pose | future runway slot |
-| Ground/AFC | current path, pose, velocity, nearby protected areas, conflict resolution | entire taxiway locks, runway takeoff clearance |
-| Tower | actual ready queue, line-up/takeoff/landing/crossing authority | forecast assignment |
-| Flight/arrival | airborne motion, approach, exit, taxi-in and actual on-block | premature completion of next rotation |
+| Route Dispatcher (Airline) | route analysis and route/schedule creation workspace; future UI | actual tail assignment, movement clearance |
+| Schedule Dispatcher (Airline) | dated daily/rolling 7-day tail assignments and estimated availability | taxi paths, runway slots, gate clearance |
+| Ground Handling (Airline) | turnaround tasks, boarding, departure readiness | motion clearance |
+| Ground (ATC) | stand release, mapped pushback, actual release pose, taxi-in/out, live AFC and ground conflict resolution | entire taxiway locks, runway takeoff clearance |
+| Tower (ATC) | actual ready queue, line-up/takeoff/landing/runway crossing authority | forecast assignment |
+| Departure / Center / Approach (ATC) | future phase-based departure, en-route and arrival sequencing and handoffs | gate assignment or rotation completion |
+| Flight motion / aircraft state (shared engine) | authoritative airborne motion, actual OUT/OFF/ON/IN, ground/air transitions | independent duplicate operational decisions |
 
 STD = scheduled off-block; ETD is a forecast, actual OUT/OFF/ON/IN written once. Suggested boarding default STD−40 min for narrowbodies, configurable by type/handling profile; 30-minute preparation indicator is legacy, not actual boarding. Boarding must not begin before required inbound/service prerequisites. Do not double-count boarding inside existing turnaround profiles. Pushback requires readiness and physical clearance; plan pushback exit direction against current geometry/flow and preferences, commit final taxi path from actual release pose, not old stand node. Forward-only stands skip pushback. Taxi follows permitted/preferred network, shortest reasonable route subject to physical traffic and direction; avoid replan churn. Tower queue is based on actual readiness at holding point; FCFS default, later transparent bounded operational exceptions and landing priority. No absolute future runway slot assigned when schedule/boarding is created. Arrival planning remains estimates until phase boundaries.
 
@@ -25,12 +28,18 @@ STD = scheduled off-block; ETD is a forecast, actual OUT/OFF/ON/IN written once.
 
 ## Migration order
 
-1. POE-01: isolate legacy codec and dated schedule event generation without changing public imports or old save format. Add deterministic read-only 7-day rotation planner, compare against real duty board and lab schedule; no live activation until tests pass. Planned rows contain only schedule IDs, assigned tails and estimates. Start with strict punctual feasibility; late recovery/reassignment policy follows.
-2. POE-02: versioned operational state and event queue, authoritative checkpoint and immutable recorded milestones. Integrate handling/boarding readiness in full-day lab first. Simulated time only, stable event ordering and migration/drain policy for active legacy flights.
-3. POE-03: mapped pushback and actual release pose; route search from release pose, respect preferences; verify EDDS near-junction regression with exact stands and routes, no artificial detour.
-4. POE-04: AFC live fixed/adaptive deterministic motion step, protected boxes of moving/parked/pushback/arrival aircraft, swept turns, simultaneous decisions, local spatial index, braking and deadlock resolution; no legacy taxi reservations in POE mode. Explicit stop/recovery on missing geometry; bounded route reevaluation.
-5. POE-05: live tower queue, actual hold arrival and eligible readiness, runway occupancy only around actual movement and necessary approach/clearance buffers; separate departure/arrival/crossing coordination, no starvation; multiple line-up only where supported.
-6. POE-06: integrate flight and taxi-in, actual gate-in/turnaround, delay propagation and limited replanning of unstarted assignments, persist/restore and offline catch-up; full-day EDDS 36/108 and EDDM 102/264, both runway flows, 1× and accelerated/replay equivalence, diagnostics and iPhone acceptance.
+1. POE-01: isolate legacy codec and dated schedule event generation without changing public imports or old save format. Add deterministic read-only Schedule Dispatcher (7-day rotation planner), compare against real duty board and lab schedule; no live activation until tests pass. Planned rows contain only schedule IDs, assigned tails and estimates. Start with strict punctual feasibility; late recovery/reassignment policy follows.
+2. POE-02: versioned operational state and event queue, authoritative checkpoint and immutable recorded milestones. Integrate Ground Handling/boarding readiness in full-day lab first. Simulated time only, stable event ordering and migration/drain policy for active legacy flights.
+3. POE-03: Ground — mapped pushback and actual release pose; route search from release pose, respect preferences; verify EDDS near-junction regression with exact stands and routes, no artificial detour.
+4. POE-04: Ground — AFC live fixed/adaptive deterministic motion step, protected boxes of moving/parked/pushback/arrival aircraft, swept turns, simultaneous decisions, local spatial index, braking and deadlock resolution; no legacy taxi reservations in POE mode. Explicit stop/recovery on missing geometry; bounded route reevaluation.
+5. POE-05: Tower — live queue, actual hold arrival and eligible readiness, runway occupancy only around actual movement and necessary approach/clearance buffers; separate departure/arrival/crossing coordination, no starvation; multiple line-up only where supported.
+6. POE-06: integrate Departure / Center / Approach flight phases and Ground taxi-in, actual gate-in/turnaround, delay propagation and limited replanning of unstarted assignments, persist/restore and offline catch-up; full-day EDDS 36/108 and EDDM 102/264, both runway flows, 1× and accelerated/replay equivalence, diagnostics and iPhone acceptance.
 7. POE-07: reference/duplicate audit and actual legacy removals after parity; migrate existing saves without teleporting or losing history, retain required codecs; consolidate developer test surfaces while keeping baseline evidence. Normal game switch only after explicit acceptance and rollback path.
 
 This commit is stage 1 foundation, not a complete rewrite. Production and full-day dispatcher behavior unchanged; existing 30-min countdown not altered. New planner not wired to live UI or saved assignments yet. No source files removed prematurely. CI and device acceptance for refactor pending.
+
+## Future Route Dispatcher workspace (RD-01; deferred)
+
+The player temporarily acts as the airline's Route Dispatcher when selecting New route / New flight, entering a dedicated full-screen workspace within the same app, not an external app or separate saved database. The regular game screen returns on successful save or explicit cancel. Existing RoutePlanner.tsx (distance, manual demand scenarios, aircraft/cabin comparison, weight & balance) and SchedulePage.tsx FlightEditor (guided creation, types, frequency, return legs and validation) are the implementation baseline; consolidate rather than duplicate their logic. Route Dispatcher creates route/schedule definitions; Schedule Dispatcher later assigns individual tails and rotations. Proposed mobile-first workflow: select endpoints on map/search; inspect airport and route facts (distance, block estimate, runway/stand/infrastructure readiness); review demand by direction/class and frequency only as available, clearly label manual scenarios, model estimates and sourced data; compare compatible aircraft types, cabin capacity, range/performance and weight & balance; set flight numbers, weekdays, departure times, permitted aircraft types and optional return/linked rotations; final validation and summary; atomic save, then return to prior game screen, preserving drafts on navigation and allowing explicit discard. No real demand source is currently established by the manual scenario UI; never present estimates as actual observed passenger demand. No aircraft purchase or operational clearance merely by editing a draft. Reuse shared validation and local-first persistence. Ground/Tower preferences remain airport settings, not duplicated per route unless supported override. Detailed UX and implementation after stable POE Ground/Tower integration; demand/economy dependency tracked separately.
+
+This naming update changes documentation and future product terminology only. Do not mass rename existing files or public API identifiers during the core migration, and do not implement virtual frequencies or a separate route workspace in this update.
