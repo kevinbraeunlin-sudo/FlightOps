@@ -1,6 +1,6 @@
 # FlightOps — Development Backlog
 
-Last reviewed: 2026-12-08 · v0.0.6c.10 POE-03 foundation (CI/device pending)
+Last reviewed: 2026-12-08 · v0.0.6c.14 Core Cleanup II (CI/device pending); v0.0.6c.13 Pages CI passed (48089829463).
 Latest owner practical acceptance: v0.0.6c.7b Munich hold-short and resume confirmed; this is not blanket acceptance of all prior features.
 This is the persistent register of deferred requirements, technical debt and outstanding verification. It supplements the version roadmap; passing a release's acceptance checklist does not close unrelated open items.
 
@@ -917,3 +917,7 @@ Verification: 5/5 new motion-window tests passed using actual source and smooth-
 
 ## v0.0.6c.13 — owner Boeing preview package
 - Register 428 screenshot preview paths and active airline matches, preserve legacy IDs, separate 777F livery directory from shared B77L icon. 439 Airbus previews remain; 17 extra Boeing reference model folders have Generic entries but no supplied image. 884 accepted livery paths; 45 accepted icon paths. Generic is the default Boeing purchase preview when no matching airline livery exists. No aircraft geometry, save schema, or ground operations changes. Added regression coverage for all manifest paths and icon keys; device acceptance pending. Missing IF weights and airline roster expansion remain open.
+
+## CORE-02 — v0.0.6c.14: explicit developer lab execution modes (VERIFY)
+- Default live POE advances alone; existing legacy initialization supplies initial mapped stands once. Legacy-only and scripted-only sessions never advance another engine. Compare is explicit, with separate checkpoints and diagnostics. Stop on failure; no hidden fallback. Shared time constants and flight key reused. No production dispatcher, save schema, aircraft/livery, traffic or runway policy changes. New engine-policy tests; CI/browser stress acceptance pending.
+- Next: remove remaining initial stand seed dependency via shared stand allocation; consolidate schedule/forecast contracts; resolve live crossing/queue issues before Tower and rotation integration. Legacy deletion remains blocked by parity, reference audit and save migration. Do not equate scripted lifecycle with actual movement.

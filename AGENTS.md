@@ -8,3 +8,5 @@
 - Mobile first: current status and next action visible, advanced diagnostics collapsed, no duplicated controls or needless scrolling.
 - Ground crossing coordination and acceptance criteria: docs/PROGRESSIVE_OPERATIONS.md. Do not claim real ATC capability.
 - Review DEVELOPMENT_BACKLOG.md and update it with evidence and outstanding work.
+
+- Airport lab modes: `live`, `legacy`, `scripted`, `compare`. Only explicit comparison advances multiple engines. Never use a scripted or legacy snapshot as live movement evidence; live initialization's legacy stand seed is temporary.

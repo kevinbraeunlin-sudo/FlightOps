@@ -1,4 +1,12 @@
-# FlightOps v0.0.6c.13 — Boeing livery import
+# FlightOps v0.0.6c.14 — Core Cleanup II: isolated operations test engines
+
+- Default developer test runs only POE live Ground after one initial legacy stand allocation. Legacy full-day and scripted lifecycle are independent modes. Only explicit comparison advances both.
+- Engine-owned clock, mode-specific diagnostics and JSON report; failed sessions stop without automatic fallback. Normal gameplay, aircraft assets, save format and Ground/Tower policies unchanged.
+- Shared minute/day/flight-key definitions reused. No removal of legacy runtime yet.
+
+## Prior release
+
+### FlightOps v0.0.6c.13 — Boeing livery import
 
 - Registers all 428 owner-supplied Boeing preview paths across 19 model folders. 439 Airbus paths retained; 17 additional Boeing Generic-only references remain without supplied previews. 884 recognized preview paths in total.
 - 36 commercial Boeing models and 45 total map icon keys unchanged; import images locally via the two distinct ZIP controls. Existing aircraft/livery IDs and IndexedDB keys retained. No image binaries or Ground changes in this release.

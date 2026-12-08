@@ -5,7 +5,9 @@ import {standCatalog} from "./gatePlanning.js";
 import {groundOccupancy} from "./groundOccupancy.js";
 import {getAircraft} from "./aircraft.js";
 import {observeFootprints} from "./footprintObservation.js";
-export const DAY_START=Date.UTC(2026,11,7),DAY_END=DAY_START+86400000,MIN=60000;
+import {DAY,MIN} from "./dispatchConstants.js";
+export {MIN};
+export const DAY_START=Date.UTC(2026,11,7),DAY_END=DAY_START+DAY;
 const utc=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 const destinations=[
  ["CDG","LFPG","Paris",49.0097,2.5479],["AMS","EHAM","Amsterdam",52.3086,4.7639],["LHR","EGLL","London",51.47,-.4543],["BCN","LEBL","Barcelona",41.2974,2.0833],["FCO","LIRF","Rome",41.8003,12.2389],["VIE","LOWW","Vienna",48.1103,16.5697],["CPH","EKCH","Copenhagen",55.618,12.656],["ZRH","LSZH","Zurich",47.4581,8.5555],["BER","EDDB","Berlin",52.3667,13.5033],["HAM","EDDH","Hamburg",53.6304,9.9882],["BRU","EBBR","Brussels",50.9014,4.4844],["OSL","ENGM","Oslo",60.1939,11.1004],["IST","LTFM","Istanbul",41.2753,28.7519],["HEL","EFHK","Helsinki",60.3172,24.9633],["MAD","LEMD","Madrid",40.4936,-3.5668],["ATH","LGAV","Athens",37.9364,23.9445],["DUB","EIDW","Dublin",53.4213,-6.2701],["LIS","LPPT","Lisbon",38.7742,-9.1342],["JFK","KJFK","New York",40.6413,-73.7781],["BOS","KBOS","Boston",42.3656,-71.0096],["IAD","KIAD","Washington",38.9531,-77.4565],["DXB","OMDB","Dubai",25.2532,55.3657],["DOH","OTHH","Doha",25.2731,51.6081],["LAX","KLAX","Los Angeles",33.9416,-118.4085],["SFO","KSFO","San Francisco",37.6213,-122.379],["DEL","VIDP","Delhi",28.5562,77.1]

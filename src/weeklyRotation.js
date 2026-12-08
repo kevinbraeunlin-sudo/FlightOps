@@ -1,9 +1,8 @@
 import {advanceDispatch} from "./dispatcher.js";
 import {turnaroundPrediction} from "./groundTiming.js";
 import {dutyRange} from "./dutyBoard.js";
-import {DAY,MIN} from "./dispatchConstants.js";
+import {DAY,MIN,flightKey as key} from "./dispatchConstants.js";
 const STEP=6*3600000;
-const key=f=>f.routeId+":"+f.scheduled;
 export function weeklyAircraftRotation(profile,aircraftId,now,{calendar=false}={}){
  const start=calendar?dutyRange(now,true).start:Math.floor(now/DAY)*DAY,end=start+7*DAY,rows=new Map(),d=profile.dispatch,aircraft=profile.fleet?.find(a=>a.id===aircraftId);
  if(!d||!aircraft||now<d.cursor||now-d.cursor>7*DAY)return {start,end,rows:[],available:false,truncated:false,asOf:now};
