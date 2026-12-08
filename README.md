@@ -1,3 +1,6 @@
+# FlightOps v0.0.6c.10a — EDDF A26/A28 & flow diagnostic
+Repair two composite parking lead-ins using exact shared guide nodes and reviewed N7 gaps; shared A26/A28 guide is not an independent stand. Cached EDDF revision 5, stable canonical feature IDs, old split aliases preserved. Distinguish wind/flow mismatch from taxi geometry failures; strict user runway configuration unchanged (add opposite flow separately). Other two reported stand names unconfirmed. Real-pack CI pending; no POE or aircraft icon changes.
+
 # FlightOps v0.0.6c.10 — POE-03 mapped Ground foundation
 Full-day developer lab now defaults to separate mapped outbound POE preview for initially parked hub aircraft. Verified initial stands seeded once from baseline, actual reverse motion and release pose, fresh route search from mapped release anchor using current runway/preferences. Stops at route readiness; rollout records no OUT until movement, blocked geometry remains stopped. No live AFC, taxi execution, Tower or remote arrivals in this mode. Scripted POE-02 comparison remains selectable; legacy map/game unchanged. Real-pack smoke and unit tests added; CI/device pending.
 

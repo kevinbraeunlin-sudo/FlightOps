@@ -64,6 +64,8 @@ export function standCatalog(data,airportCode=data?.code||data?.icao,profile=nul
  const namedNodes=new Map();
  for(const f of features)if(f.kind==="parking_position"&&f.id.startsWith("node/")&&f.nodeIds?.length===1&&(f.ref?.trim()||f.name?.trim()))namedNodes.set(f.nodeIds[0],f);
  for(const f of features){if(f.kind!=="parking_position"||!f.geometry?.length)continue;
+ // Shared A26/A28 guide line is not a third independent parking stand.
+ if(String(airportCode).toUpperCase()==="EDDF"&&f.id==="way/542816769"&&f.ref==="A26 A28")continue;
  const geometry=standPosition(data,f,taxiSegments,terminalSegments,spurIndex,airportCode);
  const deadEnd=geometry.position&&f.nodeIds?.length>1?(f.nodeIds[0]===geometry.nodeId?f.nodeIds.at(-1):f.nodeIds[0]):null;
  // Labels and taxi eligibility are independent: even an ambiguous lead-in

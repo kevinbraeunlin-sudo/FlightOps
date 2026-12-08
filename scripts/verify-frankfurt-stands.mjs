@@ -88,3 +88,11 @@ for(const label of ["B23","B 42","V143","V144"]){
  assert.ok(out.every(x=>x.plan.ground.departure.mode==="pushback"),"Incorrect departure mode "+label);
  console.log("EDDF final stand diagnostic:",JSON.stringify({label,modelId,heading:s.heading,departure:out.map(x=>x.end),arrival:incoming,mode:"pushback"}));
 }
+
+// Composite A26/A28 guide lines must resolve to one selectable stand each.
+for(const [label,id] of [["A26","way/1081872070"],["A28","way/542816768"]]){
+ const s=stands.find(x=>x.label===label);assert.ok(s?.position&&s.requiresPushback&&s.id===id,"Unresolved composite stand "+label);assert.equal(stands.filter(x=>x.label===label).length,1);assert.equal(validateStand(s).requiresPushback,true);
+ const out=rankedRunways(details.runways[home.id],null,90,{airport:home,operation:"departure",modelId:"a319-100"}).filter(end=>!!planGroundDeparture(ground,profile,home.id,"a319-100",s,end,null,null,null,null,1,false)).map(e=>e.ident);
+ console.log("EDDF composite stand:",JSON.stringify({label,position:s.position,departure:out}));
+}
+assert.ok(!stands.some(s=>s.label==="A26 A28"),"Shared guide line must not be selectable as independent stand");

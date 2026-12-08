@@ -148,7 +148,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   if(environment&&(departureSelection.restricted&&!departureSelection.runways.length||arrivalSelection.restricted&&!arrivalSelection.runways.length)){const isDeparture=departureSelection.restricted&&!departureSelection.runways.length,s=isDeparture?departureSelection:arrivalSelection,airport=isDeparture?r.origin:r.destination,op=isDeparture?"DEP":"ARR";
    const wind=s.wind?.direction!=null?" wind "+s.wind.direction+"/"+Math.round(s.wind.speedKt)+"kt":"";
    const allowed=s.allowedEnds?.length?" allowed "+s.allowedEnds.join(","):s.configuredFlows?.length?" profiles "+s.configuredFlows.join(","):"";
-   blockedReason=("Taxi-out blocked: "+(airport.icao||airport.iata||airport.ident)+" "+op+" flow "+(s.flow||"none")+": "+(s.block||"runway unavailable")+wind+allowed).slice(0,120);continue;}
+   blockedReason=(s.block==="no wind-compatible configured flow"?"Taxi-out blocked: "+(airport.icao||airport.iata||airport.ident)+" "+op+" wind/flow mismatch"+wind+allowed+"; add opposite configuration":"Taxi-out blocked: "+(airport.icao||airport.iata||airport.ident)+" "+op+" flow "+(s.flow||"none")+": "+(s.block||"runway unavailable")+wind+allowed).slice(0,120);continue;}
   let plan=usePerformance?selectPerformanceRunways(r.origin,r.destination,timedEnvironment,profile,model.modelId):null;
   let perf=plan?cruisePredictions(r.origin,r.destination,model.modelId,plan)[0]:null,g=null,incoming=null;
   const parked=gateState?.occupied.find(o=>o.aircraftId===candidate.id&&o.airportId===r.origin.id)?.stand||null;
