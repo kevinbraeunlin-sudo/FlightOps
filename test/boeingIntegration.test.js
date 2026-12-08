@@ -52,3 +52,21 @@ test("Boeing livery images resolve, legacy IDs preserved and freighter separated
 });
 
 test("767 variants share the correct icon but never their livery asset folders",()=>{for(const [id,key,icao] of [["767-200","B762","B762"],["767-200er","B762ER","B762"],["767-300","B763","B763"],["767-300er","B763ER","B763"],["767-300f","B763F","B763"],["767-400er","B764","B764"]]){const a=getAircraft(id);assert.equal(a.icao,icao);assert.equal(aircraftIconPath(a.icao),"aircraft-icons/"+icao+".png");assert.equal(a.liveries.find(l=>l.name==="Generic").image,"images/"+key+"/generic.png");assert.equal(resolveImportImagePath("images/"+key+"/generic.png"),"images/"+key+"/generic.png");}});
+
+import {BOEING_SCREENSHOT_LIVERY_NAMES} from "../src/boeingLiveryCatalog.js";
+import {liveryAssetKey,slug} from "../src/liveryCatalog.js";
+import {purchaseLiveries,preferredPurchaseLivery} from "../src/fleet.js";
+test("every supplied preview belongs to the correct model; Generic remains a valid choice",()=>{
+ const models=AIRCRAFT.filter(a=>a.maker==="Boeing"&&a.marketEligible);
+ for(const [key,names] of Object.entries(BOEING_SCREENSHOT_LIVERY_NAMES)){
+  const model=models.find(a=>liveryAssetKey(a.id,a.icao)===key);assert.ok(model,key);
+  assert.equal(model.liveries.length,names.split("|").length,key);assert.equal(model.reportedLiveries,names.split("|").length,key);
+  assert.equal(new Set(model.liveries.map(l=>l.id)).size,model.liveries.length);
+  for(const name of names.split("|"))assert.ok(model.liveries.some(l=>l.image==="images/"+key+"/"+slug(name)+".png"),key+" "+name);
+  assert.equal(preferredPurchaseLivery(model,"ZZZ").name,"Generic");
+ }
+ for(const id of ["737-300","737-400","737-500","737-600"])assert.deepEqual(purchaseLiveries(getAircraft(id),"AMX").map(l=>l.name),["Generic"]);
+ for(const id of ["737-700","737-max-8","757-200","777-200er","787-8","787-9"])assert.equal(preferredPurchaseLivery(getAircraft(id),"AMX").name,"AeroMexico");
+ assert.equal(preferredPurchaseLivery(getAircraft("737-max-8"),"RYR").name,"Ryanair");
+ assert.equal(getAircraft("777-200").liveries.length,1);
+});

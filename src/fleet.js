@@ -17,7 +17,7 @@ export function purchaseLiveries(model,airline){
  const city=model.id==="a320neo"&&airline==="DLH",ls=model.liveries.filter(l=>l.airline===airline||l.airline===null&&l.name==="Generic"||city&&l.id==="a320neo-screen-lufthansa-city");
  return city?ls.sort((a,b)=>Number(b.id==="a320neo-screen-lufthansa-city")-Number(a.id==="a320neo-screen-lufthansa-city")):ls;
 }
-export function preferredPurchaseLivery(model,airline){return purchaseLiveries(model,airline).find(l=>l.airline!==null)||null;}
+export function preferredPurchaseLivery(model,airline){const choices=purchaseLiveries(model,airline);return choices.find(l=>l.airline!==null)||(model.maker==="Boeing"?choices.find(l=>l.name==="Generic"):null)||null;}
 export function migrateLiveryId(modelId,airline,id){return modelId==="a320neo"&&airline==="DLH"&&id==="a320neo-screen-lufthansa"? "a320neo-screen-lufthansa-city":id;}
 export function aircraftDataReady(model){return !!model&&(!model.weightSource||Number.isFinite(model.structuralMzfwKg)&&model.passengerWeightVerified&&!model.fuelReadingUncertain)&&[model.rangeNm,model.maxPassengers,model.cruiseMach,model.mtowKg,model.mlwKg,model.wingspanM,model.lengthM,model.fuelKg,model.cargoKg].every(x=>Number.isFinite(x));}
 const validTime=n=>Number.isSafeInteger(n)&&n>=Date.UTC(2000,0,1)&&n<=Date.UTC(2100,0,1);

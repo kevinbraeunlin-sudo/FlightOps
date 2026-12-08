@@ -1,4 +1,11 @@
-# FlightOps v0.0.6c.12 — extended Boeing catalogue and Ground consolidation
+# FlightOps v0.0.6c.13 — Boeing livery import
+
+- Registers all 428 owner-supplied Boeing preview paths across 19 model folders. 439 Airbus paths retained; 17 additional Boeing Generic-only references remain without supplied previews. 884 recognized preview paths in total.
+- 36 commercial Boeing models and 45 total map icon keys unchanged; import images locally via the two distinct ZIP controls. Existing aircraft/livery IDs and IndexedDB keys retained. No image binaries or Ground changes in this release.
+
+## Prior release
+
+### FlightOps v0.0.6c.12 — extended Boeing catalogue and Ground consolidation
 
 - 36 civil Boeing variants in the 737–787 scope, including the 767 family, 31 Boeing ICAO icon paths and 45 total with Airbus. Existing Boeing and Airbus asset keys preserved. [Boeing image naming contract](docs/BOEING_INTEGRATION.md).
 - Earlier Core Cleanup I, predictive straight crossings in experimental POE and corrected legacy runway motion windows consolidated into main. No Tower or complete deadlock implementation.

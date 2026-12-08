@@ -56,3 +56,6 @@ The original 19 models, prices, baseline non-winglet geometry and livery paths s
 | 787-10 | B78X.png | images/B78X/ |
 
 Reconciled source-harness validation: all 36 Boeing models passed geometry/icon scale/cabin/taxi/flight profile/gate/unknown-weight checks; counts 72 models, 45 map icons, 705 livery paths; all seven owner ZIP names and six 767 livery directories resolved; previous B77F key retained. Full combined CI and phone import acceptance pending.
+
+## Owner screenshot package — v0.0.6c.13
+All 428 supplied PNG paths are indexed, including 4 Classic/600 Generic copies, 777F under B77F, and distinct historical/special designs. Each file is 480 × 190 pixels. The ZIP is imported locally (not checked into the repository). Total accepted preview paths: 884 (439 Airbus, 428 supplied Boeing, 17 additional Generic references without owner images). Missing reference-only models including 767 still have no supplied preview. Map icons remain 31 Boeing + 14 Airbus, use separate icon ZIP importer; 777F shares B77L silhouette. Existing 737-800 and 787-9 legacy IDs remain unchanged. New operator codes are restricted to established FlightOps airline mappings; other unassigned affiliations remain unverified. No new selectable airlines are added. Full CI and device acceptance pending.
