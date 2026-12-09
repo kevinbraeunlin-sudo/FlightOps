@@ -2,11 +2,31 @@
 import {distance} from "./runwayPlanning.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {liveShapesConflict} from "./liveAircraftGround.js";
-import {approachActive} from "./progressiveApproach.js";
+import {approachActive,finalCoordinates} from "./progressiveApproach.js";
 import {wakeCategory,wakeSeconds} from "./progressiveTower.js";
 export const ARRIVAL_WINDOW_BUFFER_S=30,ARRIVAL_WINDOW_BOUNDARY_NM=10;
+// Conservative time-to-final-boundary proxy for the actual synthetic legs.
+// A direct radial distance incorrectly treats an aircraft flying AWAY on
+// downwind as already entering final. Deduct a generous allowance for
+// fly-by turns; holds use the shortest direct rejoin rather than a full orbit.
+export function arrivalBoundaryDistance(approach,pose){
+ const rw=approach?.runway;
+ if(!rw?.threshold)return null;
+ const radial=Math.max(0,distance(pose,rw.threshold)-ARRIVAL_WINDOW_BOUNDARY_NM);
+ const pts=approach.points;
+ if(approach.stage==="Final"){
+  const c=finalCoordinates(rw,pose);
+  return Math.max(0,c.alongNm-ARRIVAL_WINDOW_BOUNDARY_NM);
+ }
+ if(!pts||!["Entry","Downwind","Base"].includes(approach.stage))return radial;
+ const points=approach.stage==="Entry"?[pts.start,pts.base,pts.intercept]:approach.stage==="Downwind"?[pts.base,pts.intercept]:[pts.intercept];
+ if(points.some(p=>!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)))return radial;
+ const routed=points.reduce((sum,p,i)=>sum+distance(i?points[i-1]:pose,p),0)+Math.max(0,distance(pts.intercept,rw.threshold)-ARRIVAL_WINDOW_BOUNDARY_NM);
+ // At most a 5NM lead per transition, and a radial lower bound.
+ return Math.max(radial,routed-5*points.length);
+}
 export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barriers=[]){
- let earliest=null,otherId=null;
+ let earliest=null,otherId=null,source=null,arrivalRunway=null;
  for(const t of state.tails){
   if(t.id===departureId||t.phase!=="Airborne")continue;
   const r=state.records[t.flightKey],g=r?.groundPreview;if(r?.destinationId!==airport.id)continue;
@@ -19,12 +39,13 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
    const foreign=barriers.filter(b=>b.key===physicalRunway(rw.ident)).map(b=>b.shape);
    if(foreign.length&&plan.shapes?.length&&!liveShapesConflict(plan.shapes,foreign))continue;
   }
-  const p=g?.pose;if(!p||![p.lat,p.lng,p.groundSpeedKt].every(Number.isFinite)){earliest=now;otherId=t.id;break;}
-  const nm=distance(p,rw?.threshold??airport);
-  const eta=now+Math.max(0,nm-ARRIVAL_WINDOW_BOUNDARY_NM)/Math.max(300,p.groundSpeedKt)*3600000;
-  if(earliest===null||eta<earliest){earliest=eta;otherId=t.id;}
+  const p=g?.pose;if(!p||![p.lat,p.lng,p.groundSpeedKt].every(Number.isFinite)){earliest=now;otherId=t.id;source="Missing airborne pose";arrivalRunway=rw?.ident??null;break;}
+  const routed=!l&&a?arrivalBoundaryDistance(a,p):null;
+  const nm=routed??Math.max(0,distance(p,rw?.threshold??airport)-ARRIVAL_WINDOW_BOUNDARY_NM);
+  const eta=now+nm/Math.max(300,p.groundSpeedKt)*3600000;
+  if(earliest===null||eta<earliest){earliest=eta;otherId=t.id;source=l?"Tower landing":a?"Approach "+a.stage:"Unassigned inbound";arrivalRunway=rw?.ident??null;}
  }
- return {allowed:earliest===null||Number.isFinite(clearAt)&&clearAt+ARRIVAL_WINDOW_BUFFER_S*1000<earliest,earliest,otherId,clearAt};
+ return {allowed:earliest===null||Number.isFinite(clearAt)&&clearAt+ARRIVAL_WINDOW_BUFFER_S*1000<earliest,earliest,otherId,clearAt,source,arrivalRunway};
 }
 export function arrivalWakeUntil(state,airportId,plan,modelId){
  let at=0;
