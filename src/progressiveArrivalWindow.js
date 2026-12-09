@@ -34,7 +34,9 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
   if(l&&!["Final","Go-around","Missed approach pending"].includes(l.stage))continue;
   // An unresolved airborne arrival is not proof of a free arrival window.
   if(a&&!approachActive(a)&&!l&&!["Unresolved","Unavailable","Complete"].includes(a.stage))continue;
-  const rw=l?.plan??a?.runway;
+  const intent=g?.arrivalIntent;
+  const assigned=intent&&now-intent.checkedAt<=30000&&g.center?.stage!=="Complete"?intent.runway:null;
+  const rw=l?.plan??a?.runway??assigned;
   if(rw&&physicalRunway(rw.ident)!==plan.key){
    const foreign=barriers.filter(b=>b.key===physicalRunway(rw.ident)).map(b=>b.shape);
    if(foreign.length&&plan.shapes?.length&&!liveShapesConflict(plan.shapes,foreign))continue;
@@ -43,7 +45,7 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
   const routed=!l&&a?arrivalBoundaryDistance(a,p):null;
   const nm=routed??Math.max(0,distance(p,rw?.threshold??airport)-ARRIVAL_WINDOW_BOUNDARY_NM);
   const eta=now+nm/Math.max(300,p.groundSpeedKt)*3600000;
-  if(earliest===null||eta<earliest){earliest=eta;otherId=t.id;source=l?"Tower landing":a?"Approach "+a.stage:"Unassigned inbound";arrivalRunway=rw?.ident??null;}
+  if(earliest===null||eta<earliest){earliest=eta;otherId=t.id;source=l?"Tower landing":a?"Approach "+a.stage:assigned?"Center assigned runway":"Unassigned inbound";arrivalRunway=rw?.ident??null;}
  }
  return {allowed:earliest===null||Number.isFinite(clearAt)&&clearAt+ARRIVAL_WINDOW_BUFFER_S*1000<earliest,earliest,otherId,clearAt,source,arrivalRunway};
 }
