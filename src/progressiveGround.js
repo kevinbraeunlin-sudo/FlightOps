@@ -3,7 +3,7 @@
 // committed taxi trajectory. AFC/Tower will grant movement in subsequent stages.
 import {planGroundDeparture,planGroundDepartureFromRelease} from "./groundMovement.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
-import {airportRunwayCandidates,bearing,distance} from "./runwayPlanning.js";
+import {airportRunwaySelection,bearing,distance} from "./runwayPlanning.js";
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((a-b+540)%360-180);
 const point=n=>({lat:n.lat,lng:n.lon});
 const coord=p=>({lat:p.lat,lng:p.lng});
@@ -27,25 +27,52 @@ export function releaseAnchor(data,reverse,pose){
  }
  return null;
 }
+// POE departure selection: configured permissions and aircraft restrictions
+// first, then compare verified taxi distances and departure track alignment.
+// Same-number parallel ends use the same nominal heading, so taxi distance
+// alone decides between them (no tiny bearing/length ranking bias).
+const trackMetresPerDegree=35;
+const routeMetres=points=>points.slice(1).reduce((sum,p,i)=>sum+metres(points[i],p),0);
+export function departureRunwayScore(runway,track,taxiM,pushbackM=0){
+ const heading=Number(runway.ident.slice(0,2))*10%360;
+ return taxiM+pushbackM*2+trackMetresPerDegree*turn(heading,track);
+}
 function runwayChoices(ctx,route,modelId,at){
- return airportRunwayCandidates(route.origin,bearing(route.origin,route.destination),"departure",ctx.environmentAt(at),ctx.profile,modelId);
+ const track=bearing(route.origin,route.destination),selection=airportRunwaySelection(route.origin,track,"departure",ctx.environmentAt(at),ctx.profile,modelId);
+ const ranked=selection.runways,reference=ranked[0];
+ if(!reference)return [];
+ // Explicit flow permission is authoritative. Without a configured flow,
+ // keep the wind-favoured directions and the special EDDF departure 18
+ // when within the provisional game wind limits. No opposite-flow shortcut.
+ const code=route.origin.icao||route.origin.ident;
+ return ranked.filter(r=>{
+  if(r.headwindKt!=null&&r.headwindKt< -10||r.crosswindKt!=null&&Math.abs(r.crosswindKt)>25)return false;
+  if(selection.restricted||!reference.wind||reference.wind.speedKt<=3)return true;
+  return turn(r.heading,reference.heading)<=35||code==="EDDF"&&r.ident==="18";
+ });
+}
+function pickDeparture(options,route){
+ const track=bearing(route.origin,route.destination);
+ return options.sort((a,b)=>departureRunwayScore(a.runway,track,a.taxiM,a.pushbackM)-departureRunwayScore(b.runway,track,b.taxiM,b.pushbackM)||a.rank-b.rank)[0]?.result;
 }
 export function prepareProgressiveGround(ctx,route,modelId,stand,at){
  const data=ctx.data;
  if(!stand?.position||stand.parkingVersion!==2||!stand.accessPath?.length)return {stage:"Blocked",reason:"No verified mapped stand"};
- for(const runway of runwayChoices(ctx,route,modelId,at)){
+ const options=[];
+ for(const [rank,runway] of runwayChoices(ctx,route,modelId,at).entries()){
   const probe=planGroundDeparture(data,ctx.profile,route.origin.id,modelId,stand,runway,null,route.id,[],at,1,false);
   const g=probe?.ground;if(g?.version!==4||!g.departure)continue;
+  const taxiM=routeMetres(g.points);
   if(g.departure.mode==="rollout"){
-   // Forward-only stand: route is selected from its parked pose; no OUT yet.
-   return {stage:"Taxi route ready",mode:"rollout",stand,runwayEnd:runway.ident,routeComputedAt:at,pose:{...stand.position,heading:stand.heading,groundSpeedKt:0},taxi:{points:g.points,distanceM:probe.path.distanceM,runwayNodeId:probe.runwayNodeId,runwayEnd:runway.ident,speedKt:g.speedKt,route:g.taxiRoute}};
+   options.push({rank,runway,taxiM,pushbackM:0,result:{stage:"Taxi route ready",mode:"rollout",stand,runwayEnd:runway.ident,routeComputedAt:at,pose:{...stand.position,heading:stand.heading,groundSpeedKt:0},taxi:{points:g.points,distanceM:probe.path.distanceM,runwayNodeId:probe.runwayNodeId,runwayEnd:runway.ident,speedKt:g.speedKt,route:g.taxiRoute}}});
+   continue;
   }
   const reverse=g.departure.reverse,plan=buildSmoothGroundPlan(reverse,g.speedKt,modelId,false,"reverse");
   const start=smoothGroundPosition(plan,0),end=smoothGroundPosition(plan,plan.durationMs+1),release=releaseAnchor(data,reverse,end);
   if(!release||metres(start,stand.position)>.1||turn(start.heading,stand.heading)>5)continue;
-  return {stage:"Pushback",mode:"pushback",stand,runwayEnd:runway.ident,startedAt:at,endsAt:at+plan.durationMs,reverse,speedKt:g.speedKt,modelId};
+  options.push({rank,runway,taxiM,pushbackM:routeMetres(reverse),result:{stage:"Pushback",mode:"pushback",stand,runwayEnd:runway.ident,startedAt:at,endsAt:at+plan.durationMs,reverse,speedKt:g.speedKt,modelId}});
  }
- return {stage:"Blocked",stand,reason:"No valid mapped pushback or forward exit"};
+ return pickDeparture(options,route)??{stage:"Blocked",stand,reason:"No valid mapped pushback or forward exit"};
 }
 export function groundPreviewPose(g,at){
  if(!g)return null;
@@ -61,13 +88,14 @@ export function completeProgressivePushback(ctx,route,modelId,g,at,pose){
  const release=releaseAnchor(ctx.data,g.reverse,pose);
  const base={...g,pose,release,routeComputedAt:at,stage:"Blocked"};
  if(!release)return {...base,reason:"No verified release anchor"};
- // Re-evaluate current runway flow and taxi preferences after the actual stop.
- for(const runway of runwayChoices(ctx,route,modelId,at)){
+ // Re-evaluate from the actual stopped release pose, not the original gate.
+ const options=[];
+ for(const [rank,runway] of runwayChoices(ctx,route,modelId,at).entries()){
   const next=planGroundDepartureFromRelease(ctx.data,ctx.profile,route.origin.id,modelId,g.stand,runway,route.id,release);
   if(!next)continue;
-  return {...base,stage:"Taxi route ready",taxi:{points:next.ground.points,distanceM:next.path.distanceM,runwayNodeId:next.runwayNodeId,runwayEnd:runway.ident,speedKt:next.ground.speedKt,route:next.ground.taxiRoute}};
+  options.push({rank,runway,taxiM:routeMetres(next.ground.points),pushbackM:0,result:{...base,stage:"Taxi route ready",runwayEnd:runway.ident,taxi:{points:next.ground.points,distanceM:next.path.distanceM,runwayNodeId:next.runwayNodeId,runwayEnd:runway.ident,speedKt:next.ground.speedKt,route:next.ground.taxiRoute}}});
  }
- return {...base,reason:"No valid taxi route from actual release pose"};
+ return pickDeparture(options,route)??{...base,reason:"No valid taxi route from actual release pose"};
 }
 
 // Only recover from a current directed mapped edge or exact mapped node.
