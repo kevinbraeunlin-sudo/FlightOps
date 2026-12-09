@@ -75,12 +75,18 @@ const liveMid=advancePoeAirportLab(liveStart,scenario,poeEnv,DAY_START+40*MIN,fa
 // Parallel departure runway selection against real EDDM stand/route geometry.
 // Stands seen in the practical shared-world report, on both terminal sides.
 const parallelSelection=[];
+const parallelLoad={runways:{},entries:{}};
 for(const label of ["201A","204B","207A","221","231","234","224B"]){
  const stand=poeEnv.stands[home.id].find(s=>s.label===label&&s.position&&s.parkingVersion===2);
  if(!stand)continue;
- const g=prepareProgressiveGround(poeCtx,out,"a320neo",stand,DAY_START);
- const release=g.stage==="Pushback"?finishProgressivePushback(poeCtx,out,"a320neo",g,g.endsAt):g;
- if(release.stage==="Taxi route ready")parallelSelection.push({stand:label,runway:release.taxi.runwayEnd,taxiM:Math.round(release.taxi.distanceM)});
+ const g=prepareProgressiveGround(poeCtx,out,"a320neo",stand,DAY_START,parallelLoad);
+ const release=g.stage==="Pushback"?finishProgressivePushback(poeCtx,out,"a320neo",g,g.endsAt,parallelLoad):g;
+ if(release.stage==="Taxi route ready"){
+  const runway=release.taxi.runwayEnd,node=release.taxi.runwayNodeId;
+  parallelSelection.push({stand:label,runway,node,taxiM:Math.round(release.taxi.distanceM),candidates:release.departureSelection?.candidates,initialCandidates:g.departureSelection?.candidates});
+  parallelLoad.runways[runway]=(parallelLoad.runways[runway]??0)+1;
+  parallelLoad.entries[runway+":"+node]=(parallelLoad.entries[runway+":"+node]??0)+1;
+ }
 }
 console.log("POE real EDDM parallel departure selection:",JSON.stringify(parallelSelection));
 assert.ok(parallelSelection.length>=2,"Expected at least two verified routes on practical report stands");
