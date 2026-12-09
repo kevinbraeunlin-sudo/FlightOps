@@ -39,5 +39,5 @@ export function chooseRollout(candidates,traffic,at,stand=null,gateDistance=()=>
   }
   taxiM=ranked.find(x=>x.e===selected)?.m??null;
  }
- return {exit:{...selected,startedAt:at},decision:{version:1,mode,reason,at,exitNode:selected.node,standId:stand?.id??null,standLabel:stand?.label??null,taxiM,predictedClearAt:at+selected.clearMs,predictedReleaseAt:at+selected.durationMs,...traffic,candidateCount:sorted.length}};
+ return {exit:{...selected,startedAt:at},decision:{version:1,mode,reason,at,exitNode:selected.node,standId:stand?.id??null,standLabel:stand?.label??null,taxiM,predictedClearAt:at+selected.clearMs,predictedReleaseAt:at+selected.durationMs,...traffic,brakeMode:selected.brake?.mode??null,candidateCount:sorted.length}};
 }

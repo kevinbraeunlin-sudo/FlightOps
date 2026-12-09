@@ -23,6 +23,7 @@ import {coordinateApproaches,approachRunwayKey} from "./progressiveApproachContr
 import {landingPlan,beginLanding,stepLanding,landingActive,landingOwners,landingOwnsRunway,canReserveLanding} from "./progressiveLanding.js";
 import {progressiveExitCandidates,exitPose,exitRemainingShapes,lineUpBehindExit} from "./progressiveRunwayExit.js";
 import {rolloutTraffic,rolloutUrgent,chooseRollout} from "./progressiveRolloutControl.js";
+import {progressiveBrakeAt} from "./progressiveLandingBrake.js";
 import {arrivalWindow,arrivalWakeUntil} from "./progressiveArrivalWindow.js";
 import {prepareProgressiveTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTaxiDistance} from "./progressiveTaxiIn.js";
 import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand} from "./progressiveArrivalStand.js";
@@ -85,8 +86,30 @@ export function advanceLiveProgressiveDay(state,target,ctx){
  }
  function selectRollout(t,r,g,at,traffic){
   const l=g.landing,stand=r.arrivalStand?.status==="Reserved"?r.arrivalStand.stand:null;
-  const candidates=progressiveExitCandidates(ctx.data,origin,barriers,l,g.pose,localVehicles(),localOwners(),t.id);
-  return chooseRollout(candidates,traffic,at,stand,e=>predictedArrivalTaxiDistance(ctx,t,r,e,exitPose(e,e.durationMs,l.plan.fieldFt),barriers));
+  const old=l.exit,elapsed=old?(at-(old.startedAt??l.touchdownAt))/1000:0;
+  // Do not reapply touchdown delay or reset braking on an in-progress plan.
+  // Legacy exits are left intact during escalation because their ramp is unknown.
+  if(old&&old.brake.version!==1)return null;
+  const a=old?progressiveBrakeAt(old.brake,elapsed).deceleration:0;
+  const delay=old?Math.max(0,l.plan.braking?.delay-elapsed||0):null;
+  const vehicles=localVehicles(),owners=localOwners(),candidates=mode=>progressiveExitCandidates(ctx.data,origin,barriers,l,g.pose,vehicles,owners,t.id,mode,a,delay);
+  const gate=e=>predictedArrivalTaxiDistance(ctx,t,r,e,exitPose(e,e.durationMs,l.plan.fieldFt),barriers);
+  const normal=candidates("Normal");
+  const urgent=old||!normal.length||rolloutUrgent(traffic,at,normal[0].clearMs);
+  if(urgent){
+   const fast=candidates("Expedite");
+   const choice=chooseRollout(fast.length?[...normal,...fast]:normal,traffic,at,stand,gate);
+   if(choice&&(!normal.length||old))choice.decision={...choice.decision,mode:"Expedite Vacate",reason:old?"Traffic increased; evaluated verified braking from actual pose":"Normal braking cannot reach a verified exit"};
+   return choice;
+  }
+  const choice=chooseRollout(normal,traffic,at,stand,gate);
+  if(choice?.decision.mode==="Long Rollout Permitted"){
+   const comfort=candidates("Comfort").find(e=>e.node===choice.exit.node&&e.releaseNodeId===choice.exit.releaseNodeId);
+   if(comfort&&comfort.clearMs<=normal[0].clearMs+60000&&!rolloutUrgent(traffic,at,comfort.clearMs)){
+    return {exit:{...comfort,startedAt:at},decision:{...choice.decision,brakeMode:"Comfort",predictedClearAt:at+comfort.clearMs,predictedReleaseAt:at+comfort.durationMs}};
+   }
+  }
+  return choice;
  }
  function advanceLandings(at){
   for(const id of s.tails.map(t=>t.id)){
@@ -109,7 +132,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
      }
     }
     const e=l.exit,elapsed=at-(e.startedAt??l.touchdownAt),pose=exitPose(e,elapsed,l.plan.fieldFt);
-    g.pose=pose;l.lastAt=at;
+    g.pose=pose;l.lastAt=at;if(e.brake.version===1)l.brakeDeceleration=elapsed<e.brake.seconds*1000?progressiveBrakeAt(e.brake,elapsed/1000).deceleration:0;
     const wasClear=l.stage==="Runway clear";
     if(!wasClear){
      l.stage=elapsed>=e.brake.seconds*1000?"Runway exit":"Landing roll";g.stage=l.stage;
@@ -170,7 +193,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
    if(landingEnabled){
     const near=a.stage==="Final"||(a.stage==="Base"&&a.points&&a.points.intercept);
     if(near){
-     plan=landingPlan(a,t.modelId,origin,barriers);
+     plan=landingPlan(a,t.modelId,origin,barriers,ctx.environmentAt(now).runwayConditions?.[a.destinationId]??null);
      const sameAirport=a.destinationId===origin.id;
      const owners=sameAirport?localOwners():landingOwners(s,a.destinationId);
      const ground=sameAirport?localVehicles():[];

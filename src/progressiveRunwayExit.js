@@ -4,7 +4,7 @@ import {bearing,distance,interpolate,offset} from "./runwayPlanning.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {runwayConnections} from "./taxiRouting.js";
 import {buildSmoothGroundPlan,smoothGroundPosition,groundPrimitivePosition} from "./smoothGroundMotion.js";
-import {landingBrakePlan} from "./landingBrake.js";
+import {landingBrakeProfile,progressiveExitBrakePlan,progressiveBrakeAt} from "./progressiveLandingBrake.js";
 import {liveShape,liveSweep,liveShapesConflict,liveStoppingShapes,liveRunwayIntrusion} from "./liveAircraftGround.js";
 import {straightSweep,footprintCorners} from "./aircraftFootprints.js";
 import {finalCoordinates} from "./progressiveApproach.js";
@@ -24,7 +24,7 @@ function adjacency(data){
  }
  for(const v of m.values())v.sort((a,b)=>a.to-b.to);return m;
 }
-export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehicles=[],owners=[],id=null){
+export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehicles=[],owners=[],id=null,brakeMode="Normal",initialDecel=0,delay=null){
  if(!data?.graph?.nodes||!Array.isArray(data.graph.edges)||landing.plan.airportId!==origin.id||pose.airborne||pose.groundSpeedKt<=30)return [];
  const plan=landing.plan,own=barriers.filter(b=>b.key===plan.key),foreign=barriers.filter(b=>b.key!==plan.key);
  if(!own.length)return [];
@@ -48,7 +48,7 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       if(turn(heading,bearing(entry,points[2]))>105)return null;
       const smooth=buildSmoothGroundPlan(points,25,landing.modelId,true,null,3,1),path=pathOf(smooth,landing.modelId);
       const end=smoothGroundPosition(smooth,smooth.durationMs+1);
-      const brake=landingBrakePlan(metres(pose,start),pose.groundSpeedKt,smooth.entrySpeedKt);
+      const profile=plan.braking??landingBrakeProfile(landing.modelId),brake=progressiveExitBrakePlan(metres(pose,start),pose.groundSpeedKt,smooth.entrySpeedKt,profile,brakeMode,initialDecel,delay??profile.delay);
       if(!brake||smooth.entrySpeedKt<15||liveRunwayIntrusion(end,landing.modelId,origin,barriers).length)return null;
       const rollout=straightSweep(liveShape({...pose,heading},landing.modelId,origin),metres(pose,start));
       const exitShapes=liveSweep(path,0,path.length,origin),shapes=[rollout,...exitShapes];
@@ -88,9 +88,11 @@ export function planProgressiveExit(data,origin,barriers,landing,pose,vehicles=[
 export function exitPose(e,elapsed,fieldFt){
  const t=Math.max(0,elapsed/1000),b=e.brake;
  if(t<b.seconds){
-  const v=e.initialPose.groundSpeedKt*KT,braking=Math.min(t,b.brakeSeconds);
-  const m=v*braking-b.deceleration*braking*braking/2+Math.max(0,t-b.brakeSeconds)*e.entrySpeedKt*KT;
-  return {...offset(e.initialPose,e.heading,Math.min(e.rolloutM,m)/1852),heading:e.heading,groundSpeedKt:(v-b.deceleration*braking)/KT,iasKt:0,altitudeFt:fieldFt,aglFt:0,airborne:false};
+  // Backward compatible with already persisted legacy exit trajectories.
+  let m,speed;
+  if(b.version===1){const q=progressiveBrakeAt(b,t);m=q.distanceM;speed=q.speedKt;}
+  else{const v=e.initialPose.groundSpeedKt*KT,braking=Math.min(t,b.brakeSeconds);m=v*braking-b.deceleration*braking*braking/2+Math.max(0,t-b.brakeSeconds)*e.entrySpeedKt*KT;speed=(v-b.deceleration*braking)/KT;}
+  return {...offset(e.initialPose,e.heading,Math.min(e.rolloutM,m)/1852),heading:e.heading,groundSpeedKt:speed,iasKt:0,altitudeFt:fieldFt,aglFt:0,airborne:false};
  }
  const last=e.smooth.segments.at(-1),finished=elapsed>=e.durationMs;
  const q=finished?{...groundPrimitivePosition(last.p,last.to),groundSpeedKt:0}:smoothGroundPosition(e.smooth,Math.min(e.smooth.durationMs,elapsed-b.seconds*1000));

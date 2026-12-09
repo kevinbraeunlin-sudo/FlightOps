@@ -7,17 +7,18 @@ import {physicalRunway} from "./runwayIdentity.js";
 import {getAircraft} from "./aircraft.js";
 import {liveShape,liveShapesConflict,liveStoppingShapes} from "./liveAircraftGround.js";
 import {exitRemainingShapes} from "./progressiveRunwayExit.js";
+import {landingBrakeProfile,stoppingBrakePlan,stoppingDistanceM,progressiveBrakeAt} from "./progressiveLandingBrake.js";
 const KT=.514444,clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),norm=h=>((h%360)+360)%360;
 export const LANDING_TOUCHDOWN_M=300,LANDING_BRAKE_M_S2=2.5;
 export const landingActive=l=>!!l&&["Final","Landing roll","Runway exit","Runway clear","Go-around"].includes(l.stage);
 export const landingOwnsRunway=l=>!!l&&["Final","Landing roll","Runway exit","Awaiting runway exit","Go-around","Rollout unresolved"].includes(l.stage);
 const validPose=p=>p&&[p.lat,p.lng,p.heading,p.altitudeFt,p.groundSpeedKt].every(Number.isFinite)&&p.groundSpeedKt>=0;
-export function landingPlan(h,modelId,origin=null,barriers=[]){
+export function landingPlan(h,modelId,origin=null,barriers=[],condition=null){
  const r=h?.runway,p=performanceProfile(modelId),model=getAircraft(modelId),key=physicalRunway(r?.ident);
  if(!p||!model||!key||!r?.threshold||!r.opposite||!Number.isFinite(h.fieldFt)||!Number.isFinite(r.heading)||!Number.isFinite(r.lengthFt)||h.destinationId==null)return null;
  const lengthM=Math.min(r.lengthFt*.3048,distance(r.threshold,r.opposite)*1852);
  // Reserve room for a touchdown no later than 700 m plus conservative braking from VAPP+10 kt.
- const stoppingM=(casToTas(p.approachIAS+10,h.fieldFt)*KT)**2/(2*LANDING_BRAKE_M_S2);
+ const braking=landingBrakeProfile(modelId,condition),stoppingM=stoppingDistanceM(casToTas(p.approachIAS+10,h.fieldFt),braking);
  if(!Number.isFinite(lengthM)||lengthM<700+stoppingM+model.lengthM/2+30)return null;
  let shapes=[];
  if(origin&&origin.id===h.destinationId){
@@ -30,7 +31,7 @@ export function landingPlan(h,modelId,origin=null,barriers=[]){
    if(!liveShapesConflict([{...q,halfLength:.1,halfWidth:.1}],shapes))return null;
   }
  }
- return {key,airportId:h.destinationId,ident:r.ident,heading:r.heading,threshold:{...r.threshold},opposite:{...r.opposite},lengthM,operatingFlow:r.operatingFlow??null,fieldFt:h.fieldFt,vappIasKt:p.approachIAS,shapes,fullShapes:shapes};
+ return {key,airportId:h.destinationId,ident:r.ident,heading:r.heading,threshold:{...r.threshold},opposite:{...r.opposite},lengthM,operatingFlow:r.operatingFlow??null,fieldFt:h.fieldFt,vappIasKt:p.approachIAS,braking,stoppingM,shapes,fullShapes:shapes};
 }
 export function landingOwners(state,airportId=null,origin=null){
  return Object.values(state.records).flatMap(r=>{
@@ -59,12 +60,15 @@ export function stepLanding(l,pose,at){
  if(!turn||!validPose(pose)||!Number.isFinite(dt)||dt<=0||dt>1)throw Error("Invalid Tower landing step");
  const coords=finalCoordinates(p,pose);
  if(l.stage==="Landing roll"){
-  const v=pose.groundSpeedKt*KT,nextV=Math.max(0,v-LANDING_BRAKE_M_S2*dt),movingTime=Math.min(dt,v/LANDING_BRAKE_M_S2),m=(v+nextV)*movingTime/2;
+  const profile=p.braking??landingBrakeProfile(l.modelId),startedAt=l.stopBrakeStartedAt??l.lastAt;
+  const brake=l.stopBrake??stoppingBrakePlan(pose.groundSpeedKt,profile);
+  if(!brake){return {pose,landing:{...l,stage:"Rollout unresolved",lastAt:at,reason:"Invalid stopping trajectory"}};}
+  const before=progressiveBrakeAt(brake,(l.lastAt-startedAt)/1000),after=progressiveBrakeAt(brake,(at-startedAt)/1000),m=Math.max(0,after.distanceM-before.distanceM);
   const point=offset(pose,pose.heading,m/1852),q=finalCoordinates(p,point),remaining=p.lengthM+q.alongNm*1852;
-  const stopped=nextV<=1e-8,overrun=remaining<getAircraft(l.modelId).lengthM/2+5;
-  const nextPose={...pose,...point,groundSpeedKt:nextV/KT,iasKt:0,altitudeFt:p.fieldFt,aglFt:0,airborne:false};
+  const stopped=after.speedKt<=1e-6,overrun=remaining<getAircraft(l.modelId).lengthM/2+5;
+  const nextPose={...pose,...point,groundSpeedKt:stopped?0:after.speedKt,iasKt:0,altitudeFt:p.fieldFt,aglFt:0,airborne:false};
   const stage=overrun?"Rollout unresolved":stopped?"Awaiting runway exit":"Landing roll";
-  return {pose:nextPose,landing:{...l,stage,lastAt:at,rollM:(l.rollM??0)+m,remainingRunwayM:remaining,...(stopped?{stoppedAt:at}:{}),...(overrun?{reason:"Runway-end margin exceeded"}:{})}};
+  return {pose:nextPose,landing:{...l,stage,lastAt:at,stopBrake:brake,stopBrakeStartedAt:startedAt,brakeDeceleration:after.deceleration,rollM:(l.rollM??0)+m,remainingRunwayM:remaining,...(stopped?{stoppedAt:at}:{}),...(overrun?{reason:"Runway-end margin exceeded"}:{})}};
  }
  const go=l.stage==="Go-around";
  const look=go?offset(pose,p.heading,3):offset(p.threshold,p.heading+180,Math.max(-1,coords.alongNm-1.2));
@@ -85,7 +89,7 @@ export function stepLanding(l,pose,at){
   return {pose:nextPose,landing:{...l,lastAt:at,stage:clear?"Missed approach pending":"Go-around",...(clear?{completedAt:at}: {})}};
  }
  const positionM=-c.alongNm*1852,remaining=p.lengthM-positionM;
- const needed=(speed*KT)**2/(2*LANDING_BRAKE_M_S2)+getAircraft(l.modelId).lengthM/2+10;
+ const needed=stoppingDistanceM(speed,p.braking??landingBrakeProfile(l.modelId))+getAircraft(l.modelId).lengthM/2+10;
  const stable=Math.abs(c.crossNm)*1852<=12&&Math.abs(departureHeadingError(heading,p.heading))<=5&&ias>=p.vappIasKt-10&&ias<=p.vappIasKt+10;
  const touchdown=agl<=1e-6&&positionM>=LANDING_TOUCHDOWN_M-1&&positionM<=700&&stable&&remaining>=needed;
  if(touchdown)return {pose:{...nextPose,altitudeFt:p.fieldFt,aglFt:0,airborne:false},landing:{...l,stage:"Landing roll",lastAt:at,touchdownAt:at,touchdownPose:{...nextPose,altitudeFt:p.fieldFt,aglFt:0,airborne:false},rollM:0,remainingRunwayM:remaining},touchdown:true};

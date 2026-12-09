@@ -47,3 +47,11 @@ test("local Tower rejects line-up and takeoff while landing owns same physical r
  assert.equal(towerCanLineUp(departure,[o],[],2,dest),false);
  assert.equal(towerTakeoffWait(departure,[o],[],2,dest,0,0),"Preceding runway traffic");
 });
+
+test("runway condition affects landing reservation and is snapshotted for rollout",()=>{
+ const short={...handoff,runway:{...handoff.runway,lengthFt:2300/.3048,opposite:offset(threshold,90,2300/1852)}};
+ const d=landingPlan(short,"a320neo",null,[],"Dry"),s=landingPlan(short,"a320neo",null,[],"Snow");
+ assert.ok(d);assert.equal(s,null);
+ const wet=landingPlan(handoff,"a320neo",null,[],"Wet");assert.equal(wet.braking.condition,"Wet");assert.ok(wet.stoppingM>plan.stoppingM);
+ const l=beginLanding(handoff,wet,0),end=run(l,pose,800000);assert.equal(end.touches,1);assert.equal(end.landing.stage,"Awaiting runway exit");assert.equal(end.landing.stopBrake.profile.condition,"Wet");assert.ok(end.landing.rollM>run(beginLanding(handoff,plan,0),pose,800000).landing.rollM);
+});
