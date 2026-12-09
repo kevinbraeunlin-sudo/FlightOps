@@ -55,3 +55,48 @@ assert.equal(fetches,1);
 const next=advancePoeAirportLab(world,lazy,lazyEnv,checkpoint+MIN,false);
 assert.equal(next.cursor,checkpoint+MIN);
 console.log("Demand-driven real airport activation",JSON.stringify({before:munich.icao,activated:stuttgart.icao,at:checkpoint,fetches,airportActivation:next.airportActivation,airports:liveLabReport(next,lazy).airports}));
+
+// Real geometry, isolated scheduled two-leg tail. This diagnostic intentionally
+// does not fabricate movement when the current controller cannot finish.
+// A complete round trip is a separately reported acceptance outcome.
+import {prepareProgressiveGround} from "../src/progressiveGround.js";
+import {liveGroundPath,liveRunwayLimit,runwayBarriers} from "../src/liveAircraftGround.js";
+import {initialStandOccupancy} from "../src/gatePlanning.js";
+const rotation=createWorldLabDay(airports,packages,1),rotationEnv=createWorldLabEnvironment(rotation,packages);
+const tail=rotation.profile.fleet.find(t=>t.location.id===munich.id&&t.modelId==="a320neo");
+const legs=rotation.profile.routes.filter(r=>rotation.assignments[r.id]===tail.id).slice(0,2).map((r,i)=>({...r,departure:i?"03:40":"01:10",blockMinutes:75}));
+assert.equal(legs.length,2);
+rotation.profile={...rotation.profile,fleet:[tail],routes:legs};rotation.assignments=Object.fromEntries(legs.map(r=>[r.id,tail.id]));
+const preflight={profile:rotation.profile,data:packages[munich.id].ground,environmentAt:at=>({...rotationEnv,wall:at,winds:{[munich.id]:labWind(at,false,munich.icao)}})};
+const barrier=runwayBarriers(preflight.data,munich);
+let chosen=null;
+for(const stand of rotationEnv.stands[munich.id]){
+ const entry=initialStandOccupancy(rotation.profile,DAY_START,{[munich.id]:[stand]})[0];
+ if(!entry)continue;
+ const g=prepareProgressiveGround(preflight,legs[0],tail.modelId,entry.stand,DAY_START+70*MIN);
+ if(g.stage==="Blocked")continue;
+ try{
+  const path=liveGroundPath(g.stage==="Pushback"?g.reverse:g.taxi.points,tail.modelId,g.stage==="Pushback"?g.speedKt:g.taxi.speedKt,g.stage==="Pushback");
+  const limit=liveRunwayLimit(path,barrier,munich,g.stage==="Pushback"?null:g.taxi.runwayEnd);
+  if(limit.distance<.1||g.stage==="Pushback"&&limit.kind!=="pushback complete")continue;
+  chosen=stand;break;
+ }catch{}
+}
+assert.ok(chosen,"No verified first-leg stand for isolated real geometry test");
+rotationEnv.stands[munich.id]=[chosen];
+let round=initPoeAirportLab(rotation,rotationEnv);assert.equal(round.tails.length,1);assert.equal(Object.keys(round.records).length,2);
+rotationEnv.stands[munich.id]=env.stands[munich.id];
+const stopAt=DAY_START+6*60*MIN;
+while(round.cursor<stopAt){
+ const next=Math.min(stopAt,round.cursor+60*MIN);
+ round=advancePoeAirportLab(round,rotation,rotationEnv,next,false);
+ if(Object.values(round.records).every(r=>r.actual.IN!=null))break;
+}
+const ordered=Object.values(round.records).sort((a,b)=>a.scheduled-b.scheduled),[outbound,returnLeg]=ordered;
+for(const r of ordered){let last=-Infinity,missing=false;for(const k of ["OUT","OFF","ON","IN"]){const v=r.actual[k];if(v==null){missing=true;continue;}assert.ok(!missing&&v>=last&&v<=round.cursor);last=v;}}
+assert.equal(round.tails[0].id,tail.id);
+assert.ok(outbound.actual.OUT!=null,"First scheduled flight did not leave its verified stand");
+if(returnLeg.actual.OUT!=null){assert.ok(outbound.actual.IN!=null);assert.ok(returnLeg.actual.OUT>=returnLeg.readyAt);assert.ok(returnLeg.turnaround.onBlockAt===outbound.actual.IN);assert.equal(returnLeg.turnaround.previousFlightKey,outbound.routeId+":"+outbound.scheduled);assert.equal(outbound.arrivalStand.status,"Released");assert.equal(returnLeg.departureStand.id,outbound.arrivalStand.stand.id);}
+const completed=returnLeg.actual.IN!=null;
+console.log("Real mapped scheduled rotation",JSON.stringify({completed,tail:tail.id,initialStand:chosen.label,phase:round.tails[0].phase,legs:ordered.map(r=>({number:r.number,actual:r.actual,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason??r.groundPreview?.landing?.reason??r.groundPreview?.approach?.reason??r.reason,turnaround:r.turnaround,arrivalStand:r.arrivalStand?.stand?.label,departureStand:r.departureStand})),report:liveLabReport(round,rotation)}));
+if(!completed)console.warn("Real mapped round-trip acceptance remains open; see actual milestones and current controller state.");

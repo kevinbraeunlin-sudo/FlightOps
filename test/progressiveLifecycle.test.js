@@ -51,3 +51,14 @@ test("cargo turnaround never creates passenger tasks",()=>{
  const t=actualTurnaroundTimeline(defaultGroundProfile("777f"),second,first);
  assert.equal(t.some(x=>["deboard","board","clean","catering"].includes(x.id)),false);assert.equal(t.find(x=>x.id==="unload").start,first);
 });
+
+test("arrived stand remains occupied until next actual OUT, then historical reservation is released",()=>{
+ const at=first+30*M,s=arrive({...init(),turnaroundMode:ACTUAL_TURNAROUND},at);
+ const inbound=s.records["1:"+first],parked={id:"way/1",label:"G1",position:{lat:b.lat,lng:b.lng},heading:90};
+ s.parkedStands={1:parked};inbound.arrivalStand={status:"Occupied",stand:parked,occupiedAt:at};
+ const ready=advanceLifecycle(s,second);assert.equal(ready.records["1:"+first].arrivalStand.status,"Occupied");assert.equal(ready.parkedStands[1].id,parked.id);
+ const departed=event(ready,"OUT",second,{mode:"pushback"}),incoming=departed.records["1:"+first],next=departed.records["2:"+second];
+ assert.equal(incoming.arrivalStand.status,"Released");assert.equal(incoming.arrivalStand.releasedAt,second);
+ assert.equal(next.departureStand.id,parked.id);assert.equal(next.departureStand.releasedAt,second);assert.equal(departed.parkedStands[1],undefined);
+ assert.equal(incoming.actual.IN,at);assert.equal(next.actual.OFF,undefined);assert.deepEqual(restoreLifecycle(departed),departed);
+});

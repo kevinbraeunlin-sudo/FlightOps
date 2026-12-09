@@ -309,6 +309,18 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(r.flightPlan.status==="Blocked"){r.groundPreview={stage:"Blocked",live:true,reason:r.flightPlan.reason};continue;}
    const g=prepareProgressiveGround(ctx,route(r),t.modelId,(s.parkedStands??s.initialStands)[t.id],now);
    r.groundPreview=g;if(g.stage!=="Blocked")build(t,g);
+   // A returning tail must depart from the actual retained on-block pose.
+   // Reject an inconsistent route rather than resetting its heading or position.
+   if(s.turnaroundMode===ACTUAL_TURNAROUND&&r.turnaround?.previousFlightKey){
+    const parked=s.parkedStands[t.id];
+    if(parked?.position){
+     const pose={...parked.position,heading:parked.heading,groundSpeedKt:0,airborne:false};
+     if(g.stage!=="Blocked"&&(!g.pose||distance(g.pose,pose)*1852>.1||Math.abs((g.pose.heading-pose.heading+540)%360-180)>5)){
+      g.stage="Blocked";g.reason="Departure route does not match actual on-block pose";delete g.motion;paths.delete(t.id);
+     }
+     if(g.stage==="Blocked")g.pose=pose;
+    }
+   }
   }
   let vehicles=local().flatMap(t=>{
    const r=record(t),g=r?.groundPreview,stand=(s.parkedStands??s.initialStands)[t.id],pose=g?.pose||(stand?.position&&{...stand.position,heading:stand.heading,groundSpeedKt:0});
