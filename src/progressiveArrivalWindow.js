@@ -1,35 +1,53 @@
 // Conservative provisional game arrival-window guard. No real ATC minima.
 import {distance} from "./runwayPlanning.js";
+import {casToTas} from "./flightPerformance.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {liveShapesConflict} from "./liveAircraftGround.js";
 import {approachActive,finalCoordinates} from "./progressiveApproach.js";
 import {wakeCategory,wakeSeconds} from "./progressiveTower.js";
-export const ARRIVAL_WINDOW_BUFFER_S=30,ARRIVAL_WINDOW_BOUNDARY_NM=10;
+export const ARRIVAL_WINDOW_BUFFER_S=30,ARRIVAL_WINDOW_BOUNDARY_NM=3;
+const UNKNOWN_ARRIVAL_BOUNDARY_NM=10;
+const headingError=(a,b)=>Math.abs((a-b+540)%360-180);
 // Conservative time-to-final-boundary proxy for the actual synthetic legs.
 // A direct radial distance incorrectly treats an aircraft flying AWAY on
 // downwind as already entering final. Deduct a generous allowance for
 // fly-by turns; holds use the shortest direct rejoin rather than a full orbit.
-export function arrivalBoundaryDistance(approach,pose){
+export function arrivalBoundaryDistance(approach,pose,boundary=ARRIVAL_WINDOW_BOUNDARY_NM){
  const rw=approach?.runway;
  if(!rw?.threshold)return null;
- const radial=Math.max(0,distance(pose,rw.threshold)-ARRIVAL_WINDOW_BOUNDARY_NM);
+ const radial=Math.max(0,distance(pose,rw.threshold)-boundary);
  const pts=approach.points;
  if(approach.stage==="Final"){
   // Older checkpoint fixtures can lack the runway heading. Preserve the
   // radial fallback rather than propagating NaN into the arrival window.
-  if(!Number.isFinite(rw.heading))return radial;
+  if(!Number.isFinite(rw.heading))return Math.max(0,distance(pose,rw.threshold)-UNKNOWN_ARRIVAL_BOUNDARY_NM);
   const c=finalCoordinates(rw,pose);
-  return Number.isFinite(c.alongNm)?Math.max(0,c.alongNm-ARRIVAL_WINDOW_BOUNDARY_NM):radial;
+  return Number.isFinite(c.alongNm)?Math.max(0,c.alongNm-boundary):radial;
  }
  if(!pts||!["Entry","Downwind","Base"].includes(approach.stage))return radial;
  const points=approach.stage==="Entry"?[pts.start,pts.base,pts.intercept]:approach.stage==="Downwind"?[pts.base,pts.intercept]:[pts.intercept];
  if(points.some(p=>!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)))return radial;
- const routed=points.reduce((sum,p,i)=>sum+distance(i?points[i-1]:pose,p),0)+Math.max(0,distance(pts.intercept,rw.threshold)-ARRIVAL_WINDOW_BOUNDARY_NM);
+ const routed=points.reduce((sum,p,i)=>sum+distance(i?points[i-1]:pose,p),0)+Math.max(0,distance(pts.intercept,rw.threshold)-boundary);
  // At most a 5NM lead per transition, and a radial lower bound.
  return Math.max(radial,routed-5*points.length);
 }
+// Established, same-direction final: estimate the earliest arrival at the
+// game decision gate using actual and modeled final speeds. Unknown or
+// conflicting runway/heading retains the earlier conservative boundary.
+export function finalSlotDeadline(runway,pose,now,vappIasKt=null){
+ if(!runway?.threshold||![runway.heading,pose?.lat,pose?.lng,pose?.heading,pose?.groundSpeedKt].every(Number.isFinite))return null;
+ const c=finalCoordinates(runway,pose);
+ if(!Number.isFinite(c.alongNm)||Math.abs(c.crossNm)>.35||headingError(pose.heading,runway.heading)>15)return null;
+ const tas=Number.isFinite(vappIasKt)&&Number.isFinite(pose.altitudeFt)?casToTas(Math.min(180,vappIasKt+20),pose.altitudeFt):220;
+ const speed=Math.max(pose.groundSpeedKt,Number.isFinite(tas)?tas:220,180);
+ return now+Math.max(0,c.alongNm-ARRIVAL_WINDOW_BOUNDARY_NM)/speed*3600000;
+}
+export function fitsArrivalSlot(clearAt,deadline){
+ return Number.isFinite(clearAt)&&Number.isFinite(deadline)&&clearAt+ARRIVAL_WINDOW_BUFFER_S*1000<deadline;
+}
 export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barriers=[]){
  let earliest=null,otherId=null,source=null,arrivalRunway=null;
+ const finalSlots=[];
  for(const t of state.tails){
   if(t.id===departureId||t.phase!=="Airborne")continue;
   const r=state.records[t.flightKey],g=r?.groundPreview;if(r?.destinationId!==airport.id)continue;
@@ -45,12 +63,20 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
    if(foreign.length&&plan.shapes?.length&&!liveShapesConflict(plan.shapes,foreign))continue;
   }
   const p=g?.pose;if(!p||![p.lat,p.lng,p.groundSpeedKt].every(Number.isFinite)){earliest=now;otherId=t.id;source="Missing airborne pose";arrivalRunway=rw?.ident??null;break;}
-  const routed=!l&&a?arrivalBoundaryDistance(a,p):null;
-  const nm=routed??Math.max(0,distance(p,rw?.threshold??airport)-ARRIVAL_WINDOW_BOUNDARY_NM);
-  const eta=now+nm/Math.max(300,p.groundSpeedKt)*3600000;
+  const sameDirection=rw?.ident===plan.ident&&physicalRunway(rw.ident)===plan.key;
+  const knownPattern=sameDirection&&a&&approachActive(a);
+  const finalDeadline=sameDirection&&(l?.stage==="Final"||!l&&a?.stage==="Final")?finalSlotDeadline(rw,p,now,l?.plan?.vappIasKt):null;
+  const boundary=knownPattern?ARRIVAL_WINDOW_BOUNDARY_NM:UNKNOWN_ARRIVAL_BOUNDARY_NM;
+  const routed=!l&&a?arrivalBoundaryDistance(a,p,boundary):null;
+  const nm=routed??Math.max(0,distance(p,rw?.threshold??airport)-boundary);
+  // A modeled orbit cannot complete sooner than the remaining angle / 3deg/s.
+  const orbitMs=knownPattern&&a.stage==="Hold"&&Number.isFinite(a.holdTurnDeg)?Math.max(0,360-a.holdTurnDeg)/3*1000:0;
+  const eta=finalDeadline??now+Math.max(nm/Math.max(300,p.groundSpeedKt)*3600000,orbitMs);
+  if(l?.stage==="Final"&&fitsArrivalSlot(clearAt,finalDeadline))finalSlots.push(t.id);
   if(earliest===null||eta<earliest){earliest=eta;otherId=t.id;source=l?"Tower landing":a?"Approach "+a.stage:assigned?"Center assigned runway":"Unassigned inbound";arrivalRunway=rw?.ident??null;}
  }
- return {allowed:earliest===null||Number.isFinite(clearAt)&&clearAt+ARRIVAL_WINDOW_BUFFER_S*1000<earliest,earliest,otherId,clearAt,source,arrivalRunway};
+ const allowed=earliest===null||fitsArrivalSlot(clearAt,earliest);
+ return {allowed,earliest,otherId,clearAt,source,arrivalRunway,finalSlots:allowed?finalSlots:[],bufferSeconds:ARRIVAL_WINDOW_BUFFER_S};
 }
 export function arrivalWakeUntil(state,airportId,plan,modelId){
  let at=0;
