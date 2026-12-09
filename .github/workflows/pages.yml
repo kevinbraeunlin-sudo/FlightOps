@@ -42,6 +42,10 @@ jobs:
           node scripts/verify-stuttgart-day.mjs /tmp/flightops-edds.json
           node scripts/verify-stuttgart-day.mjs /tmp/flightops-edds.json --footprints
           node scripts/verify-edds-entry.mjs /tmp/flightops-edds.json
+      - name: Exercise mixed ghost traffic on real mapped airport packs
+        run: |
+          node scripts/verify-ghost-map.mjs EDDM public/infrastructure/EDDM.json
+          node scripts/verify-ghost-map.mjs EDDS /tmp/flightops-edds.json
       - name: Diagnose Frankfurt A15 on published airport geometry
         run: |
           curl --fail --location --connect-timeout 15 --max-time 60 'https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/eddef0c5de95b5ff8ce34310d75516adf610d1ef/packs/EDDF.json' -o /tmp/flightops-eddf.json
