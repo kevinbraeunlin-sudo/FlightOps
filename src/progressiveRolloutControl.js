@@ -5,7 +5,7 @@ import {physicalRunway} from "./runwayIdentity.js";
 import {liveShapesConflict} from "./liveAircraftGround.js";
 export const ROLLOUT_PRESSURE_MS=90000,ROLLOUT_LONG_EXTRA_MS=60000,ROLLOUT_GATE_GAIN_M=150;
 export function rolloutTraffic(state,airport,plan,id,at,barriers){
- const window=arrivalWindow(state,airport,plan,id,at,at,barriers);
+ const window=arrivalWindow(state,airport,plan,id,at,at,barriers,"rollout");
  const waiting=state.tails.filter(t=>{
   if(t.id===id||t.airportId!==airport.id||!["Holding point","Line-up"].includes(t.phase))return false;
   const g=state.records[t.flightKey]?.groundPreview,key=g?.tower?.plan?.key??physicalRunway(g?.taxi?.runwayEnd);
