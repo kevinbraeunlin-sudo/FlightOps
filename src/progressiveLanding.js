@@ -1,0 +1,89 @@
+// POE-06 Tower Landing I. Provisional game-only kinematics; no operational flight use.
+import {distance,bearing,offset} from "./runwayPlanning.js";
+import {performanceProfile,casToTas,tasToCas} from "./flightPerformance.js";
+import {departureHeadingError,departureTurnProfile,departureTurnRate} from "./progressiveDeparture.js";
+import {finalCoordinates} from "./progressiveApproach.js";
+import {physicalRunway} from "./runwayIdentity.js";
+import {getAircraft} from "./aircraft.js";
+import {liveShape,liveShapesConflict,liveStoppingShapes} from "./liveAircraftGround.js";
+const KT=.514444,clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),norm=h=>((h%360)+360)%360;
+export const LANDING_TOUCHDOWN_M=300,LANDING_BRAKE_M_S2=2.5;
+export const landingActive=l=>!!l&&["Final","Landing roll","Go-around"].includes(l.stage);
+export const landingOwnsRunway=l=>!!l&&["Final","Landing roll","Awaiting runway exit","Go-around","Rollout unresolved"].includes(l.stage);
+const validPose=p=>p&&[p.lat,p.lng,p.heading,p.altitudeFt,p.groundSpeedKt].every(Number.isFinite)&&p.groundSpeedKt>=0;
+export function landingPlan(h,modelId,origin=null,barriers=[]){
+ const r=h?.runway,p=performanceProfile(modelId),model=getAircraft(modelId),key=physicalRunway(r?.ident);
+ if(!p||!model||!key||!r?.threshold||!r.opposite||!Number.isFinite(h.fieldFt)||!Number.isFinite(r.heading)||!Number.isFinite(r.lengthFt)||h.destinationId==null)return null;
+ const lengthM=Math.min(r.lengthFt*.3048,distance(r.threshold,r.opposite)*1852);
+ // Reserve room for a touchdown no later than 700 m plus conservative braking from VAPP+10 kt.
+ const stoppingM=(casToTas(p.approachIAS+10,h.fieldFt)*KT)**2/(2*LANDING_BRAKE_M_S2);
+ if(!Number.isFinite(lengthM)||lengthM<700+stoppingM+model.lengthM/2+30)return null;
+ let shapes=[];
+ if(origin&&origin.id===h.destinationId){
+  const own=barriers.filter(b=>b.key===key);
+  if(!own.length)return null;
+  // Protect the entire mapped runway until a later verified exit.
+  shapes=own.map(b=>b.shape);
+  for(let m=0;m<=lengthM;m+=25){
+   const q=liveShape({...offset(r.threshold,r.heading,m/1852),heading:r.heading},modelId,origin);
+   if(!liveShapesConflict([{...q,halfLength:.1,halfWidth:.1}],shapes))return null;
+  }
+ }
+ return {key,airportId:h.destinationId,ident:r.ident,heading:r.heading,threshold:{...r.threshold},opposite:{...r.opposite},lengthM,fieldFt:h.fieldFt,vappIasKt:p.approachIAS,shapes,fullShapes:shapes};
+}
+export function landingOwners(state,airportId=null){
+ return Object.values(state.records).flatMap(r=>{
+  const l=r.groundPreview?.landing;
+  if(!landingOwnsRunway(l)||airportId!=null&&l.plan.airportId!==airportId)return [];
+  return [{id:r.aircraftId,...l.plan,stage:l.stage==="Final"?"Landing final":l.stage,grantedAt:l.grantedAt}];
+ });
+}
+export function canReserveLanding(plan,id,owners,vehicles=[],origin=null){
+ if(!plan)return false;
+ if(owners.some(o=>o.id!==id&&(o.key===plan.key||plan.shapes.length&&o.shapes?.length&&liveShapesConflict(plan.shapes,o.shapes))))return false;
+ return !origin||!plan.shapes.length||vehicles.every(v=>v.id===id||!liveShapesConflict(plan.shapes,liveStoppingShapes(v,origin)));
+}
+export function beginLanding(h,plan,at){
+ if(h?.status!=="Awaiting Tower landing"||h.at!==at||!plan||!validPose(h.pose)||!h.pose.airborne||h.actualOff==null||plan.airportId!==h.destinationId||plan.ident!==h.runway.ident)throw Error("Invalid Tower landing handoff");
+ return {version:1,stage:"Final",startedAt:at,lastAt:at,grantedAt:at,initialPose:{...h.pose},modelId:h.modelId,flightKey:h.flightKey,routeId:h.routeId,actualOff:h.actualOff,plan};
+}
+export function stepLanding(l,pose,at){
+ if(!landingActive(l)||at===l.lastAt)return {landing:l,pose};
+ const p=l.plan,turn=departureTurnProfile(l.modelId),dt=(at-l.lastAt)/1000;
+ if(!turn||!validPose(pose)||!Number.isFinite(dt)||dt<=0||dt>1)throw Error("Invalid Tower landing step");
+ const coords=finalCoordinates(p,pose);
+ if(l.stage==="Landing roll"){
+  const v=pose.groundSpeedKt*KT,nextV=Math.max(0,v-LANDING_BRAKE_M_S2*dt),movingTime=Math.min(dt,v/LANDING_BRAKE_M_S2),m=(v+nextV)*movingTime/2;
+  const point=offset(pose,pose.heading,m/1852),q=finalCoordinates(p,point),remaining=p.lengthM+q.alongNm*1852;
+  const stopped=nextV<=1e-8,overrun=remaining<getAircraft(l.modelId).lengthM/2+5;
+  const nextPose={...pose,...point,groundSpeedKt:nextV/KT,iasKt:0,altitudeFt:p.fieldFt,aglFt:0,airborne:false};
+  const stage=overrun?"Rollout unresolved":stopped?"Awaiting runway exit":"Landing roll";
+  return {pose:nextPose,landing:{...l,stage,lastAt:at,rollM:(l.rollM??0)+m,remainingRunwayM:remaining,...(stopped?{stoppedAt:at}:{}),...(overrun?{reason:"Runway-end margin exceeded"}:{})}};
+ }
+ const go=l.stage==="Go-around";
+ const look=go?offset(pose,p.heading,3):offset(p.threshold,p.heading+180,Math.max(-1,coords.alongNm-1.2));
+ const targetHeading=bearing(pose,look),error=departureHeadingError(pose.heading,targetHeading);
+ const targetIas=go?220:coords.alongNm>4?Math.min(180,p.vappIasKt+20):coords.alongNm>2?p.vappIasKt+8:p.vappIasKt;
+ const desired=casToTas(targetIas,pose.altitudeFt),speed=pose.groundSpeedKt+clamp(desired-pose.groundSpeedKt,-1.5*dt,1.5*dt),mean=(pose.groundSpeedKt+speed)/2;
+ const delta=clamp(error,-departureTurnRate(mean,turn.bankDeg)*dt,departureTurnRate(mean,turn.bankDeg)*dt),heading=norm(pose.heading+delta),point=offset(pose,norm(pose.heading+delta/2),mean*dt/3600),c=finalCoordinates(p,point);
+ const distanceToTouchdown=c.alongNm+LANDING_TOUCHDOWN_M/1852;
+ const targetAgl=Math.max(0,318*distanceToTouchdown);
+ const oldAgl=pose.altitudeFt-p.fieldFt;
+ // Near the threshold blend to a shallow flare, still use actual movement.
+ const descentLimit=oldAgl<60?600:1200;
+ const agl=go?Math.min(3000,oldAgl+1800*dt/60):Math.max(0,Math.min(oldAgl,Math.max(targetAgl,oldAgl-descentLimit*dt/60)));
+ const ias=tasToCas(speed,p.fieldFt+agl);
+ const nextPose={...point,heading,groundSpeedKt:speed,iasKt:ias,altitudeFt:p.fieldFt+agl,aglFt:agl,airborne:true};
+ if(go){
+  const clear=agl>=3000&&c.alongNm*1852<-p.lengthM-100;
+  return {pose:nextPose,landing:{...l,lastAt:at,stage:clear?"Missed approach pending":"Go-around",...(clear?{completedAt:at}: {})}};
+ }
+ const positionM=-c.alongNm*1852,remaining=p.lengthM-positionM;
+ const needed=(speed*KT)**2/(2*LANDING_BRAKE_M_S2)+getAircraft(l.modelId).lengthM/2+10;
+ const stable=Math.abs(c.crossNm)*1852<=12&&Math.abs(departureHeadingError(heading,p.heading))<=5&&ias>=p.vappIasKt-10&&ias<=p.vappIasKt+10;
+ const touchdown=agl<=1e-6&&positionM>=LANDING_TOUCHDOWN_M-1&&positionM<=700&&stable&&remaining>=needed;
+ if(touchdown)return {pose:{...nextPose,altitudeFt:p.fieldFt,aglFt:0,airborne:false},landing:{...l,stage:"Landing roll",lastAt:at,touchdownAt:at,touchdownPose:{...nextPose,altitudeFt:p.fieldFt,aglFt:0,airborne:false},rollM:0,remainingRunwayM:remaining},touchdown:true};
+ const failed=positionM>700||agl<=1e-6||at-l.startedAt>8*60000;
+ if(failed)return {pose:{...nextPose,altitudeFt:Math.max(p.fieldFt+1,nextPose.altitudeFt),aglFt:Math.max(1,agl)},landing:{...l,stage:"Go-around",lastAt:at,goAroundAt:at,reason:"Unstable touchdown geometry or speed"}};
+ return {pose:nextPose,landing:{...l,lastAt:at,targetIasKt:targetIas,alongNm:c.alongNm,crossNm:c.crossNm,verticalRateFpm:(agl-oldAgl)*60/dt}};
+}
