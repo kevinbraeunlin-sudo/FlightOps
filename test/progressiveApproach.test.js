@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {beginApproach,stepApproach,approachActive,makeLandingHandoff,finalCoordinates} from "../src/progressiveApproach.js";
+import {beginApproach,stepApproach,approachActive,makeLandingHandoff,finalCoordinates,approachTurnLead} from "../src/progressiveApproach.js";
 import {offset,distance} from "../src/runwayPlanning.js";
 const threshold={lat:48.69,lng:9.22},opposite=offset(threshold,90,1.6),dest={id:2,icao:"TEST",...threshold,elevationFt:1000};
 const env={wall:0,runways:{2:[{le:"09",he:"27",lePoint:threshold,hePoint:opposite,lengthFt:9720,surface:"ASP"}]},winds:{2:{direction:90,speedKt:10,observedAt:0}}};
@@ -34,4 +34,10 @@ test("unstabilized final cannot create Tower handoff",()=>{
  const p=pose(offset(threshold,270,6.001),90,9000),a={...beginApproach(handoff(p),dest,"a320neo",0,env),stage:"Final",points:null};
  const n=stepApproach(a,p,1000);assert.equal(n.approach.stage,"Unresolved");assert.throws(()=>makeLandingHandoff(n.approach,n.pose,1000));
  assert.ok(finalCoordinates(a.runway,n.pose).alongNm<6);
+});
+
+test("fly-by lead grows with course change, unlike a fixed fix-capture circle",()=>{
+ const fix=threshold,p=pose(offset(fix,270,5),90),turn={bankDeg:25};
+ assert.ok(approachTurnLead(p,fix,180,turn)>approachTurnLead(p,fix,110,turn));
+ assert.ok(approachTurnLead(p,fix,270,turn)<=5);
 });
