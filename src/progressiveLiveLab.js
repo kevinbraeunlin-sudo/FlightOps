@@ -86,6 +86,20 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  const record=t=>s.records[t.flightKey];
  const route=r=>ctx.profile.routes.find(x=>x.id===r.routeId);
  const local=()=>s.tails.filter(t=>t.airportId===origin.id);
+ // Scope queue demand to the actual airport and exclude the requesting tail.
+ function departureLoad(exclude){
+  const runways={},entries={};
+  for(const t of local()){
+   if(t.id===exclude)continue;
+   const r=record(t),g=r?.groundPreview;
+   if(!g||r.actual?.OFF!=null||!["Pushback","Taxi route ready","Taxi-out","Holding point","Awaiting runway crossing","Runway crossing","Line-up","Line-up ready","Takeoff"].includes(g.stage))continue;
+   const rw=g.taxi?.runwayEnd??g.runwayEnd,node=g.taxi?.runwayNodeId??g.departureSelection?.node;
+   if(!rw)continue;
+   runways[rw]=(runways[rw]??0)+1;
+   if(node!=null){const key=rw+":"+node;entries[key]=(entries[key]??0)+1;}
+  }
+  return {runways,entries};
+ }
  const towerEnabled=ctx.towerEnabled!==false,departureEnabled=ctx.departureEnabled!==false,centerEnabled=ctx.centerEnabled!==false,approachEnabled=ctx.approachEnabled!==false,landingEnabled=ctx.landingEnabled!==false&&towerEnabled;
  const localOwners=()=>[...towerOwners(s,origin.id),...landingOwners(s,origin.id,origin)];
  const localVehicles=()=>local().flatMap(v=>{const g=record(v)?.groundPreview,stand=(s.parkedStands??s.initialStands)[v.id],pose=g?.pose??stand?.position;if(!pose)return [];const m=g?.landing&&!g?.taxiIn?null:g?.motion,active=m&&!m.complete;return [{id:v.id,modelId:v.modelId,pose:{...pose,heading:pose.heading??stand?.heading??0},...(active?{path:ensurePath(v,g),s:m.s,v:m.v,end:m.end}: {})}];});
@@ -307,7 +321,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(rootCtx.dynamicActivation){const wait=activationDepartureWait(s,r,t,scopeIndex);if(wait){r.activationWait=wait;continue;}delete r.activationWait;}
    r.flightPlan??=selectFlightPlan(route(r),t.flightKey,t.modelId,now);
    if(r.flightPlan.status==="Blocked"){r.groundPreview={stage:"Blocked",live:true,reason:r.flightPlan.reason};continue;}
-   const g=prepareProgressiveGround(ctx,route(r),t.modelId,(s.parkedStands??s.initialStands)[t.id],now);
+   const g=prepareProgressiveGround(ctx,route(r),t.modelId,(s.parkedStands??s.initialStands)[t.id],now,departureLoad(t.id));
    r.groundPreview=g;if(g.stage!=="Blocked")build(t,g);
    // A returning tail must depart from the actual retained on-block pose.
    // Reject an inconsistent route rather than resetting its heading or position.
@@ -419,7 +433,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     // Final crawl reaches the endpoint with zero speed; release uses the actual pose.
     const path=ensurePath(t,g);
     if(path.length-g.motion.s>EPS){g.stage="Blocked";g.reason="Incomplete pushback release";continue;}
-    const done=completeProgressivePushback(ctx,route(r),t.modelId,g,end,g.pose);
+    const done=completeProgressivePushback(ctx,route(r),t.modelId,g,end,g.pose,departureLoad(t.id));
     done.pose=g.pose;done.live=true;done.endsAt=end;delete done.motion;
     event(t.id,"PUSHBACK_COMPLETE",end);
     // event() clones state, so find by explicit ID again.
