@@ -1,6 +1,8 @@
 // Fictional airport test data, shared by POE and legacy regression fixtures.
 import {standCatalog} from "./gatePlanning.js";
 import {DAY,MIN} from "./dispatchConstants.js";
+import {distance} from "./runwayPlanning.js";
+import {getAircraft} from "./aircraft.js";
 export {MIN};
 export const DAY_START=Date.UTC(2026,11,7),DAY_END=DAY_START+DAY;
 const utc=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
@@ -66,4 +68,40 @@ export function createAirportLabEnvironment(scenario,runways,ground,arrivalCatal
  if(!stands.some(s=>s.position))throw Error(icao+" package has no verified mapped stands");
  const allRunways={[id]:runways};for(const r of scenario.profile.routes)for(const a of [r.origin,r.destination])if(a.id!==id&&Array.isArray(arrivalCatalog[a.icao||a.ident]?.runways))allRunways[a.id]=arrivalCatalog[a.icao||a.ident].runways;
  return {runways:allRunways,ground:{[id]:ground},stands:{[id]:stands},winds:{},wall:DAY_START};
+}
+
+ // Configurable developer sample of a world, not a limit on the engine.
+ // Every mapped airport has its actual catalogue ID, never a synthetic alias.
+export function createWorldLabDay(airports,packages,density=3){
+ if(!Array.isArray(airports)||airports.length<2||new Set(airports.map(a=>a.id)).size!==airports.length||![1,3].includes(density))throw Error("Invalid world lab airport set");
+ const home=airports[0],fleet=[],routes=[],assignments={},carriers={},airportPreferences=[];
+ const models=["a320neo","737-800","a319-100","737-700","a321neo","a220-300"],airlines=["DLH","KLM","EWG","SAS","DLH","AFR"];
+ for(const a of airports){
+  const runways=packages[a.id]?.runways;
+  if(!runways?.length||!Number.isFinite(a.elevationFt))throw Error("Missing runway/elevation catalogue "+a.icao);
+  if(["EDDM","EDDS"].includes(a.icao))airportPreferences.push(...createAirportDay(a,runways,1,a.icao).profile.airportPreferences);
+ }
+ for(let side=0;side<airports.length;side++)for(let i=0;i<6*density;i++){
+  const origin=airports[side],dest=airports[(side+1+i%Math.max(1,airports.length-1))%airports.length],modelId=models[i%models.length],model=getAircraft(modelId),nm=distance(origin,dest);
+  if(!Number.isFinite(nm)||nm>model.rangeNm)continue;
+  const block=Math.max(65,Math.ceil(nm/430*60+35)),interval=Math.max(210,block+110);
+  const id=fleet.length+1;
+  fleet.push({id,modelId,location:origin,acquiredAt:DAY_START,registration:"LAB-"+String(id).padStart(3,"0"),options:{},testFunded:true});carriers[id]=airlines[i%airlines.length];
+  for(let leg=0;leg<4;leg++){
+   const minute=300+i*4+leg*interval;if(minute>=1440)break;
+   const from=leg%2?dest:origin,to=leg%2?origin:dest,routeId=routes.length+1;
+   routes.push({id:routeId,origin:from,destination:to,flightNumber:String(2000+routeId),departure:utc(minute),days:[0],timeBasis:"utc",modelIds:[modelId],blockMinutes:block,enabled:true,motionMode:"performance",configuredAt:DAY_START-DAY});assignments[routeId]=id;
+  }
+ }
+ if(!routes.length)throw Error("No sample routes within modeled range");
+ return {profile:{airlineIcao:"DLH",homebase:home,fleet,routes,airportPreferences,groundProfiles:[],blockHistory:[],unlimitedTestFunds:true},assignments,carriers,density,mappedAirports:airports};
+}
+export function createWorldLabEnvironment(scenario,packages){
+ const env={runways:{},ground:{},stands:{},winds:{},wall:DAY_START};
+ for(const a of scenario.mappedAirports){
+  const p=packages[a.id];if(!p?.ground||!p.runways?.length)throw Error("Missing verified pack "+a.icao);
+  const stands=standCatalog(p.ground,a.icao);if(!stands.some(s=>s.position))throw Error("No mapped stands "+a.icao);
+  env.ground[a.id]=p.ground;env.runways[a.id]=p.runways;env.stands[a.id]=stands;
+ }
+ return env;
 }

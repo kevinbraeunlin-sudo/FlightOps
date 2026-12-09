@@ -11,25 +11,26 @@ import {flightKey} from "./dispatchConstants.js";
 export const GHOST_BOUNDARY_NM=10,GHOST_LIMIT=200;
 const copy=x=>JSON.parse(JSON.stringify(x));
 export function queueGhostWave(state,command){
- const {direction,carrier,modelId,count,intervalSeconds}=command,model=getAircraft(modelId);
+ const {direction,carrier,modelId,count,intervalSeconds,airportId=null}=command,model=getAircraft(modelId);
  if(!["arrival","departure"].includes(direction)||!/^[A-Z]{3}$/.test(carrier)||!model||!performanceProfile(modelId)||!Number.isInteger(count)||count<1||count>20||!Number.isInteger(intervalSeconds)||intervalSeconds<30||intervalSeconds>600)throw Error("Invalid developer traffic wave");
  const s=copy(state);s.ghostQueue??=[];s.ghostLog??=[];
  const serial=s.ghostSerial??1000000,queued=s.ghostQueue.length;
  if(serial-1000000+queued+count>GHOST_LIMIT)throw Error("Developer ghost limit reached");
  let next=s.ghostCommandSerial??0;
- for(let i=0;i<count;i++)s.ghostQueue.push({id:++next,direction,carrier,modelId,at:s.cursor+i*intervalSeconds*1000,requestedAt:s.cursor,attempts:0});
+ for(let i=0;i<count;i++)s.ghostQueue.push({id:++next,direction,carrier,modelId,airportId,at:s.cursor+i*intervalSeconds*1000,requestedAt:s.cursor,attempts:0});
  s.ghostCommandSerial=next;s.ghostQueue.sort((a,b)=>a.at-b.at||a.id-b.id);
- s.ghostLog.push({type:"wave",at:s.cursor,direction,carrier,modelId,count,intervalSeconds});
+ s.ghostLog.push({type:"wave",at:s.cursor,direction,carrier,modelId,airportId,count,intervalSeconds});
  return s;
 }
 export function spawnGhost(state,scenario,environment,request){
- const s=state,at=s.cursor,home=scenario.profile.homebase,profile=scenario.profile,model=getAircraft(request.modelId);
+ const s=state,at=s.cursor,home=(scenario.mappedAirports??[scenario.profile.homebase]).find(a=>a.id===(request.airportId??scenario.profile.homebase.id)),profile=scenario.profile,model=getAircraft(request.modelId);
+ if(!home||!environment.ground[home.id])return "Airport not mapped in developer session";
  const ground=environment.ground[home.id],barriers=runwayBarriers(ground,home);
  const remote=profile.routes.flatMap(r=>[r.origin,r.destination]).find(a=>a.id!==home.id&&Number.isFinite(a.lat)&&Number.isFinite(a.lng));
  if(!remote||!model||!Number.isFinite(home.elevationFt))return "No verified airport/aircraft data";
  const id=(s.ghostSerial??1000000)+1,arrival=request.direction==="arrival",route={id,origin:arrival?remote:home,destination:arrival?home:remote,flightNumber:String(id-1000000+9000),departure:"00:00",days:[0],timeBasis:"utc",modelIds:[request.modelId],blockMinutes:90,enabled:true,motionMode:"performance",configuredAt:at};
  const aircraft={id,modelId:request.modelId,location:arrival?remote:home,acquiredAt:at,registration:"GHOST-"+(id-1000000),options:{},testFunded:true};
- const row={routeId:id,number:route.flightNumber,scheduled:at,originId:route.origin.id,destinationId:route.destination.id,aircraftId:id,status:arrival?"active":"ready",estimatedArrival:at+90*60000,actual:{},ghost:{direction:request.direction,spawnAt:at,commandId:request.id,boundaryNm:GHOST_BOUNDARY_NM}};
+ const row={routeId:id,number:route.flightNumber,scheduled:at,originId:route.origin.id,destinationId:route.destination.id,aircraftId:id,status:arrival?"active":"ready",estimatedArrival:at+90*60000,actual:{},ghost:{direction:request.direction,spawnAt:at,commandId:request.id,boundaryNm:GHOST_BOUNDARY_NM,airportId:home.id}};
  const key=flightKey(row),tail={id,modelId:request.modelId,airportId:arrival?null:home.id,onBlockAt:at,phase:arrival?"Airborne":"Ready for departure",phaseAt:at,flightKey:key,readyAt:arrival?null:at,nextIndex:0,tasks:[],profile:validateGroundProfile(getGroundProfile(profile,request.modelId)),duties:[{...row}]};
  const expanded={...profile,fleet:[...profile.fleet,aircraft],routes:[...profile.routes,route]};
  let stand=null;
@@ -68,7 +69,7 @@ export function spawnGhost(state,scenario,environment,request){
  s.ghostSerial=id;scenario.profile=expanded;scenario.carriers[id]=request.carrier;scenario.assignments[id]=id;
  s.records[key]=row;s.tails.push(tail);
  if(stand){s.initialStands[id]=stand;s.parkedStands??=copy(s.initialStands);s.parkedStands[id]=stand;}
- s.ghostLog??=[];s.ghostLog.push({type:"spawn",at,id,commandId:request.id,direction:request.direction,carrier:request.carrier,modelId:request.modelId,runway:row.ghost.runway??null,stand:stand?.label??null});
+ s.ghostLog??=[];s.ghostLog.push({type:"spawn",at,id,airportId:home.id,commandId:request.id,direction:request.direction,carrier:request.carrier,modelId:request.modelId,runway:row.ghost.runway??null,stand:stand?.label??null});
  return null;
 }
 export function processGhostQueue(state,scenario,environment){
