@@ -9,6 +9,7 @@ import {operatingTaxiOptions,mergeOperatingTaxiOptions,operatingStandIds} from "
 import {computeTaxiRoute,computeTaxiRouteFromArrivalRelease,taxiPreferenceOptions} from "./taxiRouting.js";
 import {liveGroundPath,livePose,liveShape,liveRunwayLimit,liveShapesConflict,liveStoppingShapes,liveSweep} from "./liveAircraftGround.js";
 import {taxiRouteInfo} from "./groundTraffic.js";
+import {arrivalStandPool} from "./progressiveArrivalStand.js";
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((b-a+540)%360-180),point=n=>({lat:n.lat,lng:n.lon});
 export const TAXI_IN_RETRY_MS=30000;
 export function taxiInLimit(path,barriers,origin,from=0){
@@ -76,28 +77,19 @@ export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehic
  const origin=ctx.profile.homebase,g=record.groundPreview;
  if(tail.phase!=="Taxi-in"||tail.airportId!==origin.id||g?.landing?.stage!=="Vacated"||!ctx.data?.graph?.nodes)return null;
  const release=releaseNode(ctx.data,g.landing.exit,g.pose);if(release==null)return null;
- const catalog=ctx.environmentAt(at).stands?.[origin.id]||[];
- if(!catalog.length||!ctx.profile.fleet?.some(t=>t.id===tail.id))return null;
- const parked=state.parkedStands??state.initialStands??{};
- const occupied=state.tails.flatMap(t=>{
-  const r=state.records[t.flightKey],stand=parked[t.id];
-  return t.id!==tail.id&&t.airportId===origin.id&&stand&&r?.actual.OUT==null?[{aircraftId:t.id,airportId:origin.id,stand}]:[];
- });
- const reservations=state.tails.flatMap(t=>{
-  const r=state.records[t.flightKey],x=r?.groundPreview?.taxiIn;
-  return t.id!==tail.id&&t.airportId===origin.id&&t.phase==="Taxi-in"&&x?.stand?[{aircraftId:t.id,airportId:origin.id,stand:x.stand,routeId:r.routeId,scheduled:r.scheduled}]:[];
- });
- const model=getAircraft(tail.modelId),otherShapes=vehicles.filter(v=>v.id!==tail.id).flatMap(v=>liveStoppingShapes(v,origin));
- // Capacity unknown is not a license to park heavy aircraft. Reuse gate policy
- // and adjacency preference, plus the same 5m live footprint as taxi traffic.
- let remaining=catalog.filter(s=>s.parkingVersion===2&&s.position&&s.accessPath?.length&&standCapacitySuitable(s,model,false));
+ const pool=arrivalStandPool(ctx,state,tail,record,at,barriers,vehicles,g.landing.plan);
+ if(!pool)return null;
+ let remaining=pool.remaining;
+ const reserved=record.arrivalStand?.status==="Reserved"?record.arrivalStand.stand?.id:null;
  for(let attempts=0;remaining.length&&attempts<32;attempts++){
-  const stand=selectStand(ctx.profile,origin.id,tail.id,at,remaining,occupied,reservations,[],tail.flightKey,at,record.routeId,operatingStandIds(ctx.profile,origin.id,"arrival",g.landing.plan,tail.modelId),tail.flightKey+":arrival");
+  // Try the existing reservation first, but through the same compatibility,
+  // occupancy and actual forward-route checks as every alternative.
+  const preferred=reserved?pool.pick(remaining.filter(s=>s.id===reserved)):null;
+  const stand=preferred??pool.pick(remaining);
   if(!stand)break;
   remaining=remaining.filter(s=>s.id!==stand.id);
   try{
    const candidate=validateStand(stand);
-   if(liveShapesConflict([liveShape({...candidate.position,heading:candidate.heading},tail.modelId,origin)],otherShapes))continue;
    const plan=planToStand(ctx,tail,g,candidate,origin,barriers,release);if(plan)return plan;
   }catch{}
  }

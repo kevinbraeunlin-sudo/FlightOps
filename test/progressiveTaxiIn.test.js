@@ -45,3 +45,31 @@ test("waiting for a stand retries at a deterministic checkpoint and starts from 
  const end=advanceLiveProgressiveDay(s,240000,c);assert.equal(end.records[key].groundPreview.taxiIn.assignedAt,30000);assert.ok(end.records[key].actual.IN>30000);
  assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),240000,c),end);
 });
+
+import {reserveArrivalStand} from "../src/progressiveArrivalStand.js";
+test("descent reservation is sticky, excludes competing inbound aircraft and is consumed at actual IN",()=>{
+ const s=state(),b=runwayBarriers(data,o),t=s.tails[0],r=s.records[key];
+ t.phase="Airborne";t.airportId=null;r.groundPreview.center={remainingNm:80};
+ const a=reserveArrivalStand(ctx,s,t,r,1000,b,[],"Top of descent");
+ assert.equal(a.status,"Reserved");assert.equal(a.assignedAt,1000);assert.equal(a.stand.id,stand.id);r.arrivalStand=a;
+ const competitor={id:2,modelId:"a320neo",airportId:null,phase:"Airborne",flightKey:"2:0"};
+ s.tails.push(competitor);const other={aircraftId:2,routeId:2,scheduled:0,destinationId:1,actual:{OFF:0},groundPreview:{pose}};
+ s.records["2:0"]=other;
+ const c={...ctx,profile:{...profile,fleet:[...profile.fleet,{id:2,modelId:"a320neo",location:o,acquiredAt:0}]}};
+ assert.equal(reserveArrivalStand(c,s,competitor,other,2000,b).status,"Pending");
+ assert.deepEqual(reserveArrivalStand(ctx,s,t,r,5000,b),a);
+ s.tails.pop();delete s.records["2:0"];t.phase="Taxi-in";t.airportId=1;delete r.groundPreview.center;
+ const done=advanceLiveProgressiveDay(s,180000,ctx),rr=done.records[key];
+ assert.equal(rr.arrivalStand.status,"Occupied");assert.equal(rr.arrivalStand.assignedAt,1000);assert.equal(rr.arrivalStand.occupiedAt,rr.actual.IN);assert.equal(rr.groundPreview.taxiIn.stand.id,stand.id);
+});
+test("no destination package leaves an explicit pending reservation without inventing a gate",()=>{
+ const s=state(),r=s.records[key],b=runwayBarriers(data,o);r.destinationId=99;
+ const a=reserveArrivalStand(ctx,s,s.tails[0],r,0,b);assert.equal(a.status,"Pending");assert.equal(a.stand,null);assert.equal(a.retryAt,60000);
+});
+test("actual exit rejects unreachable reserved stand and explicitly releases claim",()=>{
+ const s=state(),r=s.records[key],b=runwayBarriers(data,o);
+ r.arrivalStand=reserveArrivalStand(ctx,s,s.tails[0],r,0,b);
+ const c={...ctx,environmentAt:at=>({wall:at,stands:{1:[]}})};
+ const done=advanceLiveProgressiveDay(s,15000,c),a=done.records[key].arrivalStand;
+ assert.equal(a.status,"Pending");assert.equal(a.stand,null);assert.equal(a.history[0].standId,stand.id);assert.equal(done.records[key].actual.IN,undefined);
+});
