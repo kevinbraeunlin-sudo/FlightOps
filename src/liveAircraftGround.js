@@ -94,8 +94,8 @@ function stoppingSweep(v,origin){
 function spatialIndex(){
  const cells=new Map(),cell=100;
  const keys=r=>{const d=radius(r),out=[];for(let x=Math.floor((r.x-d)/cell);x<=Math.floor((r.x+d)/cell);x++)for(let y=Math.floor((r.y-d)/cell);y<=Math.floor((r.y+d)/cell);y++)out.push(x+":"+y);return out;};
- return {add(id,shapes){for(const r of shapes)for(const k of keys(r)){if(!cells.has(k))cells.set(k,[]);cells.get(k).push({id,r});}},
-  blocker(id,shapes,ignore=null){for(const r of shapes){const seen=new Set();for(const k of keys(r))for(const x of cells.get(k)||[]){if(x.id===id||ignore?.(x.id)||seen.has(x.r))continue;seen.add(x.r);if(intersects(r,x.r))return x.id;}}return null;}};
+ return {add(id,shapes,admittedIds=[]){for(const r of shapes)for(const k of keys(r)){if(!cells.has(k))cells.set(k,[]);cells.get(k).push({id,r,admittedIds});}},
+  blocker(id,shapes,ignore=null){for(const r of shapes){const seen=new Set();for(const k of keys(r))for(const x of cells.get(k)||[]){if(x.id===id||x.admittedIds.includes(id)||ignore?.(x.id)||seen.has(x.r))continue;seen.add(x.r);if(intersects(r,x.r))return x.id;}}return null;}};
 }
 // Predictive coordination for verified straight crossing corridors.
 // Existing swept-envelope checks remain the final physical authority.
@@ -328,7 +328,9 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
  const index=spatialIndex(),priority=[],result=[],byId=new Map(vehicles.map(v=>[v.id,v]));
  const {holds,coordinated}=crossingLimits(vehicles,origin,recovery);
  for(const a of vehicles)index.add(a.id,stoppingSweep(a,origin));
- for(const c of protectedCorridors)index.add(c.id,c.shapes);
+ // Only the specifically admitted departure can share a future airborne
+ // final reservation. Actual aircraft stopping envelopes above have no exemption.
+ for(const c of protectedCorridors)index.add(c.id,c.shapes,c.admittedIds??[]);
  for(const a of [...vehicles].sort((a,b)=>(a.priority??Infinity)-(b.priority??Infinity)||a.id-b.id)){
   if(!a.path){result.push({...a,crossingYields:[],movedM:0});continue;}
   const crossingYields=holds.get(a.id)||[],crossing=crossingYields[0];
