@@ -69,11 +69,15 @@ test("live Tower advances an actual stopped holding aircraft through line-up, OF
  assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(atHandoff)),180000,ctx),end);
  const towerOnly=advanceLiveProgressiveDay(s,180000,{...ctx,departureEnabled:false});
  assert.equal(liveLabMarkers(towerOnly,{profile:ctx.profile,carriers:{1:"LAB"}}).length,0);
- const finished=advanceLiveProgressiveDay(end,900000,ctx),gFinished=finished.records[key].groundPreview;
+ const finished=advanceLiveProgressiveDay(end,900000,{...ctx,centerEnabled:false}),gFinished=finished.records[key].groundPreview;
  assert.equal(gFinished.departure.stage,"Complete");assert.equal(gFinished.pose.altitudeFt,10000);
  assert.equal(gFinished.centerHandoff.flightPlan.status,"Direct");
  assert.equal(gFinished.centerHandoff.status,"Awaiting Center");assert.deepEqual(gFinished.centerHandoff.pose,gFinished.pose);assert.equal(gFinished.centerHandoff.actualOff,z.offAt);assert.equal(gFinished.centerHandoff.flightKey,key);
  assert.equal(finished.records[key].actual.OFF,z.offAt);assert.equal(finished.records[key].actual.ON,undefined);assert.equal(finished.records[key].actual.IN,undefined);
+ const withCenter=advanceLiveProgressiveDay(end,900000,ctx),cg=withCenter.records[key].groundPreview;
+ assert.ok(cg.center);assert.deepEqual(cg.center.initialPose,cg.centerHandoff.pose);assert.equal(cg.center.actualOff,z.offAt);
+ assert.equal(withCenter.records[key].actual.ON,undefined);assert.equal(withCenter.records[key].actual.IN,undefined);
+ assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(advanceLiveProgressiveDay(end,360000,ctx))),900000,ctx),withCenter);
  const angled={...route,destination:p(45,50000)},angledCtx={...ctx,profile:{...ctx.profile,routes:[angled]}};
  const angledEnd=advanceLiveProgressiveDay(s,180000,angledCtx),ag=angledEnd.records[key].groundPreview;
  assert.equal(ag.departure.stage,"Climb");assert.ok(Math.abs(ag.pose.heading-ag.departure.initialPose.heading)>10);
