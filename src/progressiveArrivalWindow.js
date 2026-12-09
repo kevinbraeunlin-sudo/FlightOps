@@ -15,8 +15,11 @@ export function arrivalBoundaryDistance(approach,pose){
  const radial=Math.max(0,distance(pose,rw.threshold)-ARRIVAL_WINDOW_BOUNDARY_NM);
  const pts=approach.points;
  if(approach.stage==="Final"){
+  // Older checkpoint fixtures can lack the runway heading. Preserve the
+  // radial fallback rather than propagating NaN into the arrival window.
+  if(!Number.isFinite(rw.heading))return radial;
   const c=finalCoordinates(rw,pose);
-  return Math.max(0,c.alongNm-ARRIVAL_WINDOW_BOUNDARY_NM);
+  return Number.isFinite(c.alongNm)?Math.max(0,c.alongNm-ARRIVAL_WINDOW_BOUNDARY_NM):radial;
  }
  if(!pts||!["Entry","Downwind","Base"].includes(approach.stage))return radial;
  const points=approach.stage==="Entry"?[pts.start,pts.base,pts.intercept]:approach.stage==="Downwind"?[pts.base,pts.intercept]:[pts.intercept];
