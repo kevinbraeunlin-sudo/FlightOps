@@ -1,10 +1,55 @@
 // POE test map owns one state and one clock. No dispatcher snapshot needed.
-import {initialStandOccupancy} from "./gatePlanning.js";
+import {allocateInitialStand} from "./gatePlanning.js";
 import {initLiveProgressiveDayFromOccupancy,advanceLiveProgressiveDay} from "./progressiveLiveLab.js";
-import {LIVE_STEP_MS} from "./liveAircraftGround.js";
+import {LIVE_STEP_MS,liveGroundPath,liveShape,liveSweep,liveShapesConflict} from "./liveAircraftGround.js";
+import {getAircraft} from "./aircraft.js";
+import {bearing} from "./runwayPlanning.js";
 import {DAY_START,DAY_END,MIN,labWind} from "./airportLabScenario.js";
+// Initial allocations in the isolated POE world must be compatible with the
+// actual live protection envelopes. A stationary fit alone is insufficient:
+// leave space for the first mapped stand-access movement in both directions.
+export function poeStandAccessShapes(stand,modelId,airport){
+ const model=getAircraft(modelId);
+ if(!stand?.position||!Number.isFinite(stand.heading)||!Number.isFinite(model?.lengthM)||!Number.isFinite(model?.wingspanM))return null;
+ const pose={...stand.position,heading:stand.heading};
+ const parked=liveShape(pose,modelId,airport);
+ const margin=r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35});
+ if(!stand.accessPath?.length||stand.accessPath.length<2)return {parked,access:[margin(parked)]};
+ try{
+  // Direction follows the assigned parked heading, including drive-through.
+  const forward=liveGroundPath(stand.accessPath,modelId,4,false);
+  const reverse=liveGroundPath(stand.accessPath,modelId,4,true);
+  // A lead-in can curve; choose the movement orientation by the first
+  // mapped segment, without altering the parked pose.
+  const a=stand.accessPath[0],b=stand.accessPath[1];
+  const course=bearing(a,b);
+  const path=Math.abs((stand.heading-course+540)%360-180)<=90?forward:reverse;
+  return {parked,access:liveSweep(path,0,path.length,airport).map(margin)};
+ }catch{return null;}
+}
+export function poeStandPairClear(a,b){
+ return !!a&&!!b&&!liveShapesConflict(a.access,[b.parked])&&!liveShapesConflict(b.access,[a.parked]);
+}
+export function initialPoeStandOccupancy(profile,at,standsByAirport){
+ const occupied=[],shapesByAirport=new Map();
+ for(const aircraft of profile.fleet||[]){
+  const airport=aircraft.location,id=airport.id;
+  const previous=shapesByAirport.get(id)||[];
+  let pool=(standsByAirport[id]||[]).filter(s=>s.position&&s.parkingVersion===2&&s.accessPath?.length>=2);
+  while(pool.length){
+   const entry=allocateInitialStand(profile,aircraft,at,{[id]:pool},occupied);
+   if(!entry)break;
+   const shapes=poeStandAccessShapes(entry.stand,aircraft.modelId,airport);
+   if(shapes&&previous.every(p=>poeStandPairClear(p,shapes))){
+    occupied.push(entry);previous.push(shapes);shapesByAirport.set(id,previous);break;
+   }
+   pool=pool.filter(s=>s.id!==entry.stand.id);
+  }
+ }
+ return occupied;
+}
 export function initPoeAirportLab(scenario,environment){
- const occupied=initialStandOccupancy(scenario.profile,DAY_START,environment.stands);
+ const occupied=initialPoeStandOccupancy(scenario.profile,DAY_START,environment.stands);
  return initLiveProgressiveDayFromOccupancy(scenario,occupied,DAY_START,DAY_END);
 }
 export function poeLabTarget(cursor,requested){
