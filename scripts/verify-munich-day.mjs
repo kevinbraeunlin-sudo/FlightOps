@@ -71,3 +71,18 @@ console.log("POE actual OFF:",Object.values(liveEnd.records).filter(r=>r.actual.
 assert.ok(liveEnd.tails.every(t=>t.phase!=="Holding point"||liveEnd.records[t.flightKey].groundPreview.pose.groundSpeedKt<.002));
 assert.ok(Object.values(liveEnd.records).some(r=>r.actual.OUT!=null),"Expected actual mapped movement on single home-tail Munich smoke");
 const liveMid=advancePoeAirportLab(liveStart,scenario,poeEnv,DAY_START+40*MIN,false);assert.deepEqual(advancePoeAirportLab(JSON.parse(JSON.stringify(liveMid)),scenario,poeEnv,DAY_START+90*MIN,false),liveEnd);
+
+// Parallel departure runway selection against real EDDM stand/route geometry.
+// Stands seen in the practical shared-world report, on both terminal sides.
+const parallelSelection=[];
+for(const label of ["201A","204B","207A","221","231","234","224B"]){
+ const stand=poeEnv.stands[home.id].find(s=>s.label===label&&s.position&&s.parkingVersion===2);
+ if(!stand)continue;
+ const g=prepareProgressiveGround(poeCtx,out,"a320neo",stand,DAY_START);
+ const release=g.stage==="Pushback"?finishProgressivePushback(poeCtx,out,"a320neo",g,g.endsAt):g;
+ if(release.stage==="Taxi route ready")parallelSelection.push({stand:label,runway:release.taxi.runwayEnd,taxiM:Math.round(release.taxi.distanceM)});
+}
+console.log("POE real EDDM parallel departure selection:",JSON.stringify(parallelSelection));
+assert.ok(parallelSelection.length>=2,"Expected at least two verified routes on practical report stands");
+assert.ok(parallelSelection.every(x=>["08L","08R"].includes(x.runway)),"No wrong-flow departure allowed");
+assert.ok(parallelSelection.some(x=>x.runway==="08L")&&parallelSelection.some(x=>x.runway==="08R"),"Real EDDM departure selection must exercise both parallel runways");
