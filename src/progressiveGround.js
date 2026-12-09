@@ -51,28 +51,44 @@ function runwayChoices(ctx,route,modelId,at){
   return turn(r.heading,reference.heading)<=35||code==="EDDF"&&r.ident==="18";
  });
 }
-function pickDeparture(options,route){
- const track=bearing(route.origin,route.destination);
- return options.sort((a,b)=>departureRunwayScore(a.runway,track,a.taxiM,a.pushbackM)-departureRunwayScore(b.runway,track,b.taxiM,b.pushbackM)||a.rank-b.rank)[0]?.result;
+// Costs are game estimates in metres-equivalent: roughly 90s of taxi
+// time per queued departure, plus a small penalty per occupied entry.
+export function departureQueuePenalty(load,runway,node){
+ return 900*(load?.runways?.[runway]??0)+350*(load?.entries?.[runway+":"+node]??0);
 }
-export function prepareProgressiveGround(ctx,route,modelId,stand,at){
+function pickDeparture(options,route,load){
+ const track=bearing(route.origin,route.destination);
+ const score=a=>departureRunwayScore(a.runway,track,a.taxiM,a.pushbackM)+departureQueuePenalty(load,a.runway.ident,a.node);
+ const ordered=options.sort((a,b)=>score(a)-score(b)||a.rank-b.rank||a.node-b.node);
+ const chosen=ordered[0];
+ return chosen?{...chosen.result,departureSelection:{runway:chosen.runway.ident,node:chosen.node,candidates:ordered.map(a=>({runway:a.runway.ident,node:a.node,taxiM:Math.round(a.taxiM),score:Math.round(score(a))}))}}:null;
+}
+function variants(probe){
+ if(!probe)return [];
+ // Explicit programmed routes remain higher priority within each runway.
+ // Never invent an entry or use an unverified graph path.
+ return [probe,...(probe.alternatives??[])].filter(a=>a.fixedRank===probe.fixedRank&&a.corridorRank===probe.corridorRank);
+}
+export function prepareProgressiveGround(ctx,route,modelId,stand,at,load=null){
  const data=ctx.data;
  if(!stand?.position||stand.parkingVersion!==2||!stand.accessPath?.length)return {stage:"Blocked",reason:"No verified mapped stand"};
  const options=[];
  for(const [rank,runway] of runwayChoices(ctx,route,modelId,at).entries()){
-  const probe=planGroundDeparture(data,ctx.profile,route.origin.id,modelId,stand,runway,null,route.id,[],at,1,false);
+  const best=planGroundDeparture(data,ctx.profile,route.origin.id,modelId,stand,runway,null,route.id,[],at,1,false);
+  for(const probe of variants(best)){
   const g=probe?.ground;if(g?.version!==4||!g.departure)continue;
   const taxiM=routeMetres(g.points);
   if(g.departure.mode==="rollout"){
-   options.push({rank,runway,taxiM,pushbackM:0,result:{stage:"Taxi route ready",mode:"rollout",stand,runwayEnd:runway.ident,routeComputedAt:at,pose:{...stand.position,heading:stand.heading,groundSpeedKt:0},taxi:{points:g.points,distanceM:probe.path.distanceM,runwayNodeId:probe.runwayNodeId,runwayEnd:runway.ident,speedKt:g.speedKt,route:g.taxiRoute}}});
+   options.push({rank,runway,node:probe.runwayNodeId,taxiM,pushbackM:0,result:{stage:"Taxi route ready",mode:"rollout",stand,runwayEnd:runway.ident,routeComputedAt:at,pose:{...stand.position,heading:stand.heading,groundSpeedKt:0},taxi:{points:g.points,distanceM:probe.path.distanceM,runwayNodeId:probe.runwayNodeId,runwayEnd:runway.ident,speedKt:g.speedKt,route:g.taxiRoute}}});
    continue;
   }
   const reverse=g.departure.reverse,plan=buildSmoothGroundPlan(reverse,g.speedKt,modelId,false,"reverse");
   const start=smoothGroundPosition(plan,0),end=smoothGroundPosition(plan,plan.durationMs+1),release=releaseAnchor(data,reverse,end);
   if(!release||metres(start,stand.position)>.1||turn(start.heading,stand.heading)>5)continue;
-  options.push({rank,runway,taxiM,pushbackM:routeMetres(reverse),result:{stage:"Pushback",mode:"pushback",stand,runwayEnd:runway.ident,startedAt:at,endsAt:at+plan.durationMs,reverse,speedKt:g.speedKt,modelId}});
+  options.push({rank,runway,node:probe.runwayNodeId,taxiM,pushbackM:routeMetres(reverse),result:{stage:"Pushback",mode:"pushback",stand,runwayEnd:runway.ident,startedAt:at,endsAt:at+plan.durationMs,reverse,speedKt:g.speedKt,modelId}});
+  }
  }
- return pickDeparture(options,route)??{stage:"Blocked",stand,reason:"No valid mapped pushback or forward exit"};
+ return pickDeparture(options,route,load)??{stage:"Blocked",stand,reason:"No valid mapped pushback or forward exit"};
 }
 export function groundPreviewPose(g,at){
  if(!g)return null;
@@ -84,18 +100,19 @@ export function finishProgressivePushback(ctx,route,modelId,g,at){
  if(g?.stage!=="Pushback"||at!==g.endsAt)throw Error("Pushback not completed");
  return completeProgressivePushback(ctx,route,modelId,g,at,groundPreviewPose(g,at));
 }
-export function completeProgressivePushback(ctx,route,modelId,g,at,pose){
+export function completeProgressivePushback(ctx,route,modelId,g,at,pose,load=null){
  const release=releaseAnchor(ctx.data,g.reverse,pose);
  const base={...g,pose,release,routeComputedAt:at,stage:"Blocked"};
  if(!release)return {...base,reason:"No verified release anchor"};
  // Re-evaluate from the actual stopped release pose, not the original gate.
  const options=[];
  for(const [rank,runway] of runwayChoices(ctx,route,modelId,at).entries()){
-  const next=planGroundDepartureFromRelease(ctx.data,ctx.profile,route.origin.id,modelId,g.stand,runway,route.id,release);
-  if(!next)continue;
-  options.push({rank,runway,taxiM:routeMetres(next.ground.points),pushbackM:0,result:{...base,stage:"Taxi route ready",runwayEnd:runway.ident,taxi:{points:next.ground.points,distanceM:next.path.distanceM,runwayNodeId:next.runwayNodeId,runwayEnd:runway.ident,speedKt:next.ground.speedKt,route:next.ground.taxiRoute}}});
+  const best=planGroundDepartureFromRelease(ctx.data,ctx.profile,route.origin.id,modelId,g.stand,runway,route.id,release);
+  for(const next of variants(best)){
+  options.push({rank,runway,node:next.runwayNodeId,taxiM:routeMetres(next.ground.points),pushbackM:0,result:{...base,stage:"Taxi route ready",runwayEnd:runway.ident,taxi:{points:next.ground.points,distanceM:next.path.distanceM,runwayNodeId:next.runwayNodeId,runwayEnd:runway.ident,speedKt:next.ground.speedKt,route:next.ground.taxiRoute}}});
+  }
  }
- return pickDeparture(options,route)??{...base,reason:"No valid taxi route from actual release pose"};
+ return pickDeparture(options,route,load)??{...base,reason:"No valid taxi route from actual release pose"};
 }
 
 // Only recover from a current directed mapped edge or exact mapped node.
