@@ -17,8 +17,8 @@ let s=initPoeAirportLab(scenario,env);
 assert.equal(s.tails.length,code==="EDDM"?102:36);
 s=queueGhostWave(s,{direction:"arrival",carrier:"DLH",modelId:"a320neo",count:2,intervalSeconds:120});
 s=queueGhostWave(s,{direction:"departure",carrier:"KLM",modelId:"737-800",count:1,intervalSeconds:120});
-const process=()=>processGhostQueue(s,scenario,{...env,wall:s.cursor,winds:{[home.id]:labWind(s.cursor,false,code)}});
-process();
+const inject=()=>processGhostQueue(s,scenario,{...env,wall:s.cursor,winds:{[home.id]:labWind(s.cursor,false,code)}});
+inject();
 for(const r of Object.values(s.records).filter(r=>r.ghost?.direction==="arrival")){
  const g=r.groundPreview;assert.ok(Math.abs(distance(g.pose,g.approach.runway.threshold)-10)<1e-6);assert.deepEqual(r.actual,{});
 }
@@ -26,7 +26,7 @@ const target=DAY_START+8*MIN;
 while(s.cursor<target){
  const next=Math.min(target,s.ghostQueue[0]?.at??Infinity);
  assert.ok(next>s.cursor);
- s=advancePoeAirportLab(s,scenario,env,next,false);process();
+ s=advancePoeAirportLab(s,scenario,env,next,false);inject();
 }
 const report=liveLabReport(s,scenario),markers=liveLabMarkers(s,scenario),ghosts=Object.values(s.records).filter(r=>r.ghost);
 for(const r of ghosts.filter(r=>r.ghost.direction==="arrival")){
