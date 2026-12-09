@@ -12,7 +12,8 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
   const r=state.records[t.flightKey],g=r?.groundPreview;if(r?.destinationId!==airport.id)continue;
   const a=g?.approach,l=g?.landing;
   if(l&&l.stage!=="Final"&&l.stage!=="Go-around")continue;
-  if(a&&!approachActive(a)&&!l)continue;
+  // An unresolved airborne arrival is not proof of a free arrival window.
+  if(a&&!approachActive(a)&&!l&&a.stage!=="Unresolved"&&a.stage!=="Unavailable")continue;
   const rw=l?.plan??a?.runway;
   if(rw&&physicalRunway(rw.ident)!==plan.key){
    const foreign=barriers.filter(b=>b.key===physicalRunway(rw.ident)).map(b=>b.shape);

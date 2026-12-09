@@ -65,7 +65,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
  const local=()=>s.tails.filter(t=>t.airportId===origin.id);
  const towerEnabled=ctx.towerEnabled!==false,departureEnabled=ctx.departureEnabled!==false,centerEnabled=ctx.centerEnabled!==false,approachEnabled=ctx.approachEnabled!==false,landingEnabled=ctx.landingEnabled!==false&&towerEnabled;
  const localOwners=()=>[...towerOwners(s),...landingOwners(s,origin.id,origin)];
- const localVehicles=()=>local().flatMap(v=>{const g=record(v)?.groundPreview,stand=s.initialStands[v.id],pose=g?.pose??stand?.position;if(!pose)return [];return [{id:v.id,modelId:v.modelId,pose:{...pose,heading:pose.heading??stand?.heading??0}}];});
+ const localVehicles=()=>local().flatMap(v=>{const g=record(v)?.groundPreview,stand=s.initialStands[v.id],pose=g?.pose??stand?.position;if(!pose)return [];const m=g?.landing?null:g?.motion,active=m&&!m.complete;return [{id:v.id,modelId:v.modelId,pose:{...pose,heading:pose.heading??stand?.heading??0},...(active?{path:ensurePath(v,g),s:m.s,v:m.v,end:m.end}: {})}];});
  const hasAirMotion=()=>s.tails.some(t=>{const g=record(t)?.groundPreview;return g?.departure?.stage==="Climb"||g?.center&&g.center.stage!=="Complete"||approachActive(g?.approach)||landingActive(g?.landing);});
  function finishCenter(g,at,r,t){
   g.approachHandoff=makeApproachHandoff(g.center,g.pose,at);g.stage="Awaiting Approach";
@@ -127,7 +127,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
      plan=landingPlan(a,t.modelId,origin,barriers);
      const sameAirport=a.destinationId===origin.id;
      const owners=sameAirport?localOwners():landingOwners(s,a.destinationId);
-     const ground=sameAirport?local().flatMap(v=>{const vg=record(v)?.groundPreview,pose=vg?.pose??s.initialStands[v.id]?.position;if(!pose)return [];return [{id:v.id,modelId:v.modelId,pose:{...pose,heading:pose.heading??s.initialStands[v.id]?.heading??0}}];}):[];
+     const ground=sameAirport?localVehicles():[];
      if(!canReserveLanding(plan,t.id,owners,ground,sameAirport?origin:null))command={...command,allowHandoff:false,hold:!!command?.hold||a.stage==="Final"&&(a.alongNm??0)>=8.5&&(a.alongNm??Infinity)<=10};
     }
    }

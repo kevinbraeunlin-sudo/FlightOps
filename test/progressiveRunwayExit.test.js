@@ -32,3 +32,20 @@ test("near arrival denies a conditional departure window; distant arrival permit
  assert.equal(arrivalWindow(mk(12),o,plan,2,0,90000,barriers).allowed,false);
  assert.equal(arrivalWindow(mk(40),o,plan,2,0,90000,barriers).allowed,true);
 });
+
+import {beginLanding,landingPlan} from "../src/progressiveLanding.js";
+import {advanceLiveProgressiveDay} from "../src/progressiveLiveLab.js";
+import {casToTas} from "../src/flightPerformance.js";
+test("live landing chooses local exit at actual ON, vacates only outside protected pavement and replays",()=>{
+ const initial={...offset(o,270,7.5),heading:90,groundSpeedKt:casToTas(180,3500),altitudeFt:3500,aglFt:2500,airborne:true};
+ const runway={ident:"09",threshold:o,opposite:end,heading:90,lengthFt:3300/.3048};
+ const h={status:"Awaiting Tower landing",at:0,flightKey:"1:0",routeId:1,modelId:"a320neo",actualOff:-1000,pose:initial,destinationId:1,runway,fieldFt:1000};
+ const lp=landingPlan(h,h.modelId,o,barriers);assert.ok(lp);
+ const l=beginLanding(h,lp,0),key="1:0";
+ const state={version:1,cursor:0,groundMode:"live-outbound",initialStands:{},queue:[],tails:[{id:1,modelId:h.modelId,airportId:null,phase:"Airborne",phaseAt:0,flightKey:key}],records:{[key]:{aircraftId:1,routeId:1,originId:9,destinationId:1,actual:{OUT:-2000,OFF:-1000},groundPreview:{live:true,stage:"Tower final",pose:initial,approach:{stage:"Complete"},landingHandoff:h,landing:l}}}};
+ const ctx={profile:{homebase:o,routes:[{id:1,origin:{id:9,lat:48,lng:8},destination:o}]},data,environmentAt:at=>({wall:at,runways:{},winds:{}})};
+ const done=advanceLiveProgressiveDay(state,800000,ctx),g=done.records[key].groundPreview;
+ assert.ok(g.landing.exit,g.landing.exitReason);assert.equal(g.landing.stage,"Vacated");assert.equal(done.tails[0].phase,"Taxi-in");assert.ok(g.landing.vacatedAt>done.records[key].actual.ON);assert.equal(done.records[key].actual.IN,undefined);assert.equal(landingOwners(done,1,o).length,0);assert.ok(distance(g.pose,out)*1852<.1);
+ const mid=advanceLiveProgressiveDay(state,Math.floor((done.records[key].actual.ON+20000)/1000)*1000,ctx);
+ assert.equal(landingOwners(mid,1,o).length,1);assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),800000,ctx),done);
+});
