@@ -40,8 +40,12 @@ test("established same-direction Tower final allows a timed departure at 10 NM, 
  const w=arrivalWindow(distant,airport,plan,1,now,now+70000);
  assert.ok(w.allowed);assert.deepEqual(w.finalSlots,[2]);assert.equal(w.bufferSeconds,30);
  assert.equal(w.earliest,deadline);
- assert.equal(fitsArrivalSlot(deadline-30000,deadline),false);
- assert.equal(fitsArrivalSlot(deadline-30001,deadline),true);
+ assert.equal(fitsArrivalSlot(deadline,deadline),false);
+ assert.equal(fitsArrivalSlot(deadline-1,deadline),true);
+ assert.ok(deadline-now>=70000);
+ assert.equal(arrivalWindow(mk(4),airport,plan,1,now,now+1000,[],"lineup").allowed,false);
+ assert.equal(arrivalWindow(mk(6),airport,plan,1,now,now+1000,[],"lineup").allowed,true);
+ assert.equal(arrivalWindow(mk(4),airport,plan,1,now,now+1000).allowed,true);
  assert.equal(arrivalWindow(mk(3),airport,plan,1,now,now+1000).allowed,false);
  assert.deepEqual(arrivalWindow(mk(3),airport,plan,1,now,now+1000).finalSlots,[]);
  assert.equal(arrivalWindow(distant,airport,{...plan,ident:"26R"},1,now,now+70000).allowed,false);
@@ -53,4 +57,15 @@ test("unassigned and unstable finals never create a conditional departure slot",
  assert.deepEqual(arrivalWindow(s,airport,plan,1,now,70000).finalSlots,[]);
  delete s.records.a.groundPreview.landing;
  assert.equal(arrivalWindow(s,airport,plan,1,now,70000).allowed,false);
+});
+
+test("verified same-runway airborne holding alone does not close departure window",()=>{
+ const plan={key:"08L/26R",ident:"08L",heading:80};
+ const pose={...offset(threshold,260,5),heading:260,groundSpeedKt:220,altitudeFt:6000};
+ const s={tails:[{id:2,phase:"Airborne",flightKey:"a"}],records:{a:{destinationId:1,groundPreview:{pose,approach:{stage:"Hold",runway:northRunway,holdTurnDeg:300}}}}};
+ assert.equal(arrivalWindow(s,airport,plan,1,0,180000,[],"lineup").allowed,true);
+ assert.equal(arrivalWindow(s,airport,plan,1,0,90000).allowed,true);
+ assert.equal(arrivalWindow(s,airport,plan,1,0,180000,[],"rollout").allowed,false);
+ s.records.a.groundPreview.approach.runwayUnavailable=true;
+ assert.equal(arrivalWindow(s,airport,plan,1,0,180000,[],"lineup").allowed,false);
 });
