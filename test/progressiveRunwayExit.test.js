@@ -66,3 +66,19 @@ test("waiting departure on same physical runway and pending Tower final count as
  const state={tails:[{id:2,airportId:1,phase:"Holding point",flightKey:"b"},{id:4,airportId:null,phase:"Airborne",flightKey:"a"}],records:{b:{groundPreview:{taxi:{runwayEnd:"27"}}},a:{destinationId:1,groundPreview:{approach:{stage:"Complete",runway:{ident:"09",threshold:o}},pose:{...offset(o,270,7),groundSpeedKt:180}}}}};
  const q=rolloutTraffic(state,o,plan,1,1000,barriers);assert.deepEqual(q.waitingDepartures,[2]);assert.equal(q.nextArrivalAt,1000);assert.equal(q.nextArrivalId,4);
 });
+
+import {landingBrakeProfile} from "../src/progressiveLandingBrake.js";
+import {progressiveExitCandidates} from "../src/progressiveRunwayExit.js";
+test("mapped exit reachability changes with braking condition without altering geometry",()=>{
+ const dry={...landing,plan:{...plan,braking:landingBrakeProfile("a320neo","Dry")}};
+ const snow={...landing,plan:{...plan,braking:landingBrakeProfile("a320neo","Snow")}};
+ const faster={...pose,groundSpeedKt:155};
+ const a=progressiveExitCandidates(data,o,barriers,dry,faster,[],[],1,"Expedite"),b=progressiveExitCandidates(data,o,barriers,snow,faster,[],[],1,"Expedite");
+ assert.ok(a.length);assert.equal(b.length,0);
+ assert.equal(a[0].brake.profile.condition,"Dry");assert.ok(a[0].brake.peakDecel<=dry.plan.braking.max);
+});
+test("forced expedite must not choose a long gate-aligned exit when normal braking is unavailable",()=>{
+ const a={node:1,rolloutM:900,clearMs:40000,durationMs:60000},b={node:2,rolloutM:1500,clearMs:70000,durationMs:85000};
+ const q=chooseRollout([a,b],{nextArrivalAt:null,nextArrivalId:null,waitingDepartures:[]},0,{id:"A26"},e=>e.node===1?950:200,true);
+ assert.equal(q.exit.node,1);assert.equal(q.decision.mode,"Expedite Vacate");
+});

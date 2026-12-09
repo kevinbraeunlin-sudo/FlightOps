@@ -18,10 +18,10 @@ export function rolloutTraffic(state,airport,plan,id,at,barriers){
 export function rolloutUrgent(traffic,at,clearMs){
  return traffic.waitingDepartures.length>0||traffic.nextArrivalAt!=null&&traffic.nextArrivalAt<=at+clearMs+ROLLOUT_PRESSURE_MS;
 }
-export function chooseRollout(candidates,traffic,at,stand=null,gateDistance=()=>null){
+export function chooseRollout(candidates,traffic,at,stand=null,gateDistance=()=>null,forceUrgent=false){
  const sorted=[...candidates].filter(e=>Number.isFinite(e.clearMs)&&Number.isFinite(e.durationMs)&&e.clearMs<=e.durationMs).sort((a,b)=>a.clearMs-b.clearMs||a.durationMs-b.durationMs||a.node-b.node);
  if(!sorted.length)return null;
- const first=sorted[0],urgent=rolloutUrgent(traffic,at,first.clearMs);
+ const first=sorted[0],urgent=forceUrgent||rolloutUrgent(traffic,at,first.clearMs);
  let selected=first,mode=urgent?"Expedite Vacate":"Normal Rollout",reason=urgent?"Following traffic requires earliest verified clearance":"Earliest verified exit";
  let taxiM=null;
  if(stand){

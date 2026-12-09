@@ -98,13 +98,13 @@ export function advanceLiveProgressiveDay(state,target,ctx){
   const urgent=old||!normal.length||rolloutUrgent(traffic,at,normal[0].clearMs);
   if(urgent){
    const fast=candidates("Expedite");
-   const choice=chooseRollout(fast.length?[...normal,...fast]:normal,traffic,at,stand,gate);
+   const choice=chooseRollout(fast.length?[...normal,...fast]:normal,traffic,at,stand,gate,true);
    if(choice&&(!normal.length||old))choice.decision={...choice.decision,mode:"Expedite Vacate",reason:old?"Traffic increased; evaluated verified braking from actual pose":"Normal braking cannot reach a verified exit"};
    return choice;
   }
   const choice=chooseRollout(normal,traffic,at,stand,gate);
   if(choice?.decision.mode==="Long Rollout Permitted"){
-   const comfort=candidates("Comfort").find(e=>e.node===choice.exit.node&&e.releaseNodeId===choice.exit.releaseNodeId);
+   const comfort=candidates("Comfort").find(e=>e.node===choice.exit.node&&e.releaseNodeId===choice.exit.releaseNodeId&&e.chain.join(",")===choice.exit.chain.join(","));
    if(comfort&&comfort.clearMs<=normal[0].clearMs+60000&&!rolloutUrgent(traffic,at,comfort.clearMs)){
     return {exit:{...comfort,startedAt:at},decision:{...choice.decision,brakeMode:"Comfort",predictedClearAt:at+comfort.clearMs,predictedReleaseAt:at+comfort.durationMs}};
    }
