@@ -9,6 +9,8 @@ on:
       - 'scripts/prune-airport-infrastructure.py'
       - 'scripts/index-infrastructure.py'
       - 'scripts/audit-scheduled-infrastructure.mjs'
+      - 'scripts/infrastructure-quality.mjs'
+      - 'test/infrastructure-quality.test.js'
       - 'scripts/verify-regional-infrastructure.mjs'
       - 'scripts/test-airport-scope.py'
   schedule:
@@ -23,6 +25,10 @@ on:
         description: Optional ICAO or OA-ID to publish first (auto region supported)
         type: string
         default: ''
+      repair:
+        description: Re-extract the specified airport only; replace only when verified quality improves
+        type: boolean
+        default: false
       scope:
         description: Scheduled-service airports only (including regional scheduled airports)
         type: choice
@@ -55,6 +61,7 @@ jobs:
           python3 -m py_compile scripts/{prune-airport-infrastructure,index-infrastructure,plan-regional-infrastructure,prepare-regional-infrastructure}.py
           python3 scripts/test-airport-scope.py
           node --check scripts/audit-scheduled-infrastructure.mjs
+          node --test test/infrastructure-quality.test.js
           node --check scripts/verify-regional-infrastructure.mjs
       - name: Fetch catalog and regional boundaries
         run: |
@@ -91,6 +98,7 @@ jobs:
           REQUESTED: ${{ inputs.region || 'auto' }}
           # Explicit airport targets are available via manual dispatch; automatic runs expand coverage.
           AIRPORT: ${{ inputs.airport || '' }}
+          REPAIR: ${{ inputs.repair || false }}
           SCOPE: scheduled
           LIMIT: ${{ inputs.limit || 300 }}
           BATCHES: ${{ inputs.batches || 5 }}
@@ -106,11 +114,13 @@ jobs:
           case "$LIMIT" in *[!0-9]*|"") exit 2 ;; esac
           if [ "$LIMIT" -lt 1 ] || [ "$LIMIT" -gt 300 ]; then exit 2; fi
           if [ "$REQUESTED" != auto ] || [ -n "$AIRPORT" ]; then BATCHES=1; fi
+          if [ "$REPAIR" = true ] && [ -z "$AIRPORT" ]; then echo "Repair requires an airport code"; exit 2; fi
           overall=0
           for batch in $(seq 1 "$BATCHES"); do
             echo "Regional batch $batch/$BATCHES, scope $SCOPE"
             requested_airport="$AIRPORT"
             extra_plan=""
+            if [ "$REPAIR" = true ]; then extra_plan="--repair"; fi
             source_cap=2
             "$py" scripts/plan-regional-infrastructure.py --region "$REQUESTED" --airport "$requested_airport" --scope "$SCOPE" --index "$boundaries" --airports "$catalog" --data "$data" --output "$selection" --priority-output "$RUNNER_TEMP/priority-airport" $extra_plan
             region="$(cat "$selection")"
@@ -121,8 +131,8 @@ jobs:
             before="$(find "$data/packs" -name '*.json' | wc -l)"
             if [ -n "$region" ]; then
               rm -f "$staging"/OA-*.json "$staging"/OA-*.json.tmp
-              "$py" scripts/prepare-regional-infrastructure.py --region "$region" --scope "$SCOPE" --index "$boundaries" --airports "$catalog" --existing "$data/packs" --out "$staging" --limit "$LIMIT" --airport "$batch_airport" --source-cap-gib "$source_cap" || status=$?
-              node scripts/verify-regional-infrastructure.mjs "$catalog" "$staging" "$data/packs" || status=$?
+              "$py" scripts/prepare-regional-infrastructure.py --region "$region" --scope "$SCOPE" --index "$boundaries" --airports "$catalog" --existing "$data/packs" --out "$staging" --limit "$LIMIT" --airport "$batch_airport" --source-cap-gib "$source_cap" $extra_plan || status=$?
+              node scripts/verify-regional-infrastructure.mjs "$catalog" "$staging" "$data/packs" $extra_plan || status=$?
             fi
             after="$(find "$data/packs" -name '*.json' | wc -l)"
             if [ -z "$AIRPORT" ]; then

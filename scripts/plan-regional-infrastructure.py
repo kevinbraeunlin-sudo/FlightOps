@@ -11,6 +11,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--region",required=True);p.add_argument("--index",required=True);p.add_argument("--airports",required=True);p.add_argument("--data",required=True);p.add_argument("--output",required=True)
     p.add_argument("--airport",default="")
+    p.add_argument("--repair",action="store_true")
     p.add_argument("--priority-output",default="")
     p.add_argument("--skip-priority",action="store_true")
     priority_codes=("EDDB","EDDH","EDDL","EDDK","EDDV","EDDP","EDDW","EDDC","EDDN","EDDS")
@@ -18,6 +19,7 @@ def main():
     p.add_argument("--scope",choices=["scheduled"],default="scheduled")
     a=p.parse_args();root=Path(a.data);packs=root/"packs"
     target=a.airport.strip().upper();target_found=False;target_region=""
+    if a.repair and not target:raise ValueError("Repair requires an explicit airport")
     if target and not re.fullmatch(r"(?:[A-Z0-9]{4}|OA-[1-9][0-9]{0,14})",target):raise ValueError("Invalid airport code")
     published={p.stem for p in packs.glob("*.json")}
     total_bytes=sum(p.stat().st_size for p in packs.glob("*.json"))
@@ -55,7 +57,8 @@ def main():
                 target_found=True
             if "OA-"+str(aid) in published or code in published:
                 ready+=1;scheduled_ready+=int(is_scheduled);by_type[kind]["published"]+=1
-                by_type[kind]["publishedScheduled"]=by_type[kind].get("publishedScheduled",0)+int(is_scheduled);continue
+                by_type[kind]["publishedScheduled"]=by_type[kind].get("publishedScheduled",0)+int(is_scheduled)
+                if not (a.repair and is_target):continue
             if not in_scope:continue
             b=regional.bounds(lat,lon,x["type"])
             if not b:

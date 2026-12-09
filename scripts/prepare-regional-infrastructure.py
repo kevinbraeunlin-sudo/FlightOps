@@ -29,10 +29,12 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--region",required=True);p.add_argument("--index",required=True);p.add_argument("--airports",required=True);p.add_argument("--out",required=True);p.add_argument("--existing",required=True);p.add_argument("--limit",type=int,default=200)
     p.add_argument("--airport",default="")
+    p.add_argument("--repair",action="store_true")
     p.add_argument("--source-cap-gib",type=int,choices=[2],default=2)
     p.add_argument("--scope",choices=["scheduled"],default="scheduled")
     args=p.parse_args()
     target=args.airport.strip().upper()
+    if args.repair and not target:raise ValueError("Repair requires an explicit airport")
     if target and not re.fullmatch(r"(?:[A-Z0-9]{4}|OA-[1-9][0-9]{0,14})",target):raise ValueError("Invalid airport code")
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,100}",args.region) or not 1<=args.limit<=500: raise ValueError("Invalid region or batch size")
     features=json.loads(Path(args.index).read_text())["features"]
@@ -59,7 +61,7 @@ def main():
             total+=1
             key="OA-"+str(aid)
             legacy=next((x for x in (a.get("icao_code"),a.get("ident"),a.get("gps_code")) if x and re.fullmatch(r"[A-Z][A-Z0-9]{3}",x)),None)
-            if (existing/(key+".json")).is_file() or (legacy and (existing/(legacy+".json")).is_file()): continue
+            if not args.repair and ((existing/(key+".json")).is_file() or (legacy and (existing/(legacy+".json")).is_file())): continue
             if target and target not in (key,legacy):continue
             candidates.append((a,b,key,aid))
     candidates.sort(key=lambda t:({"large_airport":0,"medium_airport":1,"small_airport":2}[t[0]["type"]],t[0].get("scheduled_service")!="yes",t[3]))
