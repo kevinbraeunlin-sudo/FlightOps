@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {initialStandOccupancy,advanceGates} from "../src/gatePlanning.js";
-import {initPoeAirportLab,poeLabTarget,advancePoeAirportLab} from "../src/poeAirportLab.js";
+import {initPoeAirportLab,poeLabTarget,advancePoeAirportLab,poeStandAccessShapes,poeStandPairClear,initialPoeStandOccupancy} from "../src/poeAirportLab.js";
 import {createAirportDay,DAY_START,DAY_END,MIN} from "../src/airportLabScenario.js";
 const home={id:1,icao:"EDDS",iata:"STR",lat:48.69,lng:9.22,zone:"UTC"};
 const runways=[{le:"07",he:"25",closed:false}];
@@ -35,4 +35,23 @@ test("POE initializes directly from shared occupancy and owns its checkpoint",()
  assert.equal(poeLabTarget(DAY_END-1000,DAY_END+MIN),DAY_END);
  assert.throws(()=>poeLabTarget(DAY_START,DAY_START-1));
  assert.throws(()=>poeLabTarget(DAY_START,NaN));
+});
+
+test("Munich 223B/224B initial allocation rejects mutually obstructed pushback access",()=>{
+ const airport={id:2218,icao:"EDDM",lat:48.353802,lng:11.7861};
+ const a={position:{lat:48.3505363,lng:11.7933553},heading:263.40704323340094,accessPath:[{lat:48.3505363,lng:11.7933553},{lat:48.3506171,lng:11.7944073}]};
+ const b={position:{lat:48.3501262,lng:11.7933454},heading:263.42486542016974,accessPath:[{lat:48.3501262,lng:11.7933454},{lat:48.3502129,lng:11.7944773}]};
+ const first=poeStandAccessShapes(a,"737-800",airport),second=poeStandAccessShapes(b,"a321neo",airport);
+ assert.ok(first&&second);
+ assert.equal(poeStandPairClear(first,second),false);
+ const far={...b,position:{...b.position,lat:b.position.lat-.002},accessPath:b.accessPath.map(p=>({...p,lat:p.lat-.002}))};
+ assert.equal(poeStandPairClear(first,poeStandAccessShapes(far,"a321neo",airport)),true);
+});
+test("POE allocator preserves ordinary distant stand allocation and deterministic replay",()=>{
+ const profile={...scenario.profile,fleet:scenario.profile.fleet.slice(0,3)};
+ const stands={1:[stand(1,48.69),stand(2,48.692),stand(3,48.694)]};
+ const out=initialPoeStandOccupancy(profile,DAY_START,stands);
+ assert.equal(out.length,3);
+ assert.deepEqual(out,initialPoeStandOccupancy(profile,DAY_START,stands));
+ assert.deepEqual(initialPoeStandOccupancy(profile,DAY_START-1,stands),[]);
 });
