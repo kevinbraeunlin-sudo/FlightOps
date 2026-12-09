@@ -58,9 +58,24 @@ function stageTarget(a,pose){
  return offset(a.runway.threshold,a.runway.heading+180,Math.max(0,c.alongNm-3));
 }
 function targetIas(stage){return stage==="Entry"?230:stage==="Downwind"?220:stage==="Base"?200:180;}
-function captureRadius(pose,turn){
+// Fly-by lead distance is based on the change of course, not a constant
+// radius around the fix. A near reversal still requires a bounded intercept.
+export function approachTurnLead(pose,fix,outbound,turn){
  const rate=departureTurnRate(pose.groundSpeedKt,turn.bankDeg);
- return clamp(pose.groundSpeedKt/3600/(rate*RAD),.8,2.4);
+ const radius=pose.groundSpeedKt/3600/(rate*RAD);
+ const angle=Math.abs(departureHeadingError(bearing(pose,fix),outbound));
+ return clamp(radius*Math.tan(Math.min(140,angle)*RAD/2),.12,Math.min(5,Math.max(.5,radius*2.7)));
+}
+// Guide toward a point ahead on the actual downwind leg rather than
+// chasing its end fix from an offset position. This captures its track.
+function downwindTarget(a,pose){
+ const start=a.points.start,end=a.points.base,course=bearing(start,end);
+ const along=distance(start,pose)*Math.cos(departureHeadingError(course,bearing(start,pose))*RAD);
+ const remaining=distance(start,end);
+ return offset(start,course,clamp(along+3,0,remaining));
+}
+function nextCourse(a,stage){
+ return stage==="Entry"?bearing(a.points.start,a.points.base):stage==="Downwind"?bearing(a.points.base,a.points.intercept):a.runway.heading;
 }
 export function stepApproach(a,pose,at,command=null){
  if(!approachActive(a)||at===a.lastAt)return {approach:a,pose};
@@ -86,10 +101,10 @@ export function stepApproach(a,pose,at,command=null){
   return {pose:nextPose,approach:next};
  }
  // Early turn at the intermediate fixes; no snapping to them or instant heading changes.
- if(stage!=="Final"&&distance(pose,stageTarget(a,pose))<=captureRadius(pose,turn)){
+ if(stage!=="Final"&&distance(pose,stageTarget(a,pose))<=approachTurnLead(pose,stageTarget(a,pose),nextCourse(a,stage),turn)){
   stage=stage==="Entry"?"Downwind":stage==="Downwind"?"Base":"Final";legStartedAt=a.lastAt;
  }
- const current={...a,stage},target=stageTarget(current,pose),coords=finalCoordinates(a.runway,pose);
+ const current={...a,stage},target=stage==="Downwind"?downwindTarget(current,pose):stageTarget(current,pose),coords=finalCoordinates(a.runway,pose);
  const headingTarget=bearing(pose,target),error=departureHeadingError(pose.heading,headingTarget);
  const finalAltitude=a.fieldFt+Math.max(1800,318*Math.max(0,coords.alongNm));
  const targetAltitude=stage==="Final"?finalAltitude:a.fieldFt+(stage==="Entry"?5000:3800);
