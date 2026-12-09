@@ -57,7 +57,7 @@ export function towerPlan(ctx,route,t,g,path,barriers,at){
  // Keep the runway protected during initial climb; intersecting physical
  // runways are conservatively unavailable while this corridor is occupied.
  const shapes=[...line,mid,climbMid];
- return {ident,key,heading,start:{lat:start.lat,lng:start.lng},rotation,handoff,runwayEndPoint:{...runway.opposite},perf,handoffSeconds,shapes,lineShapes:line,readyShapes:[liveShape(start,t.modelId,origin)],lineEnd:path.length,fieldFt:field(origin)};
+ return {airportId:origin.id,modelId:t.modelId,ident,key,heading,start:{lat:start.lat,lng:start.lng},rotation,handoff,runwayEndPoint:{...runway.opposite},perf,handoffSeconds,shapes,lineShapes:line,readyShapes:[liveShape(start,t.modelId,origin)],lineEnd:path.length,fieldFt:field(origin)};
 }
 export function towerCanGrant(plan,owners,vehicles,id,origin){
  if(!plan||owners.some(o=>o.key===plan.key||liveShapesConflict(o.shapes,plan.shapes)))return false;
@@ -88,17 +88,17 @@ export function towerWakeUntil(state,plan,modelId){
  let until=0;
  for(const r of [...Object.values(state.records),...(state.ghostArchive??[])]){
   const z=r.groundPreview?.tower;
-  if(z?.plan.key!==plan.key||!Number.isFinite(z.offAt))continue;
+  if(z?.plan.key!==plan.key||plan.airportId!=null&&(z.plan.airportId??r.originId)!==plan.airportId||!Number.isFinite(z.offAt))continue;
   const leader=state.tails.find(t=>t.id===r.aircraftId);
-  until=Math.max(until,z.offAt+1000*wakeSeconds(wakeCategory(leader?.modelId||""),wakeCategory(modelId)));
+  until=Math.max(until,z.offAt+1000*wakeSeconds(wakeCategory(z.plan.modelId??leader?.modelId??""),wakeCategory(modelId)));
  }
  return until;
 }
-export function towerOwners(state){
- return [...crossingOwners(state),...Object.values(state.records).flatMap(r=>{
-  const z=r.groundPreview?.tower;if(!z||z.stage==="Handoff")return [];
+export function towerOwners(state,airportId=null){
+ return [...crossingOwners(state,airportId),...Object.values(state.records).flatMap(r=>{
+  const z=r.groundPreview?.tower;if(!z||z.stage==="Handoff"||airportId!=null&&(z.plan.airportId??r.originId)!==airportId)return [];
   const plan=z.plan,shapes=z.stage==="Line-up"?plan.lineShapes:z.stage==="Line-up ready"?plan.readyShapes:plan.shapes;
-  return [{id:r.aircraftId,...plan,fullShapes:plan.shapes,shapes:shapes||plan.shapes,stage:z.stage,grantedAt:z.grantedAt}];
+  return [{id:r.aircraftId,...plan,airportId:plan.airportId??r.originId,fullShapes:plan.shapes,shapes:shapes||plan.shapes,stage:z.stage,grantedAt:z.grantedAt}];
  })];
 }
 const behind=(candidate,leader)=>{

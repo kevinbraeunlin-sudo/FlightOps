@@ -39,6 +39,6 @@ export function crossingCanGrant(plan,owners,vehicles,id,origin){
  if(!plan||owners.some(o=>o.id!==id&&(o.key===plan.key||liveShapesConflict(o.fullShapes||o.shapes,plan.shapes))))return false;
  return vehicles.every(v=>v.id===id||!liveShapesConflict(plan.shapes,liveStoppingShapes(v,origin)));
 }
-export function crossingOwners(state){
- return Object.values(state.records).flatMap(r=>{const c=r.groundPreview?.crossing;if(!c||c.clearedAt!=null)return [];return [{id:r.aircraftId,key:c.plan.key,ident:c.plan.key,stage:"Runway crossing",shapes:c.plan.shapes,fullShapes:c.plan.shapes,grantedAt:c.grantedAt}];});
+export function crossingOwners(state,airportId=null){
+ return Object.values(state.records).flatMap(r=>{const c=r.groundPreview?.crossing,airport=r.groundPreview?.taxiIn?r.destinationId:r.originId;if(!c||c.clearedAt!=null||airportId!=null&&airport!==airportId)return [];return [{id:r.aircraftId,airportId:airport,key:c.plan.key,ident:c.plan.key,stage:"Runway crossing",shapes:c.plan.shapes,fullShapes:c.plan.shapes,grantedAt:c.grantedAt}];});
 }

@@ -39,21 +39,21 @@ export function initLiveProgressiveDayFromOccupancy(scenario,occupied,from,to){
 }
 export function liveLabMarkers(s,scenario){
  if(!s)return [];
- const home=scenario.profile.homebase;
+ const home=scenario.profile.homebase,mapped=new Set((scenario.mappedAirports??[home]).map(a=>a.id));
  return s.tails.flatMap(t=>{
   const r=s.records[t.flightKey],g=r?.groundPreview,stand=(s.parkedStands??s.initialStands)[t.id],tower=g?.tower;
-  if(t.airportId!==home.id&&tower?.stage!=="Initial climb"&&g?.departure?.stage!=="Climb"&&!(g?.center&&g.center.stage!=="Complete")&&!approachActive(g?.approach)&&!landingActive(g?.landing)&&!landingOwnsRunway(g?.landing))return [];
+  if(!mapped.has(t.airportId)&&tower?.stage!=="Initial climb"&&g?.departure?.stage!=="Climb"&&!(g?.center&&g.center.stage!=="Complete")&&!approachActive(g?.approach)&&!landingActive(g?.landing)&&!landingOwnsRunway(g?.landing))return [];
   const pose=g?.pose||(stand?.position&&{...stand.position,heading:stand.heading,groundSpeedKt:0});
   if(!pose||!Number.isFinite(pose.heading))return [];
-  const carrier=scenario.carriers[t.id];return [{id:t.id,modelId:t.modelId,carrier,number:r?carrier+r.number:carrier+" "+t.id,...pose,airborne:pose.airborne===true,parked:!pose.airborne&&r?.actual.OUT==null&&t.phase!=="Landing"&&t.phase!=="Taxi-in",ghost:!!r?.ghost,phase:g?.towerWait||g?.reason||g?.stage||t.phase,standLabel:r?.arrivalStand?.stand?.label??g?.taxiIn?.stand?.label??g?.stand?.label??stand?.label}];
+  const carrier=scenario.carriers[t.id];return [{id:t.id,airportId:t.airportId,modelId:t.modelId,carrier,number:r?carrier+r.number:carrier+" "+t.id,...pose,airborne:pose.airborne===true,parked:!pose.airborne&&r?.actual.OUT==null&&t.phase!=="Landing"&&t.phase!=="Taxi-in",ghost:!!r?.ghost,phase:g?.towerWait||g?.reason||g?.stage||t.phase,standLabel:r?.arrivalStand?.stand?.label??g?.taxiIn?.stand?.label??g?.stand?.label??stand?.label}];
  });
 }
 export function liveLabReport(s,scenario){
  if(!s)return null;
- const home=scenario.profile.homebase.id,local=s.tails.filter(t=>t.airportId===home),g=local.map(t=>s.records[t.flightKey]?.groundPreview).filter(Boolean);
+ const home=scenario.profile.homebase.id,mapped=new Set((scenario.mappedAirports??[scenario.profile.homebase]).map(a=>a.id)),local=s.tails.filter(t=>mapped.has(t.airportId)),g=local.map(t=>s.records[t.flightKey]?.groundPreview).filter(Boolean);
  const cycles=stoppedWaitCycles(local.map(t=>{const x=s.records[t.flightKey]?.groundPreview;return {id:t.id,active:!!x?.motion&&!x.motion.complete,stopped:x?.pose?.groundSpeedKt<=.01,blocker:x?.blocker};}));
  const taxiIn={active:g.filter(x=>x.taxiIn&&x.motion&&!x.motion.complete).length,waitingStand:g.filter(x=>x.stage==="Awaiting taxi-in"||x.stage==="Taxi-in waiting stand").length,onBlock:Object.values(s.records).filter(r=>r.actual.IN!=null).length};
- const recovery=s.groundRecovery||{priority:0,reroutes:0,attempts:0},rows=Object.values(s.records),owners=[...towerOwners(s),...landingOwners(s,home)];
+ const recovery=s.groundRecovery||{priority:0,reroutes:0,attempts:0},rows=Object.values(s.records),owners=[...towerOwners(s),...landingOwners(s).filter(o=>mapped.has(o.airportId))];
  const tower={crossingWaiting:g.filter(x=>x.stage==="Awaiting runway crossing").length,crossingActive:g.filter(x=>x.stage==="Runway crossing").length,crossingCompleted:rows.reduce((n,r)=>n+(r.groundPreview?.crossingHistory?.length||0),0),active:owners.map(o=>({id:o.id,runway:o.ident,stage:o.stage})),lineup:g.filter(x=>x.tower?.stage==="Line-up").length,linedUp:g.filter(x=>x.tower?.stage==="Line-up ready").length,wakeWaiting:g.filter(x=>x.towerWait==="Wake separation").length,takeoff:g.filter(x=>x.tower?.stage==="Takeoff").length,airborne:rows.filter(r=>r.actual.OFF!=null).length,handoffs:rows.filter(r=>r.groundPreview?.tower?.stage==="Handoff").length};
  const departures=rows.map(r=>r.groundPreview?.departure).filter(Boolean),departure={active:departures.filter(d=>d.stage==="Climb").length,completed:departures.filter(d=>d.stage==="Complete").length,restricted:departures.filter(d=>d.stage==="Climb"&&d.coordination?.command).length,unresolved:departures.filter(d=>d.stage==="Climb"&&d.coordination?.unresolved).length,centerPending:rows.filter(r=>r.groundPreview?.centerHandoff&&!r.groundPreview?.center).length};
  const centers=rows.map(r=>r.groundPreview?.center).filter(Boolean),center={climb:centers.filter(c=>c.stage==="Climb").length,cruise:centers.filter(c=>c.stage==="Cruise").length,descent:centers.filter(c=>c.stage==="Descent").length,approachPending:rows.filter(r=>r.groundPreview?.approachHandoff&&!r.groundPreview?.approach).length,highEntries:centers.filter(c=>c.stage==="Complete"&&c.entryHigh).length,restricted:centers.filter(c=>c.stage!=="Complete"&&c.coordination?.command).length,unresolved:centers.filter(c=>c.stage!=="Complete"&&c.coordination?.unresolved).length,actualConflicts:centers.filter(c=>c.stage!=="Complete"&&c.coordination?.actual).length};
@@ -62,23 +62,33 @@ export function liveLabReport(s,scenario){
  const arrivalStands={reserved:rows.filter(r=>r.arrivalStand?.status==="Reserved").length,pending:rows.filter(r=>r.arrivalStand?.status==="Pending").length,occupied:rows.filter(r=>r.arrivalStand?.status==="Occupied").length};
  return {cycles,tower,departure,center,approach,landing,taxiIn,arrivalStands,recovery:{priority:recovery.priority,reroutes:recovery.reroutes,attempts:recovery.attempts},crossingYields:g.filter(x=>x.crossingYields?.length).length,slow:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt>.01&&x.pose.groundSpeedKt<1).length,idle:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt<=.01&&x.blocker==null).length,runwayIntrusions:g.filter(x=>x.runwayIntrusion?.length).length,local:local.length,unlocated:local.length-liveLabMarkers(s,scenario).filter(m=>!m.airborne&&local.some(t=>t.id===m.id)).length,moving:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt>.01).length,waiting:g.filter(x=>x.motion&&!x.motion.complete&&x.pose?.groundSpeedKt<=.01&&x.blocker!=null).length,holding:local.filter(t=>t.phase==="Holding point").length,blocked:g.filter(x=>x.stage==="Blocked"||x.stage==="Awaiting runway crossing").length,ready:g.filter(x=>x.stage==="Taxi route ready").length};
 }
-export function advanceLiveProgressiveDay(state,target,ctx){
+export function advanceLiveProgressiveDay(state,target,rootCtx){
  if(state.groundMode!=="live-outbound"||target<state.cursor)throw Error("Invalid live ground checkpoint");
  target=Math.floor(target/LIVE_STEP_MS)*LIVE_STEP_MS;
  let s=clone(state);
  s.groundRecovery??={priority:0,reroutes:0,attempts:0};
  s.parkedStands??=clone(s.initialStands);
- const origin=ctx.profile.homebase,barriers=runwayBarriers(ctx.data,origin),paths=new Map();
+ const airports=rootCtx.mappedAirports??[rootCtx.profile.homebase],scopes=airports.map(airport=>{
+  const data=rootCtx.groundByAirport?.[airport.id]??(airport.id===rootCtx.profile.homebase.id?rootCtx.data:null);
+  if(!data)throw Error("Missing mapped airport "+airport.id);
+  return {origin:airport,ctx:{...rootCtx,data,profile:{...rootCtx.profile,homebase:airport}},barriers:runwayBarriers(data,airport),paths:new Map()};
+ });
+ if(!scopes.length||new Set(scopes.map(q=>q.origin.id)).size!==scopes.length)throw Error("Invalid mapped airport scope");
+ let origin,ctx,barriers,paths,currentScope;
+ function useScope(q){currentScope=q;({origin,ctx,barriers,paths}=q);}
+ function scopeFor(id){return scopes.find(q=>q.origin.id===id);}
+ function withScope(q,fn){const previous=currentScope;useScope(q??scopes[0]);try{return fn();}finally{useScope(previous);}}
+ useScope(scopes[0]);
  const record=t=>s.records[t.flightKey];
  const route=r=>ctx.profile.routes.find(x=>x.id===r.routeId);
  const local=()=>s.tails.filter(t=>t.airportId===origin.id);
  const towerEnabled=ctx.towerEnabled!==false,departureEnabled=ctx.departureEnabled!==false,centerEnabled=ctx.centerEnabled!==false,approachEnabled=ctx.approachEnabled!==false,landingEnabled=ctx.landingEnabled!==false&&towerEnabled;
- const localOwners=()=>[...towerOwners(s),...landingOwners(s,origin.id,origin)];
+ const localOwners=()=>[...towerOwners(s,origin.id),...landingOwners(s,origin.id,origin)];
  const localVehicles=()=>local().flatMap(v=>{const g=record(v)?.groundPreview,stand=(s.parkedStands??s.initialStands)[v.id],pose=g?.pose??stand?.position;if(!pose)return [];const m=g?.landing&&!g?.taxiIn?null:g?.motion,active=m&&!m.complete;return [{id:v.id,modelId:v.modelId,pose:{...pose,heading:pose.heading??stand?.heading??0},...(active?{path:ensurePath(v,g),s:m.s,v:m.v,end:m.end}: {})}];});
  const hasAirMotion=()=>s.tails.some(t=>{const g=record(t)?.groundPreview;return g?.departure?.stage==="Climb"||g?.center&&g.center.stage!=="Complete"||approachActive(g?.approach)||landingActive(g?.landing);});
  function updateArrivalStand(t,r,at,trigger,runway=null){
   if(ctx.earlyStandEnabled===false||!r||r.actual.IN!=null||r.arrivalStand?.status==="Reserved"||r.arrivalStand?.retryAt>at)return;
-  r.arrivalStand=reserveArrivalStand(ctx,s,t,r,at,barriers,r.destinationId===origin.id?localVehicles():[],trigger,runway);
+  withScope(scopeFor(r.destinationId),()=>{r.arrivalStand=reserveArrivalStand(ctx,s,t,r,at,barriers,r.destinationId===origin.id?localVehicles():[],trigger,runway);});
  }
  function finishCenter(g,at,r,t){
   g.approachHandoff=makeApproachHandoff(g.center,g.pose,at);g.stage="Awaiting Approach";
@@ -116,6 +126,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
   for(const id of s.tails.map(t=>t.id)){
    const t=s.tails.find(x=>x.id===id),r=record(t),g=r?.groundPreview,l=g?.landing;
    if(!landingActive(l)||l.lastAt===at)continue;
+   useScope(scopeFor(l.plan.airportId)??scopes[0]);
    if(g.approach?.stage!=="Complete"||t.phase!==(l.stage==="Runway clear"?"Taxi-in":["Landing roll","Runway exit"].includes(l.stage)?"Landing":"Airborne"))throw Error("Tower landing ownership mismatch");
    if(l.exit&&["Landing roll","Runway exit","Runway clear"].includes(l.stage)){
     const now=l.lastAt;
@@ -165,6 +176,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
     }
    }
   }
+  useScope(scopes[0]);
  }
  function advanceApproaches(at){
   const now=at-LIVE_STEP_MS;
@@ -182,7 +194,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
   // Actual outbound owners only exist at the mapped home airport in this preview.
   // Pending handoffs are history for spacing, NOT completed landings or runway occupancy.
   const history=Object.values(s.records).flatMap(r=>r.groundPreview?.landingHandoff?[r.groundPreview.landingHandoff]:[]);
-  const occupied=[...towerOwners(s).map(o=>({id:o.id,key:String(origin.id)+":"+o.key})),...landingOwners(s).map(o=>({id:o.id,key:String(o.airportId)+":"+o.key}))];
+  const occupied=[...towerOwners(s).map(o=>({id:o.id,key:String(o.airportId??origin.id)+":"+o.key})),...landingOwners(s).map(o=>({id:o.id,key:String(o.airportId)+":"+o.key}))];
   const commands=new Map(ctx.approachControlEnabled===false?[]:coordinateApproaches(traffic,history,occupied,at-LIVE_STEP_MS).map(x=>[x.id,x]));
   const granted=new Set();
   for(const t of s.tails){const r=record(t),g=r?.groundPreview,a=g?.approach;if(!approachActive(a)||a.lastAt===at)continue;
@@ -194,11 +206,11 @@ export function advanceLiveProgressiveDay(state,target,ctx){
    if(landingEnabled){
     const near=a.stage==="Final"||(a.stage==="Base"&&a.points&&a.points.intercept);
     if(near){
-     plan=landingPlan(a,t.modelId,origin,barriers,ctx.environmentAt(now).runwayConditions?.[a.destinationId]??null);
-     const sameAirport=a.destinationId===origin.id;
-     const owners=sameAirport?localOwners():landingOwners(s,a.destinationId);
-     const ground=sameAirport?localVehicles():[];
-     if(!canReserveLanding(plan,t.id,owners,ground,sameAirport?origin:null))command={...command,allowHandoff:false,hold:!!command?.hold||a.stage==="Final"&&(a.alongNm??0)>=8.5&&(a.alongNm??Infinity)<=10};
+     withScope(scopeFor(a.destinationId),()=>{
+      plan=landingPlan(a,t.modelId,origin,barriers,ctx.environmentAt(now).runwayConditions?.[a.destinationId]??null);
+      const sameAirport=a.destinationId===origin.id,owners=sameAirport?localOwners():landingOwners(s,a.destinationId),ground=sameAirport?localVehicles():[];
+      if(!canReserveLanding(plan,t.id,owners,ground,sameAirport?origin:null))command={...command,allowHandoff:false,hold:!!command?.hold||a.stage==="Final"&&(a.alongNm??0)>=8.5&&(a.alongNm??Infinity)<=10};
+     });
     }
    }
    const next=stepApproach(a,g.pose,at,command);g.approach={...next.approach,sequence};g.pose=next.pose;
@@ -276,8 +288,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
   const reverse=g.stage==="Pushback",path=liveGroundPath(reverse?g.reverse:g.taxi.points,t.modelId,reverse?g.speedKt:g.taxi.speedKt,reverse);
   paths.set(t.id,{stage:g.stage,path});return path;
  }
- while(s.cursor<target){
-  const now=s.cursor;
+ function prepareGround(now){
   if(ctx.taxiInEnabled!==false)for(const t of local()){
    const r=record(t),g=r?.groundPreview;
    if(t.phase!=="Taxi-in"||g?.landing?.stage!=="Vacated"||g.taxiIn||now<(g.taxiInRetryAt??0))continue;
@@ -365,12 +376,10 @@ export function advanceLiveProgressiveDay(state,target,ctx){
    }
   }
   const owners=localOwners(),active=vehicles.some(v=>v.path)||owners.length>0;
-  if(!active){
-   if(hasAirMotion()){const end=now+LIVE_STEP_MS;advance(end);const centerCommands=centerSnapshot(now);advanceDepartures(end);advanceCenters(end,centerCommands);advanceApproaches(end);advanceLandings(end);retireGhostDepartures(s);continue;}
-   const next=Math.min(target,s.queue[0]?.at??Infinity,...local().flatMap(t=>{const g=record(t)?.groundPreview;return t.phase==="Taxi-in"&&g?.taxiInRetryAt!=null&&g.taxiInRetryAt>s.cursor?[g.taxiInRetryAt]:[];}),...local().flatMap(t=>{const r=record(t);return t.phase==="Ready for departure"&&r&&!r.groundPreview?[Math.max(now+LIVE_STEP_MS,r.scheduled)]:[];}));
-   advance(Math.min(target,Math.max(now+LIVE_STEP_MS,Math.ceil(next/LIVE_STEP_MS)*LIVE_STEP_MS)));continue;
-  }
-  const choices=stepLiveGround(vehicles,origin,owners),end=now+LIVE_STEP_MS;
+  return {owners,vehicles,active};
+ }
+ function moveGround(now,{owners,vehicles,active}){
+  const choices=active?stepLiveGround(vehicles,origin,owners):[],end=now+LIVE_STEP_MS;
   for(const x of choices)if(x.deadlockRecovery==="priority")s.groundRecovery.priority++;
   for(const x of choices){
    if(!x.path)continue;
@@ -384,7 +393,9 @@ export function advanceLiveProgressiveDay(state,target,ctx){
    if(x.deadlockRecovery==="priority")current.lastRecovery={kind:"priority",at:end,members:x.recoveryMembers};
    if(current.stage==="Taxi route ready"&&x.movedM>EPS){current.stage="Taxi-out";const cached=paths.get(t.id);if(cached)cached.stage="Taxi-out";}
   }
-  advance(end);
+  return choices;
+ }
+ function finishGround(choices,end){
   for(const x of choices.filter(x=>x.path&&x.complete)){
    const t=s.tails.find(t=>t.id===x.id),r=record(t),g=r.groundPreview;
    if(g.stage==="Pushback"){
@@ -416,7 +427,8 @@ export function advanceLiveProgressiveDay(state,target,ctx){
     g.stage="Holding point";g.reason=null;event(t.id,"HOLDING_POINT",end);
    }else{g.stage=g.motion.kind==="runway crossing required"?"Awaiting runway crossing":"Blocked";g.reason=g.motion.kind;if(g.stage==="Awaiting runway crossing"){g.crossingRequestedAt=end;g.towerWait="Awaiting runway crossing clearance";}}
   }
-  const centerCommands=centerSnapshot(now);advanceDepartures(end);advanceCenters(end,centerCommands);advanceApproaches(end);advanceLandings(end);
+ }
+ function finishTower(owners,end){
   // A Tower roll starts only after actual line-up completion. The
   // granted swept corridor stays reserved through the initial climb.
   for(const id of owners.map(o=>o.id)){
@@ -438,7 +450,8 @@ export function advanceLiveProgressiveDay(state,target,ctx){
     }
    }
   }
-  retireGhostDepartures(s);
+ }
+ function recoverGround(choices,vehicles,end){
   // Try a verified forward detour only for actual stationary wait cycles.
   // A route change takes effect at this checkpoint, without moving the pose.
   // Bound attempts per aircraft and unchanged geometry; never reverse a taxi.
@@ -458,13 +471,44 @@ export function advanceLiveProgressiveDay(state,target,ctx){
     paths.set(id,{stage:g.stage,path:next.path});s.groundRecovery.reroutes++;rerouted=true;break;
    }
   }
+  return rerouted;
+ }
+ while(s.cursor<target){
+  const now=s.cursor,end=now+LIVE_STEP_MS;
+  const batches=scopes.map(scope=>withScope(scope,()=>({scope,...prepareGround(now)})));
+  // Single-airport compatibility: preserve idle fast-forward and old ordering.
+  if(scopes.length===1){
+   const {owners,vehicles,active}=batches[0];
+  if(!active){
+   if(hasAirMotion()){const end=now+LIVE_STEP_MS;advance(end);const centerCommands=centerSnapshot(now);advanceDepartures(end);advanceCenters(end,centerCommands);advanceApproaches(end);advanceLandings(end);retireGhostDepartures(s);continue;}
+   const next=Math.min(target,s.queue[0]?.at??Infinity,...local().flatMap(t=>{const g=record(t)?.groundPreview;return t.phase==="Taxi-in"&&g?.taxiInRetryAt!=null&&g.taxiInRetryAt>s.cursor?[g.taxiInRetryAt]:[];}),...local().flatMap(t=>{const r=record(t);return t.phase==="Ready for departure"&&r&&!r.groundPreview?[Math.max(now+LIVE_STEP_MS,r.scheduled)]:[];}));
+   advance(Math.min(target,Math.max(now+LIVE_STEP_MS,Math.ceil(next/LIVE_STEP_MS)*LIVE_STEP_MS)));continue;
+  }
+  }
+  // All local grants and motion proposals use the same start-of-tick time.
+  for(const b of batches)b.choices=withScope(b.scope,()=>moveGround(now,b));
+  advance(end);
+  for(const b of batches)withScope(b.scope,()=>finishGround(b.choices,end));
+  useScope(scopes[0]);
+  const centerCommands=centerSnapshot(now);advanceDepartures(end);advanceCenters(end,centerCommands);advanceApproaches(end);advanceLandings(end);
+  for(const b of batches)withScope(b.scope,()=>finishTower(b.owners,end));
+  retireGhostDepartures(s);
+  for(const b of batches)b.rerouted=withScope(b.scope,()=>recoverGround(b.choices,b.vehicles,end));
+  useScope(scopes[0]);
+  if(scopes.length===1){
+   const {owners,choices,rerouted}=batches[0];
   // With every mover stopped and no change, wait for the next new readiness
   // event instead of iterating indefinitely. No hold timer is created.
   if(!rerouted&&!owners.length&&!localOwners().length&&!hasAirMotion()&&choices.every(x=>!x.path||x.movedM<EPS&&x.v<EPS&&!x.complete)){
    const next=Math.min(target,s.queue[0]?.at??Infinity,...local().flatMap(t=>{const g=record(t)?.groundPreview;return t.phase==="Taxi-in"&&g?.taxiInRetryAt!=null&&g.taxiInRetryAt>s.cursor?[g.taxiInRetryAt]:[];}),...local().flatMap(t=>{const r=record(t);return t.phase==="Ready for departure"&&r&&!r.groundPreview?[Math.max(s.cursor+LIVE_STEP_MS,r.scheduled)]:[];}));
    if(next>s.cursor)advance(Math.min(target,Math.ceil(next/LIVE_STEP_MS)*LIVE_STEP_MS));
+  }  }
+  if(scopes.length>1&&!hasAirMotion()&&batches.every(b=>!b.active&&!b.rerouted)&&scopes.every(q=>withScope(q,()=>!localOwners().length))){
+   const next=Math.min(target,s.queue[0]?.at??Infinity,...s.tails.flatMap(t=>{const r=record(t),g=r?.groundPreview;return t.phase==="Taxi-in"&&g?.taxiInRetryAt>s.cursor?[g.taxiInRetryAt]:t.phase==="Ready for departure"&&r&&!g&&scopeFor(t.airportId)?[Math.max(s.cursor+LIVE_STEP_MS,r.scheduled)]:[];}));
+   if(next>s.cursor)advance(Math.min(target,Math.ceil(next/LIVE_STEP_MS)*LIVE_STEP_MS));
   }
  }
+
  return s;
 }
 const EPS=1e-6;

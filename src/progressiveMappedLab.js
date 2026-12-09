@@ -7,7 +7,7 @@ export function initMappedProgressiveDay(scenario,initial,from,to){
 export function initMappedProgressiveDayFromOccupancy(scenario,occupied,from,to){
  const s=initProgressiveDay(scenario,from,to);
  s.groundMode="mapped-outbound-preview";
- s.initialStands=Object.fromEntries(occupied.filter(o=>o.airportId===scenario.profile.homebase.id).map(o=>[o.aircraftId,o.stand]));
+ s.initialStands=Object.fromEntries(occupied.filter(o=>(scenario.mappedAirports??[scenario.profile.homebase]).some(a=>a.id===o.airportId)).map(o=>[o.aircraftId,o.stand]));
  return s;
 }
 export function advanceMappedProgressiveDay(state,target,ctx){
