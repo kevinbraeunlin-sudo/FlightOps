@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {coordinateApproaches,approachRunwayKey} from "../src/progressiveApproachControl.js";
+import {beginApproach,stepApproach,makeLandingHandoff} from "../src/progressiveApproach.js";
+import {offset,distance} from "../src/runwayPlanning.js";
+const threshold={lat:48.69,lng:9.22},opposite=offset(threshold,90,1.6),dest={id:2,icao:"TEST",...threshold,elevationFt:1000};
+const env={wall:0,runways:{2:[{le:"09",he:"27",lePoint:threshold,hePoint:opposite,lengthFt:9720,surface:"ASP"}]},winds:{2:{direction:90,speedKt:10,observedAt:0}}};
+function aircraft(id,nm,modelId="a320neo"){
+ const pose={...offset(threshold,270,nm),heading:90,groundSpeedKt:200,altitudeFt:1000+318*nm,aglFt:318*nm,airborne:true};
+ const approach=beginApproach({status:"Awaiting Approach",at:0,modelId,flightKey:id+":0",routeId:id,actualOff:-1000,pose,destination:dest},dest,modelId,0,env);
+ return {id,modelId,pose,approach:{...approach,stage:"Final",points:null}};
+}
+test("physical runway queue orders final leaders first and forbids second simultaneous handoff",()=>{
+ const a=aircraft(1,9),b=aircraft(2,10);
+ const out=coordinateApproaches([b,a],[],[],0);
+ assert.equal(out[0].id,1);assert.equal(out[0].command.allowHandoff,true);
+ assert.equal(out[1].id,2);assert.equal(out[1].command.allowHandoff,false);assert.equal(out[1].command.hold,true);assert.ok(out[1].currentLoss);
+ assert.deepEqual(coordinateApproaches([a,b],[],[],0),out);
+ const different={...b,approach:{...b.approach,destinationId:3}};
+ assert.ok(coordinateApproaches([a,different],[],[],0).every(x=>x.command.allowHandoff));
+ const reciprocal={...b,approach:{...b.approach,runway:{...b.approach.runway,ident:"27"}}};
+ assert.equal(approachRunwayKey(a.approach),approachRunwayKey(reciprocal.approach));
+});
+test("wake-based handoff interval and actual runway owner block only their airport/runway",()=>{
+ const a=aircraft(1,9),history=[{...a.approach,modelId:"a380-800",at:1000}];
+ let q=coordinateApproaches([a],history,[],60000)[0];assert.equal(q.slotAt,181000);assert.equal(q.command.allowHandoff,false);
+ q=coordinateApproaches([a],history,[],181000)[0];assert.equal(q.command.allowHandoff,true);
+ q=coordinateApproaches([a],[],[{id:9,key:"2:09/27"}],0)[0];assert.ok(q.runwayBusy&&q.command.hold);
+ assert.equal(coordinateApproaches([a],[],[{id:9,key:"3:09/27"}],0)[0].command.allowHandoff,true);
+});
+test("sequencing hold keeps moving and completes a full continuous orbit with deterministic replay",()=>{
+ const a=aircraft(1,10),cmd={allowHandoff:false,hold:true,speedIasKt:170};
+ let n=stepApproach(a.approach,a.pose,1000,cmd);assert.equal(n.approach.stage,"Hold");assert.equal(n.pose.altitudeFt,a.pose.altitudeFt);assert.ok(distance(n.pose,a.pose)>0);
+ const run=(s,p)=>{for(let at=s.lastAt+1000;at<600000&&s.stage==="Hold";at+=1000)({approach:s,pose:p}=stepApproach(s,p,at,{allowHandoff:false,hold:false}));return {approach:s,pose:p};};
+ const end=run(n.approach,n.pose),restored=JSON.parse(JSON.stringify(n));assert.deepEqual(run(restored.approach,restored.pose),end);
+ assert.notEqual(end.approach.stage,"Hold");assert.equal(end.approach.holdCount,1);assert.ok(end.pose.groundSpeedKt>0);
+});
+test("handoff denial cannot fabricate a Tower landing event",()=>{
+ const a=aircraft(1,6.001);const n=stepApproach(a.approach,a.pose,1000,{allowHandoff:false,hold:false});
+ assert.equal(n.approach.stage,"Unresolved");assert.throws(()=>makeLandingHandoff(n.approach,n.pose,1000));
+});

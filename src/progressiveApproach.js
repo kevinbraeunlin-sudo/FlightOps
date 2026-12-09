@@ -1,4 +1,4 @@
-// POE-06 Approach I: provisional automatic terminal navigation for FlightOps only.
+// POE-06 Approach II: automatic terminal navigation and bounded sequencing holds.
 // No published procedures, terrain clearance, ILS receiver, landing or real-world ATC.
 import {approachPoints,airportRunwayCandidates,bearing,distance,offset} from "./runwayPlanning.js";
 import {performanceProfile,casToTas,tasToCas} from "./flightPerformance.js";
@@ -8,7 +8,7 @@ const valid=p=>p&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p
 const validPose=p=>valid(p)&&p.airborne===true&&[p.altitudeFt,p.heading,p.groundSpeedKt].every(Number.isFinite)&&p.groundSpeedKt>0;
 const copy=x=>JSON.parse(JSON.stringify(x));
 export const APPROACH_TOWER_NM=8,APPROACH_MIN_INTERCEPT_NM=6;
-export const approachActive=a=>!!a&&["Entry","Downwind","Base","Final"].includes(a.stage);
+export const approachActive=a=>!!a&&["Entry","Downwind","Base","Final","Hold"].includes(a.stage);
 export function finalCoordinates(runway,pose){
  const angle=departureHeadingError(runway.heading+180,bearing(runway.threshold,pose))*RAD,nm=distance(runway.threshold,pose);
  return {alongNm:nm*Math.cos(angle),crossNm:nm*Math.sin(angle)};
@@ -49,11 +49,29 @@ function captureRadius(pose,turn){
  const rate=departureTurnRate(pose.groundSpeedKt,turn.bankDeg);
  return clamp(pose.groundSpeedKt/3600/(rate*RAD),.8,2.4);
 }
-export function stepApproach(a,pose,at){
+export function stepApproach(a,pose,at,command=null){
  if(!approachActive(a)||at===a.lastAt)return {approach:a,pose};
  const p=performanceProfile(a.modelId),turn=departureTurnProfile(a.modelId),dt=(at-a.lastAt)/1000;
  if(!p||!turn||!validPose(pose)||!Number.isFinite(dt)||dt<=0||dt>1)throw Error("Invalid Approach motion step");
  let stage=a.stage,legStartedAt=a.legStartedAt;
+ // A denied merge is a moving, bank-limited orbit, not an airborne stop.
+ // Rejoin a new synthetic pattern from the actual pose after a full orbit.
+ if(command?.hold&&stage!=="Hold"){
+  if((a.holdCount??0)>=3)return {pose,approach:{...a,stage:"Unresolved",lastAt:at,completedAt:at,reason:"Approach sequencing hold limit reached"}};
+  a={...a,stage:"Hold",holdTurnDeg:0,holdCount:(a.holdCount??0)+1,holdStartedAt:a.lastAt,legStartedAt:a.lastAt};
+  stage="Hold";legStartedAt=a.lastAt;
+ }
+ if(stage==="Hold"){
+  const desired=casToTas(200,pose.altitudeFt),speed=pose.groundSpeedKt+clamp(desired-pose.groundSpeedKt,-1.5*dt,1.5*dt),mean=(pose.groundSpeedKt+speed)/2;
+  const delta=departureTurnRate(mean,turn.bankDeg)*dt,point=offset(pose,norm(pose.heading+delta/2),mean*dt/3600);
+  const nextPose={...pose,...point,heading:norm(pose.heading+delta),groundSpeedKt:speed,iasKt:tasToCas(speed,pose.altitudeFt)};
+  const turnDeg=(a.holdTurnDeg??0)+delta,done=turnDeg>=360;
+  const c=finalCoordinates(a.runway,nextPose);
+  let next={...a,lastAt:at,holdTurnDeg:turnDeg,targetIasKt:200,verticalRateFpm:0,alongNm:c.alongNm,crossNm:c.crossNm,destinationAglFt:pose.altitudeFt-a.fieldFt,stabilized:false,aligned:false};
+  if(done){const pattern=choosePattern(a.runway,nextPose,a.fieldFt);next={...next,...pattern,legStartedAt:at,holdTurnDeg:0};}
+  if(at-a.startedAt>40*60000||nextPose.altitudeFt-a.fieldFt<1500)next={...next,stage:"Unresolved",completedAt:at,reason:"Sequencing hold exceeded modeled boundary"};
+  return {pose:nextPose,approach:next};
+ }
  // Early turn at the intermediate fixes; no snapping to them or instant heading changes.
  if(stage!=="Final"&&distance(pose,stageTarget(a,pose))<=captureRadius(pose,turn)){
   stage=stage==="Entry"?"Downwind":stage==="Downwind"?"Base":"Final";legStartedAt=a.lastAt;
@@ -64,7 +82,7 @@ export function stepApproach(a,pose,at){
  const targetAltitude=stage==="Final"?finalAltitude:a.fieldFt+(stage==="Entry"?5000:3800);
  // No forced climb merely to capture a profile, and no descent below the terminal floor.
  const altitudeFt=Math.min(pose.altitudeFt,Math.max(targetAltitude,pose.altitudeFt-(stage==="Final"?1200:1800)*dt/60));
- const ias=targetIas(stage),desired=casToTas(ias,altitudeFt);
+ const ias=Math.min(targetIas(stage),Number.isFinite(command?.speedIasKt)?Math.max(stage==="Final"?170:190,command.speedIasKt):Infinity),desired=casToTas(ias,altitudeFt);
  const speed=pose.groundSpeedKt+clamp(desired-pose.groundSpeedKt,-1.5*dt,1.5*dt),mean=(speed+pose.groundSpeedKt)/2;
  const delta=clamp(error,-departureTurnRate(mean,turn.bankDeg)*dt,departureTurnRate(mean,turn.bankDeg)*dt);
  const point=offset(pose,norm(pose.heading+delta/2),mean*dt/3600);
@@ -75,14 +93,14 @@ export function stepApproach(a,pose,at){
  const c=finalCoordinates(a.runway,nextPose),destinationAglFt=altitudeFt-a.fieldFt,glideErrorFt=destinationAglFt-318*c.alongNm;
  const aligned=Math.abs(departureHeadingError(nextPose.heading,a.runway.heading))<=10&&Math.abs(c.crossNm)<=.35;
  const stabilized=aligned&&Math.abs(glideErrorFt)<=500&&nextPose.iasKt>=160&&nextPose.iasKt<=195;
- const complete=stage==="Final"&&c.alongNm<=APPROACH_TOWER_NM&&c.alongNm>=APPROACH_MIN_INTERCEPT_NM&&stabilized;
+ const complete=command?.allowHandoff!==false&&stage==="Final"&&c.alongNm<=APPROACH_TOWER_NM&&c.alongNm>=APPROACH_MIN_INTERCEPT_NM&&stabilized;
  const missed=stage==="Final"&&c.alongNm<APPROACH_MIN_INTERCEPT_NM;
  const timeout=at-legStartedAt>15*60000||at-a.startedAt>40*60000;
  const below=destinationAglFt<1500;
  const failed=!complete&&(missed||timeout||below);
- return {pose:nextPose,approach:{...a,stage:complete?"Complete":failed?"Unresolved":stage,lastAt:at,legStartedAt,targetHeading:headingTarget,targetIasKt:ias,targetAltitudeFt:targetAltitude,verticalRateFpm:(altitudeFt-pose.altitudeFt)*60/dt,destinationAglFt,alongNm:c.alongNm,crossNm:c.crossNm,glideErrorFt,aligned,stabilized,...(complete?{completedAt:at,reason:"Aligned final intercept"}:failed?{completedAt:at,reason:below?"Entry below modeled terminal floor":missed?"Final intercept not stabilized before minimum boundary":"Terminal guidance timeout"}:{})}};
+ return {pose:nextPose,approach:{...a,stage:complete?"Complete":failed?"Unresolved":stage,lastAt:at,legStartedAt,targetHeading:headingTarget,targetIasKt:ias,targetAltitudeFt:targetAltitude,verticalRateFpm:(altitudeFt-pose.altitudeFt)*60/dt,destinationAglFt,alongNm:c.alongNm,crossNm:c.crossNm,glideErrorFt,aligned,stabilized,...(complete?{completedAt:at,reason:"Aligned final intercept"}:failed?{completedAt:at,reason:below?"Entry below modeled terminal floor":missed?(command?.allowHandoff===false?"Tower handoff withheld at minimum boundary":"Final intercept not stabilized before minimum boundary"):"Terminal guidance timeout"}:{})}};
 }
 export function makeLandingHandoff(a,pose,at){
  if(a.stage!=="Complete"||a.completedAt!==at||!a.stabilized||!validPose(pose))throw Error("Invalid landing handoff");
- return {version:1,status:"Awaiting Tower landing",at,flightKey:a.flightKey,routeId:a.routeId,modelId:a.modelId,actualOff:a.actualOff,pose:{...pose},destinationId:a.destinationId,runway:copy(a.runway),fieldFt:a.fieldFt,alongNm:a.alongNm,crossNm:a.crossNm,destinationAglFt:a.destinationAglFt,upstreamConflict:a.upstreamConflict};
+ return {version:1,status:"Awaiting Tower landing",at,flightKey:a.flightKey,routeId:a.routeId,modelId:a.modelId,actualOff:a.actualOff,pose:{...pose},destinationId:a.destinationId,runway:copy(a.runway),fieldFt:a.fieldFt,alongNm:a.alongNm,crossNm:a.crossNm,destinationAglFt:a.destinationAglFt,upstreamConflict:a.upstreamConflict,sequence:a.sequence?copy(a.sequence):null};
 }
