@@ -108,7 +108,7 @@ export function restoreLifecycle(raw){
  for(const [key,r] of Object.entries(s.records)){
   if(key!==flightKey(r)||!r.actual||r.aircraftId!=null&&!ids.has(r.aircraftId))throw Error("Invalid lifecycle flight");
   let previous=-Infinity,missing=false;
-  for(const k of ["OUT","OFF","ON","IN"]){const v=r.actual[k];if(v==null){missing=true;continue;}if(missing||!time(v)||v<previous||v>s.cursor)throw Error("Invalid milestone history");previous=v;}
+  for(const k of ["OUT","OFF","ON","IN"]){const v=r.actual[k];if(v==null){if(!(r.ghost?.direction==="arrival"&&(k==="OUT"||k==="OFF")))missing=true;continue;}if(missing||!time(v)||v<previous||v>s.cursor)throw Error("Invalid milestone history");previous=v;}
  }
  for(const e of s.queue){const t=s.tails.find(x=>x.id===e.tailId);if(!t||e.key!==t.flightKey||!time(e.at)||e.at<=s.cursor||!["taskStart","taskEnd","ready"].includes(e.kind)||!Number.isInteger(e.order))throw Error("Invalid lifecycle queue");}
  return s;

@@ -57,7 +57,7 @@ export function towerPlan(ctx,route,t,g,path,barriers,at){
  // Keep the runway protected during initial climb; intersecting physical
  // runways are conservatively unavailable while this corridor is occupied.
  const shapes=[...line,mid,climbMid];
- return {ident,key,heading,start:{lat:start.lat,lng:start.lng},rotation,handoff,perf,handoffSeconds,shapes,lineShapes:line,readyShapes:[liveShape(start,t.modelId,origin)],lineEnd:path.length,fieldFt:field(origin)};
+ return {ident,key,heading,start:{lat:start.lat,lng:start.lng},rotation,handoff,runwayEndPoint:{...runway.opposite},perf,handoffSeconds,shapes,lineShapes:line,readyShapes:[liveShape(start,t.modelId,origin)],lineEnd:path.length,fieldFt:field(origin)};
 }
 export function towerCanGrant(plan,owners,vehicles,id,origin){
  if(!plan||owners.some(o=>o.key===plan.key||liveShapesConflict(o.shapes,plan.shapes)))return false;

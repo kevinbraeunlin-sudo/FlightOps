@@ -28,6 +28,7 @@ import {arrivalWindow,arrivalWakeUntil} from "./progressiveArrivalWindow.js";
 import {prepareProgressiveTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTaxiDistance} from "./progressiveTaxiIn.js";
 import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand} from "./progressiveArrivalStand.js";
 import {distance} from "./runwayPlanning.js";
+import {retireGhostDepartures} from "./poeGhostTraffic.js";
 const clone=x=>JSON.parse(JSON.stringify(x));
 export function initLiveProgressiveDay(scenario,initial,from,to){
  return initLiveProgressiveDayFromOccupancy(scenario,initial?.gateState?.occupied||[],from,to);
@@ -44,7 +45,7 @@ export function liveLabMarkers(s,scenario){
   if(t.airportId!==home.id&&tower?.stage!=="Initial climb"&&g?.departure?.stage!=="Climb"&&!(g?.center&&g.center.stage!=="Complete")&&!approachActive(g?.approach)&&!landingActive(g?.landing)&&!landingOwnsRunway(g?.landing))return [];
   const pose=g?.pose||(stand?.position&&{...stand.position,heading:stand.heading,groundSpeedKt:0});
   if(!pose||!Number.isFinite(pose.heading))return [];
-  const carrier=scenario.carriers[t.id];return [{id:t.id,modelId:t.modelId,carrier,number:r?carrier+r.number:carrier+" "+t.id,...pose,airborne:pose.airborne===true,parked:r?.actual.OUT==null,phase:g?.towerWait||g?.reason||g?.stage||t.phase,standLabel:r?.arrivalStand?.stand?.label??g?.taxiIn?.stand?.label??g?.stand?.label??stand?.label}];
+  const carrier=scenario.carriers[t.id];return [{id:t.id,modelId:t.modelId,carrier,number:r?carrier+r.number:carrier+" "+t.id,...pose,airborne:pose.airborne===true,parked:!pose.airborne&&r?.actual.OUT==null&&t.phase!=="Landing"&&t.phase!=="Taxi-in",ghost:!!r?.ghost,phase:g?.towerWait||g?.reason||g?.stage||t.phase,standLabel:r?.arrivalStand?.stand?.label??g?.taxiIn?.stand?.label??g?.stand?.label??stand?.label}];
  });
 }
 export function liveLabReport(s,scenario){
@@ -209,11 +210,11 @@ export function advanceLiveProgressiveDay(state,target,ctx){
   if(ctx.centerControlEnabled===false)return null;
   const active=s.tails.flatMap(t=>{
    const r=record(t),g=r?.groundPreview,c=g?.center,d=g?.departure,z=g?.tower;
-   if(c&&c.stage!=="Complete")return [{id:t.id,offAt:r.actual.OFF,modelId:t.modelId,pose:g.pose,center:c,command:c.coordination?.command}];
-   if(landingActive(g?.landing)&&g.pose.airborne)return [{id:t.id,offAt:r.actual.OFF,modelId:t.modelId,pose:g.pose,fixed:true,verticalRateFpm:g.landing.verticalRateFpm??0}];
-   if(approachActive(g?.approach))return [{id:t.id,offAt:r.actual.OFF,modelId:t.modelId,pose:g.pose,fixed:true,verticalRateFpm:g.approach.verticalRateFpm??0}];
-   if(d?.stage==="Climb")return [{id:t.id,offAt:r.actual.OFF,modelId:t.modelId,pose:g.pose,fixed:true,verticalRateFpm:d.coordination?.command?.levelFt!=null?0:1700,targetAltitudeFt:d.targetAltitudeFt}];
-   if(z?.stage==="Initial climb")return [{id:t.id,offAt:r.actual.OFF,modelId:t.modelId,pose:g.pose,fixed:true,verticalRateFpm:z.plan.perf.climbFpm||0}];
+   if(c&&c.stage!=="Complete")return [{id:t.id,offAt:r.actual.OFF??r.ghost?.spawnAt,modelId:t.modelId,pose:g.pose,center:c,command:c.coordination?.command}];
+   if(landingActive(g?.landing)&&g.pose.airborne)return [{id:t.id,offAt:r.actual.OFF??r.ghost?.spawnAt,modelId:t.modelId,pose:g.pose,fixed:true,verticalRateFpm:g.landing.verticalRateFpm??0}];
+   if(approachActive(g?.approach))return [{id:t.id,offAt:r.actual.OFF??r.ghost?.spawnAt,modelId:t.modelId,pose:g.pose,fixed:true,verticalRateFpm:g.approach.verticalRateFpm??0}];
+   if(d?.stage==="Climb")return [{id:t.id,offAt:r.actual.OFF??r.ghost?.spawnAt,modelId:t.modelId,pose:g.pose,fixed:true,verticalRateFpm:d.coordination?.command?.levelFt!=null?0:1700,targetAltitudeFt:d.targetAltitudeFt}];
+   if(z?.stage==="Initial climb")return [{id:t.id,offAt:r.actual.OFF??r.ghost?.spawnAt,modelId:t.modelId,pose:g.pose,fixed:true,verticalRateFpm:z.plan.perf.climbFpm||0}];
    return [];
   });
   const centers=active.filter(a=>!a.fixed);
@@ -238,11 +239,11 @@ export function advanceLiveProgressiveDay(state,target,ctx){
   // Snapshot before any aircraft moves this tick; fixed Tower climbers are not controlled here.
   const traffic=s.tails.flatMap(t=>{
    const r=record(t),g=r?.groundPreview,d=g?.departure,z=g?.tower;
-   if(d?.stage==="Climb")return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF,pose:g.pose,targetAltitudeFt:d.targetAltitudeFt,command:d.coordination?.command}];
-   if(g?.center&&g.center.stage!=="Complete")return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF,pose:g.pose,fixed:true,climbFpm:g.center.verticalRateFpm??(g.center.stage==="Descent"?-1800:g.center.stage==="Climb"?1700:0)}];
-   if(landingActive(g?.landing)&&g.pose.airborne)return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF,pose:g.pose,fixed:true,climbFpm:g.landing.verticalRateFpm??0}];
-   if(approachActive(g?.approach))return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF,pose:g.pose,fixed:true,climbFpm:g.approach.verticalRateFpm??0}];
-   if(z?.stage==="Initial climb")return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF,pose:g.pose,fixed:true,climbFpm:z.plan.perf.climbFpm}];
+   if(d?.stage==="Climb")return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF??r.ghost?.spawnAt,pose:g.pose,targetAltitudeFt:d.targetAltitudeFt,command:d.coordination?.command}];
+   if(g?.center&&g.center.stage!=="Complete")return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF??r.ghost?.spawnAt,pose:g.pose,fixed:true,climbFpm:g.center.verticalRateFpm??(g.center.stage==="Descent"?-1800:g.center.stage==="Climb"?1700:0)}];
+   if(landingActive(g?.landing)&&g.pose.airborne)return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF??r.ghost?.spawnAt,pose:g.pose,fixed:true,climbFpm:g.landing.verticalRateFpm??0}];
+   if(approachActive(g?.approach))return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF??r.ghost?.spawnAt,pose:g.pose,fixed:true,climbFpm:g.approach.verticalRateFpm??0}];
+   if(z?.stage==="Initial climb")return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF??r.ghost?.spawnAt,pose:g.pose,fixed:true,climbFpm:z.plan.perf.climbFpm}];
    return [];
   });
   const commands=new Map(coordinateDepartures(traffic,at-LIVE_STEP_MS).map(x=>[x.id,x]));
@@ -365,7 +366,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
   }
   const owners=localOwners(),active=vehicles.some(v=>v.path)||owners.length>0;
   if(!active){
-   if(hasAirMotion()){const end=now+LIVE_STEP_MS;advance(end);const centerCommands=centerSnapshot(now);advanceDepartures(end);advanceCenters(end,centerCommands);advanceApproaches(end);advanceLandings(end);continue;}
+   if(hasAirMotion()){const end=now+LIVE_STEP_MS;advance(end);const centerCommands=centerSnapshot(now);advanceDepartures(end);advanceCenters(end,centerCommands);advanceApproaches(end);advanceLandings(end);retireGhostDepartures(s);continue;}
    const next=Math.min(target,s.queue[0]?.at??Infinity,...local().flatMap(t=>{const g=record(t)?.groundPreview;return t.phase==="Taxi-in"&&g?.taxiInRetryAt!=null&&g.taxiInRetryAt>s.cursor?[g.taxiInRetryAt]:[];}),...local().flatMap(t=>{const r=record(t);return t.phase==="Ready for departure"&&r&&!r.groundPreview?[Math.max(now+LIVE_STEP_MS,r.scheduled)]:[];}));
    advance(Math.min(target,Math.max(now+LIVE_STEP_MS,Math.ceil(next/LIVE_STEP_MS)*LIVE_STEP_MS)));continue;
   }
@@ -437,6 +438,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
     }
    }
   }
+  retireGhostDepartures(s);
   // Try a verified forward detour only for actual stationary wait cycles.
   // A route change takes effect at this checkpoint, without moving the pose.
   // Bound attempts per aircraft and unchanged geometry; never reverse a taxi.
