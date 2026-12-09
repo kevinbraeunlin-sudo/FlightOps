@@ -8,7 +8,7 @@ import {observeFootprints} from "./footprintObservation.js";
 import ProgressiveLifecyclePanel from "./ProgressiveLifecyclePanel";
 import DeveloperLiveMap from "./DeveloperLiveMap";
 import {AIRCRAFT} from "./aircraft.js";
-const TEST_REVISION="queue-window-flyby-1";
+const TEST_REVISION="arrival-slot-2";
 const hm=(t:number)=>new Date(t).toISOString().slice(11,19)+"Z";
 export default function MunichDayLab(){
  const worker=useRef<Worker|null>(null),queuedWave=useRef<any>(null),pending=useRef(false),generation=useRef(0),last=useRef(0),desired=useRef(DAY_START);
