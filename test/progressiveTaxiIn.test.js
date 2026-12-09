@@ -86,3 +86,24 @@ test("live Center actually requests the stand at TOD before ON, with determinist
  assert.equal(rr.groundPreview.center.descentStartedAt,1000);assert.equal(rr.arrivalStand.trigger,"Top of descent");assert.equal(rr.arrivalStand.assignedAt,1000);assert.equal(rr.arrivalStand.status,"Reserved");assert.equal(rr.actual.ON,undefined);
  const end=advanceLiveProgressiveDay(s,180000,c);assert.equal(end.records[key].arrivalStand.assignedAt,1000);assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(first)),180000,c),end);
 });
+
+import {towerOwners,towerWakeUntil} from "../src/progressiveTower.js";
+test("separate airport scopes share a clock and complete actual taxi-in independently even with identical local identifiers",()=>{
+ const second={...o,id:7,icao:"TST2",lng:o.lng+2};
+ const shifted=x=>JSON.parse(JSON.stringify(x),(k,v)=>k==="lng"||k==="lon"?v+2:v);
+ const d2=shifted(data),s2=shifted(stand),pose2=shifted(pose),s=state(),rr=JSON.parse(JSON.stringify(s.records[key]));
+ rr.aircraftId=2;rr.routeId=2;rr.destinationId=7;rr.groundPreview.pose=pose2;rr.groundPreview.landing.plan.airportId=7;rr.groundPreview.landing.routeId=2;
+ s.records["2:0"]=rr;s.tails.push({...s.tails[0],id:2,airportId:7,flightKey:"2:0"});
+ const p={...profile,fleet:[...profile.fleet,{id:2,modelId:"a320neo",location:second,acquiredAt:0}],routes:[route,{...route,id:2,destination:second}]};
+ const c={profile:p,data,mappedAirports:[o,second],groundByAirport:{1:data,7:d2},environmentAt:at=>({wall:at,stands:{1:[stand],7:[s2]},runways:{},winds:{}})};
+ const first=advanceLiveProgressiveDay(s,15000,c);assert.equal(first.cursor,15000);assert.ok(distance(first.records[key].groundPreview.pose,pose)>0);assert.ok(distance(first.records["2:0"].groundPreview.pose,pose2)>0);
+ const done=advanceLiveProgressiveDay(s,180000,c);
+ assert.ok(done.records[key].actual.IN>0&&done.records["2:0"].actual.IN>0);assert.equal(done.tails[1].airportId,7);assert.equal(done.parkedStands[2].id,stand.id);
+ assert.equal(liveLabMarkers(done,{profile:p,mappedAirports:[o,second],carriers:{1:"DLH",2:"KLM"}}).length,2);
+ assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(first)),180000,c),done);
+});
+test("physical runway identifiers and wake histories are scoped to airport IDs",()=>{
+ const a={key:"09/27",airportId:1,modelId:"a380-800",shapes:[]},b={...a,airportId:7},s={tails:[],records:{x:{aircraftId:1,originId:1,groundPreview:{tower:{plan:a,stage:"Takeoff",offAt:1000}}},y:{aircraftId:2,originId:7,groundPreview:{tower:{plan:b,stage:"Handoff",offAt:5000}}}}};
+ assert.deepEqual(towerOwners(s,1).map(o=>o.id),[1]);assert.equal(towerOwners(s,7).length,0);
+ assert.equal(towerWakeUntil(s,a,"a320neo"),181000);assert.equal(towerWakeUntil(s,b,"a320neo"),185000);
+});

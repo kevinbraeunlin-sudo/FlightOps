@@ -311,7 +311,22 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
   const min=Math.max(0,v-brake),max=Math.min(v+acc,path.reverse?4*KT:path.kin.straightKt*KT);
   const check=(w,reserve=true)=>{
    const d=travel(v,w,brake),next=s+d,stop=next+stopping(w,brake);
-   if(stop>end+EPS||w>speedLimit(path,next,end)+1e-6)return {ok:false,reason:"path speed / stop limit",d,next};
+   const cap=speedLimit(path,next,end),energyTolerance=1e-7;
+   // Compare squared speeds: maximum braking preserves the same kinetic
+   // energy margin to a downstream constraint. A fixed speed tolerance
+   // grows in energy when entering the constraint and can become infeasible
+   // at the following tick. Only roundoff is tolerated.
+   if(stop>end+EPS||w*w>cap*cap+energyTolerance)return {ok:false,reason:"path speed / stop limit",d,next,cap,stop};
+   // A one-second step can span a short primitive. Check its actual
+   // entry/exit speeds too, not just the speed at the final position.
+   if(d>EPS){
+    const slope=(w*w-v*v)/d;
+    for(const row of path.parts){
+     const lo=Math.max(s,row.start),hi=Math.min(next,row.end);if(hi-lo<=EPS)continue;
+     const peak=Math.max(v*v+slope*(lo-s),v*v+slope*(hi-s));
+     if(peak>row.p.cap*row.p.cap+energyTolerance)return {ok:false,reason:"path speed / stop limit",d,next,cap:row.p.cap,stop};
+    }
+   }
    if(crossing&&stop>crossing.holdAt+EPS)return {ok:false,reason:crossing.kind==="curve/merge"?"Yield at curve / merge":"Yield at crossing",blocker:crossing.otherId,d,next};
    const shapes=liveSweep(path,s,Math.min(end,stop),origin),padded=reserve?shapes.map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35})):shapes;
    let blocker=index.blocker(a.id,padded);
@@ -329,7 +344,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
   if(!c.ok){
    const limited=c;let lo=min,hi=max,low=check(lo,false);
    if(!low.ok){
-    if(v>EPS)throw Error("Braking envelope invariant failed for aircraft "+a.id+" ("+low.reason+", blocker "+low.blocker+", s "+s+", v "+v+", hold "+crossing?.holdAt+")");
+    if(v>EPS)throw Error("Braking envelope invariant failed for aircraft "+a.id+" ("+low.reason+", blocker "+low.blocker+", s "+s+", v "+v+", hold "+crossing?.holdAt+", cap "+low.cap+", stop "+low.stop+", end "+end+")");
     // Initial parked box overlaps are diagnostics, not permission to move.
     result.push({...a,crossingYields,v:0,movedM:0,blocker:low.blocker??limited.blocker??null,reason:low.reason||limited.reason,complete:false});continue;
    }
