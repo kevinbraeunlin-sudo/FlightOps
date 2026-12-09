@@ -50,7 +50,7 @@ export function spawnGhost(state,scenario,environment,request){
   // Approach consumes the same controller state as a real flight.
   const approach={version:1,stage:"Final",points:null,startedAt:at,lastAt:at,initialPose:{...pose},flightKey:key,routeId:id,modelId:request.modelId,actualOff:at,destinationId:home.id,destination:{lat:home.lat,lng:home.lng},upstreamConflict:false,runway,fieldFt:home.elevationFt,runwaySelectedAt:at,legStartedAt:at,verticalRateFpm:0,alongNm:GHOST_BOUNDARY_NM,crossNm:0};
   row.ghost.runway=runway.ident;
-  row.groundPreview={live:true,stage:"Approach final",pose,center:{stage:"Complete",completedAt:at,initialPose:{...pose},waypointProgress:null},approach};
+  row.groundPreview={live:true,stage:"Approach final",pose,center:{stage:"Complete",completedAt:at,initialPose:{...pose},waypointProgress:null,remainingNm:distance(pose,home),cruiseFt:pose.altitudeFt,elevationKnown:true,syntheticBoundary:true},approach};
  }else{
   const {occupied,reservations}=arrivalStandClaims(s,tail,home.id);
   const moving=s.tails.flatMap(t=>{const p=s.records[t.flightKey]?.groundPreview?.pose;return t.airportId===home.id&&p&&!p.airborne?[liveShape(p,t.modelId,home)]:[];});

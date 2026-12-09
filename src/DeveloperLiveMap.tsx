@@ -7,7 +7,7 @@ import {standCatalog} from "./gatePlanning.js";
 import MunichDayMap from "./MunichDayMap";
 export default function DeveloperLiveMap({session,markers,selected,onSelect}:{session:any;markers:any[];selected:number|null;onSelect:(id:number)=>void}){
  const airport=session.scenario.profile.homebase,view=useRef<OSMView>({lat:airport.lat,lng:airport.lng,zoom:12}),controls=useRef<Controls|null>(null);
- const [mode,setMode]=useState<"vector"|"raster"|"geometry">("vector"),[warning,setWarning]=useState(""),[ready,setReady]=useState(false);
+ const [mode,setMode]=useState<"vector"|"raster"|"geometry">(navigator.onLine===false?"geometry":"vector"),[warning,setWarning]=useState(""),[ready,setReady]=useState(false);
  const ground=useMemo(()=>({[airport.id]:session.ground}),[session.ground,airport.id]);
  const taxiways=useMemo(()=>cachedTaxiwayGeoJSON(ground),[ground]),runways=useMemo(()=>cachedRunwayGeometry(ground,{[airport.id]:session.runways}),[ground,session.runways,airport.id]);
  const stands=useMemo(()=>standCatalog(session.ground,airport.icao),[session.ground,airport.icao]);

@@ -15,7 +15,7 @@ self.onmessage=async({data:m})=>{try{
   lifecycle=initPoeAirportLab(scenario,environment);
   self.postMessage({ok:true,scenario,ground,lifecycle});
  }else if(m.type==="wave"&&lifecycle){
-  lifecycle=queueGhostWave(lifecycle,m.command);
+  try{lifecycle=queueGhostWave(lifecycle,m.command);}catch(e){self.postMessage({ok:true,lifecycle,commandError:String(e?.message||e)});return;}
   processGhostQueue(lifecycle,scenario,{...environment,wall:lifecycle.cursor,winds:{[scenario.profile.homebase.id]:labWind(lifecycle.cursor,change,scenario.profile.homebase.icao)}});
   self.postMessage({ok:true,lifecycle,scenario});
  }else if(m.type==="step"&&lifecycle){

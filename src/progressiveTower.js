@@ -86,7 +86,7 @@ export function wakeSeconds(leader,follower){
 }
 export function towerWakeUntil(state,plan,modelId){
  let until=0;
- for(const r of Object.values(state.records)){
+ for(const r of [...Object.values(state.records),...(state.ghostArchive??[])]){
   const z=r.groundPreview?.tower;
   if(z?.plan.key!==plan.key||!Number.isFinite(z.offAt))continue;
   const leader=state.tails.find(t=>t.id===r.aircraftId);
