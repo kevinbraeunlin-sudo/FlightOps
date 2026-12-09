@@ -1,6 +1,6 @@
 import test from "node:test";import assert from "node:assert/strict";
 import {offset,distance} from "../src/runwayPlanning.js";
-import {liveGroundPath,livePose,liveShape,liveSweep,liveRunwayLimit,stepLiveGround} from "../src/liveAircraftGround.js";
+import {liveGroundPath,livePose,liveShape,liveSweep,liveRunwayLimit,stepLiveGround,GROUND_FOLLOW_GAP_M} from "../src/liveAircraftGround.js";
 import {footprintsOverlap} from "../src/aircraftFootprints.js";
 const o={lat:48.69,lng:9.22},p=(bearing,m)=>offset(o,bearing,m/1852);
 const path=liveGroundPath([p(270,150),p(90,250)],"a320neo",22.5),moving=(id,s=0)=>({id,modelId:"a320neo",path,s,v:0,end:path.length,pose:livePose(path,s),priority:id});
@@ -81,4 +81,35 @@ test("three aircraft at a common straight crossing all clear without changing pr
   fleet=next;if(fleet.every(a=>a.complete))break;
  }
  assert.ok(fleet.every(a=>a.s>220),JSON.stringify(fleet.map(a=>[a.id,a.s,a.blocker])));
+});
+
+test("four same-direction aircraft keep an operational gap and release in front-to-back order",()=>{
+ const road=liveGroundPath([p(270,500),p(90,500)],"a320neo",22.5);
+ const make=(id,s,priority)=>({id,modelId:"a320neo",path:road,s,v:0,end:road.length,pose:livePose(road,s),priority});
+ const parked={id:99,modelId:"a320neo",pose:livePose(road,700)};
+ let fleet=[make(1,440,4),make(2,320,3),make(3,200,2),make(4,80,1)];
+ for(let i=0;i<130;i++){
+  const result=stepLiveGround([...fleet,parked],o);
+  fleet=fleet.map(a=>result.find(x=>x.id===a.id));
+  const rows=[parked,...fleet];
+  for(let j=1;j<rows.length;j++){
+   const a=liveShape(rows[j].pose,rows[j].modelId,o),b=liveShape(rows[j-1].pose,rows[j-1].modelId,o);
+   assert.ok(!footprintsOverlap(a,b));
+  }
+ }
+ const lead=fleet[0],leadShape=liveShape(lead.pose,lead.modelId,o),parkShape=liveShape(parked.pose,parked.modelId,o);
+ assert.ok(700-lead.s-leadShape.halfLength-parkShape.halfLength>=GROUND_FOLLOW_GAP_M-1);
+ assert.ok(fleet.every(a=>a.v<.02));
+ assert.ok(fleet[0].blocker===99);
+ assert.ok(fleet.slice(1).every((a,i)=>a.blocker===fleet[i].id));
+ const old=fleet.map(a=>a.s);
+ for(let i=0;i<55;i++){const result=stepLiveGround(fleet,o);fleet=fleet.map(a=>result.find(x=>x.id===a.id));}
+ assert.ok(fleet.every((a,i)=>a.s>old[i]+20));
+});
+test("curve braking sweep uses identical fixed interior boxes for nested intervals",()=>{
+ const road=liveGroundPath([p(270,120),o,p(0,120)],"a319-100",22.5);
+ const row=road.parts.find(x=>x.p.control);
+ assert.ok(row);
+ const large=liveSweep(road,row.start,row.end,o,true),small=liveSweep(road,row.start+1,row.end-1,o,true);
+ for(const box of small.slice(0,-2))assert.ok(large.some(x=>JSON.stringify(x)===JSON.stringify(box)));
 });
