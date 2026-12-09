@@ -313,10 +313,16 @@ function alignedAhead(a,b,origin,progress){
  // Include the actual and predicted headings, so a curved approach onto
  // the leader's straight lane can begin braking before the merge.
  return [a.pose,livePose(a.path,progress)].some(p=>{
-  if(angle(p.heading,b.pose.heading)>25)return false;
+  const headingDelta=angle(p.heading,b.pose.heading);
+  if(headingDelta>25&&headingDelta<155)return false; // crossing uses its own hold margin
   const own=liveShape(p,a.modelId,origin),d=delta2(other,own);
   return dot2(d,own.u)>0&&Math.abs(dot2(d,own.v))<Math.min(own.halfWidth,other.halfWidth);
  });
+}
+function alignedTrailing(a,b,origin){
+ if(!b||a.path?.reverse||b.path?.reverse||angle(a.pose.heading,b.pose.heading)>15)return false;
+ const own=liveShape(a.pose,a.modelId,origin),other=liveShape(b.pose,b.modelId,origin),d=delta2(other,own);
+ return dot2(d,own.u)<-1&&Math.abs(dot2(d,own.v))<Math.min(own.halfWidth,other.halfWidth);
 }
 function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
  const index=spatialIndex(),priority=[],result=[],byId=new Map(vehicles.map(v=>[v.id,v]));
@@ -349,9 +355,15 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
    }
    if(crossing&&stop>crossing.holdAt+EPS)return {ok:false,reason:crossing.kind==="curve/merge"?"Yield at curve / merge":"Yield at crossing",blocker:crossing.otherId,d,next};
    const shapes=liveSweep(path,s,Math.min(end,stop),origin,true);
-   // No symmetric extra padding that can make the leading aircraft yield
-   // to its own follower. Hard swept boxes still include their 5m margins.
+   // Hard swept boxes always include their 5m margins, even behind.
    let blocker=index.blocker(a.id,shapes);
+   // Preserve the existing numerical reserve for all potential conflicts
+   // except the optional rearward margin of a clearly aligned follower.
+   // Their mandatory actual stopping envelopes were checked above.
+   if(reserve&&blocker==null){
+    const padded=shapes.map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35}));
+    blocker=index.blocker(a.id,padded,id=>alignedTrailing(a,byId.get(id),origin));
+   }
    if(reserve&&blocker==null&&d>EPS){
     const future=liveSweep(path,Math.min(end,stop),Math.min(end,stop+GROUND_FOLLOW_GAP_M),origin,true);
     blocker=index.blocker(a.id,future,id=>!alignedAhead(a,byId.get(id),origin,Math.min(end,stop+GROUND_FOLLOW_GAP_M)));
