@@ -108,9 +108,19 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   if(ctx.earlyStandEnabled===false||!r||r.actual.IN!=null||r.arrivalStand?.status==="Reserved"||r.arrivalStand?.retryAt>at)return;
   withScope(scopeFor(r.destinationId),()=>{r.arrivalStand=reserveArrivalStand(ctx,s,t,r,at,barriers,r.destinationId===origin.id?localVehicles():[],trigger,runway);});
  }
+ // Commit an inbound runway in the terminal descent, before Approach handoff.
+ // Refresh only on a bounded cadence; retain it while operationally eligible.
+ function assignArrivalIntent(g,at,r,t){
+  if(!approachEnabled||!g.center||g.center.remainingNm>30||g.center.waypointProgress&&g.center.waypointProgress.nextIndex<g.center.waypointProgress.legs.length)return;
+  if(g.arrivalIntent&&at-g.arrivalIntent.checkedAt<30000)return;
+  const destination=route(r).destination,candidates=airportRunwayCandidates(destination,g.pose.heading,"arrival",ctx.environmentAt(at),ctx.profile,t.modelId);
+  const old=candidates.find(x=>x.ident===g.arrivalIntent?.runway?.ident),best=old??candidates[0];
+  g.arrivalIntent={checkedAt:at,runway:best?{ident:best.ident,threshold:best.threshold,opposite:best.opposite,heading:best.heading}:null};
+ }
  function finishCenter(g,at,r,t){
+  assignArrivalIntent(g,at,r,t);
   g.approachHandoff=makeApproachHandoff(g.center,g.pose,at);g.stage="Awaiting Approach";
-  if(approachEnabled){g.approach=beginApproach(g.approachHandoff,route(r).destination,t.modelId,at,ctx.environmentAt(at),ctx.profile);g.stage="Approach "+g.approach.stage.toLowerCase();updateArrivalStand(t,r,at,"Approach entry",g.approach.runway);}
+  if(approachEnabled){g.approach=beginApproach(g.approachHandoff,route(r).destination,t.modelId,at,ctx.environmentAt(at),ctx.profile,g.arrivalIntent?.runway?.ident);g.stage="Approach "+g.approach.stage.toLowerCase();updateArrivalStand(t,r,at,"Approach entry",g.approach.runway);}
   else updateArrivalStand(t,r,at,"Center handoff");
  }
  function selectRollout(t,r,g,at,traffic){
@@ -256,7 +266,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(t.phase!=="Airborne"||t.airportId!=null||g.departure?.stage!=="Complete")throw Error("Center ownership mismatch");
    const coordination=commands?.get(t.id)??c.coordination??null;
    const next=stepCenter(c,g.pose,at,coordination?.command);g.center={...next.center,coordination};g.pose=next.pose;
-   if(g.center.descentStartedAt!=null)updateArrivalStand(t,r,at,"Top of descent");
+   if(g.center.descentStartedAt!=null){assignArrivalIntent(g,at,r,t);updateArrivalStand(t,r,at,"Top of descent",g.arrivalIntent?.runway); }
    if(g.center.stage==="Complete")finishCenter(g,at,r,t);else g.stage="Center "+g.center.stage.toLowerCase();
   }
  }
