@@ -69,3 +69,19 @@ test("verified same-runway airborne holding alone does not close departure windo
  s.records.a.groundPreview.approach.runwayUnavailable=true;
  assert.equal(arrivalWindow(s,airport,plan,1,0,180000,[],"lineup").allowed,false);
 });
+
+test("known pre-final stages do not impose a departure holding point veto",()=>{
+ const plan={key:"08L/26R",ident:"08L",heading:80};
+ const pose={...offset(threshold,260,5),heading:260,groundSpeedKt:220,altitudeFt:6000};
+ const g={pose,approach:{stage:"Entry",runway:northRunway}};
+ const s={tails:[{id:2,phase:"Airborne",flightKey:"a"}],records:{a:{destinationId:1,groundPreview:g}}};
+ for(const stage of ["Entry","Downwind","Base","Hold"]){
+  g.approach={stage,runway:northRunway,holdTurnDeg:170};
+  const w=arrivalWindow(s,airport,plan,1,0,180000,[],"lineup");
+  assert.ok(w.allowed,stage);assert.equal(w.deferredArrivals[0].stage,stage);
+ }
+ delete g.approach;g.center={stage:"Descent"};g.arrivalIntent={checkedAt:0,runway:northRunway};
+ assert.ok(arrivalWindow(s,airport,plan,1,0,180000,[],"lineup").allowed);
+ delete g.arrivalIntent;
+ assert.equal(arrivalWindow(s,airport,plan,1,0,180000,[],"lineup").allowed,false);
+});
