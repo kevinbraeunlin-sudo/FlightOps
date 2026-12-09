@@ -7,6 +7,8 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const time=x=>Number.isSafeInteger(x);
 const compare=(a,b)=>a.at-b.at||a.tailId-b.tailId||a.order-b.order;
 const taskEnd=t=>t.start+t.duration;
+const ARRIVAL_TASKS=new Set(["deboard","unload","clean"]);
+export const ACTUAL_TURNAROUND="actual-on-block-v1";
 export function handlingTimeline(profile,scheduled,onBlockAt,notBefore){
  const tasks=profile.tasks.filter(t=>t.duration>0),board=tasks.find(t=>t.id==="board"),end=Math.max(0,...tasks.map(taskEnd));
  // Start boarding 40 minutes before STD where profile permits. Long boarding
@@ -16,37 +18,71 @@ export function handlingTimeline(profile,scheduled,onBlockAt,notBefore){
  const anchor=Math.max(onBlockAt,notBefore,desired);
  return tasks.map(t=>({id:t.id,start:anchor+t.start*MIN,end:anchor+taskEnd(t)*MIN,status:"pending"}));
 }
+// Arrival tasks retain the actual IN-relative offsets. Departure tasks
+// preserve their configured order and the original STD boarding target,
+// but can never start earlier than their full-turnaround offsets from IN.
+export function actualTurnaroundTimeline(profile,scheduled,onBlockAt){
+ const planned=handlingTimeline(profile,scheduled,onBlockAt,onBlockAt);
+ return planned.map(x=>{
+  if(!ARRIVAL_TASKS.has(x.id))return x;
+  const task=profile.tasks.find(t=>t.id===x.id);
+  return {...x,start:onBlockAt+task.start*MIN,end:onBlockAt+taskEnd(task)*MIN};
+ });
+}
+function cleanupTimeline(profile,onBlockAt){
+ return profile.tasks.filter(t=>t.duration>0&&ARRIVAL_TASKS.has(t.id)).map(t=>({id:t.id,start:onBlockAt+t.start*MIN,end:onBlockAt+taskEnd(t)*MIN,status:"pending"}));
+}
 function current(s,t){return t.flightKey==null?null:s.records[t.flightKey];}
-function phase(t,p,at){t.phase=p;t.phaseAt=at;}
-function attach(s,t,at){
- const row=t.duties[t.nextIndex];
- t.flightKey=null;t.tasks=[];t.readyAt=null;
- if(!row){phase(t,"Parked",at);return;}
- const key=flightKey(row);t.flightKey=key;
- const r=s.records[key];
- if(t.airportId!==row.originId){r.status="blocked";r.reason="Tail not at planned origin";phase(t,"Rotation blocked",at);return;}
- t.tasks=handlingTimeline(t.profile,row.scheduled,t.onBlockAt,at);
- r.status="assigned";
- phase(t,"Parked",at);
+function enqueueTasks(s,t,key,at){
  for(const [i,x] of t.tasks.entries()){
   s.queue.push({at:x.start,tailId:t.id,key,kind:"taskStart",task:x.id,order:100+i});
   s.queue.push({at:x.end,tailId:t.id,key,kind:"taskEnd",task:x.id,order:i});
  }
  const ready=Math.max(at,...t.tasks.map(x=>x.end));
  s.queue.push({at:ready,tailId:t.id,key,kind:"ready",order:1000});
+ return ready;
+}
+function terminalCleanup(s,t,at,arrivalKey){
+ if(!arrivalKey||!t.profile)return;
+ const incoming=s.records[arrivalKey];
+ t.arrivalServiceKey=arrivalKey;t.tasks=cleanupTimeline(t.profile,at);
+ incoming.arrivalService={version:1,onBlockAt:at,tasks:clone(t.tasks),status:"pending"};
+ enqueueTasks(s,t,arrivalKey,at);
+}
+function phase(t,p,at){t.phase=p;t.phaseAt=at;}
+function attach(s,t,at,arrivalKey=null){
+ const row=t.duties[t.nextIndex],actual=s.turnaroundMode===ACTUAL_TURNAROUND;
+ t.flightKey=null;t.tasks=[];t.readyAt=null;delete t.arrivalServiceKey;
+ if(!row){phase(t,"Parked",at);if(actual)terminalCleanup(s,t,at,arrivalKey);return;}
+ const key=flightKey(row);t.flightKey=key;
+ const r=s.records[key];
+ if(t.airportId!==row.originId){r.status="blocked";r.reason="Tail not at planned origin";phase(t,"Rotation blocked",at);if(actual)terminalCleanup(s,t,at,arrivalKey);return;}
+ t.tasks=actual&&arrivalKey?actualTurnaroundTimeline(t.profile,row.scheduled,t.onBlockAt):handlingTimeline(t.profile,row.scheduled,t.onBlockAt,at);
+ r.status="assigned";
+ phase(t,"Parked",at);
+ const ready=enqueueTasks(s,t,key,at);
+ if(actual){
+  const incoming=arrivalKey?s.records[arrivalKey]:null;
+  r.turnaround={version:1,previousFlightKey:arrivalKey,onBlockAt:t.onBlockAt,assignedAt:at,plannedReadyAt:ready,estimatedArrival:incoming?.estimatedArrival??null,arrivalDelayMs:Number.isFinite(incoming?.estimatedArrival)?Math.max(0,at-incoming.estimatedArrival):null,tasks:clone(t.tasks),status:"pending"};
+  if(incoming)incoming.nextFlightKey=key;
+ }
 }
 function consume(s,e){
- const t=s.tails.find(x=>x.id===e.tailId),r=t&&current(s,t);
- if(!t||!r||t.flightKey!==e.key)throw Error("Stale handling event");
+ const t=s.tails.find(x=>x.id===e.tailId),cleanup=t?.arrivalServiceKey===e.key,r=t&&(cleanup?s.records[e.key]:current(s,t));
+ if(!t||!r||!cleanup&&t.flightKey!==e.key)throw Error("Stale handling event");
+ const detail=cleanup?r.arrivalService:r.turnaround;
  if(e.kind==="ready"){
   if(t.tasks.some(x=>x.status!=="complete"))throw Error("Handling incomplete");
+  if(detail){detail.tasks=clone(t.tasks);detail.status="complete";detail.completedAt=e.at;}
+  if(cleanup){delete t.arrivalServiceKey;phase(t,t.flightKey?"Rotation blocked":"Parked",e.at);return;}
   t.readyAt=e.at;r.readyAt=e.at;r.status="ready";phase(t,"Ready for departure",e.at);return;
  }
  const task=t.tasks.find(x=>x.id===e.task);
  if(!task||e.kind==="taskStart"&&task.status!=="pending"||e.kind==="taskEnd"&&task.status!=="active")throw Error("Invalid task event");
  task.status=e.kind==="taskStart"?"active":"complete";
+ if(detail){if(e.kind==="taskStart")task.startedAt=e.at;else task.completedAt=e.at;detail.tasks=clone(t.tasks);detail.status="active";}
  const active=t.tasks.filter(x=>x.status==="active");
- const next=active.some(x=>x.id==="board")?"Boarding":active.some(x=>x.id==="checks")?"Final checks":"Ground handling";
+ const next=active.some(x=>x.id==="board")?"Boarding":active.some(x=>x.id==="checks")?"Final checks":s.turnaroundMode===ACTUAL_TURNAROUND&&!active.length?"Parked":"Ground handling";
  if(next!==t.phase)phase(t,next,e.at);
 }
 function drain(s,target){
@@ -83,14 +119,22 @@ export function applyLifecycleEvent(state,event){
   case "OUT":
    require("Ready for departure");
    if(at<r.scheduled||t.airportId!==r.originId||!["pushback","rollout"].includes(event.mode))throw Error("Departure not ready");
-   mark("OUT");r.status="active";phase(t,event.mode==="pushback"?"Pushback":"Taxi-out",at);break;
+   mark("OUT");r.status="active";
+   if(s.turnaroundMode===ACTUAL_TURNAROUND){
+    const parked=(s.parkedStands??s.initialStands)?.[t.id],incoming=s.records[r.turnaround?.previousFlightKey];
+    if(parked)r.departureStand={id:parked.id,label:parked.label,airportId:t.airportId,releasedAt:at};
+    if(incoming?.arrivalStand?.status==="Occupied"&&parked?.id===incoming.arrivalStand.stand?.id)incoming.arrivalStand={...incoming.arrivalStand,status:"Released",releasedAt:at};
+    if(r.turnaround){r.turnaround.outAt=at;r.turnaround.groundTimeMs=at-r.turnaround.onBlockAt;r.turnaround.departureDelayMs=Math.max(0,at-r.scheduled);}
+    if(s.parkedStands)delete s.parkedStands[t.id];
+   }
+   phase(t,event.mode==="pushback"?"Pushback":"Taxi-out",at);break;
   case "PUSHBACK_COMPLETE":require("Pushback");phase(t,"Taxi-out",at);break;
   case "HOLDING_POINT":require("Taxi-out");phase(t,"Holding point",at);break;
   case "LINE_UP":require("Holding point");phase(t,"Line-up",at);break;
   case "OFF":require("Line-up");mark("OFF");t.airportId=null;phase(t,"Airborne",at);break;
   case "ON":require("Airborne");if(event.airportId!==r.destinationId)throw Error("Wrong arrival airport");mark("ON");t.airportId=event.airportId;phase(t,"Landing",at);break;
   case "RUNWAY_VACATED":require("Landing");phase(t,"Taxi-in",at);break;
-  case "IN":require("Taxi-in");if(event.airportId!==r.destinationId||t.airportId!==r.destinationId)throw Error("Wrong on-block airport");mark("IN");r.status="complete";t.onBlockAt=at;t.nextIndex++;attach(s,t,at);break;
+  case "IN":require("Taxi-in");if(event.airportId!==r.destinationId||t.airportId!==r.destinationId)throw Error("Wrong on-block airport");mark("IN");r.status="complete";t.onBlockAt=at;t.nextIndex++;attach(s,t,at,event.flightKey);break;
   default:throw Error("Unknown lifecycle event");
  }
  return drain(s,at);
@@ -103,6 +147,7 @@ export function restoreLifecycle(raw){
  const ids=new Set(),phases=new Set(["Parked","Ground handling","Boarding","Final checks","Ready for departure","Rotation blocked","Pushback","Taxi-out","Holding point","Line-up","Airborne","Landing","Taxi-in"]);
  for(const t of s.tails){
   if(ids.has(t.id)||!phases.has(t.phase)||!time(t.phaseAt)||t.phaseAt>s.cursor||!Array.isArray(t.duties)||!Array.isArray(t.tasks)||!Number.isInteger(t.nextIndex)||t.nextIndex<0||t.nextIndex>t.duties.length||t.flightKey!=null&&(!s.records[t.flightKey]||s.records[t.flightKey].aircraftId!==t.id))throw Error("Invalid lifecycle tail");
+  if(t.arrivalServiceKey!=null&&(!s.records[t.arrivalServiceKey]?.arrivalService||s.records[t.arrivalServiceKey].aircraftId!==t.id))throw Error("Invalid terminal service reference");
   ids.add(t.id);validateGroundProfile(t.profile);
  }
  for(const [key,r] of Object.entries(s.records)){
@@ -110,6 +155,6 @@ export function restoreLifecycle(raw){
   let previous=-Infinity,missing=false;
   for(const k of ["OUT","OFF","ON","IN"]){const v=r.actual[k];if(v==null){if(!(r.ghost?.direction==="arrival"&&(k==="OUT"||k==="OFF")))missing=true;continue;}if(missing||!time(v)||v<previous||v>s.cursor)throw Error("Invalid milestone history");previous=v;}
  }
- for(const e of s.queue){const t=s.tails.find(x=>x.id===e.tailId);if(!t||e.key!==t.flightKey||!time(e.at)||e.at<=s.cursor||!["taskStart","taskEnd","ready"].includes(e.kind)||!Number.isInteger(e.order))throw Error("Invalid lifecycle queue");}
+ for(const e of s.queue){const t=s.tails.find(x=>x.id===e.tailId);if(!t||e.key!==t.flightKey&&e.key!==t.arrivalServiceKey||!s.records[e.key]||!time(e.at)||e.at<=s.cursor||!["taskStart","taskEnd","ready"].includes(e.kind)||!Number.isInteger(e.order))throw Error("Invalid lifecycle queue");}
  return s;
 }

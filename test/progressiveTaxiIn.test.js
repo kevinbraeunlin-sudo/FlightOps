@@ -137,3 +137,16 @@ test("developer activation installs verified geometry without resetting the worl
  const result=await activateDueAirports(s,sc,env,async()=>({ground:g,runways:[{le:"09",he:"27"}]}));
  assert.equal(result,true,JSON.stringify(s.airportActivation));assert.equal(s.cursor,0);assert.equal(env.ground[7],g);assert.equal(sc.mappedAirports[1].id,7);assert.equal(s.airportActivation[7].status,"Active");assert.deepEqual(r.actual,{});
 });
+
+import {ACTUAL_TURNAROUND} from "../src/progressiveLifecycle.js";
+import {defaultGroundProfile} from "../src/groundTiming.js";
+test("actual mapped taxi-in links next duty to actual arrival and preserves gate during handling",()=>{
+ const s=state(),t=s.tails[0],r=s.records[key],next={routeId:2,number:"102",aircraftId:1,scheduled:7200000,originId:1,destinationId:2,estimatedArrival:10800000};
+ s.turnaroundMode=ACTUAL_TURNAROUND;t.profile=defaultGroundProfile("a320neo");t.duties=[{...r},next];s.records["2:7200000"]={...next,status:"planned",actual:{}};
+ const c={...ctx,profile:{...profile,routes:[route,{id:2,origin:o,destination:route.origin}]}};
+ const landed=advanceLiveProgressiveDay(s,180000,c),incoming=landed.records[key],outgoing=landed.records["2:7200000"];
+ assert.ok(incoming.actual.IN>0);assert.equal(landed.tails[0].flightKey,"2:7200000");assert.equal(outgoing.turnaround.onBlockAt,incoming.actual.IN);assert.equal(outgoing.turnaround.tasks.find(x=>x.id==="deboard").start,incoming.actual.IN);
+ assert.equal(landed.parkedStands[1].id,stand.id);assert.equal(incoming.arrivalStand.status,"Occupied");assert.deepEqual(outgoing.actual,{});
+ const mid=advanceLiveProgressiveDay(landed,3600000,c);assert.equal(mid.tails[0].phase,"Parked");assert.equal(mid.parkedStands[1].id,stand.id);assert.deepEqual(mid.records["2:7200000"].actual,{});
+ assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(landed)),3600000,c),mid);
+});

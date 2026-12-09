@@ -13,3 +13,41 @@ test("actual events progress in order; late arrival delays next boarding and ret
 test("custom task offsets and cargo profile do not create passenger boarding",()=>{const profile=defaultGroundProfile("777f"),tasks=handlingTimeline(profile,first,day,day);assert.equal(tasks.some(t=>t.id==="board"),false);assert.equal(Math.max(...tasks.map(t=>t.end)),first);});
 test("scripted milestones are replay-identical across chunks and JSON restore",()=>{const target=day+400*M,full=advanceProgressiveDay(init(),target);let s=init();for(let at=day+5*M;at<=target;at+=5*M)s=advanceProgressiveDay(restoreLifecycle(s),at);assert.deepEqual(s,full);assert.equal(progressiveDayReport(s).completed,2);assert.throws(()=>advanceLifecycle(s,day));});
 test("both real airport schedule fixtures run progressive full day without fake clearances in plan",()=>{for(const [airport,runways,count] of [[a,[{le:"07",he:"25"}],108],[b,[{le:"08L",he:"26R"},{le:"08R",he:"26L"}],264]]){const scenario=createAirportDay(airport,runways,3,airport.icao),start=initProgressiveDay(scenario,DAY_START,DAY_END),end=advanceProgressiveDay(start,DAY_END),report=progressiveDayReport(end);assert.equal(report.planned,count);assert.ok(report.completed>0);assert.equal(report.blocked,0);assert.deepEqual(restoreLifecycle(end),end);assert.ok(Object.values(end.records).every(r=>!r.actual.IN||r.actual.IN>=r.actual.ON));}});
+
+import {ACTUAL_TURNAROUND,actualTurnaroundTimeline} from "../src/progressiveLifecycle.js";
+function arrive(s,at){
+ s=event(s,"OUT",first,{mode:"pushback"});s=event(s,"PUSHBACK_COMPLETE",first+3*M);s=event(s,"HOLDING_POINT",first+10*M);s=event(s,"LINE_UP",first+11*M);s=event(s,"OFF",first+12*M);
+ s=event(s,"ON",at-2*M,{airportId:2});s=event(s,"RUNWAY_VACATED",at-M);return event(s,"IN",at,{airportId:2});
+}
+test("actual on-block starts unloading immediately; long stop does not delay arrival service until boarding",()=>{
+ const s={...init(),turnaroundMode:ACTUAL_TURNAROUND},at=first+30*M,done=arrive(s,at),r=done.records["2:"+second];
+ assert.equal(r.turnaround.previousFlightKey,"1:"+first);assert.equal(r.turnaround.onBlockAt,at);
+ assert.equal(done.tails[0].tasks.find(t=>t.id==="deboard").startedAt,at);
+ assert.equal(done.tails[0].tasks.find(t=>t.id==="board").start,second-40*M);
+ const idle=advanceLifecycle(done,at+30*M);assert.equal(idle.tails[0].phase,"Parked");
+ assert.equal(idle.records["2:"+second].turnaround.tasks.find(t=>t.id==="clean").status,"complete");
+ const ready=advanceLifecycle(idle,second);assert.equal(ready.tails[0].phase,"Ready for departure");
+ assert.deepEqual(advanceLifecycle(restoreLifecycle(idle),second),ready);
+ const departed=event(ready,"OUT",second,{mode:"pushback"});
+ assert.equal(departed.records["2:"+second].turnaround.outAt,second);
+ assert.equal(departed.records["2:"+second].turnaround.groundTimeMs,second-at);
+ assert.equal(departed.records["1:"+first].actual.IN,at);
+});
+test("late IN delays the next departure by actual servicing time, no fake milestones",()=>{
+ const at=second+5*M,s=arrive({...init(),turnaroundMode:ACTUAL_TURNAROUND},at);
+ const r=s.records["2:"+second],readyAt=at+60*M;
+ assert.equal(r.turnaround.plannedReadyAt,readyAt);assert.throws(()=>event(s,"OUT",readyAt-1,{mode:"rollout"}));
+ const done=event(s,"OUT",readyAt,{mode:"rollout"});assert.equal(done.records["2:"+second].turnaround.departureDelayMs,65*M);assert.deepEqual(done.records["2:"+second].actual,{OUT:readyAt});
+});
+test("last arrival still unloads and cleans, without inventing a next flight",()=>{
+ const one=createLifecycle(p,{...plan,rows:plan.rows.slice(0,1)},day);one.turnaroundMode=ACTUAL_TURNAROUND;
+ const at=first+70*M,landed=arrive(one,at),key="1:"+first;
+ assert.equal(landed.tails[0].flightKey,null);assert.equal(landed.tails[0].arrivalServiceKey,key);assert.equal(landed.tails[0].phase,"Ground handling");
+ assert.equal(landed.records[key].arrivalService.tasks.find(t=>t.id==="deboard").startedAt,at);
+ const done=advanceLifecycle(restoreLifecycle(landed),at+60*M);
+ assert.equal(done.tails[0].phase,"Parked");assert.equal(done.tails[0].arrivalServiceKey,undefined);assert.equal(done.records[key].arrivalService.status,"complete");assert.equal(Object.keys(done.records).length,1);assert.deepEqual(restoreLifecycle(done),done);
+});
+test("cargo turnaround never creates passenger tasks",()=>{
+ const t=actualTurnaroundTimeline(defaultGroundProfile("777f"),second,first);
+ assert.equal(t.some(x=>["deboard","board","clean","catering"].includes(x.id)),false);assert.equal(t.find(x=>x.id==="unload").start,first);
+});
