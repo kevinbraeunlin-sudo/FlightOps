@@ -96,9 +96,9 @@ export function groundPreviewPose(g,at){
  const plan=buildSmoothGroundPlan(g.reverse,g.speedKt,g.modelId,false,"reverse");
  return smoothGroundPosition(plan,Math.max(0,at-g.startedAt));
 }
-export function finishProgressivePushback(ctx,route,modelId,g,at){
+export function finishProgressivePushback(ctx,route,modelId,g,at,load=null){
  if(g?.stage!=="Pushback"||at!==g.endsAt)throw Error("Pushback not completed");
- return completeProgressivePushback(ctx,route,modelId,g,at,groundPreviewPose(g,at));
+ return completeProgressivePushback(ctx,route,modelId,g,at,groundPreviewPose(g,at),load);
 }
 export function completeProgressivePushback(ctx,route,modelId,g,at,pose,load=null){
  const release=releaseAnchor(ctx.data,g.reverse,pose);
