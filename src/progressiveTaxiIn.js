@@ -29,7 +29,6 @@ function planToStand(ctx,tail,g,stand,origin,barriers,release){
  if(!access?.length||!data.graph.nodes[anchor]||metres(point(data.graph.nodes[anchor]),access.at(-1))>.2)return null;
  const request={direction:"arrival",modelId:tail.modelId,runwayId:e.runwayId,runwayEnd:runway.ident,runwayNodeId:e.node,standId:stand.id,routeId:g.landing.routeId};
  const options=mergeOperatingTaxiOptions(taxiPreferenceOptions(airportPreference(ctx.profile,origin.id).taxiRoutes||[],request),operatingTaxiOptions(ctx.profile,origin.id,"arrival",runway,stand.id,tail.modelId));
- const allRunwayNodes=data.features.filter(f=>f.kind==="runway"&&!f.area).flatMap(f=>f.nodeIds||[]);
  const blockedEdges=new Set(data.graph.edges.filter(x=>x.kind==="runway").flatMap(x=>[x.from+":"+x.to,x.to+":"+x.from]));
  // At a stopped node, do not rotate in place or reverse. The first segment
  // must continue the actual final exit tangent; subsequent turns are rounded.
@@ -62,10 +61,10 @@ function planToStand(ctx,tail,g,stand,origin,barriers,release){
  for(const option of options){
   try{
    const wayIds=[...new Set(option.operatingNetwork||option.wayIds||[])],speedKt=option.speedKt;
-   const blockedNodeIds=[...new Set([...allRunwayNodes,...(e.chain||[]).slice(0,-1)])].filter(n=>n!==release&&n!==anchor);
+   const blockedNodeIds=[...new Set((e.chain||[]).slice(0,-1))].filter(n=>n!==release&&n!==anchor);
    // Taxiway crossings can share runway nodes. They are permitted only on
    // mapped taxiway edges; actual traversal requires separate Tower clearance.
-   const avoidBacktrack=blockedNodeIds.filter(n=>(e.chain||[]).slice(0,-1).includes(n));
+   const avoidBacktrack=blockedNodeIds;
    const full=release===anchor?{nodes:[release],edges:[],distanceM:0}:computeTaxiRouteFromArrivalRelease(source,{...request,speedKt,wayIds,blockedEdges,blockedNodeIds:avoidBacktrack},release);
    const info={...taxiRouteInfo(full,{...option,mode:"network",wayIds},options[0],data),...(options[0].rank>0?{status:"release-alternative"}:{})};
    const result=assemble(full.nodes,option,info);if(result)return result;

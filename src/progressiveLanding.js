@@ -30,7 +30,7 @@ export function landingPlan(h,modelId,origin=null,barriers=[]){
    if(!liveShapesConflict([{...q,halfLength:.1,halfWidth:.1}],shapes))return null;
   }
  }
- return {key,airportId:h.destinationId,ident:r.ident,heading:r.heading,threshold:{...r.threshold},opposite:{...r.opposite},lengthM,fieldFt:h.fieldFt,vappIasKt:p.approachIAS,shapes,fullShapes:shapes};
+ return {key,airportId:h.destinationId,ident:r.ident,heading:r.heading,threshold:{...r.threshold},opposite:{...r.opposite},lengthM,operatingFlow:r.operatingFlow??null,fieldFt:h.fieldFt,vappIasKt:p.approachIAS,shapes,fullShapes:shapes};
 }
 export function landingOwners(state,airportId=null,origin=null){
  return Object.values(state.records).flatMap(r=>{

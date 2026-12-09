@@ -31,3 +31,17 @@ test("no stand, wrong capacity, occupied stand or reverse-only route cannot fabr
  const wrong={...ctx,data:{...data,graph:{...data.graph,edges:[edge(2,3,120),{...edge(3,4,220),oneway:"-1"}]}}};
  assert.equal(prepareProgressiveTaxiIn(wrong,s,t,r,0,b),null);
 });
+
+test("arrival reservation protects a stand even before another tail reaches it",()=>{
+ const s=state(),b=runwayBarriers(data,o),t=s.tails[0],r=s.records[key];
+ const other={id:2,modelId:"a320neo",airportId:1,phase:"Taxi-in",flightKey:"2:0"};
+ s.tails.push(other);s.records["2:0"]={aircraftId:2,routeId:2,scheduled:0,actual:{OUT:-1000,OFF:0,ON:0},groundPreview:{taxiIn:{stand}}};
+ const c={...ctx,profile:{...profile,fleet:[...profile.fleet,{id:2,modelId:"a320neo",location:o,acquiredAt:0}]}};
+ assert.equal(prepareProgressiveTaxiIn(c,s,t,r,0,b),null);
+});
+test("waiting for a stand retries at a deterministic checkpoint and starts from the same pose",()=>{
+ const s=state(),c={...ctx,environmentAt:at=>({wall:at,stands:{1:at<30000?[]:[stand]},runways:{},winds:{}})};
+ const mid=advanceLiveProgressiveDay(s,15000,c);assert.equal(mid.records[key].actual.IN,undefined);assert.deepEqual(mid.records[key].groundPreview.pose,pose);
+ const end=advanceLiveProgressiveDay(s,240000,c);assert.equal(end.records[key].groundPreview.taxiIn.assignedAt,30000);assert.ok(end.records[key].actual.IN>30000);
+ assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),240000,c),end);
+});
