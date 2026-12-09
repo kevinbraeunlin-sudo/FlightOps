@@ -27,3 +27,31 @@ for(const r of Object.values(end.records).filter(r=>r.ghost?.direction==="arriva
  assert.equal(r.actual.OUT,undefined);assert.equal(r.actual.OFF,undefined);if(r.actual.IN!=null)assert.ok(r.actual.ON<=r.actual.IN);
 }
 console.log("Shared world mapped smoke",JSON.stringify({airports:report.airports,ghosts:Object.values(end.records).filter(r=>r.ghost).map(r=>({airport:r.destinationId,actual:r.actual,stage:r.groundPreview?.stage})),report}));
+
+import {activateDueAirports,activationDemands} from "../src/airportActivation.js";
+// Same published packs, but initially only Munich is active. The second
+// airport becomes active through actual scheduled-route demand, not camera.
+const lazy=createWorldLabDay(airports,packages,1),lazyEnv=createWorldLabEnvironment(lazy,packages);
+const [munich,stuttgart]=airports;lazy.dynamicActivation=true;lazy.mappedAirports=[munich];
+delete lazyEnv.ground[stuttgart.id];delete lazyEnv.stands[stuttgart.id];
+let world=initPoeAirportLab(lazy,lazyEnv);
+const startClock=world.cursor,initialTailIds=world.tails.map(t=>t.id);
+assert.equal(activationDemands(world,lazy).length,0);
+let fetches=0;
+const loader=async a=>{fetches++;assert.equal(a.id,stuttgart.id);return packages[a.id];};
+assert.equal(await activateDueAirports(world,lazy,lazyEnv,loader),false);
+assert.equal(fetches,0);
+for(let i=1;i<=3;i++)world=advancePoeAirportLab(world,lazy,lazyEnv,startClock+i*60*MIN,false);
+assert.ok(activationDemands(world,lazy).some(d=>d.airport.id===stuttgart.id));
+const priorActual=Object.fromEntries(Object.entries(world.records).map(([k,r])=>[k,r.actual]));
+const checkpoint=world.cursor;
+assert.equal(await activateDueAirports(world,lazy,lazyEnv,loader),true,JSON.stringify(world.airportActivation));
+assert.equal(world.cursor,checkpoint);assert.equal(fetches,1);assert.deepEqual(world.tails.map(t=>t.id),initialTailIds);
+assert.deepEqual(Object.fromEntries(Object.entries(world.records).map(([k,r])=>[k,r.actual])),priorActual);
+assert.equal(lazy.mappedAirports.length,2);
+assert.ok(world.tails.filter(t=>t.airportId===stuttgart.id).some(t=>world.parkedStands[t.id]?.position));
+assert.equal(await activateDueAirports(world,lazy,lazyEnv,loader),false);
+assert.equal(fetches,1);
+const next=advancePoeAirportLab(world,lazy,lazyEnv,checkpoint+MIN,false);
+assert.equal(next.cursor,checkpoint+MIN);
+console.log("Demand-driven real airport activation",JSON.stringify({before:munich.icao,activated:stuttgart.icao,at:checkpoint,fetches,airportActivation:next.airportActivation,airports:liveLabReport(next,lazy).airports}));
