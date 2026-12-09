@@ -123,3 +123,24 @@ test("two actual same-direction entries line up concurrently, then depart sequen
  assert.ok(z2.linedUpAt<z1.handoffAt);assert.ok(z2.rollAt>=z1.offAt+60000&&z2.rollAt>=z1.handoffAt);
  assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(advanceLiveProgressiveDay(s,30000,ctx))),350000,ctx),end);
 });
+
+
+test("completed line-up behind a departure no longer blocks takeoff; forward traffic and wake still block",()=>{
+ const box=(x,y,halfLength=25,halfWidth=25)=>({x,y,u:{x:1,y:0},v:{x:0,y:1},halfLength,halfWidth});
+ const local=(x,y)=>({lat:o.lat+y/111195,lng:o.lng+x/(111195*Math.cos(o.lat*Math.PI/180)),heading:90});
+ const line=[box(-120,0),box(-60,0)],ready=[box(0,0)];
+ const roll=box(500,0,525,25),climb=box(1500,0,525,25);
+ const plan={key:"09/27",ident:"09",heading:90,start:o,lineShapes:line,readyShapes:ready,shapes:[...line,roll,climb]};
+ const behind={id:2,modelId:"737-700",pose:local(-120,0)},ahead={id:2,modelId:"737-700",pose:local(300,0)};
+ const now=200000;
+ assert.equal(towerCanLineUp(plan,[],[behind],1,o),false);
+ assert.equal(towerTakeoffWait(plan,[],[behind],1,o,now,0),null);
+ assert.equal(towerTakeoffWait(plan,[],[ahead],1,o,now,0),"Runway corridor occupied");
+ assert.equal(towerTakeoffWait(plan,[],[{...ahead,pose:local(0,0)}],1,o,now,0),"Runway corridor occupied");
+ assert.equal(towerTakeoffWait(plan,[],[behind],1,o,now,now+1),"Wake separation");
+ assert.equal(towerTakeoffWait(JSON.parse(JSON.stringify(plan)),[],[behind],1,o,now,0),null);
+ assert.equal(towerTakeoffWait({...plan,lineShapes:undefined},[],[behind],1,o,now,0),"Runway corridor occupied");
+ const crossing={id:3,key:"18/36",stage:"Runway crossing",shapes:[box(400,0)]};
+ assert.equal(towerTakeoffWait(plan,[crossing],[],1,o,now,0),"Runway corridor occupied");
+ assert.equal(towerTakeoffWait(plan,[{...crossing,key:plan.key,shapes:[box(-120,0)]}],[],1,o,now,0),"Preceding runway traffic");
+});
