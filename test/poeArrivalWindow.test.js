@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {arrivalWindow,arrivalBoundaryDistance} from "../src/progressiveArrivalWindow.js";
+import {arrivalWindow,arrivalBoundaryDistance,finalSlotDeadline,fitsArrivalSlot} from "../src/progressiveArrivalWindow.js";
 import {offset} from "../src/runwayPlanning.js";
 import {liveShape} from "../src/liveAircraftGround.js";
 const airport={id:1,lat:48.35,lng:11.78},threshold=airport;
@@ -27,4 +27,30 @@ test("fresh Center assignment on independent parallel runway does not block depa
  s.records.a.groundPreview.arrivalIntent.runway=northRunway;
  assert.equal(arrivalWindow(s,airport,plan,1,0,180000,barriers).allowed,false);
  assert.equal(arrivalWindow(s,airport,plan,1,0,180000,barriers).arrivalRunway,"08L");
+});
+
+test("established same-direction Tower final allows a timed departure at 10 NM, but not inside the 3 NM decision gate",()=>{
+ const now=1000,plan={key:"08L/26R",ident:"08L",heading:80,shapes:[]};
+ const runway={...northRunway,vappIasKt:145};
+ const mk=nm=>{
+  const pose={...offset(threshold,260,nm),heading:80,groundSpeedKt:180,altitudeFt:4000};
+  return {tails:[{id:2,phase:"Airborne",flightKey:"a"}],records:{a:{destinationId:1,groundPreview:{pose,landing:{stage:"Final",plan:runway}}}}};
+ };
+ const distant=mk(10),deadline=finalSlotDeadline(runway,distant.records.a.groundPreview.pose,now,145);
+ const w=arrivalWindow(distant,airport,plan,1,now,now+70000);
+ assert.ok(w.allowed);assert.deepEqual(w.finalSlots,[2]);assert.equal(w.bufferSeconds,30);
+ assert.equal(w.earliest,deadline);
+ assert.equal(fitsArrivalSlot(deadline-30000,deadline),false);
+ assert.equal(fitsArrivalSlot(deadline-30001,deadline),true);
+ assert.equal(arrivalWindow(mk(3),airport,plan,1,now,now+1000).allowed,false);
+ assert.deepEqual(arrivalWindow(mk(3),airport,plan,1,now,now+1000).finalSlots,[]);
+ assert.equal(arrivalWindow(distant,airport,{...plan,ident:"26R"},1,now,now+70000).allowed,false);
+});
+test("unassigned and unstable finals never create a conditional departure slot",()=>{
+ const now=0,plan={key:"08L/26R",ident:"08L",heading:80};
+ const pose={...offset(threshold,260,10),heading:125,groundSpeedKt:180,altitudeFt:4000};
+ const s={tails:[{id:2,phase:"Airborne",flightKey:"a"}],records:{a:{destinationId:1,groundPreview:{pose,landing:{stage:"Final",plan:{...northRunway,vappIasKt:145}}}}}};
+ assert.deepEqual(arrivalWindow(s,airport,plan,1,now,70000).finalSlots,[]);
+ delete s.records.a.groundPreview.landing;
+ assert.equal(arrivalWindow(s,airport,plan,1,now,70000).allowed,false);
 });
