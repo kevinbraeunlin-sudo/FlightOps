@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {coordinateApproaches,approachRunwayKey} from "../src/progressiveApproachControl.js";
-import {beginApproach,stepApproach,makeLandingHandoff} from "../src/progressiveApproach.js";
+import {beginApproach,stepApproach,makeLandingHandoff,reassessApproachRunway} from "../src/progressiveApproach.js";
 import {offset,distance} from "../src/runwayPlanning.js";
 const threshold={lat:48.69,lng:9.22},opposite=offset(threshold,90,1.6),dest={id:2,icao:"TEST",...threshold,elevationFt:1000};
 const env={wall:0,runways:{2:[{le:"09",he:"27",lePoint:threshold,hePoint:opposite,lengthFt:9720,surface:"ASP"}]},winds:{2:{direction:90,speedKt:10,observedAt:0}}};
@@ -38,4 +38,23 @@ test("sequencing hold keeps moving and completes a full continuous orbit with de
 test("handoff denial cannot fabricate a Tower landing event",()=>{
  const a=aircraft(1,6.001);const n=stepApproach(a.approach,a.pose,1000,{allowHandoff:false,hold:false});
  assert.equal(n.approach.stage,"Unresolved");assert.throws(()=>makeLandingHandoff(n.approach,n.pose,1000));
+});
+
+test("early approach can reselect on meaningful wind change, final remains geometrically locked",()=>{
+ const a=aircraft(1,15),wind={...env,wall:60000,winds:{2:{direction:270,speedKt:12,observedAt:60000}}};
+ const early={...a.approach,stage:"Entry"};
+ const changed=reassessApproachRunway(early,a.pose,dest,60000,wind);
+ assert.equal(changed.runway.ident,"27");assert.equal(changed.previousRunway,"09");assert.equal(changed.runwayReplans,1);
+ assert.deepEqual(changed.initialPose,a.approach.initialPose);
+ const locked=reassessApproachRunway(a.approach,a.pose,dest,60000,wind);
+ assert.equal(locked.runway.ident,"09");assert.equal(locked.runwayUnavailable,false);
+ const removed=reassessApproachRunway(a.approach,a.pose,dest,60000,{runways:{}});
+ assert.equal(removed.runwayUnavailable,true);
+ assert.equal(coordinateApproaches([{...a,approach:removed}],[],[],60000)[0].command.allowHandoff,false);
+});
+test("parallel runway ends use independent queues",()=>{
+ const a=aircraft(1,9),b=aircraft(2,9);
+ const left={...a,approach:{...a.approach,runway:{...a.approach.runway,ident:"09L"}}};
+ const right={...b,approach:{...b.approach,runway:{...b.approach.runway,ident:"09R"}}};
+ assert.ok(coordinateApproaches([left,right],[],[],0).every(x=>x.command.allowHandoff));
 });

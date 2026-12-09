@@ -36,11 +36,11 @@ export function coordinateApproaches(traffic,history,owners,at){
    const gapSeconds=leader?a.etaSeconds-leader.etaSeconds:null;
    const requiredSeconds=leader?wakeSeconds(wakeCategory(leader.modelId),wakeCategory(a.modelId)):null;
    const tight=leader!=null&&(currentLoss||gapSeconds<requiredSeconds);
-   const allowHandoff=i===0&&!runwayBusy&&!wakeWait;
+   const allowHandoff=i===0&&!runwayBusy&&!wakeWait&&!a.approach.runwayUnavailable;
    const speedIasKt=tight||runwayBusy||wakeWait?(stage==="Final"?170:stage==="Base"?190:200):null;
    // Do not admit a trailing aircraft to a final handoff; delay before the minimum boundary.
-   const hold=!allowHandoff&&(stage==="Final"&&coords.alongNm<=APPROACH_HOLD_GATE_NM&&coords.alongNm>=8.5||stage==="Base"&&distance(a.pose,a.approach.points.intercept)<2&&tight);
-   results.push({id:a.id,key,position:i+1,leaderId:leader?.id??null,etaSeconds:a.etaSeconds,slotAt,runwayBusy,wakeWait,gapNm:gap,requiredSeconds,gapSeconds,currentLoss,unresolved:!!currentLoss,command:{allowHandoff,hold,speedIasKt},advisory:hold?"Sequencing hold":runwayBusy?"Runway occupied":wakeWait?"Handoff interval":tight?"Speed restriction":i===0?"First in sequence":"Follow preceding arrival"});
+   const hold=!allowHandoff&&(stage==="Final"&&coords.alongNm<=APPROACH_HOLD_GATE_NM+1e-6&&coords.alongNm>=8.5||stage==="Base"&&distance(a.pose,a.approach.points.intercept)<2&&(tight||a.approach.runwayUnavailable)||a.approach.runwayUnavailable&&(stage==="Entry"||stage==="Downwind"));
+   results.push({id:a.id,key,position:i+1,leaderId:leader?.id??null,etaSeconds:a.etaSeconds,slotAt,runwayBusy,wakeWait,gapNm:gap,requiredSeconds,gapSeconds,currentLoss,unresolved:!!currentLoss,command:{allowHandoff,hold,speedIasKt},advisory:hold?"Sequencing hold":a.approach.runwayUnavailable?"Arrival runway unavailable":runwayBusy?"Runway occupied":wakeWait?"Handoff interval":tight?"Speed restriction":i===0?"First in sequence":"Follow preceding arrival"});
   }
  }
  return results;

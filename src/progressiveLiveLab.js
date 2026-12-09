@@ -18,7 +18,7 @@ import {coordinateDepartures,makeCenterHandoff} from "./progressiveDepartureCont
 import {selectFlightPlan} from "./flightPlanVariants.js";
 import {beginCenter,stepCenter,makeApproachHandoff} from "./progressiveCenter.js";
 import {coordinateCenters,CENTER_CONTROL_INTERVAL_MS} from "./progressiveCenterControl.js";
-import {beginApproach,stepApproach,approachActive,makeLandingHandoff} from "./progressiveApproach.js";
+import {beginApproach,stepApproach,approachActive,makeLandingHandoff,reassessApproachRunway,APPROACH_RUNWAY_RECHECK_MS} from "./progressiveApproach.js";
 import {coordinateApproaches,approachRunwayKey} from "./progressiveApproachControl.js";
 const clone=x=>JSON.parse(JSON.stringify(x));
 export function initLiveProgressiveDay(scenario,initial,from,to){
@@ -66,7 +66,17 @@ export function advanceLiveProgressiveDay(state,target,ctx){
   if(approachEnabled){g.approach=beginApproach(g.approachHandoff,route(r).destination,t.modelId,at,ctx.environmentAt(at),ctx.profile);g.stage="Approach "+g.approach.stage.toLowerCase();}
  }
  function advanceApproaches(at){
-  const traffic=s.tails.flatMap(t=>{const g=record(t)?.groundPreview;return approachActive(g?.approach)&&g.approach.lastAt<at?[{id:t.id,modelId:t.modelId,pose:g.pose,approach:g.approach}]:[];});
+  const now=at-LIVE_STEP_MS;
+  let arrivalEnvironment=null;
+  const traffic=s.tails.flatMap(t=>{
+   const r=record(t),g=r?.groundPreview,a=g?.approach;
+   if(!approachActive(a)||a.lastAt>=at)return [];
+   if(ctx.approachControlEnabled!==false&&(now-a.runwaySelectedAt>=APPROACH_RUNWAY_RECHECK_MS&&now-(a.runwayCheckedAt??a.runwaySelectedAt)>=APPROACH_RUNWAY_RECHECK_MS)){
+    arrivalEnvironment??=ctx.environmentAt(now);
+    g.approach=reassessApproachRunway(a,g.pose,route(r).destination,now,arrivalEnvironment,ctx.profile);
+   }
+   return [{id:t.id,modelId:t.modelId,pose:g.pose,approach:g.approach}];
+  });
   if(!traffic.length)return;
   // Actual outbound owners only exist at the mapped home airport in this preview.
   // Pending handoffs are history for spacing, NOT completed landings or runway occupancy.

@@ -37,6 +37,19 @@ export function beginApproach(handoff,destination,modelId,at,env,profile=null){
  const pattern=choosePattern(runway,pose,field);
  return {...base,...pattern,runway,fieldFt:field,runwaySelectedAt:at,legStartedAt:at,verticalRateFpm:0};
 }
+export const APPROACH_RUNWAY_RECHECK_MS=30000;
+export function reassessApproachRunway(a,pose,destination,at,env,profile=null){
+ if(!approachActive(a))return a;
+ const candidates=airportRunwayCandidates(destination,pose.heading,"arrival",env,profile,a.modelId),current=candidates.find(r=>r.ident===a.runway.ident),best=candidates[0];
+ const checked={...a,runwayCheckedAt:at,runwayUnavailable:!current};
+ const early=a.stage==="Entry"||a.stage==="Downwind";
+ const significant=!!current&&!!best&&best.ident!==current.ident&&Number.isFinite(best.headwindKt)&&Number.isFinite(current.headwindKt)&&best.headwindKt-current.headwindKt>=5&&at-a.runwaySelectedAt>=60000;
+ // Late final/base geometry stays locked. Invalid runway is not eligible for handoff;
+ // the sequence controller delays it, and an early rejoin may then reselect.
+ if(!early||!best||!(!current||significant)||(a.runwayReplans??0)>=2)return checked;
+ const runway={ident:best.ident,threshold:{lat:best.threshold.lat,lng:best.threshold.lng},opposite:{lat:best.opposite.lat,lng:best.opposite.lng},heading:best.heading,lengthFt:best.lengthFt,operatingFlow:best.operatingFlow??null};
+ return {...checked,...choosePattern(runway,pose,a.fieldFt),runway,runwayUnavailable:false,runwaySelectedAt:at,legStartedAt:at,runwayReplans:(a.runwayReplans??0)+1,previousRunway:a.runway.ident,runwayChangeReason:current?"Significant wind preference":"Previous runway unavailable"};
+}
 function stageTarget(a,pose){
  if(a.stage==="Entry")return a.points.start;
  if(a.stage==="Downwind")return a.points.base;
