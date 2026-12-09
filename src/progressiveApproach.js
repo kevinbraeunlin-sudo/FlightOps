@@ -23,12 +23,12 @@ function choosePattern(runway,pose,field){
  const intercept=offset(runway.threshold,runway.heading+180,13);
  return {stage:"Entry",points:{start,base,intercept,side:a.side}};
 }
-export function beginApproach(handoff,destination,modelId,at,env,profile=null){
+export function beginApproach(handoff,destination,modelId,at,env,profile=null,assignedRunway=null){
  const p=performanceProfile(modelId),pose=handoff?.pose;
  if(handoff?.status!=="Awaiting Approach"||handoff.modelId!==modelId||handoff.at!==at||!p||!validPose(pose)||!valid(destination)||!valid(handoff.destination)||distance(destination,handoff.destination)>.01)throw Error("Invalid Approach handoff");
  const base={version:1,startedAt:at,lastAt:at,initialPose:{...pose},flightKey:handoff.flightKey,routeId:handoff.routeId,modelId,actualOff:handoff.actualOff,destinationId:destination.id??null,destination:{lat:destination.lat,lng:destination.lng},upstreamConflict:!!(handoff.centerCoordinationUnresolved||handoff.departureCoordinationUnresolved)};
  const candidates=airportRunwayCandidates(destination,pose.heading,"arrival",env,profile,modelId);
- const r=candidates[0];
+ const r=candidates.find(x=>x.ident===assignedRunway)??candidates[0];
  if(!r)return {...base,stage:"Unavailable",reason:"No compatible arrival runway geometry"};
  const field=Number.isFinite(destination.elevationFt)?destination.elevationFt:null;
  if(field==null)return {...base,stage:"Unavailable",reason:"Destination elevation unavailable"};
