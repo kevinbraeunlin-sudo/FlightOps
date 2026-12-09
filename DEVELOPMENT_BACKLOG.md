@@ -1003,3 +1003,7 @@ Verification: Departure III Pages run 48251285031 and RD-02A Pages run 482517869
 
 ## RD-02B/C — Optional navigation + runway direction procedure library (PLANNED)
 - Owner clarification: all custom flight planning is opt-in. Automatic default remains account-free; manual and optional SimBrief/Navigraph are independent and combinable. Reusable airport/runway-end library: SID outbound and STAR inbound N/E/S/W buckets, zero or many per direction, multi-sector applicability, compatible transitions, approaches by runway/transition, deterministic choice and explicit simplified fallback for missing sectors; never require four procedures or external charts. Strict invalid explicit plans retain validation with explicit automatic fallback choice. No subscriber charts or derived database in public packs without permission; Charts API standalone eligibility not assumed. See [Flight planning architecture](docs/FLIGHT_PLANNING.md) for precise sectors, selection, licensing and acceptance. Requirements only; no runtime or version change. Center remains next.
+
+
+## RD-02D1 — SimBrief prefilled redirect (PLANNED)
+- Owner clarification: Create Flight Plan opens official SimBrief dispatch options with existing FlightOps parameters in URL; user signs in/reviews/generates externally. No custom server-side generation needed for redirect. Separate optional OFP import later. No mandatory account, no runtime changes. See [Flight planning architecture](docs/FLIGHT_PLANNING.md).
