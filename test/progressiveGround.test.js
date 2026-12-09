@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {prepareProgressiveGround,finishProgressivePushback,groundPreviewPose,releaseAnchor} from "../src/progressiveGround.js";
+import {prepareProgressiveGround,finishProgressivePushback,groundPreviewPose,releaseAnchor,departureRunwayScore} from "../src/progressiveGround.js";
 import {bearing,offset,distance} from "../src/runwayPlanning.js";
 const j={lat:48.001,lng:10},park=offset(j,0,.04),left=offset(j,270,.06),right=offset(j,90,.16),entry=offset(right,180,.06),opposite=offset(entry,90,1.6),coord=p=>({lat:p.lat,lon:p.lng});
 const stand={id:"way/10",label:"G1",parkingVersion:2,requiresPushback:true,position:park,heading:bearing(park,j)+180,nodeId:1,accessPath:[park,j],maxWingspanM:40};
@@ -10,3 +10,15 @@ const origin={id:1,lat:j.lat,lng:j.lng},destination={id:2,lat:48,lng:12},route={
 const ctx={data,profile:{},environmentAt:t=>({wall:t,winds:{},runways:{1:[{le:"09",he:"27",lePoint:entry,hePoint:opposite,lengthFt:9700,surface:"ASP"}]}})};
 test("mapped pushback runs from stand to actual stopped pose, then re-routes without a second pushback",()=>{const g=prepareProgressiveGround(ctx,route,"a320neo",stand,at);assert.equal(g.stage,"Pushback");assert.equal(g.taxi,undefined);assert.ok(distance(groundPreviewPose(g,at),park)<1e-6);assert.throws(()=>finishProgressivePushback(ctx,route,"a320neo",g,g.endsAt-1));const done=finishProgressivePushback(ctx,route,"a320neo",g,g.endsAt);assert.equal(done.stage,"Taxi route ready");assert.equal(done.routeComputedAt,g.endsAt);assert.ok(distance(done.pose,done.taxi.points[0])*1852<.1);assert.ok(done.pose.groundSpeedKt<.02);assert.ok(distance(done.taxi.points[0],park)*1852>20);assert.equal(done.release.nodeId,1);assert.deepEqual(finishProgressivePushback(ctx,route,"a320neo",JSON.parse(JSON.stringify(g)),g.endsAt),done);});
 test("no route at release leaves stopped pose, not old taxi route or runway clearance",()=>{const g=prepareProgressiveGround(ctx,route,"a320neo",stand,at);const result=finishProgressivePushback({...ctx,environmentAt:t=>({wall:t,runways:{1:[]},winds:{}})},route,"a320neo",g,g.endsAt);assert.equal(result.stage,"Blocked");assert.equal(result.taxi,undefined);assert.ok(result.pose.groundSpeedKt<.02);assert.equal(releaseAnchor(data,g.reverse,{...result.pose,groundSpeedKt:5}),null);});
+
+test("parallel Munich departure ends use taxi distance rather than runway identifier or minor bearing differences",()=>{
+ const north={ident:"08L",heading:79.95},south={ident:"08R",heading:80.1};
+ assert.ok(departureRunwayScore(south,245,1400)<departureRunwayScore(north,245,3500));
+ assert.ok(departureRunwayScore(north,245,1400)<departureRunwayScore(south,245,3500));
+ assert.equal(departureRunwayScore(north,245,1400),departureRunwayScore(south,245,1400));
+});
+test("a suitable more direct Frankfurt departure can justify a longer taxi route",()=>{
+ const west={ident:"25C",heading:250},south={ident:"18",heading:180};
+ assert.ok(departureRunwayScore(south,165,2400)<departureRunwayScore(west,165,1200));
+ assert.ok(departureRunwayScore(west,260,1200)<departureRunwayScore(south,260,2400));
+});
