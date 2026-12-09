@@ -1,4 +1,4 @@
-// POE-06 Departure II: deterministic game motion and route-directed turns.
+// POE-06 Departure III: deterministic motion, route-directed turns and bounded ATC commands.
 // Provisional direct-to navigation, not published SID, separation or arrival clearance.
 import {performanceProfile,targetTas,tasToCas,casToTas} from "./flightPerformance.js";
 import {offset,bearing,distance} from "./runwayPlanning.js";
@@ -31,12 +31,13 @@ export function beginDeparture(pose,modelId,at,destination=null){
  const complete=targetAltitudeFt===pose.altitudeFt;
  return {stage:complete?"Complete":"Climb",startedAt:at,lastAt:at,fieldFt,targetAltitudeFt,initialPose:{...pose},destination:destination&&{lat:destination.lat,lng:destination.lng},navigation:destination?"Runway heading":"Straight-out",...(complete?{completedAt:at,completionReason:"Initial altitude"}:{})};
 }
-export function stepDeparture(departure,pose,modelId,at){
+export function stepDeparture(departure,pose,modelId,at,command=null){
  if(departure.stage!=="Climb"||at===departure.lastAt)return {departure,pose};
  const p=performanceProfile(modelId),dt=(at-departure.lastAt)/1000;
  if(!p||!finitePose(pose)||!Number.isFinite(dt)||dt<=0||dt>1)throw Error("Invalid Departure motion step");
  const rate=p.climbFpm*(1-.52*Math.max(0,Math.min(1,pose.altitudeFt/40000)));
- const altitudeFt=Math.min(departure.targetAltitudeFt,pose.altitudeFt+rate*dt/60);
+ const clearedAltitude=Math.max(pose.altitudeFt,Math.min(departure.targetAltitudeFt,command?.levelFt??Infinity));
+ const altitudeFt=Math.min(clearedAltitude,pose.altitudeFt+rate*dt/60);
  // Calm-air approximation: GS = TAS. IAS is derived, not treated as GS.
  const destination=departure.destination,remaining=destination?distance(pose,destination):Infinity;
  const canTurn=!!destination&&pose.aglFt>=DEPARTURE_TURN_AGL_FT&&remaining>DEPARTURE_NEAR_DEST_NM;
@@ -46,6 +47,7 @@ export function stepDeparture(departure,pose,modelId,at){
  const turning=canTurn&&Math.abs(error)>5;
  let desired=targetTas(p,"Climb",altitudeFt,departure.fieldFt);
  if(turning)desired=Math.min(desired,casToTas(turn.turnIasKt,altitudeFt));
+ if(Number.isFinite(command?.speedIasKt))desired=Math.min(desired,casToTas(command.speedIasKt,altitudeFt));
  const speed=pose.groundSpeedKt+limit(desired-pose.groundSpeedKt,ACCEL_KT_S*dt);
  const meanSpeed=(pose.groundSpeedKt+speed)*.5;
  const change=limit(error,departureTurnRate(meanSpeed,turn.bankDeg)*dt);
