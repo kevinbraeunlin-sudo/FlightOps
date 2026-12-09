@@ -51,9 +51,14 @@ export function coordinateApproaches(traffic,history,owners,at){
    const predictedClose=leader!=null&&predictApproachProximity(a,leader);
    const tight=leader!=null&&(currentLoss||predictedClose||gapSeconds<requiredSeconds);
    const allowHandoff=i===0&&!runwayBusy&&!wakeWait&&!a.approach.runwayUnavailable;
-   const speedIasKt=tight||runwayBusy||wakeWait?(stage==="Final"?170:stage==="Base"?190:200):null;
+   // A runway occupied NOW need not still be occupied at the future
+   // handoff. Preserve the actual clearance check but only slow early
+   // arrivals for a concrete nearby spacing issue or imminent handoff.
+   const imminent=stage==="Final"||a.etaSeconds<=120;
+   const predictedWakeWait=wakeWait&&at+a.etaSeconds*1000<slotAt;
+   const speedIasKt=tight||runwayBusy&&imminent||predictedWakeWait?(stage==="Final"?170:stage==="Base"?190:200):null;
    // Do not admit a trailing aircraft to a final handoff; delay before the minimum boundary.
-   const hold=!allowHandoff&&(stage==="Final"&&coords.alongNm<=APPROACH_HOLD_GATE_NM+1e-6&&coords.alongNm>=8.5||stage==="Base"&&(predictedClose||currentLoss||distance(a.pose,a.approach.points.intercept)<4&&(tight||a.approach.runwayUnavailable))||stage==="Downwind"&&predictedClose&&tight||a.approach.runwayUnavailable&&(stage==="Entry"||stage==="Downwind"));
+   const hold=!allowHandoff&&(stage==="Final"&&coords.alongNm<=APPROACH_HOLD_GATE_NM+1e-6&&coords.alongNm>=8.5||stage==="Base"&&(predictedClose||currentLoss||distance(a.pose,a.approach.points.intercept)<4&&(tight||a.approach.runwayUnavailable))||stage==="Downwind"&&(currentLoss||predictedClose&&gap<APPROACH_GAP_NM+1.5&&gapSeconds<requiredSeconds)||a.approach.runwayUnavailable&&(stage==="Entry"||stage==="Downwind"));
    results.push({id:a.id,key,position:i+1,leaderId:leader?.id??null,etaSeconds:a.etaSeconds,slotAt,runwayBusy,wakeWait,gapNm:gap,requiredSeconds,gapSeconds,currentLoss,predictedClose,unresolved:!!currentLoss,command:{allowHandoff,hold,speedIasKt},advisory:hold?"Sequencing hold":a.approach.runwayUnavailable?"Arrival runway unavailable":runwayBusy?"Runway occupied":wakeWait?"Handoff interval":tight?"Speed restriction":i===0?"First in sequence":"Follow preceding arrival"});
   }
  }
