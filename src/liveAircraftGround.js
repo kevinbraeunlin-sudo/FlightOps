@@ -29,14 +29,18 @@ export function liveShape(p,modelId,origin){
 // rectangle is exact up to projection allowance. On rounded quadratic turns
 // use the midpoint box expanded by maximum centre travel and rotational
 // displacement (monotone tangent rotation). 2m projection/arc error allowance.
-export function liveSweep(path,from,to,origin){
+export function liveSweep(path,from,to,origin,stable=false){
  const result=[],lo=Math.max(0,from),hi=Math.min(path.length,Math.max(lo,to));
  if(hi-lo<EPS)return [liveShape(livePose(path,lo),path.modelId,origin)];
  for(const row of path.parts){
   const a=Math.max(lo,row.start),b=Math.min(hi,row.end);if(b<=a)continue;
-  const n=row.p.control?Math.max(1,Math.ceil((b-a)/4)):1;
-  for(let i=0;i<n;i++){
-   const x=a+(b-a)*i/n,y=a+(b-a)*(i+1)/n,m=(x+y)/2;
+  // Braking envelopes use fixed curve bins. A shorter braking interval
+  // must not introduce a larger differently oriented mid-curve rectangle.
+  const fixed=stable&&!!row.p.control,lo=fixed?row.start:a,hi=fixed?row.end:b;
+  const n=row.p.control?Math.max(1,Math.ceil((hi-lo)/4)):1;
+  const first=fixed?Math.max(0,Math.floor((a-lo)/(hi-lo)*n)):0,last=fixed?Math.min(n,Math.ceil((b-lo)/(hi-lo)*n)):n;
+  for(let i=first;i<last;i++){
+   const x=lo+(hi-lo)*i/n,y=lo+(hi-lo)*(i+1)/n,m=(x+y)/2;
    const at=d=>{const q=groundPrimitivePosition(row.p,d-row.start);return {...q,heading:(q.heading+(path.reverse?180:0))%360};};
    const mid=at(m),r=liveShape(mid,path.modelId,origin),half=(y-x)/2;
    if(row.p.control){
@@ -84,14 +88,14 @@ function speedLimit(path,s,end){
 function travel(v,w,brake){return w===0&&v<brake?v*v/(2*brake):(v+w)/2;}
 function stoppingSweep(v,origin){
  if(!v.path)return [liveShape(v.pose,v.modelId,origin)];
- return liveSweep(v.path,v.s,Math.min(v.end,v.s+stopping(v.v,v.path.kin.deceleration)),origin);
+ return liveSweep(v.path,v.s,Math.min(v.end,v.s+stopping(v.v,v.path.kin.deceleration)),origin,true);
 }
 // Broad phase indexes all current braking envelopes in 100m cells.
 function spatialIndex(){
  const cells=new Map(),cell=100;
  const keys=r=>{const d=radius(r),out=[];for(let x=Math.floor((r.x-d)/cell);x<=Math.floor((r.x+d)/cell);x++)for(let y=Math.floor((r.y-d)/cell);y<=Math.floor((r.y+d)/cell);y++)out.push(x+":"+y);return out;};
  return {add(id,shapes){for(const r of shapes)for(const k of keys(r)){if(!cells.has(k))cells.set(k,[]);cells.get(k).push({id,r});}},
-  blocker(id,shapes){for(const r of shapes){const seen=new Set();for(const k of keys(r))for(const x of cells.get(k)||[]){if(x.id===id||seen.has(x.r))continue;seen.add(x.r);if(intersects(r,x.r))return x.id;}}return null;}};
+  blocker(id,shapes,ignore=null){for(const r of shapes){const seen=new Set();for(const k of keys(r))for(const x of cells.get(k)||[]){if(x.id===id||ignore?.(x.id)||seen.has(x.r))continue;seen.add(x.r);if(intersects(r,x.r))return x.id;}}return null;}};
 }
 // Predictive coordination for verified straight crossing corridors.
 // Existing swept-envelope checks remain the final physical authority.
@@ -298,8 +302,17 @@ function crossingLimits(vehicles, origin, recovery=null) {
 // All decisions start from the same authoritative pose snapshot. Stable
 // priority by ready time and ID; each accepted step protects its complete
 // travel + braking corridor against all other current braking corridors.
+// Extra operational spacing beyond the mandatory aircraft boxes (game metres).
+export const GROUND_FOLLOW_GAP_M=12;
+// Only omit clearly trailing, aligned aircraft from the *optional* forward
+// buffer. Mandatory swept-box / runway protection always sees every aircraft.
+function alignedBehind(a,b,origin){
+ if(!b||a.path?.reverse||b.path?.reverse||angle(a.pose.heading,b.pose.heading)>15)return false;
+ const own=liveShape(a.pose,a.modelId,origin),other=liveShape(b.pose,b.modelId,origin),d=delta2(other,own);
+ return dot2(d,own.u)<-1&&Math.abs(dot2(d,own.v))<Math.min(own.halfWidth,other.halfWidth);
+}
 function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
- const index=spatialIndex(),priority=[],result=[];
+ const index=spatialIndex(),priority=[],result=[],byId=new Map(vehicles.map(v=>[v.id,v]));
  const {holds,coordinated}=crossingLimits(vehicles,origin,recovery);
  for(const a of vehicles)index.add(a.id,stoppingSweep(a,origin));
  for(const c of protectedCorridors)index.add(c.id,c.shapes);
@@ -328,16 +341,22 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
     }
    }
    if(crossing&&stop>crossing.holdAt+EPS)return {ok:false,reason:crossing.kind==="curve/merge"?"Yield at curve / merge":"Yield at crossing",blocker:crossing.otherId,d,next};
-   const shapes=liveSweep(path,s,Math.min(end,stop),origin),padded=reserve?shapes.map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35})):shapes;
-   let blocker=index.blocker(a.id,padded);
-   if(reserve&&blocker==null)for(const p of priority){if(p.id!==a.id&&!coordinated.has(pairId(a.id,p.id))&&angle(a.pose.heading,p.heading)>40&&angle(a.pose.heading,p.heading)<140&&hit(padded,p.shapes)){blocker=p.id;break;}}
+   const shapes=liveSweep(path,s,Math.min(end,stop),origin,true);
+   // No symmetric extra padding that can make the leading aircraft yield
+   // to its own follower. Hard swept boxes still include their 5m margins.
+   let blocker=index.blocker(a.id,shapes);
+   if(reserve&&blocker==null&&d>EPS){
+    const future=liveSweep(path,Math.min(end,stop),Math.min(end,stop+GROUND_FOLLOW_GAP_M),origin,true);
+    blocker=index.blocker(a.id,future,id=>alignedBehind(a,byId.get(id),origin));
+   }
+   if(reserve&&blocker==null)for(const p of priority){if(p.id!==a.id&&!coordinated.has(pairId(a.id,p.id))&&angle(a.pose.heading,p.heading)>40&&angle(a.pose.heading,p.heading)<140&&hit(shapes,p.shapes)){blocker=p.id;break;}}
    return {ok:blocker==null,blocker,shapes,d,next,reason:blocker==null?null:"aircraft protection area"};
   };
   if(remaining<=.05&&v<.001&&remaining>=stopping(v,brake)-EPS&&(!crossing||crossing.holdAt>=end)){
    // Finish the final centimetres with a bounded brake-to-stop + triangular
    // crawl inside this step, rather than snapping to the end of the path.
    const rest=Math.max(0,remaining-stopping(v,brake)),peak=Math.sqrt(2*rest/(1/acc+1/brake));
-   const duration=v/brake+peak/acc+peak/brake,shapes=liveSweep(path,s,end,origin);
+   const duration=v/brake+peak/acc+peak/brake,shapes=liveSweep(path,s,end,origin,true);
    if(duration<=1&&index.blocker(a.id,shapes)==null){index.add(a.id,shapes);result.push({...a,crossingYields,s:end,v:0,pose:livePose(path,end,0),movedM:Math.max(0,remaining),complete:true,reason:null,blocker:null});continue;}
   }
   let w=max,c=check(w);
@@ -354,7 +373,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
   index.add(a.id,c.shapes);
   // Fallback for non-coordinated geometry only. Do not claim a lead corridor if
   // any other current stopping envelope already occupies it; no junction ID.
-  if(c.d>.01&&w>.1){const ahead=liveSweep(path,s,Math.min(end,c.next+stopping(w,brake)+35),origin);if(index.blocker(a.id,ahead)==null)priority.push({id:a.id,heading:a.pose.heading,shapes:ahead});}
+  if(c.d>.01&&w>.1){const ahead=liveSweep(path,s,Math.min(end,c.next+stopping(w,brake)+35),origin,true);if(index.blocker(a.id,ahead)==null)priority.push({id:a.id,heading:a.pose.heading,shapes:ahead});}
   const complete=end-c.next<=EPS&&w<=EPS;
   result.push({...a,crossingYields,s:c.next,v:w,pose:livePose(path,c.next,w),movedM:c.d,complete,reason:complete?null:c.reason,blocker:complete?null:c.blocker});
  }
