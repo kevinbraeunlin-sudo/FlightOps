@@ -17,13 +17,14 @@ export function poeStandAccessShapes(stand,modelId,airport){
  if(!stand.accessPath?.length||stand.accessPath.length<2)return {parked,access:[margin(parked)]};
  try{
   // Direction follows the assigned parked heading, including drive-through.
-  const forward=liveGroundPath(stand.accessPath,modelId,4,false);
-  const reverse=liveGroundPath(stand.accessPath,modelId,4,true);
   // A lead-in can curve; choose the movement orientation by the first
   // mapped segment, without altering the parked pose.
   const a=stand.accessPath[0],b=stand.accessPath[1];
   const course=bearing(a,b);
-  const path=Math.abs((stand.heading-course+540)%360-180)<=90?forward:reverse;
+  // The path builder accepts a 20–25 kt nominal taxi setting; reverse
+  // primitives independently cap actual pushback motion at 4 kt.
+  const reverse=Math.abs((stand.heading-course+540)%360-180)>90;
+  const path=liveGroundPath(stand.accessPath,modelId,22.5,reverse);
   return {parked,access:liveSweep(path,0,path.length,airport).map(margin)};
  }catch{return null;}
 }
