@@ -1,0 +1,88 @@
+// POE-06 Approach I: provisional automatic terminal navigation for FlightOps only.
+// No published procedures, terrain clearance, ILS receiver, landing or real-world ATC.
+import {approachPoints,airportRunwayCandidates,bearing,distance,offset} from "./runwayPlanning.js";
+import {performanceProfile,casToTas,tasToCas} from "./flightPerformance.js";
+import {departureHeadingError,departureTurnProfile,departureTurnRate} from "./progressiveDeparture.js";
+const RAD=Math.PI/180,clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v)),norm=h=>((h%360)+360)%360;
+const valid=p=>p&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lng)&&Math.abs(p.lng)<=180;
+const validPose=p=>valid(p)&&p.airborne===true&&[p.altitudeFt,p.heading,p.groundSpeedKt].every(Number.isFinite)&&p.groundSpeedKt>0;
+const copy=x=>JSON.parse(JSON.stringify(x));
+export const APPROACH_TOWER_NM=8,APPROACH_MIN_INTERCEPT_NM=6;
+export const approachActive=a=>!!a&&["Entry","Downwind","Base","Final"].includes(a.stage);
+export function finalCoordinates(runway,pose){
+ const angle=departureHeadingError(runway.heading+180,bearing(runway.threshold,pose))*RAD,nm=distance(runway.threshold,pose);
+ return {alongNm:nm*Math.cos(angle),crossNm:nm*Math.sin(angle)};
+}
+function choosePattern(runway,pose,field){
+ const coords=finalCoordinates(runway,pose),error=Math.abs(departureHeadingError(pose.heading,runway.heading));
+ if(coords.alongNm>=12&&Math.abs(coords.crossNm)<=1.5&&error<=35&&pose.altitudeFt<=field+5500)return {stage:"Final",points:null};
+ const a=approachPoints(runway,pose);
+ // Slightly wider downwind than the legacy preview to permit bank-limited widebody turns.
+ const start=offset(offset(runway.threshold,runway.heading,2),runway.heading+a.side*90,5);
+ const base=offset(offset(runway.threshold,runway.heading+180,13),runway.heading+a.side*90,5);
+ const intercept=offset(runway.threshold,runway.heading+180,13);
+ return {stage:"Entry",points:{start,base,intercept,side:a.side}};
+}
+export function beginApproach(handoff,destination,modelId,at,env,profile=null){
+ const p=performanceProfile(modelId),pose=handoff?.pose;
+ if(handoff?.status!=="Awaiting Approach"||handoff.modelId!==modelId||handoff.at!==at||!p||!validPose(pose)||!valid(destination)||!valid(handoff.destination)||distance(destination,handoff.destination)>.01)throw Error("Invalid Approach handoff");
+ const base={version:1,startedAt:at,lastAt:at,initialPose:{...pose},flightKey:handoff.flightKey,routeId:handoff.routeId,modelId,actualOff:handoff.actualOff,destinationId:destination.id??null,destination:{lat:destination.lat,lng:destination.lng},upstreamConflict:!!(handoff.centerCoordinationUnresolved||handoff.departureCoordinationUnresolved)};
+ const candidates=airportRunwayCandidates(destination,pose.heading,"arrival",env,profile,modelId);
+ const r=candidates[0];
+ if(!r)return {...base,stage:"Unavailable",reason:"No compatible arrival runway geometry"};
+ const field=Number.isFinite(destination.elevationFt)?destination.elevationFt:null;
+ if(field==null)return {...base,stage:"Unavailable",reason:"Destination elevation unavailable"};
+ // Snapshot geometry only. Avoid copying provider weather or mutable runway catalogues into motion state.
+ const runway={ident:r.ident,threshold:{lat:r.threshold.lat,lng:r.threshold.lng},opposite:{lat:r.opposite.lat,lng:r.opposite.lng},heading:r.heading,lengthFt:r.lengthFt,operatingFlow:r.operatingFlow??null};
+ const pattern=choosePattern(runway,pose,field);
+ return {...base,...pattern,runway,fieldFt:field,runwaySelectedAt:at,legStartedAt:at,verticalRateFpm:0};
+}
+function stageTarget(a,pose){
+ if(a.stage==="Entry")return a.points.start;
+ if(a.stage==="Downwind")return a.points.base;
+ if(a.stage==="Base")return a.points.intercept;
+ const c=finalCoordinates(a.runway,pose);
+ return offset(a.runway.threshold,a.runway.heading+180,Math.max(0,c.alongNm-3));
+}
+function targetIas(stage){return stage==="Entry"?230:stage==="Downwind"?220:stage==="Base"?200:180;}
+function captureRadius(pose,turn){
+ const rate=departureTurnRate(pose.groundSpeedKt,turn.bankDeg);
+ return clamp(pose.groundSpeedKt/3600/(rate*RAD),.8,2.4);
+}
+export function stepApproach(a,pose,at){
+ if(!approachActive(a)||at===a.lastAt)return {approach:a,pose};
+ const p=performanceProfile(a.modelId),turn=departureTurnProfile(a.modelId),dt=(at-a.lastAt)/1000;
+ if(!p||!turn||!validPose(pose)||!Number.isFinite(dt)||dt<=0||dt>1)throw Error("Invalid Approach motion step");
+ let stage=a.stage,legStartedAt=a.legStartedAt;
+ // Early turn at the intermediate fixes; no snapping to them or instant heading changes.
+ if(stage!=="Final"&&distance(pose,stageTarget(a,pose))<=captureRadius(pose,turn)){
+  stage=stage==="Entry"?"Downwind":stage==="Downwind"?"Base":"Final";legStartedAt=a.lastAt;
+ }
+ const current={...a,stage},target=stageTarget(current,pose),coords=finalCoordinates(a.runway,pose);
+ const headingTarget=bearing(pose,target),error=departureHeadingError(pose.heading,headingTarget);
+ const finalAltitude=a.fieldFt+Math.max(1800,318*Math.max(0,coords.alongNm));
+ const targetAltitude=stage==="Final"?finalAltitude:a.fieldFt+(stage==="Entry"?5000:3800);
+ // No forced climb merely to capture a profile, and no descent below the terminal floor.
+ const altitudeFt=Math.min(pose.altitudeFt,Math.max(targetAltitude,pose.altitudeFt-(stage==="Final"?1200:1800)*dt/60));
+ const ias=targetIas(stage),desired=casToTas(ias,altitudeFt);
+ const speed=pose.groundSpeedKt+clamp(desired-pose.groundSpeedKt,-1.5*dt,1.5*dt),mean=(speed+pose.groundSpeedKt)/2;
+ const delta=clamp(error,-departureTurnRate(mean,turn.bankDeg)*dt,departureTurnRate(mean,turn.bankDeg)*dt);
+ const point=offset(pose,norm(pose.heading+delta/2),mean*dt/3600);
+ // Preserve previous airport-relative AGL reference during movement; destination AGL separately reported.
+ const ref=Number.isFinite(a.initialPose.aglFt)?a.initialPose.altitudeFt-a.initialPose.aglFt:a.fieldFt;
+ const nextPose={...point,heading:norm(pose.heading+delta),groundSpeedKt:speed,iasKt:tasToCas(speed,altitudeFt),altitudeFt,aglFt:Math.max(0,altitudeFt-ref),airborne:true};
+ if(!validPose(nextPose)||!Number.isFinite(nextPose.iasKt))throw Error("Invalid Approach computed pose");
+ const c=finalCoordinates(a.runway,nextPose),destinationAglFt=altitudeFt-a.fieldFt,glideErrorFt=destinationAglFt-318*c.alongNm;
+ const aligned=Math.abs(departureHeadingError(nextPose.heading,a.runway.heading))<=10&&Math.abs(c.crossNm)<=.35;
+ const stabilized=aligned&&Math.abs(glideErrorFt)<=500&&nextPose.iasKt>=160&&nextPose.iasKt<=195;
+ const complete=stage==="Final"&&c.alongNm<=APPROACH_TOWER_NM&&c.alongNm>=APPROACH_MIN_INTERCEPT_NM&&stabilized;
+ const missed=stage==="Final"&&c.alongNm<APPROACH_MIN_INTERCEPT_NM;
+ const timeout=at-legStartedAt>15*60000||at-a.startedAt>40*60000;
+ const below=destinationAglFt<1500;
+ const failed=!complete&&(missed||timeout||below);
+ return {pose:nextPose,approach:{...a,stage:complete?"Complete":failed?"Unresolved":stage,lastAt:at,legStartedAt,targetHeading:headingTarget,targetIasKt:ias,targetAltitudeFt:targetAltitude,verticalRateFpm:(altitudeFt-pose.altitudeFt)*60/dt,destinationAglFt,alongNm:c.alongNm,crossNm:c.crossNm,glideErrorFt,aligned,stabilized,...(complete?{completedAt:at,reason:"Aligned final intercept"}:failed?{completedAt:at,reason:below?"Entry below modeled terminal floor":missed?"Final intercept not stabilized before minimum boundary":"Terminal guidance timeout"}:{})}};
+}
+export function makeLandingHandoff(a,pose,at){
+ if(a.stage!=="Complete"||a.completedAt!==at||!a.stabilized||!validPose(pose))throw Error("Invalid landing handoff");
+ return {version:1,status:"Awaiting Tower landing",at,flightKey:a.flightKey,routeId:a.routeId,modelId:a.modelId,actualOff:a.actualOff,pose:{...pose},destinationId:a.destinationId,runway:copy(a.runway),fieldFt:a.fieldFt,alongNm:a.alongNm,crossNm:a.crossNm,destinationAglFt:a.destinationAglFt,upstreamConflict:a.upstreamConflict};
+}

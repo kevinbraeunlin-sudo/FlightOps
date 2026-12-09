@@ -75,7 +75,7 @@ test("live Tower advances an actual stopped holding aircraft through line-up, OF
  assert.equal(gFinished.centerHandoff.status,"Awaiting Center");assert.deepEqual(gFinished.centerHandoff.pose,gFinished.pose);assert.equal(gFinished.centerHandoff.actualOff,z.offAt);assert.equal(gFinished.centerHandoff.flightKey,key);
  assert.equal(finished.records[key].actual.OFF,z.offAt);assert.equal(finished.records[key].actual.ON,undefined);assert.equal(finished.records[key].actual.IN,undefined);
  const withCenter=advanceLiveProgressiveDay(end,900000,ctx),cg=withCenter.records[key].groundPreview;
- assert.ok(cg.center);assert.deepEqual(cg.center.initialPose,cg.centerHandoff.pose);assert.equal(cg.center.actualOff,z.offAt);
+ assert.ok(cg.center);assert.deepEqual(cg.center.initialPose,cg.centerHandoff.pose);if(cg.center.stage==="Complete"){assert.equal(cg.approach.stage,"Unavailable");assert.equal(cg.landingHandoff,undefined);}assert.equal(cg.center.actualOff,z.offAt);
  assert.equal(withCenter.records[key].actual.ON,undefined);assert.equal(withCenter.records[key].actual.IN,undefined);
  assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(advanceLiveProgressiveDay(end,360000,ctx))),900000,ctx),withCenter);
  const angled={...route,destination:p(45,50000)},angledCtx={...ctx,profile:{...ctx.profile,routes:[angled]}};

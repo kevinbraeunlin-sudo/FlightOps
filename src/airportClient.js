@@ -18,3 +18,5 @@ export async function searchAirportsAsync(query="",filters={},limit=60){await pr
 export async function visibleAirportsAsync(view){await preloadAirports();return send("markers",{view});}
 
 export async function airportDetailsAsync(airportId){await preloadAirports();return send("details",{airportId});}
+
+export async function airportDetailsByIcaosAsync(codes){await preloadAirports();return send("detailsByIcaos",{codes});}
