@@ -94,3 +94,15 @@ export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehic
  }
  return null;
 }
+
+// Read-only lookahead from a verified candidate release point. Reuse exactly
+// the same directed taxi-in geometry and preference policy as Ground.
+export function predictedArrivalTaxiDistance(ctx,tail,record,exit,releasePose,barriers){
+ const stand=record.arrivalStand?.status==="Reserved"?record.arrivalStand.stand:null;
+ if(!stand)return null;
+ const g={...record.groundPreview,pose:releasePose,landing:{...record.groundPreview.landing,exit}};
+ try{
+  const path=planToStand(ctx,tail,g,stand,ctx.profile.homebase,barriers,exit.releaseNodeId);
+  return path?.path.length??null;
+ }catch{return null;}
+}

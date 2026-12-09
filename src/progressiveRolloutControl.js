@@ -1,0 +1,43 @@
+// POE-06 Tower Landing III: traffic-aware choice among verified exits.
+// Illustrative game policy, not operational ATC or certified landing performance.
+import {arrivalWindow} from "./progressiveArrivalWindow.js";
+import {physicalRunway} from "./runwayIdentity.js";
+import {liveShapesConflict} from "./liveAircraftGround.js";
+export const ROLLOUT_PRESSURE_MS=90000,ROLLOUT_LONG_EXTRA_MS=60000,ROLLOUT_GATE_GAIN_M=150;
+export function rolloutTraffic(state,airport,plan,id,at,barriers){
+ const window=arrivalWindow(state,airport,plan,id,at,at,barriers);
+ const waiting=state.tails.filter(t=>{
+  if(t.id===id||t.airportId!==airport.id||!["Holding point","Line-up"].includes(t.phase))return false;
+  const g=state.records[t.flightKey]?.groundPreview,key=g?.tower?.plan?.key??physicalRunway(g?.taxi?.runwayEnd);
+  if(!key||key===plan.key)return true;
+  const other=barriers.filter(b=>b.key===key).map(b=>b.shape);
+  return !other.length||!plan.shapes?.length||liveShapesConflict(plan.shapes,other);
+ }).map(t=>t.id).sort((a,b)=>a-b);
+ return {nextArrivalAt:window.earliest,nextArrivalId:window.otherId,waitingDepartures:waiting};
+}
+export function rolloutUrgent(traffic,at,clearMs){
+ return traffic.waitingDepartures.length>0||traffic.nextArrivalAt!=null&&traffic.nextArrivalAt<=at+clearMs+ROLLOUT_PRESSURE_MS;
+}
+export function chooseRollout(candidates,traffic,at,stand=null,gateDistance=()=>null){
+ const sorted=[...candidates].filter(e=>Number.isFinite(e.clearMs)&&Number.isFinite(e.durationMs)&&e.clearMs<=e.durationMs).sort((a,b)=>a.clearMs-b.clearMs||a.durationMs-b.durationMs||a.node-b.node);
+ if(!sorted.length)return null;
+ const first=sorted[0],urgent=rolloutUrgent(traffic,at,first.clearMs);
+ let selected=first,mode=urgent?"Expedite Vacate":"Normal Rollout",reason=urgent?"Following traffic requires earliest verified clearance":"Earliest verified exit";
+ let taxiM=null;
+ if(stand){
+  const ranked=sorted.map(e=>({e,m:gateDistance(e)})).filter(x=>Number.isFinite(x.m)&&x.m>=0);
+  const baseline=ranked.find(x=>x.e===first);
+  if(!urgent&&baseline){
+   const better=ranked.filter(x=>x.e.rolloutM>first.rolloutM+1&&x.e.clearMs<=first.clearMs+ROLLOUT_LONG_EXTRA_MS&&baseline.m-x.m>=ROLLOUT_GATE_GAIN_M&&(traffic.nextArrivalAt==null||at+x.e.clearMs+ROLLOUT_PRESSURE_MS<traffic.nextArrivalAt)).sort((a,b)=>a.m-b.m||a.e.clearMs-b.e.clearMs||a.e.node-b.e.node)[0];
+   if(better){selected=better.e;mode="Long Rollout Permitted";reason="Later verified exit reduces mapped taxi distance to reserved stand";}
+  }
+  // With no traffic pressure prefer a reachable stand path over an exit
+  // with no verified onward route, but only within the same bounded window.
+  if(!urgent&&!baseline&&mode==="Normal Rollout"){
+   const alternative=ranked.filter(x=>x.e.clearMs<=first.clearMs+ROLLOUT_LONG_EXTRA_MS&&(traffic.nextArrivalAt==null||at+x.e.clearMs+ROLLOUT_PRESSURE_MS<traffic.nextArrivalAt)).sort((a,b)=>a.e.clearMs-b.e.clearMs||a.m-b.m)[0];
+   if(alternative){selected=alternative.e;reason="Verified onward route to reserved stand";if(selected.rolloutM>first.rolloutM+1)mode="Long Rollout Permitted";}
+  }
+  taxiM=ranked.find(x=>x.e===selected)?.m??null;
+ }
+ return {exit:{...selected,startedAt:at},decision:{version:1,mode,reason,at,exitNode:selected.node,standId:stand?.id??null,standLabel:stand?.label??null,taxiM,predictedClearAt:at+selected.clearMs,predictedReleaseAt:at+selected.durationMs,...traffic,candidateCount:sorted.length}};
+}

@@ -9,7 +9,7 @@ import {liveShape,liveShapesConflict,liveStoppingShapes} from "./liveAircraftGro
 import {exitRemainingShapes} from "./progressiveRunwayExit.js";
 const KT=.514444,clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),norm=h=>((h%360)+360)%360;
 export const LANDING_TOUCHDOWN_M=300,LANDING_BRAKE_M_S2=2.5;
-export const landingActive=l=>!!l&&["Final","Landing roll","Runway exit","Go-around"].includes(l.stage);
+export const landingActive=l=>!!l&&["Final","Landing roll","Runway exit","Runway clear","Go-around"].includes(l.stage);
 export const landingOwnsRunway=l=>!!l&&["Final","Landing roll","Runway exit","Awaiting runway exit","Go-around","Rollout unresolved"].includes(l.stage);
 const validPose=p=>p&&[p.lat,p.lng,p.heading,p.altitudeFt,p.groundSpeedKt].every(Number.isFinite)&&p.groundSpeedKt>=0;
 export function landingPlan(h,modelId,origin=null,barriers=[]){
@@ -35,10 +35,13 @@ export function landingPlan(h,modelId,origin=null,barriers=[]){
 export function landingOwners(state,airportId=null,origin=null){
  return Object.values(state.records).flatMap(r=>{
   const l=r.groundPreview?.landing;
-  if(!landingOwnsRunway(l)||airportId!=null&&l.plan.airportId!==airportId)return [];
+  const clear=l?.stage==="Runway clear"&&origin&&origin.id===l.plan.airportId;
+  if(!landingOwnsRunway(l)&&!clear||airportId!=null&&l.plan.airportId!==airportId)return [];
   const exit=l.exit,pose=r.groundPreview.pose,verified=!!(exit&&origin&&origin.id===l.plan.airportId&&(l.stage==="Landing roll"||l.stage==="Runway exit"));
-  const shapes=verified?exitRemainingShapes(exit,pose,l.lastAt-l.touchdownAt,origin):l.plan.shapes;
-  return [{id:r.aircraftId,...l.plan,shapes,fullShapes:exit?[...l.plan.shapes,...exit.shapes]:l.plan.fullShapes,stage:l.stage==="Final"?"Landing final":l.stage,grantedAt:l.grantedAt,exitVerified:verified,vacateAt:verified?l.touchdownAt+exit.durationMs:null,currentShape:verified?liveShape(pose,l.modelId,origin):null}];
+  const elapsed=l.lastAt-(exit?.startedAt??l.touchdownAt);
+  if(clear){const shapes=exitRemainingShapes(exit,pose,elapsed,origin);return [{id:r.aircraftId,...l.plan,key:null,stage:"Exit corridor",shapes,fullShapes:shapes,grantedAt:l.grantedAt}];}
+  const shapes=verified?exitRemainingShapes(exit,pose,elapsed,origin):l.plan.shapes;
+  return [{id:r.aircraftId,...l.plan,shapes,fullShapes:exit?[...l.plan.shapes,...exit.shapes]:l.plan.fullShapes,stage:l.stage==="Final"?"Landing final":l.stage,grantedAt:l.grantedAt,exitVerified:verified,vacateAt:verified?(exit.startedAt??l.touchdownAt)+(exit.clearMs??exit.durationMs):null,currentShape:verified?liveShape(pose,l.modelId,origin):null}];
  });
 }
 export function canReserveLanding(plan,id,owners,vehicles=[],origin=null){

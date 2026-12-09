@@ -45,7 +45,24 @@ test("live landing chooses local exit at actual ON, vacates only outside protect
  const state={version:1,cursor:0,groundMode:"live-outbound",initialStands:{},queue:[],tails:[{id:1,modelId:h.modelId,airportId:null,phase:"Airborne",phaseAt:0,flightKey:key}],records:{[key]:{aircraftId:1,routeId:1,originId:9,destinationId:1,actual:{OUT:-2000,OFF:-1000},groundPreview:{live:true,stage:"Tower final",pose:initial,approach:{stage:"Complete"},landingHandoff:h,landing:l}}}};
  const ctx={profile:{homebase:o,routes:[{id:1,origin:{id:9,lat:48,lng:8},destination:o}]},data,environmentAt:at=>({wall:at,runways:{},winds:{}})};
  const done=advanceLiveProgressiveDay(state,800000,ctx),g=done.records[key].groundPreview;
- assert.ok(g.landing.exit,g.landing.exitReason);assert.equal(g.landing.stage,"Vacated");assert.equal(done.tails[0].phase,"Taxi-in");assert.ok(g.landing.vacatedAt>done.records[key].actual.ON);assert.equal(done.records[key].actual.IN,undefined);assert.equal(landingOwners(done,1,o).length,0);assert.ok(distance(g.pose,out)*1852<.1);
+ assert.ok(g.landing.exit,g.landing.exitReason);assert.equal(g.landing.stage,"Vacated");assert.equal(done.tails[0].phase,"Taxi-in");assert.ok(g.landing.vacatedAt>done.records[key].actual.ON);assert.ok(g.landing.releaseAt>=g.landing.vacatedAt);assert.ok(g.landing.rolloutDecision);assert.equal(done.records[key].actual.IN,undefined);assert.equal(landingOwners(done,1,o).length,0);assert.ok(distance(g.pose,out)*1852<.1);
  const mid=advanceLiveProgressiveDay(state,Math.floor((done.records[key].actual.ON+20000)/1000)*1000,ctx);
  assert.equal(landingOwners(mid,1,o).length,1);assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),800000,ctx),done);
+});
+
+import {chooseRollout,rolloutTraffic} from "../src/progressiveRolloutControl.js";
+test("Tower chooses gate-aligned later exit only without pressure; urgent traffic uses earliest full-clear",()=>{
+ const a={node:1,rolloutM:900,clearMs:40000,durationMs:60000},b={node:2,rolloutM:1500,clearMs:70000,durationMs:85000};
+ const free={nextArrivalAt:null,nextArrivalId:null,waitingDepartures:[]},gate={id:"A26",label:"A26"},dist=e=>e.node===1?950:200;
+ const long=chooseRollout([a,b],free,0,gate,dist);assert.equal(long.decision.mode,"Long Rollout Permitted");assert.equal(long.exit.node,2);
+ const urgent=chooseRollout([b,a],{...free,nextArrivalAt:90000,nextArrivalId:4},0,gate,dist);assert.equal(urgent.exit.node,1);assert.equal(urgent.decision.mode,"Expedite Vacate");
+ assert.equal(chooseRollout([a,b],{...free,waitingDepartures:[3]},0,gate,dist).exit.node,1);
+ assert.equal(chooseRollout([a,b],free,0,null).decision.mode,"Normal Rollout");
+ assert.equal(chooseRollout([a,b],free,0,gate,()=>null).exit.node,1);
+ assert.equal(chooseRollout([],free,0,gate,dist),null);
+ assert.deepEqual(chooseRollout([b,a],free,0,gate,dist),long);
+});
+test("waiting departure on same physical runway and pending Tower final count as pressure",()=>{
+ const state={tails:[{id:2,airportId:1,phase:"Holding point",flightKey:"b"},{id:4,airportId:null,phase:"Airborne",flightKey:"a"}],records:{b:{groundPreview:{taxi:{runwayEnd:"27"}}},a:{destinationId:1,groundPreview:{approach:{stage:"Complete",runway:{ident:"09",threshold:o}},pose:{...offset(o,270,7),groundSpeedKt:180}}}}};
+ const q=rolloutTraffic(state,o,plan,1,1000,barriers);assert.deepEqual(q.waitingDepartures,[2]);assert.equal(q.nextArrivalAt,1000);assert.equal(q.nextArrivalId,4);
 });

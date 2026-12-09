@@ -24,10 +24,10 @@ function adjacency(data){
  }
  for(const v of m.values())v.sort((a,b)=>a.to-b.to);return m;
 }
-export function planProgressiveExit(data,origin,barriers,landing,pose,vehicles=[],owners=[],id=null){
- if(!data?.graph?.nodes||!Array.isArray(data.graph.edges)||landing.plan.airportId!==origin.id||pose.airborne||pose.groundSpeedKt<=30)return null;
+export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehicles=[],owners=[],id=null){
+ if(!data?.graph?.nodes||!Array.isArray(data.graph.edges)||landing.plan.airportId!==origin.id||pose.airborne||pose.groundSpeedKt<=30)return [];
  const plan=landing.plan,own=barriers.filter(b=>b.key===plan.key),foreign=barriers.filter(b=>b.key!==plan.key);
- if(!own.length)return null;
+ if(!own.length)return [];
  const adj=adjacency(data),nodes=data.graph.nodes,runwayNodes=new Set(data.features.filter(f=>f.kind==="runway"&&!f.area).flatMap(f=>f.nodeIds||[])),occupied=vehicles.filter(v=>v.id!==id).flatMap(v=>liveStoppingShapes(v,origin));
  const other=owners.filter(o=>o.id!==id).flatMap(o=>o.fullShapes||o.shapes||[]);
  const startM=-finalCoordinates(plan,pose).alongNm*1852,candidates=[];
@@ -71,8 +71,19 @@ export function planProgressiveExit(data,origin,barriers,landing,pose,vehicles=[
    }
   }
  }
- candidates.sort((a,b)=>a.durationMs-b.durationMs||a.node-b.node);
- return candidates[0]??null;
+ // Use the same sampled footprint and remaining swept path as actual
+ // runway release, not the time when the aircraft's centre crosses a line.
+ for(const e of candidates){
+  e.clearMs=e.durationMs;
+  for(let ms=Math.ceil(e.brake.seconds)*1000;ms<e.durationMs;ms+=1000){
+   const q=exitPose(e,ms,plan.fieldFt);
+   if(!liveRunwayIntrusion(q,e.modelId,origin,own).length&&!liveShapesConflict(exitRemainingShapes(e,q,ms,origin),own.map(b=>b.shape))){e.clearMs=ms;break;}
+  }
+ }
+ return candidates.sort((a,b)=>a.clearMs-b.clearMs||a.durationMs-b.durationMs||a.node-b.node);
+}
+export function planProgressiveExit(data,origin,barriers,landing,pose,vehicles=[],owners=[],id=null){
+ return progressiveExitCandidates(data,origin,barriers,landing,pose,vehicles,owners,id)[0]??null;
 }
 export function exitPose(e,elapsed,fieldFt){
  const t=Math.max(0,elapsed/1000),b=e.brake;
