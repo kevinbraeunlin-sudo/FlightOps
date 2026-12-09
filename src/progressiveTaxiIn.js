@@ -1,13 +1,12 @@
 // POE-06 Ground Taxi-in I: actual mapped release to compatible stand,
 // shared live Ground protection and stable stand allocation. Game only.
 import {bearing,distance} from "./runwayPlanning.js";
-import {getAircraft} from "./aircraft.js";
-import {selectStand,validateStand,standCapacitySuitable} from "./gatePlanning.js";
+import {validateStand} from "./gatePlanning.js";
 import {standRoutingSource} from "./standLeadIn.js";
 import {airportPreference} from "./airportPreferences.js";
-import {operatingTaxiOptions,mergeOperatingTaxiOptions,operatingStandIds} from "./airportOperatingProfiles.js";
+import {operatingTaxiOptions,mergeOperatingTaxiOptions} from "./airportOperatingProfiles.js";
 import {computeTaxiRoute,computeTaxiRouteFromArrivalRelease,taxiPreferenceOptions} from "./taxiRouting.js";
-import {liveGroundPath,livePose,liveShape,liveRunwayLimit,liveShapesConflict,liveStoppingShapes,liveSweep} from "./liveAircraftGround.js";
+import {liveGroundPath,livePose,liveShape,liveRunwayLimit,liveShapesConflict} from "./liveAircraftGround.js";
 import {taxiRouteInfo} from "./groundTraffic.js";
 import {arrivalStandPool} from "./progressiveArrivalStand.js";
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((b-a+540)%360-180),point=n=>({lat:n.lat,lng:n.lon});

@@ -73,3 +73,16 @@ test("actual exit rejects unreachable reserved stand and explicitly releases cla
  const done=advanceLiveProgressiveDay(s,15000,c),a=done.records[key].arrivalStand;
  assert.equal(a.status,"Pending");assert.equal(a.stand,null);assert.equal(a.history[0].standId,stand.id);assert.equal(done.records[key].actual.IN,undefined);
 });
+
+import {beginCenter} from "../src/progressiveCenter.js";
+test("live Center actually requests the stand at TOD before ON, with deterministic replay",()=>{
+ const s=state(),t=s.tails[0],r=s.records[key];
+ t.phase="Airborne";t.airportId=null;r.actual={OUT:-5000,OFF:-4000};
+ const air={...offset(o,270,30),heading:90,groundSpeedKt:280,altitudeFt:10000,aglFt:9000,airborne:true};
+ const h={status:"Awaiting Center",at:0,modelId:t.modelId,flightKey:key,routeId:1,actualOff:-4000,pose:air,destination:o};
+ r.groundPreview={live:true,stage:"Center cruise",pose:air,departure:{stage:"Complete"},center:beginCenter(h,o,t.modelId,0)};
+ assert.equal(r.arrivalStand,undefined);
+ const c={...ctx,approachEnabled:false},first=advanceLiveProgressiveDay(s,1000,c),rr=first.records[key];
+ assert.equal(rr.groundPreview.center.descentStartedAt,1000);assert.equal(rr.arrivalStand.trigger,"Top of descent");assert.equal(rr.arrivalStand.assignedAt,1000);assert.equal(rr.arrivalStand.status,"Reserved");assert.equal(rr.actual.ON,undefined);
+ const end=advanceLiveProgressiveDay(s,180000,c);assert.equal(end.records[key].arrivalStand.assignedAt,1000);assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(first)),180000,c),end);
+});

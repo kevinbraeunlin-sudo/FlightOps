@@ -5,7 +5,7 @@ import {selectStand,validateStand,standCapacitySuitable} from "./gatePlanning.js
 import {standRoutingSource} from "./standLeadIn.js";
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
 import {operatingStandIds} from "./airportOperatingProfiles.js";
-import {distance,bearing} from "./runwayPlanning.js";
+import {distance} from "./runwayPlanning.js";
 import {liveShape,liveShapesConflict,liveStoppingShapes,liveRunwayIntrusion} from "./liveAircraftGround.js";
 export const ARRIVAL_STAND_RETRY_MS=60000;
 const metres=(a,b)=>distance(a,b)*1852,point=n=>({lat:n.lat,lng:n.lon});
