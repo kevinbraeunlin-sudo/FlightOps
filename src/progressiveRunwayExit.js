@@ -58,7 +58,7 @@ export function planProgressiveExit(data,origin,barriers,landing,pose,vehicles=[
       let clear=false,returns=false;
       for(let s=0;s<=path.length;s+=2){const on=liveShapesConflict(liveSweep(path,s,Math.min(path.length,s+2),origin),own.map(b=>b.shape));if(!on)clear=true;else if(clear)returns=true;}
       if(returns)return null;
-      return {node,entry,points,heading,start,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,start),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:smooth.entrySpeedKt,shapes,modelId:landing.modelId};
+      return {node,runwayId:rw.id,releaseNodeId:last,chain:[...chain],entry,points,heading,start,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,start),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:smooth.entrySpeedKt,shapes,modelId:landing.modelId};
      }catch{return null;}})();
      if(candidate){candidates.push(candidate);continue;}
     }

@@ -89,7 +89,7 @@ export function computeTaxiRoute(data,route){
  const path=solveTaxiRoute(data,route,false);
  return ordered||runwayCorridor?{...path,corridorPreserved:false}:path;
 }
-function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null){
+function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null,arrivalRelease=null){
  const fixed=route.routeMode==="programmed"?validateProgrammedSegment(route.programmedSegment):null,fixedNodes=new Set(programmedSegmentNodes(fixed));
  const corridor=route.routeMode==="corridor",network=route.routeMode==="network"||corridor||!!fixed,preferred=preferredTaxiwayCorridor(data,route.wayIds||[]),blocked=new Set(route.blockedWayIds||[]);
  const partial=route.routeMode==="partial";
@@ -98,8 +98,8 @@ function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null){
  if(!partial&&!stand)throw Error("Select a mapped aircraft parking stand (not a passenger gate).");
  if(partial&&route.direction!=="arrival")throw Error("Partial routes currently support arrivals only.");
  if(!["arrival","departure"].includes(route.direction))throw Error("Invalid taxi direction");
- const exit=route.runwayNodeId;
- if(!runwayConnections(data,route.runwayId).includes(exit))throw Error("Select a mapped runway-to-taxiway connection.");
+ const exit=arrivalRelease??route.runwayNodeId;
+ if(arrivalRelease==null&&!runwayConnections(data,route.runwayId).includes(exit))throw Error("Select a mapped runway-to-taxiway connection.");
  const selected=route.wayIds||[];
  if(network&&(!Array.isArray(selected)||selected.length>2000||new Set(selected).size!==selected.length||selected.some(id=>!data.features.some(f=>f.id===id&&["taxiway","taxilane"].includes(f.kind)&&!f.area))))throw Error("Invalid preferred taxiway network.");
  const vias=network?[]:selected;
@@ -266,4 +266,12 @@ export function effectiveProgrammedSegment(data,raw,{direction,runwayEnd}){
  const edge=direction==="arrival"?raw[0]:raw.at(-1),anchor=segmentRunwayAnchor(data,edge.wayId,runwayEnd);
  const effective=anchor.nodes.length?extendProgrammedTaxiToRunway(data,raw,{direction,runwayEnd}):raw;
  byDirection.set(key,effective);return effective;
+}
+
+// POE arrival release adapter. The caller verifies the exact mapped release
+// node, actual heading and prior exit path. Never synthesize a runway link.
+export function computeTaxiRouteFromArrivalRelease(data,request,releaseNodeId){
+ if(request.direction!=="arrival"||!Number.isSafeInteger(releaseNodeId)||!data.graph.nodes[releaseNodeId])throw Error("Invalid mapped arrival release");
+ if(data.features.some(f=>f.kind==="runway"&&!f.area&&f.nodeIds?.includes(releaseNodeId)))throw Error("Arrival release still on runway");
+ return solveTaxiRoute(data,{...request,routeMode:"network",programmedSegment:null,operatingNetwork:null},false,null,releaseNodeId);
 }
