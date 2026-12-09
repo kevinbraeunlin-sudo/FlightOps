@@ -123,15 +123,25 @@ export function towerCanLineUp(plan,owners,vehicles,id,origin,conditionalIds=[])
  const shapes=owners.some(o=>o.key===plan.key)?plan.lineShapes:plan.shapes;
  return vehicles.every(v=>v.id===id||!liveShapesConflict(shapes,liveStoppingShapes(v,origin)));
 }
+// A completed line-up is past motion, not part of the future takeoff sweep.
+// Keep the current standing footprint and the full forward roll/climb corridor.
+// Existing serialized plans store the line-up shapes as the prefix of shapes.
+// If that layout is not present, retain the conservative original corridor.
+function takeoffShapes(plan){
+ const all=plan.shapes,line=plan.lineShapes,ready=plan.readyShapes;
+ if(!Array.isArray(all)||!Array.isArray(line)||!Array.isArray(ready)||!ready.length||all.length!==line.length+2)return all;
+ return [...ready,...all.slice(line.length)];
+}
 export function towerTakeoffWait(plan,owners,vehicles,id,origin,now,wakeUntil){
  if(now<wakeUntil)return "Wake separation";
+ const shapes=takeoffShapes(plan);
  for(const o of owners){
   if(o.id===id)continue;
   if(o.key===plan.key){
    if(["Runway crossing","Landing final","Landing roll","Runway exit","Awaiting runway exit","Go-around","Rollout unresolved"].includes(o.stage)||o.ident!==plan.ident||o.stage==="Takeoff"||o.stage==="Initial climb"||!behind(o,plan))return "Preceding runway traffic";
   }
-  if(liveShapesConflict(plan.shapes,o.shapes))return "Runway corridor occupied";
+  if(liveShapesConflict(shapes,o.shapes))return "Runway corridor occupied";
  }
- if(vehicles.some(v=>v.id!==id&&liveShapesConflict(plan.shapes,liveStoppingShapes(v,origin))))return "Runway corridor occupied";
+ if(vehicles.some(v=>v.id!==id&&liveShapesConflict(shapes,liveStoppingShapes(v,origin))))return "Runway corridor occupied";
  return null;
 }
