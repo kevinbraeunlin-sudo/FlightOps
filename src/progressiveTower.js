@@ -113,7 +113,7 @@ export function towerCanLineUp(plan,owners,vehicles,id,origin){
   if(o.id===id)continue;
   const occupied=o.fullShapes||o.shapes;
   if(o.key===plan.key){
-   if(o.stage==="Runway crossing"||!behind(plan,o)||liveShapesConflict(plan.lineShapes,occupied)||liveShapesConflict(plan.readyShapes,occupied))return false;
+   if(["Runway crossing","Landing final","Landing roll","Awaiting runway exit","Go-around","Rollout unresolved"].includes(o.stage)||!behind(plan,o)||liveShapesConflict(plan.lineShapes,occupied)||liveShapesConflict(plan.readyShapes,occupied))return false;
   }else if(liveShapesConflict(plan.shapes,occupied))return false;
  }
  // The first entrant must have its full corridor clear, later entrants only
@@ -126,7 +126,7 @@ export function towerTakeoffWait(plan,owners,vehicles,id,origin,now,wakeUntil){
  for(const o of owners){
   if(o.id===id)continue;
   if(o.key===plan.key){
-   if(o.stage==="Runway crossing"||o.ident!==plan.ident||o.stage==="Takeoff"||o.stage==="Initial climb"||!behind(o,plan))return "Preceding runway traffic";
+   if(["Runway crossing","Landing final","Landing roll","Awaiting runway exit","Go-around","Rollout unresolved"].includes(o.stage)||o.ident!==plan.ident||o.stage==="Takeoff"||o.stage==="Initial climb"||!behind(o,plan))return "Preceding runway traffic";
   }
   if(liveShapesConflict(plan.shapes,o.shapes))return "Runway corridor occupied";
  }

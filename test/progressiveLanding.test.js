@@ -39,3 +39,11 @@ test("live Tower integrates actual ON exactly once; no runway-vacated or IN fabr
  const mid=advanceLiveProgressiveDay(state,60000,ctx);
  assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),600000,ctx),end);
 });
+
+import {towerCanLineUp,towerTakeoffWait} from "../src/progressiveTower.js";
+test("local Tower rejects line-up and takeoff while landing owns same physical runway",()=>{
+ const o={id:1,key:"09/27",ident:"09",stage:"Landing final",shapes:[]};
+ const departure={key:o.key,ident:o.ident,heading:90,start:threshold,lineShapes:[],readyShapes:[],shapes:[]};
+ assert.equal(towerCanLineUp(departure,[o],[],2,dest),false);
+ assert.equal(towerTakeoffWait(departure,[o],[],2,dest,0,0),"Preceding runway traffic");
+});
