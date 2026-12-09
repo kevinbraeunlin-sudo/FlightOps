@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {coordinateApproaches,approachRunwayKey} from "../src/progressiveApproachControl.js";
+import {coordinateApproaches,approachRunwayKey,predictApproachProximity} from "../src/progressiveApproachControl.js";
 import {beginApproach,stepApproach,makeLandingHandoff,reassessApproachRunway} from "../src/progressiveApproach.js";
 import {offset,distance} from "../src/runwayPlanning.js";
 const threshold={lat:48.69,lng:9.22},opposite=offset(threshold,90,1.6),dest={id:2,icao:"TEST",...threshold,elevationFt:1000};
@@ -57,4 +57,20 @@ test("parallel runway ends use independent queues",()=>{
  const left={...a,approach:{...a.approach,runway:{...a.approach.runway,ident:"09L"}}};
  const right={...b,approach:{...b.approach,runway:{...b.approach.runway,ident:"09R"}}};
  assert.ok(coordinateApproaches([left,right],[],[],0).every(x=>x.command.allowHandoff));
+});
+
+test("closing Base traffic gets sequenced before actual loss or the final merge",()=>{
+ const a=aircraft(1,14),b=aircraft(2,18);
+ const points={intercept:offset(threshold,270,13)};
+ a.approach={...a.approach,stage:"Base",points};b.approach={...b.approach,stage:"Base",points};
+ a.pose={...a.pose,groundSpeedKt:170,altitudeFt:4500};
+ b.pose={...b.pose,groundSpeedKt:260,altitudeFt:4500};
+ assert.ok(distance(a.pose,b.pose)>3);
+ assert.ok(distance(b.pose,points.intercept)>4);
+ assert.equal(predictApproachProximity(a,b),true);
+ const q=coordinateApproaches([b,a],[],[],0).find(x=>x.id===2);
+ assert.equal(q.currentLoss,false);assert.equal(q.predictedClose,true);
+ assert.equal(q.command.allowHandoff,false);assert.equal(q.command.hold,true);
+ assert.equal(predictApproachProximity(a,{...b,pose:{...b.pose,groundSpeedKt:170}}),false);
+ assert.equal(predictApproachProximity(a,{...b,pose:{...b.pose,altitudeFt:6500}}),false);
 });
