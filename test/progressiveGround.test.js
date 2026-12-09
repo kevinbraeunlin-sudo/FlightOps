@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {prepareProgressiveGround,finishProgressivePushback,groundPreviewPose,releaseAnchor,departureRunwayScore} from "../src/progressiveGround.js";
+import {prepareProgressiveGround,finishProgressivePushback,groundPreviewPose,releaseAnchor,departureRunwayScore,departureQueuePenalty} from "../src/progressiveGround.js";
 import {bearing,offset,distance} from "../src/runwayPlanning.js";
 const j={lat:48.001,lng:10},park=offset(j,0,.04),left=offset(j,270,.06),right=offset(j,90,.16),entry=offset(right,180,.06),opposite=offset(entry,90,1.6),coord=p=>({lat:p.lat,lon:p.lng});
 const stand={id:"way/10",label:"G1",parkingVersion:2,requiresPushback:true,position:park,heading:bearing(park,j)+180,nodeId:1,accessPath:[park,j],maxWingspanM:40};
@@ -21,4 +21,11 @@ test("a suitable more direct Frankfurt departure can justify a longer taxi route
  const west={ident:"25C",heading:250},south={ident:"18",heading:180};
  assert.ok(departureRunwayScore(south,165,2400)<departureRunwayScore(west,165,1200));
  assert.ok(departureRunwayScore(west,260,1200)<departureRunwayScore(south,260,2400));
+});
+
+test("busy departure runway and individual entry incur independent queue costs",()=>{
+ const load={runways:{"08L":5,"08R":0},entries:{"08L:101":3,"08L:102":0}};
+ assert.ok(departureQueuePenalty(load,"08L",101)>departureQueuePenalty(load,"08L",102));
+ assert.ok(departureQueuePenalty(load,"08L",102)>departureQueuePenalty(load,"08R",201));
+ assert.equal(departureQueuePenalty(null,"08R",201),0);
 });
