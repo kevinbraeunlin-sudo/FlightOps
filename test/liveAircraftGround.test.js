@@ -113,3 +113,11 @@ test("curve braking sweep uses identical fixed interior boxes for nested interva
  const large=liveSweep(road,row.start,row.end,o,true),small=liveSweep(road,row.start+1,row.end-1,o,true);
  for(const box of small.slice(0,-2))assert.ok(large.some(x=>JSON.stringify(x)===JSON.stringify(box)));
 });
+
+test("a future final reservation exempts only its explicitly admitted departure, not actual aircraft protection",()=>{
+ const a=moving(1),shape=liveShape(a.pose,a.modelId,o),corridor={id:99,stage:"Landing final",shapes:[shape],admittedIds:[1]};
+ assert.ok(stepLiveGround([a],o,[corridor])[0].movedM>0);
+ assert.equal(stepLiveGround([{...a,id:2}],o,[corridor])[0].movedM,0);
+ const actual={id:99,modelId:"a320neo",pose:{...a.pose}};
+ assert.equal(stepLiveGround([a,actual],o,[corridor]).find(x=>x.id===1).movedM,0);
+});
