@@ -15,7 +15,7 @@ def main():
     p.add_argument("--skip-priority",action="store_true")
     priority_codes=("EDDB","EDDH","EDDL","EDDK","EDDV","EDDP","EDDW","EDDC","EDDN","EDDS")
     priority_regions={}
-    p.add_argument("--scope",choices=["major","all"],default="major")
+    p.add_argument("--scope",choices=["scheduled"],default="scheduled")
     a=p.parse_args();root=Path(a.data);packs=root/"packs"
     target=a.airport.strip().upper();target_found=False;target_region=""
     if target and not re.fullmatch(r"(?:[A-Z0-9]{4}|OA-[1-9][0-9]{0,14})",target):raise ValueError("Invalid airport code")
@@ -46,13 +46,17 @@ def main():
             if aid<=0 or aid in seen or not x["ident"] or not x["name"] or not math.isfinite(lat) or not math.isfinite(lon) or abs(lat)>90 or abs(lon)>180:continue
             seen.add(aid);total+=1;is_scheduled=x.get("scheduled_service")=="yes";scheduled+=int(is_scheduled)
             kind=x["type"];by_type[kind]["total"]+=1
-            in_scope=a.scope=="all" or kind!="small_airport"
+            by_type[kind]["scheduled"]=by_type[kind].get("scheduled",0)+int(is_scheduled)
+            in_scope=is_scheduled
             code=next((v for v in (x.get("icao_code"),x.get("ident"),x.get("gps_code")) if v and re.fullmatch(r"[A-Z][A-Z0-9]{3}",v)),None)
             is_target=bool(target and target in ("OA-"+str(aid),code))
-            if is_target:target_found=True
+            if is_target:
+                if not is_scheduled:raise ValueError("Requested airport has no scheduled service in catalog")
+                target_found=True
             if "OA-"+str(aid) in published or code in published:
-                ready+=1;scheduled_ready+=int(is_scheduled);by_type[kind]["published"]+=1;continue
-            if not in_scope and not is_target:continue
+                ready+=1;scheduled_ready+=int(is_scheduled);by_type[kind]["published"]+=1
+                by_type[kind]["publishedScheduled"]=by_type[kind].get("publishedScheduled",0)+int(is_scheduled);continue
+            if not in_scope:continue
             b=regional.bounds(lat,lon,x["type"])
             if not b:
                 if is_target:raise ValueError("Requested airport crosses antimeridian; extraction not supported")
@@ -73,13 +77,13 @@ def main():
     elif target:selected=target_region
     elif a.region!="auto":
         if a.region not in regions:raise ValueError("Unknown Geofabrik region ID")
-        selected=a.region
+        selected=a.region if counts.get(a.region,[0])[0] else ""
     elif priority_regions and not a.skip_priority:
         priority_target=next(code for code in priority_codes if code in priority_regions)
         selected=priority_regions[priority_target]
     elif counts:
         selected=min(counts,key=lambda r:(-counts[r][1],-counts[r][2],-counts[r][0],r))
-    report={"schema":1,"scope":a.scope,"byType":by_type,"majorAirports":sum(by_type[k]["total"] for k in ("large_airport","medium_airport")),"publishedMajor":sum(by_type[k]["published"] for k in ("large_airport","medium_airport")),"majorDeferred":sum(by_type[k]["deferred"] for k in ("large_airport","medium_airport")),"scopeDeferred":scope_deferred,"catalogAirports":total,"publishedAirports":ready,"scheduledAirports":scheduled,"publishedScheduled":scheduled_ready,"deferredByCoverageOrCooldown":deferred,"packBytes":total_bytes,"regionsWithCandidates":len(counts),"selectedRegion":selected,"updatedAt":int(time.time())}
+    report={"schema":1,"scope":a.scope,"byType":by_type,"majorAirports":sum(by_type[k]["total"] for k in ("large_airport","medium_airport")),"publishedMajor":sum(by_type[k]["published"] for k in ("large_airport","medium_airport")),"majorDeferred":sum(by_type[k]["deferred"] for k in ("large_airport","medium_airport")),"scopeDeferred":scope_deferred,"scopeAirports":scheduled,"publishedInScope":scheduled_ready,"remainingInScope":max(0,scheduled-scheduled_ready),"catalogAirports":total,"publishedAirports":ready,"scheduledAirports":scheduled,"publishedScheduled":scheduled_ready,"deferredByCoverageOrCooldown":deferred,"packBytes":total_bytes,"regionsWithCandidates":len(counts),"selectedRegion":selected,"updatedAt":int(time.time())}
     (root/"coverage.json").write_text(json.dumps(report,separators=(",",":")))
     Path(a.output).write_text(selected)
     if a.priority_output:Path(a.priority_output).write_text(priority_target)

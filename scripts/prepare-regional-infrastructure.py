@@ -29,8 +29,8 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--region",required=True);p.add_argument("--index",required=True);p.add_argument("--airports",required=True);p.add_argument("--out",required=True);p.add_argument("--existing",required=True);p.add_argument("--limit",type=int,default=200)
     p.add_argument("--airport",default="")
-    p.add_argument("--source-cap-gib",type=int,choices=[2,8],default=2)
-    p.add_argument("--scope",choices=["major","all"],default="major")
+    p.add_argument("--source-cap-gib",type=int,choices=[2],default=2)
+    p.add_argument("--scope",choices=["scheduled"],default="scheduled")
     args=p.parse_args()
     target=args.airport.strip().upper()
     if target and not re.fullmatch(r"(?:[A-Z0-9]{4}|OA-[1-9][0-9]{0,14})",target):raise ValueError("Invalid airport code")
@@ -47,7 +47,7 @@ def main():
     existing=Path(args.existing);candidates=[];border=0;total=0
     with open(args.airports,encoding="utf-8-sig",newline="") as file:
         for a in csv.DictReader(file):
-            if a["type"] not in ("large_airport","medium_airport","small_airport"): continue
+            if a["type"] not in ("large_airport","medium_airport","small_airport") or a.get("scheduled_service")!="yes": continue
             try: aid=int(a["id"]);lat=float(a["latitude_deg"]);lon=float(a["longitude_deg"])
             except (ValueError,TypeError): continue
             if aid<=0 or not math.isfinite(lat) or not math.isfinite(lon) or abs(lat)>90 or abs(lon)>180: continue
@@ -61,7 +61,6 @@ def main():
             legacy=next((x for x in (a.get("icao_code"),a.get("ident"),a.get("gps_code")) if x and re.fullmatch(r"[A-Z][A-Z0-9]{3}",x)),None)
             if (existing/(key+".json")).is_file() or (legacy and (existing/(legacy+".json")).is_file()): continue
             if target and target not in (key,legacy):continue
-            if not target and args.scope=="major" and a["type"]=="small_airport":continue
             candidates.append((a,b,key,aid))
     candidates.sort(key=lambda t:({"large_airport":0,"medium_airport":1,"small_airport":2}[t[0]["type"]],t[0].get("scheduled_service")!="yes",t[3]))
     chosen=candidates[:args.limit]
@@ -71,7 +70,6 @@ def main():
     probe=subprocess.run(["curl","--fail","--silent","--show-error","--location","--head","--max-time","30",source],check=True,capture_output=True,text=True)
     lengths=re.findall(r"^content-length:\s*(\d+)",probe.stdout,re.I|re.M)
     cap=args.source_cap_gib*1024**3
-    if args.source_cap_gib>2 and target!="EDDH":raise ValueError("Expanded source cap reserved for targeted Hamburg extraction")
     if lengths and int(lengths[-1])>cap: raise ValueError("Region exceeds configured source limit")
     if shutil.disk_usage(tempfile.gettempdir()).free < (int(lengths[-1]) if lengths else cap)+2*1024**3:raise ValueError("Insufficient free space for bounded extraction")
     with tempfile.TemporaryDirectory() as d:

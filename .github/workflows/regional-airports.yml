@@ -17,18 +17,18 @@ on:
         type: string
         default: ''
       scope:
-        description: major = large and medium airports; all = include small airports
+        description: Scheduled-service airports only (including regional scheduled airports)
         type: choice
-        options: [major, all]
-        default: all
+        options: [scheduled]
+        default: scheduled
       batches:
-        description: Regional batches per automatic run (1-3)
+        description: Regional batches per automatic run (1-5)
         type: number
-        default: 3
+        default: 5
       limit:
-        description: Maximum unpublished airports per batch (1-200)
+        description: Maximum unpublished scheduled airports per batch (1-300)
         type: number
-        default: 200
+        default: 300
 permissions:
   contents: write
 concurrency:
@@ -43,6 +43,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Test scheduled-airport cleanup policy
+        run: python3 scripts/test-airport-scope.py
       - name: Fetch catalog and regional boundaries
         run: |
           curl --fail --location --connect-timeout 20 --max-time 180 https://davidmegginson.github.io/ourairports-data/airports.csv -o "$RUNNER_TEMP/flightops-airports.csv"
@@ -58,15 +60,29 @@ jobs:
           git fetch origin airport-data
           git worktree add -B airport-data "$RUNNER_TEMP/flightops-data" FETCH_HEAD
           mkdir -p "$RUNNER_TEMP/flightops-data/packs" "$RUNNER_TEMP/regional-packs"
+      - name: Prune non-scheduled packs and publish revised coverage first
+        run: |
+          set -eu
+          data="$RUNNER_TEMP/flightops-data"
+          catalog="$RUNNER_TEMP/flightops-airports.csv"
+          boundaries="$RUNNER_TEMP/geofabrik-index.json"
+          python3 scripts/prune-airport-infrastructure.py "$catalog" "$data" --apply
+          python3 scripts/index-infrastructure.py "$data"
+          "$RUNNER_TEMP/osm-env/bin/python" scripts/plan-regional-infrastructure.py --region auto --scope scheduled --index "$boundaries" --airports "$catalog" --data "$data" --output "$RUNNER_TEMP/next-region"
+          node scripts/audit-scheduled-infrastructure.mjs "$catalog" "$data"
+          git -C "$data" add -A -- packs/ index.json coverage.json prune-report.json quality.json
+          if ! git -C "$data" diff --cached --quiet; then
+            git -C "$data" commit -m "Scheduled-service-only airport inventory and connectivity audit"
+            git -C "$data" push origin HEAD:refs/heads/airport-data
+          fi
       - name: Plan, extract, validate and publish bounded regional batches
         env:
           REQUESTED: ${{ inputs.region || 'auto' }}
           # Explicit airport targets are available via manual dispatch; automatic runs expand coverage.
           AIRPORT: ${{ inputs.airport || '' }}
-          SCOPE: ${{ inputs.scope || 'all' }}
-          LIMIT: ${{ inputs.limit || 200 }}
-          BATCHES: ${{ inputs.batches || 3 }}
-          BULK: ${{ github.event_name == 'push' && '1' || '0' }}
+          SCOPE: scheduled
+          LIMIT: ${{ inputs.limit || 300 }}
+          BATCHES: ${{ inputs.batches || 5 }}
         run: |
           set -eu
           data="$RUNNER_TEMP/flightops-data"
@@ -75,19 +91,16 @@ jobs:
           catalog="$RUNNER_TEMP/flightops-airports.csv"
           boundaries="$RUNNER_TEMP/geofabrik-index.json"
           selection="$RUNNER_TEMP/selected-region"
-          case "$BATCHES" in 1|2|3) ;; *) echo "Invalid batch count"; exit 2 ;; esac
+          case "$BATCHES" in 1|2|3|4|5) ;; *) echo "Invalid batch count"; exit 2 ;; esac
+          case "$LIMIT" in *[!0-9]*|"") exit 2 ;; esac
+          if [ "$LIMIT" -lt 1 ] || [ "$LIMIT" -gt 300 ]; then exit 2; fi
           if [ "$REQUESTED" != auto ] || [ -n "$AIRPORT" ]; then BATCHES=1; fi
-          # Accelerated workflow-file push run; hourly defaults unchanged.
-          if [ "$BULK" = 1 ]; then BATCHES=7; LIMIT=500; fi
           overall=0
           for batch in $(seq 1 "$BATCHES"); do
             echo "Regional batch $batch/$BATCHES, scope $SCOPE"
             requested_airport="$AIRPORT"
             extra_plan=""
             source_cap=2
-            if [ "$BULK" = 1 ]; then
-              if [ "$batch" = 1 ]; then requested_airport=EDDH; source_cap=8; else extra_plan="--skip-priority"; fi
-            fi
             "$py" scripts/plan-regional-infrastructure.py --region "$REQUESTED" --airport "$requested_airport" --scope "$SCOPE" --index "$boundaries" --airports "$catalog" --data "$data" --output "$selection" --priority-output "$RUNNER_TEMP/priority-airport" $extra_plan
             region="$(cat "$selection")"
             batch_airport="$requested_airport"
@@ -106,12 +119,13 @@ jobs:
             fi
             python3 scripts/index-infrastructure.py "$data"
             "$py" scripts/plan-regional-infrastructure.py --region auto --scope "$SCOPE" --index "$boundaries" --airports "$catalog" --data "$data" --output "$RUNNER_TEMP/next-region"
-            git -C "$data" add index.json coverage.json region-attempts.json packs/
+            node scripts/audit-scheduled-infrastructure.mjs "$catalog" "$data"
+            git -C "$data" add index.json coverage.json region-attempts.json quality.json packs/
             if ! git -C "$data" diff --cached --quiet; then
               git -C "$data" commit -m "Regional airport data: ${region:-coverage audit} ($SCOPE)"
               git -C "$data" push origin HEAD:refs/heads/airport-data
             fi
             if [ "$status" -ne 0 ]; then overall=1; fi
-            if [ -z "$region" ] && { [ "$BULK" != 1 ] || [ "$batch" != 1 ]; }; then break; fi
+            if [ -z "$region" ]; then break; fi
           done
           exit "$overall"
