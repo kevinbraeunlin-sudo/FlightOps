@@ -304,12 +304,19 @@ function crossingLimits(vehicles, origin, recovery=null) {
 // travel + braking corridor against all other current braking corridors.
 // Extra operational spacing beyond the mandatory aircraft boxes (game metres).
 export const GROUND_FOLLOW_GAP_M=12;
-// Only omit clearly trailing, aligned aircraft from the *optional* forward
-// buffer. Mandatory swept-box / runway protection always sees every aircraft.
-function alignedBehind(a,b,origin){
- if(!b||a.path?.reverse||b.path?.reverse||angle(a.pose.heading,b.pose.heading)>15)return false;
- const own=liveShape(a.pose,a.modelId,origin),other=liveShape(b.pose,b.modelId,origin),d=delta2(other,own);
- return dot2(d,own.u)<-1&&Math.abs(dot2(d,own.v))<Math.min(own.halfWidth,other.halfWidth);
+// The queue buffer is directional: only aligned traffic ahead qualifies.
+// Crossing/merge controllers retain their independently calculated hold
+// distances. The hard physical check still includes ALL obstacles.
+function alignedAhead(a,b,origin,progress){
+ if(!b||a.path?.reverse||b.path?.reverse)return false;
+ const other=liveShape(b.pose,b.modelId,origin);
+ // Include the actual and predicted headings, so a curved approach onto
+ // the leader's straight lane can begin braking before the merge.
+ return [a.pose,livePose(a.path,progress)].some(p=>{
+  if(angle(p.heading,b.pose.heading)>25)return false;
+  const own=liveShape(p,a.modelId,origin),d=delta2(other,own);
+  return dot2(d,own.u)>0&&Math.abs(dot2(d,own.v))<Math.min(own.halfWidth,other.halfWidth);
+ });
 }
 function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
  const index=spatialIndex(),priority=[],result=[],byId=new Map(vehicles.map(v=>[v.id,v]));
@@ -347,7 +354,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
    let blocker=index.blocker(a.id,shapes);
    if(reserve&&blocker==null&&d>EPS){
     const future=liveSweep(path,Math.min(end,stop),Math.min(end,stop+GROUND_FOLLOW_GAP_M),origin,true);
-    blocker=index.blocker(a.id,future,id=>alignedBehind(a,byId.get(id),origin));
+    blocker=index.blocker(a.id,future,id=>!alignedAhead(a,byId.get(id),origin,Math.min(end,stop+GROUND_FOLLOW_GAP_M)));
    }
    if(reserve&&blocker==null)for(const p of priority){if(p.id!==a.id&&!coordinated.has(pairId(a.id,p.id))&&angle(a.pose.heading,p.heading)>40&&angle(a.pose.heading,p.heading)<140&&hit(shapes,p.shapes)){blocker=p.id;break;}}
    return {ok:blocker==null,blocker,shapes,d,next,reason:blocker==null?null:"aircraft protection area"};
