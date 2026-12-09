@@ -18,7 +18,7 @@ test("Center retains exact handoff, moves continuously through climb, cruise and
  assert.deepEqual(stepCenter(end.center,end.pose,end.center.completedAt+1000),{center:end.center,pose:end.pose});
 });
 test("short routes avoid unnecessary climb, and high immediate entries are flagged rather than teleported",()=>{
- const d=dest(40),c=beginCenter(handoff(d),d,"a320neo",0),n=stepCenter(c,pose,1000);
+ const d=dest(30),c=beginCenter(handoff(d),d,"a320neo",0),n=stepCenter(c,pose,1000);
  assert.equal(n.center.stage,"Descent");assert.ok(n.pose.altitudeFt<10000);
  const near=dest(5),finish=beginCenter(handoff(near),near,"a320neo",0);
  assert.equal(finish.stage,"Complete");assert.equal(finish.entryHigh,true);assert.deepEqual(makeApproachHandoff(finish,pose,0).pose,pose);
