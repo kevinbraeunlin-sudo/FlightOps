@@ -21,3 +21,8 @@ Sources checked 2026-12-09:
 - https://developers.navigraph.com/docs/request-access
 - https://developers.navigraph.com/docs/general/restrictions
 - https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/cifp/
+
+
+## RD-02A — v0.0.6c.25 (PARTIAL)
+- RD-02A foundation: versioned directed route variant and ordered leg schema, source/AIRAC, typed altitude and speed constraints, aircraft compatibility, enabled/weights and deterministic flight-key selection. POE stores an immutable-by-copy selected revision at readiness and uses the existing Departure turn/motion controller for coordinate-defined DF legs with 0.25 NM radius capture, not actual fly-by/fly-over. Center pending handoff carries the selected plan, remaining legs and explicit flag for remaining departure fixes; Center motion not implemented. Unsupported path types, procedure metadata, unresolved fixes, arrival/approach legs and any constraints are rejected for execution rather than ignored. Default legacy no-variant routes remain direct; configured but unusable variants block unless explicit direct fallback is allowed. No real-world SID/STAR, navdata or SimBrief import, no route editor or normal game save migration. Fixture tests cover selection, compatibility, validation, ordered capture, replay, actual motion and handoff. No claim of certified navigation/constraints. Full CI and device acceptance pending.
+- Next: Center runtime with shared leg contract, then RD-02B editor and RD-02C/D procedure/provider integrations. Pending Departure III and RD-02A CI, full-day and owner acceptance.

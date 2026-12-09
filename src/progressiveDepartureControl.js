@@ -62,5 +62,5 @@ export function coordinateDepartures(traffic,at){
 }
 export function makeCenterHandoff({tail,record,departure,pose,at,coordination}){
  if(departure.stage!=="Complete"||!pose?.airborne||record.actual.OFF==null||departure.completedAt!==at)throw Error("Invalid Center handoff boundary");
- return {version:1,status:"Awaiting Center",at,tailId:tail.id,modelId:tail.modelId,flightKey:tail.flightKey,routeId:record.routeId,pose:{...pose},destination:departure.destination?{...departure.destination}:null,actualOff:record.actual.OFF,reason:departure.completionReason,coordinationUnresolved:!!coordination?.unresolved};
+ return {version:1,status:"Awaiting Center",at,tailId:tail.id,modelId:tail.modelId,flightKey:tail.flightKey,routeId:record.routeId,pose:{...pose},destination:departure.destination?{...departure.destination}:null,actualOff:record.actual.OFF,reason:departure.completionReason,coordinationUnresolved:!!coordination?.unresolved,flightPlan:record.flightPlan?JSON.parse(JSON.stringify(record.flightPlan)):null,waypointProgress:departure.waypointProgress?JSON.parse(JSON.stringify(departure.waypointProgress)):null,departureLegsPending:!!departure.waypointProgress?.legs.slice(departure.waypointProgress.nextIndex).some(l=>l.phase==="departure")};
 }

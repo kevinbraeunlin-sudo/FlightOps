@@ -15,6 +15,7 @@ import {crossingPlan,crossingCanGrant} from "./progressiveRunwayCrossing.js";
 import {airportRunwayCandidates,bearing} from "./runwayPlanning.js";
 import {beginDeparture,stepDeparture} from "./progressiveDeparture.js";
 import {coordinateDepartures,makeCenterHandoff} from "./progressiveDepartureControl.js";
+import {selectFlightPlan} from "./flightPlanVariants.js";
 const clone=x=>JSON.parse(JSON.stringify(x));
 export function initLiveProgressiveDay(scenario,initial,from,to){
  return initLiveProgressiveDayFromOccupancy(scenario,initial?.gateState?.occupied||[],from,to);
@@ -100,6 +101,8 @@ export function advanceLiveProgressiveDay(state,target,ctx){
   // Generate only current requests. No pre-reservation of later movements.
   for(const t of local()){
    const r=record(t);if(!r||t.phase!=="Ready for departure"||r.groundPreview||now<r.scheduled)continue;
+   r.flightPlan??=selectFlightPlan(route(r),t.flightKey,t.modelId,now);
+   if(r.flightPlan.status==="Blocked"){r.groundPreview={stage:"Blocked",live:true,reason:r.flightPlan.reason};continue;}
    const g=prepareProgressiveGround(ctx,route(r),t.modelId,s.initialStands[t.id],now);
    r.groundPreview=g;if(g.stage!=="Blocked")build(t,g);
   }
@@ -227,7 +230,7 @@ export function advanceLiveProgressiveDay(state,target,ctx){
     if(elapsed>=z.plan.handoffSeconds){
      // Transfer the exact last Tower pose; Departure advances on the next tick.
      z.stage="Handoff";z.handoffAt=end;g.stage="Departure handoff";
-     if(departureEnabled){const r=record(t);g.departure=beginDeparture(g.pose,t.modelId,end,route(r).destination);if(g.departure.stage==="Complete")finishDeparture(t,r,g,end);else g.stage="Departure climb";}
+     if(departureEnabled){const r=record(t);r.flightPlan??=selectFlightPlan(route(r),t.flightKey,t.modelId,end);g.departure=beginDeparture(g.pose,t.modelId,end,route(r).destination,r.flightPlan);if(g.departure.stage==="Complete")finishDeparture(t,r,g,end);else g.stage="Departure climb";}
     }
    }
   }

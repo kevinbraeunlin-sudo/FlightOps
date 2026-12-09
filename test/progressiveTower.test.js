@@ -71,6 +71,7 @@ test("live Tower advances an actual stopped holding aircraft through line-up, OF
  assert.equal(liveLabMarkers(towerOnly,{profile:ctx.profile,carriers:{1:"LAB"}}).length,0);
  const finished=advanceLiveProgressiveDay(end,900000,ctx),gFinished=finished.records[key].groundPreview;
  assert.equal(gFinished.departure.stage,"Complete");assert.equal(gFinished.pose.altitudeFt,10000);
+ assert.equal(gFinished.centerHandoff.flightPlan.status,"Direct");
  assert.equal(gFinished.centerHandoff.status,"Awaiting Center");assert.deepEqual(gFinished.centerHandoff.pose,gFinished.pose);assert.equal(gFinished.centerHandoff.actualOff,z.offAt);assert.equal(gFinished.centerHandoff.flightKey,key);
  assert.equal(finished.records[key].actual.OFF,z.offAt);assert.equal(finished.records[key].actual.ON,undefined);assert.equal(finished.records[key].actual.IN,undefined);
  const angled={...route,destination:p(45,50000)},angledCtx={...ctx,profile:{...ctx.profile,routes:[angled]}};

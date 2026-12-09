@@ -3,6 +3,7 @@
 import {performanceProfile,targetTas,tasToCas,casToTas} from "./flightPerformance.js";
 import {offset,bearing,distance} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
+import {initWaypointProgress,nextWaypoint,advanceWaypointProgress,WAYPOINT_CAPTURE_NM} from "./flightPlanVariants.js";
 const ACCEL_KT_S=1.5,KT=.514444,DEG=Math.PI/180,GRAVITY=9.80665;
 export const DEPARTURE_TURN_AGL_FT=1500,DEPARTURE_NEAR_DEST_NM=5;
 const norm=h=>((h%360)+360)%360;
@@ -20,7 +21,7 @@ export function departureTurnProfile(modelId){
 }
 export function departureTurnRate(gsKt,bankDeg){return Math.min(3,GRAVITY*Math.tan(bankDeg*DEG)/(gsKt*KT)/DEG);}
 const finitePose=p=>p?.airborne===true&&[p.lat,p.lng,p.heading,p.groundSpeedKt,p.altitudeFt,p.aglFt].every(Number.isFinite)&&p.groundSpeedKt>0&&p.aglFt>=1000-1e-6;
-export function beginDeparture(pose,modelId,at,destination=null){
+export function beginDeparture(pose,modelId,at,destination=null,flightPlan=null){
  const p=performanceProfile(modelId);
  if(!finitePose(pose)||!p||!Number.isFinite(p.ceilingFt)||!Number.isFinite(at))throw Error("Invalid Departure handoff pose or performance");
  if(destination!==null&&!validPoint(destination))throw Error("Invalid Departure route destination");
@@ -28,8 +29,9 @@ export function beginDeparture(pose,modelId,at,destination=null){
  // 10,000 ft MSL for normal airports; allow an initial climb at high fields.
  const targetAltitudeFt=Math.min(p.ceilingFt,Math.max(10000,fieldFt+3000,pose.altitudeFt));
  if(targetAltitudeFt<pose.altitudeFt)throw Error("Departure handoff above modeled ceiling");
+ const waypointProgress=initWaypointProgress(flightPlan);
  const complete=targetAltitudeFt===pose.altitudeFt;
- return {stage:complete?"Complete":"Climb",startedAt:at,lastAt:at,fieldFt,targetAltitudeFt,initialPose:{...pose},destination:destination&&{lat:destination.lat,lng:destination.lng},navigation:destination?"Runway heading":"Straight-out",...(complete?{completedAt:at,completionReason:"Initial altitude"}:{})};
+ return {stage:complete?"Complete":"Climb",startedAt:at,lastAt:at,fieldFt,targetAltitudeFt,initialPose:{...pose},waypointProgress,destination:destination&&{lat:destination.lat,lng:destination.lng},navigation:destination?"Runway heading":"Straight-out",...(complete?{completedAt:at,completionReason:"Initial altitude"}:{})};
 }
 export function stepDeparture(departure,pose,modelId,at,command=null){
  if(departure.stage!=="Climb"||at===departure.lastAt)return {departure,pose};
@@ -39,9 +41,13 @@ export function stepDeparture(departure,pose,modelId,at,command=null){
  const clearedAltitude=Math.max(pose.altitudeFt,Math.min(departure.targetAltitudeFt,command?.levelFt??Infinity));
  const altitudeFt=Math.min(clearedAltitude,pose.altitudeFt+rate*dt/60);
  // Calm-air approximation: GS = TAS. IAS is derived, not treated as GS.
- const destination=departure.destination,remaining=destination?distance(pose,destination):Infinity;
- const canTurn=!!destination&&pose.aglFt>=DEPARTURE_TURN_AGL_FT&&remaining>DEPARTURE_NEAR_DEST_NM;
- const targetHeading=canTurn?bearing(pose,destination):pose.heading;
+ const destination=departure.destination;
+ let waypointProgress=departure.waypointProgress??null;
+ const previousProgress=waypointProgress;
+ if(waypointProgress&&pose.aglFt>=DEPARTURE_TURN_AGL_FT)waypointProgress=advanceWaypointProgress(waypointProgress,pose,departure.lastAt);
+ const leg=nextWaypoint(waypointProgress),target=leg?.point??destination,remaining=target?distance(pose,target):Infinity;
+ const canTurn=!!target&&pose.aglFt>=DEPARTURE_TURN_AGL_FT&&remaining>(leg?WAYPOINT_CAPTURE_NM:DEPARTURE_NEAR_DEST_NM);
+ const targetHeading=canTurn?bearing(pose,target):pose.heading;
  const error=departureHeadingError(pose.heading,targetHeading),turn=departureTurnProfile(modelId);
  if(!turn)throw Error("Missing Departure turn profile");
  const turning=canTurn&&Math.abs(error)>5;
@@ -56,8 +62,9 @@ export function stepDeparture(departure,pose,modelId,at,command=null){
  const point=offset(pose,norm(pose.heading+change*.5),meanSpeed*dt/3600);
  const nextPose={...point,heading,groundSpeedKt:speed,iasKt:tasToCas(speed,altitudeFt),altitudeFt,aglFt:altitudeFt-departure.fieldFt,airborne:true};
  if(!finitePose(nextPose)||!Number.isFinite(nextPose.iasKt))throw Error("Invalid Departure computed pose");
- const near=!!destination&&distance(nextPose,destination)<=DEPARTURE_NEAR_DEST_NM;
+ if(waypointProgress&&previousProgress===waypointProgress&&nextPose.aglFt>=DEPARTURE_TURN_AGL_FT)waypointProgress=advanceWaypointProgress(waypointProgress,nextPose,at);
+ const nextLeg=nextWaypoint(waypointProgress),near=!nextLeg&&!!destination&&distance(nextPose,destination)<=DEPARTURE_NEAR_DEST_NM;
  const complete=near||altitudeFt>=departure.targetAltitudeFt;
- const navigation=!destination?"Straight-out":near?"Destination vicinity":!canTurn?"Runway heading":turning?"Turning direct":"Direct to destination";
- return {pose:nextPose,departure:{...departure,lastAt:at,navigation,targetHeading,turnRateDegS:change/dt,stage:complete?"Complete":"Climb",...(complete?{completedAt:at,completionReason:near?"Destination vicinity":"Initial altitude"}:{})}};
+ const navigation=!target?"Straight-out":near?"Destination vicinity":!canTurn?"Runway heading":leg?"Direct to "+leg.fixIdent:turning?"Turning direct":"Direct to destination";
+ return {pose:nextPose,departure:{...departure,waypointProgress,lastAt:at,navigation,targetHeading,turnRateDegS:change/dt,stage:complete?"Complete":"Climb",...(complete?{completedAt:at,completionReason:near?"Destination vicinity":"Initial altitude"}:{})}};
 }
