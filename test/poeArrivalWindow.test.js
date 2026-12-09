@@ -13,7 +13,10 @@ test("approach entry and outbound downwind do not use direct radial final time",
  const a={stage:"Downwind",runway:northRunway,points:{start,base,intercept}};
  assert.ok(arrivalBoundaryDistance(a,pose)>10);
  const r={destinationId:1,groundPreview:{pose,approach:a}},s={tails:[{id:2,phase:"Airborne",flightKey:"a"}],records:{a:r}};
- assert.ok(arrivalWindow(s,airport,{key:"08L/26R"},1,0,180000).allowed);
+ // The modeled early-turn path leaves enough time for a 120s departure
+ // plus the 30s buffer, but not for an arbitrarily long 180s clearance.
+ assert.ok(arrivalWindow(s,airport,{key:"08L/26R"},1,0,120000).allowed);
+ assert.equal(arrivalWindow(s,airport,{key:"08L/26R"},1,0,180000).allowed,false);
 });
 test("fresh Center assignment on independent parallel runway does not block departure",()=>{
  const pose={...point(south,260,15),heading:80,groundSpeedKt:270,altitudeFt:6000};
