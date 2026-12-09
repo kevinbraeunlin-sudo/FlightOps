@@ -4,6 +4,13 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/regional-airports.yml'
+      - 'scripts/plan-regional-infrastructure.py'
+      - 'scripts/prepare-regional-infrastructure.py'
+      - 'scripts/prune-airport-infrastructure.py'
+      - 'scripts/index-infrastructure.py'
+      - 'scripts/audit-scheduled-infrastructure.mjs'
+      - 'scripts/verify-regional-infrastructure.mjs'
+      - 'scripts/test-airport-scope.py'
   schedule:
     - cron: '25 * * * *'
   workflow_dispatch:
@@ -44,7 +51,11 @@ jobs:
         with:
           node-version: '22'
       - name: Test scheduled-airport cleanup policy
-        run: python3 scripts/test-airport-scope.py
+        run: |
+          python3 -m py_compile scripts/{prune-airport-infrastructure,index-infrastructure,plan-regional-infrastructure,prepare-regional-infrastructure}.py
+          python3 scripts/test-airport-scope.py
+          node --check scripts/audit-scheduled-infrastructure.mjs
+          node --check scripts/verify-regional-infrastructure.mjs
       - name: Fetch catalog and regional boundaries
         run: |
           curl --fail --location --connect-timeout 20 --max-time 180 https://davidmegginson.github.io/ourairports-data/airports.csv -o "$RUNNER_TEMP/flightops-airports.csv"
