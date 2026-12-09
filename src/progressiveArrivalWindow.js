@@ -5,7 +5,7 @@ import {physicalRunway} from "./runwayIdentity.js";
 import {liveShapesConflict} from "./liveAircraftGround.js";
 import {approachActive,finalCoordinates} from "./progressiveApproach.js";
 import {wakeCategory,wakeSeconds} from "./progressiveTower.js";
-export const ARRIVAL_WINDOW_BUFFER_S=30,ARRIVAL_WINDOW_BOUNDARY_NM=3,ARRIVAL_LINEUP_GATE_NM=5;
+export const ARRIVAL_WINDOW_BUFFER_S=30,ARRIVAL_WINDOW_BOUNDARY_NM=3;
 export const LINE_UP_FINAL_GATE_NM=5;
 const UNKNOWN_ARRIVAL_BOUNDARY_NM=10;
 const headingError=(a,b)=>Math.abs((a-b+540)%360-180);
@@ -67,19 +67,13 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
    const foreign=barriers.filter(b=>b.key===physicalRunway(rw.ident)).map(b=>b.shape);
    if(foreign.length&&plan.shapes?.length&&!liveShapesConflict(plan.shapes,foreign))continue;
   }
-  // A known terminal pattern is a sequencing task for Approach, not
-  // an exclusive runway reservation. Do not stop a departure for a
-  // holding/entry/downwind/base aircraft simply because it is nearby.
-  // Keep the old guard for unknown, unresolved, opposite-direction and
-  // intersecting runway traffic; rollout planning still considers all.
-  if(purpose!=="rollout"&&plan.ident&&rw?.ident===plan.ident&&!l&&a&&["Entry","Downwind","Base","Hold"].includes(a.stage)){
-   deferredArrivals.push({id:t.id,stage:a.stage,runway:rw.ident});continue;
-  }
   const p=g?.pose;if(!p||![p.lat,p.lng,p.groundSpeedKt].every(Number.isFinite)){earliest=now;otherId=t.id;source="Missing airborne pose";arrivalRunway=rw?.ident??null;break;}
   const sameDirection=rw?.ident===plan.ident&&physicalRunway(rw.ident)===plan.key;
-  // A verified airborne holding orbit is not a runway occupation. The
-  // Approach controller retains sequencing authority when it exits hold.
-  if(phase!=="rollout"&&!l&&sameDirection&&a?.stage==="Hold"&&!a.runwayUnavailable&&Number.isFinite(a.holdTurnDeg))continue;
+  // Known pre-final traffic is sequenced by Approach. It does not own
+  // the runway. Unknown, unavailable, opposite or intersecting traffic
+  // still uses the conservative fallback. Rollout pressure sees all.
+  const preFinal=!l&&sameDirection&&(a?["Entry","Downwind","Base","Hold"].includes(a.stage)&&!a.runwayUnavailable&&(a.stage!=="Hold"||Number.isFinite(a.holdTurnDeg)):!!assigned&&g.center?.stage==="Descent");
+  if(phase!=="rollout"&&preFinal){deferredArrivals.push({id:t.id,stage:a?.stage??"Center descent",runway:rw.ident});continue;}
   const knownPattern=sameDirection&&a&&approachActive(a)&&a.stage!=="Final";
   const finalDeadline=sameDirection&&(l?.stage==="Final"||!l&&a?.stage==="Final")?finalSlotDeadline(rw,p,now,l?.plan?.vappIasKt):null;
   const boundary=knownPattern?ARRIVAL_WINDOW_BOUNDARY_NM:UNKNOWN_ARRIVAL_BOUNDARY_NM;
@@ -95,12 +89,12 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
   let eta=finalDeadline??Math.max(now,now+gateMs-(knownPattern?Math.max(0,ARRIVAL_WINDOW_BUFFER_S*1000-boundary/gs*3600000):ARRIVAL_WINDOW_BUFFER_S*1000));
   // New line-ups stop at 5 NM on a verified final. Already lined-up
   // aircraft retain the separately revalidated 3 NM / 30s start window.
-  if(phase==="lineup"&&finalDeadline!=null&&finalCoordinates(rw,p).alongNm<=LINE_UP_FINAL_GATE_NM)eta=now;
+  if(phase==="lineup"&&finalDeadline!=null&&finalCoordinates(rw,p).alongNm<=LINE_UP_FINAL_GATE_NM+1e-6)eta=now;
   if(l?.stage==="Final"&&fitsArrivalSlot(clearAt,eta)&&finalDeadline!=null)finalSlots.push(t.id);
   if(earliest===null||eta<earliest){earliest=eta;otherId=t.id;source=l?"Tower landing":a?"Approach "+a.stage:assigned?"Center assigned runway":"Unassigned inbound";arrivalRunway=rw?.ident??null;}
  }
  const allowed=earliest===null||fitsArrivalSlot(clearAt,earliest);
- return {allowed,earliest,otherId,clearAt,source,arrivalRunway,finalSlots:allowed?finalSlots:[],deferredArrivals,lineupGateNm:ARRIVAL_LINEUP_GATE_NM,bufferSeconds:ARRIVAL_WINDOW_BUFFER_S,decisionGateNm:ARRIVAL_WINDOW_BOUNDARY_NM,lineUpGateNm:LINE_UP_FINAL_GATE_NM,slackSeconds:earliest===null?null:(earliest-clearAt)/1000};
+ return {allowed,earliest,otherId,clearAt,source,arrivalRunway,finalSlots:allowed?finalSlots:[],deferredArrivals,bufferSeconds:ARRIVAL_WINDOW_BUFFER_S,decisionGateNm:ARRIVAL_WINDOW_BOUNDARY_NM,lineUpGateNm:LINE_UP_FINAL_GATE_NM,slackSeconds:earliest===null?null:(earliest-clearAt)/1000};
 }
 export function arrivalWakeUntil(state,airportId,plan,modelId){
  let at=0;
