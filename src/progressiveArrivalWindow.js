@@ -40,10 +40,14 @@ export function finalSlotDeadline(runway,pose,now,vappIasKt=null){
  if(!Number.isFinite(c.alongNm)||Math.abs(c.crossNm)>.35||headingError(pose.heading,runway.heading)>15)return null;
  const tas=Number.isFinite(vappIasKt)&&Number.isFinite(pose.altitudeFt)?casToTas(Math.min(180,vappIasKt+20),pose.altitudeFt):220;
  const speed=Math.max(pose.groundSpeedKt,Number.isFinite(tas)?tas:220,180);
- return now+Math.max(0,c.alongNm-ARRIVAL_WINDOW_BOUNDARY_NM)/speed*3600000;
+ const gateAt=now+Math.max(0,c.alongNm-ARRIVAL_WINDOW_BOUNDARY_NM)/speed*3600000;
+ const thresholdAt=now+Math.max(0,c.alongNm)/speed*3600000;
+ // The departure must clear before 3 NM AND at least 30s before
+ // the threshold. Do not count the same margin twice.
+ return Math.min(gateAt,thresholdAt-ARRIVAL_WINDOW_BUFFER_S*1000);
 }
 export function fitsArrivalSlot(clearAt,deadline){
- return Number.isFinite(clearAt)&&Number.isFinite(deadline)&&clearAt+ARRIVAL_WINDOW_BUFFER_S*1000<deadline;
+ return Number.isFinite(clearAt)&&Number.isFinite(deadline)&&clearAt<deadline;
 }
 export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barriers=[]){
  let earliest=null,otherId=null,source=null,arrivalRunway=null;
@@ -64,19 +68,24 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
   }
   const p=g?.pose;if(!p||![p.lat,p.lng,p.groundSpeedKt].every(Number.isFinite)){earliest=now;otherId=t.id;source="Missing airborne pose";arrivalRunway=rw?.ident??null;break;}
   const sameDirection=rw?.ident===plan.ident&&physicalRunway(rw.ident)===plan.key;
-  const knownPattern=sameDirection&&a&&approachActive(a);
+  const knownPattern=sameDirection&&a&&approachActive(a)&&a.stage!=="Final";
   const finalDeadline=sameDirection&&(l?.stage==="Final"||!l&&a?.stage==="Final")?finalSlotDeadline(rw,p,now,l?.plan?.vappIasKt):null;
   const boundary=knownPattern?ARRIVAL_WINDOW_BOUNDARY_NM:UNKNOWN_ARRIVAL_BOUNDARY_NM;
   const routed=!l&&a?arrivalBoundaryDistance(a,p,boundary):null;
   const nm=routed??Math.max(0,distance(p,rw?.threshold??airport)-boundary);
   // A modeled orbit cannot complete sooner than the remaining angle / 3deg/s.
   const orbitMs=knownPattern&&a.stage==="Hold"&&Number.isFinite(a.holdTurnDeg)?Math.max(0,360-a.holdTurnDeg)/3*1000:0;
-  const eta=finalDeadline??now+Math.max(nm/Math.max(300,p.groundSpeedKt)*3600000,orbitMs);
+  const gs=Math.max(300,p.groundSpeedKt);
+  const gateMs=Math.max(nm/gs*3600000,orbitMs);
+  // Unassigned or misaligned traffic retains the old 10NM guard plus
+  // its time buffer. Known synthetic legs use the 3NM gate and 30s
+  // threshold reserve, not another 30s on top of that gate.
+  const eta=finalDeadline??now+gateMs-(knownPattern?Math.max(0,ARRIVAL_WINDOW_BUFFER_S*1000-boundary/gs*3600000):ARRIVAL_WINDOW_BUFFER_S*1000);
   if(l?.stage==="Final"&&fitsArrivalSlot(clearAt,finalDeadline))finalSlots.push(t.id);
   if(earliest===null||eta<earliest){earliest=eta;otherId=t.id;source=l?"Tower landing":a?"Approach "+a.stage:assigned?"Center assigned runway":"Unassigned inbound";arrivalRunway=rw?.ident??null;}
  }
  const allowed=earliest===null||fitsArrivalSlot(clearAt,earliest);
- return {allowed,earliest,otherId,clearAt,source,arrivalRunway,finalSlots:allowed?finalSlots:[],bufferSeconds:ARRIVAL_WINDOW_BUFFER_S};
+ return {allowed,earliest,otherId,clearAt,source,arrivalRunway,finalSlots:allowed?finalSlots:[],bufferSeconds:ARRIVAL_WINDOW_BUFFER_S,decisionGateNm:ARRIVAL_WINDOW_BOUNDARY_NM,slackSeconds:earliest===null?null:(earliest-clearAt)/1000};
 }
 export function arrivalWakeUntil(state,airportId,plan,modelId){
  let at=0;
