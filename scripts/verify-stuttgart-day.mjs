@@ -35,12 +35,23 @@ console.log("POE mapped outbound route-ready:",poeReady,"/",poeOut.length);
 assert.ok(poeReady>0,"Expected a verified POE mapped departure on real pack");
 
 // POE-04 first outbound slice using the actual published pack and initial stands.
-import {initLiveProgressiveDay,liveLabReport} from "../src/progressiveLiveLab.js";
-import {initPoeAirportLab,advancePoeAirportLab} from "../src/poeAirportLab.js";
+import {liveLabReport} from "../src/progressiveLiveLab.js";
+import {initPoeAirportLab,advancePoeAirportLab,poeStandAccessShapes,poeStandPairClear} from "../src/poeAirportLab.js";
 import {createAirportLabEnvironment} from "../src/airportLabScenario.js";
 const poeEnv=createAirportLabEnvironment(scenario,runways,ground);
 const liveStart=initPoeAirportLab(scenario,poeEnv);
-assert.deepEqual(liveStart.initialStands,initLiveProgressiveDay(scenario,initMunichDay(scenario,env,false),DAY_START,DAY_START+86400000).initialStands,"Standalone initial parking must match baseline");
+// Initial live POE allocation now deliberately excludes stand-access conflicts
+// that the legacy dispatcher only checks as static parked footprints.
+assert.deepEqual(liveStart.initialStands,initPoeAirportLab(scenario,poeEnv).initialStands,"POE initial parking must remain deterministic");
+const liveParking=Object.entries(liveStart.initialStands).map(([id,stand])=>{
+ const tail=scenario.profile.fleet.find(a=>a.id===Number(id));
+ assert.ok(tail&&poeEnv.stands[home.id].some(s=>s.id===stand.id),"Mapped initial stand required");
+ const shapes=poeStandAccessShapes(stand,tail.modelId,home);
+ assert.ok(shapes,"Verified initial stand access required");
+ return {id,stand,shapes};
+});
+assert.equal(new Set(liveParking.map(a=>a.stand.id)).size,liveParking.length);
+for(let i=0;i<liveParking.length;i++)for(let j=i+1;j<liveParking.length;j++)assert.ok(poeStandPairClear(liveParking[i].shapes,liveParking[j].shapes),"Initial live stand access conflict "+liveParking[i].id+"/"+liveParking[j].id);
 assert.ok(Object.keys(liveStart.initialStands).length>0);
 const liveHour=advancePoeAirportLab(liveStart,scenario,poeEnv,DAY_START+90*MIN,false);
 assert.equal(liveHour.cursor,DAY_START+60*MIN);
