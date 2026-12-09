@@ -423,7 +423,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     const wake=Math.max(towerWakeUntil(s,plan,t.modelId),arrivalWakeUntil(s,origin.id,plan,t.modelId));
     const lineSeconds=lineUpSeconds(t,g,path,plan);
     const readyAt=Math.max(now+lineSeconds*1000,wake,...conditional.map(o=>o.vacateAt));
-    const window=arrivalWindow(s,origin,plan,t.id,now,readyAt+plan.handoffSeconds*1000+plan.perf.seconds*1000,barriers);
+    const window=arrivalWindow(s,origin,plan,t.id,now,readyAt+plan.handoffSeconds*1000+plan.perf.seconds*1000,barriers,"lineup");
     g.arrivalWindow=window;
     if(!window.allowed){g.towerWait="Arrival window insufficient";continue;}
     // Do not admit a second departure against the same future final slot.
