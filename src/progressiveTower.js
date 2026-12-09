@@ -1,6 +1,7 @@
 // POE-05 first outbound Tower slice. Provisional game calibration only.
 // Separate line-up and takeoff reservations; same-direction line-ups may coexist only behind the protected leading corridor.
 import {physicalRunway} from "./runwayIdentity.js";
+import {lineUpBehindExit} from "./progressiveRunwayExit.js";
 import {bearing,distance,offset,airportRunwayCandidates} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {crossingOwners} from "./progressiveRunwayCrossing.js";
@@ -107,13 +108,14 @@ const behind=(candidate,leader)=>{
 // Admit a follower only behind ALL current same-runway owners, never across
 // any of their full departure corridors. Foreign runway protection remains
 // conservative. Current aircraft braking envelopes always apply.
-export function towerCanLineUp(plan,owners,vehicles,id,origin){
+export function towerCanLineUp(plan,owners,vehicles,id,origin,conditionalIds=[]){
  if(!plan?.lineShapes||!plan.readyShapes)return false;
  for(const o of owners){
   if(o.id===id)continue;
   const occupied=o.fullShapes||o.shapes;
   if(o.key===plan.key){
-   if(["Runway crossing","Landing final","Landing roll","Awaiting runway exit","Go-around","Rollout unresolved"].includes(o.stage)||!behind(plan,o)||liveShapesConflict(plan.lineShapes,occupied)||liveShapesConflict(plan.readyShapes,occupied))return false;
+   if(conditionalIds.includes(o.id)&&lineUpBehindExit(plan,o))continue;
+   if(["Runway crossing","Landing final","Landing roll","Runway exit","Awaiting runway exit","Go-around","Rollout unresolved"].includes(o.stage)||!behind(plan,o)||liveShapesConflict(plan.lineShapes,occupied)||liveShapesConflict(plan.readyShapes,occupied))return false;
   }else if(liveShapesConflict(plan.shapes,occupied))return false;
  }
  // The first entrant must have its full corridor clear, later entrants only
@@ -126,7 +128,7 @@ export function towerTakeoffWait(plan,owners,vehicles,id,origin,now,wakeUntil){
  for(const o of owners){
   if(o.id===id)continue;
   if(o.key===plan.key){
-   if(["Runway crossing","Landing final","Landing roll","Awaiting runway exit","Go-around","Rollout unresolved"].includes(o.stage)||o.ident!==plan.ident||o.stage==="Takeoff"||o.stage==="Initial climb"||!behind(o,plan))return "Preceding runway traffic";
+   if(["Runway crossing","Landing final","Landing roll","Runway exit","Awaiting runway exit","Go-around","Rollout unresolved"].includes(o.stage)||o.ident!==plan.ident||o.stage==="Takeoff"||o.stage==="Initial climb"||!behind(o,plan))return "Preceding runway traffic";
   }
   if(liveShapesConflict(plan.shapes,o.shapes))return "Runway corridor occupied";
  }

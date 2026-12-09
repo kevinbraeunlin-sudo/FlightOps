@@ -1,0 +1,103 @@
+// POE-06 Landing II: verified local runway exit, no remote ground geometry or gate allocation.
+// Game-only kinematics and conservative continuous swept protection.
+import {bearing,distance,interpolate,offset} from "./runwayPlanning.js";
+import {physicalRunway} from "./runwayIdentity.js";
+import {runwayConnections} from "./taxiRouting.js";
+import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
+import {landingBrakePlan} from "./landingBrake.js";
+import {liveShape,liveSweep,liveShapesConflict,liveStoppingShapes,liveRunwayIntrusion} from "./liveAircraftGround.js";
+import {straightSweep,footprintCorners} from "./aircraftFootprints.js";
+import {finalCoordinates} from "./progressiveApproach.js";
+const KT=.514444,metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((b-a+540)%360-180);
+const coord=n=>({lat:n.lat,lng:n.lon});
+const LEAD_M=220,MAX_NODES=7,MAX_CANDIDATES=64;
+function pathOf(smooth,modelId){
+ let length=0;const parts=[...new Set(smooth.segments.map(s=>s.p))].map(p=>{const row={p,start:length,end:length+p.length};length=row.end;return row;});
+ return {parts,length,modelId,reverse:false};
+}
+function adjacency(data){
+ const m=new Map(),add=(a,b,e)=>{if(!m.has(a))m.set(a,[]);m.get(a).push({to:b,wayId:e.wayId});};
+ for(const e of data.graph.edges){
+  if(!["taxiway","taxilane"].includes(e.kind)||!data.graph.nodes[e.from]||!data.graph.nodes[e.to])continue;
+  const dir=String(e.oneway||"").toLowerCase();if(!["","no","0","false","yes","1","true","-1"].includes(dir))continue;
+  if(dir!=="-1")add(e.from,e.to,e);if(!["yes","1","true"].includes(dir))add(e.to,e.from,e);
+ }
+ for(const v of m.values())v.sort((a,b)=>a.to-b.to);return m;
+}
+export function planProgressiveExit(data,origin,barriers,landing,pose,vehicles=[],owners=[],id=null){
+ if(!data?.graph?.nodes||!Array.isArray(data.graph.edges)||landing.plan.airportId!==origin.id||pose.airborne||pose.groundSpeedKt<=30)return null;
+ const plan=landing.plan,own=barriers.filter(b=>b.key===plan.key),foreign=barriers.filter(b=>b.key!==plan.key);
+ if(!own.length)return null;
+ const adj=adjacency(data),nodes=data.graph.nodes,runwayNodes=new Set(data.features.filter(f=>f.kind==="runway"&&!f.area).flatMap(f=>f.nodeIds||[])),occupied=vehicles.filter(v=>v.id!==id).flatMap(v=>liveStoppingShapes(v,origin));
+ const other=owners.filter(o=>o.id!==id).flatMap(o=>o.fullShapes||o.shapes||[]);
+ const startM=-finalCoordinates(plan,pose).alongNm*1852,candidates=[];
+ let attempts=0;
+ for(const rw of data.features.filter(f=>f.kind==="runway"&&!f.area&&String(f.ref||"").split(/[\s/;,]+/).some(x=>physicalRunway(x)===plan.key))){
+  for(const node of runwayConnections(data,rw.id)){
+   const n=nodes[node];if(!n)continue;const entry=coord(n),c=finalCoordinates(plan,entry),entryM=-c.alongNm*1852;
+   if(entryM<=startM+LEAD_M||entryM>=plan.lengthM||Math.abs(c.crossNm)*1852>3||turn(pose.heading,bearing(pose,entry))>2)continue;
+   const d=metres(pose,entry),start=interpolate(pose,entry,1-LEAD_M/d),heading=bearing(pose,start);
+   if(metres(pose,start)<1||turn(heading,pose.heading)>2)continue;
+   const queue=[[node]];
+   while(queue.length&&attempts<MAX_CANDIDATES){
+    const chain=queue.shift(),last=chain.at(-1),q=coord(nodes[last]);
+    if(chain.length>1&&metres(entry,q)>60){
+     attempts++;
+     try{
+      const points=[start,...chain.map(i=>coord(nodes[i]))];
+      if(turn(heading,bearing(entry,points[2]))>105)continue;
+      const smooth=buildSmoothGroundPlan(points,25,landing.modelId,true,null,3,1),path=pathOf(smooth,landing.modelId);
+      const end=smoothGroundPosition(smooth,smooth.durationMs+1);
+      const brake=landingBrakePlan(metres(pose,start),pose.groundSpeedKt,smooth.entrySpeedKt);
+      if(!brake||smooth.entrySpeedKt<15||liveRunwayIntrusion(end,landing.modelId,origin,barriers).length)continue;
+      const rollout=straightSweep(liveShape({...pose,heading},landing.modelId,origin),metres(pose,start));
+      const exitShapes=liveSweep(path,0,path.length,origin),shapes=[rollout,...exitShapes];
+      if(liveShapesConflict(shapes,foreign.map(b=>b.shape))||liveShapesConflict(shapes,occupied)||liveShapesConflict(shapes,other))continue;
+      // Entire straight lead stays on the verified own runway; curve may depart only once.
+      if(!liveShapesConflict([liveShape({...start,heading},landing.modelId,origin)],own.map(b=>b.shape)))continue;
+      let clear=false,returns=false;
+      for(let s=0;s<=path.length;s+=2){const on=liveShapesConflict(liveSweep(path,s,Math.min(path.length,s+2),origin),own.map(b=>b.shape));if(!on)clear=true;else if(clear)returns=true;}
+      if(returns)continue;
+      candidates.push({node,entry,points,heading,start,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,start),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:smooth.entrySpeedKt,shapes,modelId:landing.modelId});
+      continue; // shortest verified off-runway endpoint on this branch
+     }catch{}
+    }
+    if(chain.length<MAX_NODES)for(const e of adj.get(last)||[]){
+     if(chain.includes(e.to)||runwayNodes.has(e.to))continue;
+     const b=coord(nodes[e.to]);if(metres(entry,b)>1000)continue;
+     if(chain.length===1&&turn(heading,bearing(entry,b))>105)continue;
+     queue.push([...chain,e.to]);if(queue.length>100)break;
+    }
+   }
+  }
+ }
+ candidates.sort((a,b)=>a.durationMs-b.durationMs||a.node-b.node);
+ return candidates[0]??null;
+}
+export function exitPose(e,elapsed,fieldFt){
+ const t=Math.max(0,elapsed/1000),b=e.brake;
+ if(t<b.seconds){
+  const v=e.initialPose.groundSpeedKt*KT,braking=Math.min(t,b.brakeSeconds);
+  const m=v*braking-b.deceleration*braking*braking/2+Math.max(0,t-b.brakeSeconds)*e.entrySpeedKt*KT;
+  return {...offset(e.initialPose,e.heading,Math.min(e.rolloutM,m)/1852),heading:e.heading,groundSpeedKt:(v-b.deceleration*braking)/KT,iasKt:0,altitudeFt:fieldFt,aglFt:0,airborne:false};
+ }
+ return {...smoothGroundPosition(e.smooth,Math.min(e.smooth.durationMs,elapsed-b.seconds*1000)),iasKt:0,altitudeFt:fieldFt,aglFt:0,airborne:false};
+}
+export function exitRemainingShapes(e,pose,elapsed,origin){
+ if(elapsed<e.brake.seconds*1000)return [straightSweep(liveShape(pose,e.modelId,origin),metres(pose,e.start)),...liveSweep(e.path,0,e.path.length,origin)];
+ // The immutable smooth timeline identifies the exact part/arc distance; no nearest-point snapping.
+ const t=Math.min(e.smooth.durationMs,Math.max(0,elapsed-e.brake.seconds*1000))/1000;
+ const seg=e.smooth.segments.find(s=>t<s.end)||e.smooth.segments.at(-1),u=Math.max(0,Math.min(1,(t-seg.start)/seg.seconds)),mean=(seg.v0+seg.v1)/2;
+ const frac=mean>0?(seg.v0*u+(seg.v1-seg.v0)*u*u/2)/mean:u;
+ // JSON replay duplicates primitive object identities, use stable sourcePartIndex.
+ const row=e.path.parts.find(x=>x.p.sourcePartIndex===seg.p.sourcePartIndex);
+ const s=row?row.start+seg.from+(seg.to-seg.from)*frac:0;
+ return liveSweep(e.path,s,e.path.length,origin);
+}
+export function lineUpBehindExit(plan,owner){
+ if(!owner.exitVerified||owner.ident!==plan.ident||!Number.isFinite(owner.vacateAt)||!owner.currentShape||!owner.shapes?.length||!plan.lineShapes?.length||!plan.readyShapes?.length)return false;
+ const axis=owner.currentShape.u,projection=p=>p.x*axis.x+p.y*axis.y;
+ const rear=Math.min(...footprintCorners(owner.currentShape).map(projection));
+ const entry=Math.max(...[...plan.lineShapes,...plan.readyShapes].flatMap(footprintCorners).map(projection));
+ return rear>entry+10&&!liveShapesConflict([...plan.lineShapes,...plan.readyShapes],owner.shapes);
+}
