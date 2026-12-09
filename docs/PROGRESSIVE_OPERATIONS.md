@@ -145,3 +145,10 @@ Departure I verification: FlightOps Pages run 48161066703 for 643708dd02c53eacaa
 ## POE-06 — v0.0.6c.23 Departure II (PARTIAL)
 - Departure II uses the actual route destination at Tower handoff, retains runway heading below 1,500 ft AGL, then follows a deterministic shortest-turn great-circle bearing. Per-second heading change is limited by simulated bank (25° narrowbody, 20° widebody) and 3°/s, using mean GS and midpoint heading for position integration. Provisional turn targets 220/230 KIAS for heading errors over 5°, shared performance and 1.5 kt/s speed-change bound retained. No published SID, terrain/obstacle avoidance, upper winds or airborne separation. The preview ends at initial altitude or within 5 NM of destination (short-route guard, not an arrival); final pose and reason remain in checkpoint, marker hidden after completion until a subsequent controller exists. Actual OFF unchanged, no Center clearance or ON/IN. Added focused turn, speed, wrap, near-destination, JSON replay and angled actual Tower lifecycle regressions. Full CI pending; normal saved gameplay unchanged.
 - Next: Departure III — airborne sequencing/separation and Center handoff. Owner practical tests at the end. Ground/Tower acceptance remains open.
+
+
+Departure II verification: FlightOps Pages run 48162282989 for c485fd66167990798d3e1d49bb951d03d511a7cf completed successfully (build and deploy jobs). Full-day and owner device acceptance remain open.
+
+
+## RD-02 — Flight-plan variants (owner requirement 2026-12-09)
+Extends RD-01; see [FLIGHT_PLANNING.md](FLIGHT_PLANNING.md) for the shared leg model, optional SimBrief, data licensing, procedure constraints and implementation gates. Departure III can proceed with synthetic paths, but Center and Approach must use a common waypoint/leg contract. No runtime change.
