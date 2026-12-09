@@ -18,13 +18,13 @@ import {coordinateDepartures,makeCenterHandoff} from "./progressiveDepartureCont
 import {selectFlightPlan} from "./flightPlanVariants.js";
 import {beginCenter,stepCenter,makeApproachHandoff} from "./progressiveCenter.js";
 import {coordinateCenters,CENTER_CONTROL_INTERVAL_MS} from "./progressiveCenterControl.js";
-import {beginApproach,stepApproach,approachActive,makeLandingHandoff,reassessApproachRunway,APPROACH_RUNWAY_RECHECK_MS} from "./progressiveApproach.js";
+import {beginApproach,stepApproach,approachActive,makeLandingHandoff,reassessApproachRunway,APPROACH_RUNWAY_RECHECK_MS,finalCoordinates} from "./progressiveApproach.js";
 import {coordinateApproaches,approachRunwayKey} from "./progressiveApproachControl.js";
 import {landingPlan,beginLanding,stepLanding,landingActive,landingOwners,landingOwnsRunway,canReserveLanding} from "./progressiveLanding.js";
 import {progressiveExitCandidates,exitPose,exitRemainingShapes,lineUpBehindExit} from "./progressiveRunwayExit.js";
 import {rolloutTraffic,rolloutUrgent,chooseRollout} from "./progressiveRolloutControl.js";
 import {progressiveBrakeAt} from "./progressiveLandingBrake.js";
-import {arrivalWindow,arrivalWakeUntil} from "./progressiveArrivalWindow.js";
+import {arrivalWindow,arrivalWakeUntil,finalSlotDeadline,fitsArrivalSlot,ARRIVAL_WINDOW_BOUNDARY_NM} from "./progressiveArrivalWindow.js";
 import {prepareProgressiveTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTaxiDistance} from "./progressiveTaxiIn.js";
 import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand} from "./progressiveArrivalStand.js";
 import {distance} from "./runwayPlanning.js";
@@ -102,6 +102,26 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  }
  const towerEnabled=ctx.towerEnabled!==false,departureEnabled=ctx.departureEnabled!==false,centerEnabled=ctx.centerEnabled!==false,approachEnabled=ctx.approachEnabled!==false,landingEnabled=ctx.landingEnabled!==false&&towerEnabled;
  const localOwners=()=>[...towerOwners(s,origin.id),...landingOwners(s,origin.id,origin)];
+ // The arrival remains the logical owner for other arrivals and crossings.
+ // Only its explicitly timed departure can use the future runway slot.
+ const departureSlotOwners=(owners,window,plan)=>owners.filter(o=>!(o.stage==="Landing final"&&o.key===plan.key&&o.ident===plan.ident&&window.finalSlots?.includes(o.id)));
+ const lineTimeCache=new WeakMap();
+ function lineUpSeconds(t,g,path,plan){
+  const prior=lineTimeCache.get(path);
+  if(prior?.start===g.motion.s)return prior.seconds;
+  let v={id:t.id,modelId:t.modelId,path,s:g.motion.s,v:0,end:plan.lineEnd,pose:livePose(path,g.motion.s)},seconds=Math.ceil((plan.lineEnd-g.motion.s)/2)+20;
+  // Predict on the exact mapped path with the same acceleration, turn and
+  // braking controller. No traffic in the probe; actual movement rechecks.
+  try{
+   for(let i=1;i<=240;i++){
+    v=stepLiveGround([v],origin)[0];
+    if(v.complete){seconds=i+10;break;}
+    if(v.movedM<1e-6&&v.v<1e-6)break;
+   }
+  }catch{/* retain the conservative original estimate */}
+  lineTimeCache.set(path,{start:g.motion.s,seconds});
+  return seconds;
+ }
  const localVehicles=()=>local().flatMap(v=>{const g=record(v)?.groundPreview,stand=(s.parkedStands??s.initialStands)[v.id],pose=g?.pose??stand?.position;if(!pose)return [];const m=g?.landing&&!g?.taxiIn?null:g?.motion,active=m&&!m.complete;return [{id:v.id,modelId:v.modelId,pose:{...pose,heading:pose.heading??stand?.heading??0},...(active?{path:ensurePath(v,g),s:m.s,v:m.v,end:m.end}: {})}];});
  const hasAirMotion=()=>s.tails.some(t=>{const g=record(t)?.groundPreview;return g?.departure?.stage==="Climb"||g?.center&&g.center.stage!=="Complete"||approachActive(g?.approach)||landingActive(g?.landing);});
  function updateArrivalStand(t,r,at,trigger,runway=null){
@@ -192,6 +212,11 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     }
     continue;
    }
+   // Final handoff does not itself guarantee a landing clearance. At the
+   // modeled decision gate verify actual owners and physical ground boxes.
+   if(l.stage==="Final"&&l.plan.airportId===origin.id&&finalCoordinates(l.plan,g.pose).alongNm<=ARRIVAL_WINDOW_BOUNDARY_NM&&!canReserveLanding(l.plan,id,localOwners(),localVehicles(),origin)){
+    l.stage="Go-around";l.goAroundAt=l.lastAt;l.reason="Runway not clear at final decision gate";
+   }
    const next=stepLanding(l,g.pose,at);g.landing=next.landing;g.pose=next.pose;g.stage=next.landing.stage==="Final"?"Tower final":next.landing.stage;
    if(next.touchdown){
     event(id,"ON",at,{airportId:r.destinationId});
@@ -237,7 +262,18 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
      withScope(scopeFor(a.destinationId),()=>{
       plan=landingPlan(a,t.modelId,origin,barriers,ctx.environmentAt(now).runwayConditions?.[a.destinationId]??null);
       const sameAirport=a.destinationId===origin.id,owners=sameAirport?localOwners():landingOwners(s,a.destinationId),ground=sameAirport?localVehicles():[];
-      if(!canReserveLanding(plan,t.id,owners,ground,sameAirport?origin:null))command={...command,allowHandoff:false,hold:!!command?.hold||a.stage==="Final"&&(a.alongNm??0)>=8.5&&(a.alongNm??Infinity)<=10};
+      // A departure already rolling/climbing may finish before the
+      // incoming final reaches its decision gate. Never assume a waiting
+      // aircraft will start. The final gate rechecks actual clearance.
+      const deadline=finalSlotDeadline(plan,g.pose,now,plan?.vappIasKt);
+      const sharing=owners.filter(o=>{
+       if(!plan||o.key!==plan.key||o.ident!==plan.ident||!["Takeoff","Initial climb"].includes(o.stage))return false;
+       const dep=s.tails.find(x=>x.id===o.id),z=dep&&record(dep)?.groundPreview?.tower;
+       return !!z&&fitsArrivalSlot(z.rollAt+(z.plan.perf.seconds+z.plan.handoffSeconds)*1000,deadline);
+      }).map(o=>o.id);
+      const free=canReserveLanding(plan,t.id,owners.filter(o=>!sharing.includes(o.id)),ground.filter(v=>!sharing.includes(v.id)),sameAirport?origin:null);
+      if(!free)command={...command,allowHandoff:false,hold:!!command?.hold||a.stage==="Final"&&(a.alongNm??0)>=8.5&&(a.alongNm??Infinity)<=10};
+      else if(sharing.length&&sequence?.position===1&&!sequence.wakeWait&&!a.runwayUnavailable&&!granted.has(key)&&a.stage==="Final")command={...command,allowHandoff:true,hold:false};
      });
     }
    }
@@ -385,15 +421,16 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     const preceding=owners.filter(o=>o.key===plan.key&&["Landing roll","Runway exit"].includes(o.stage));
     const conditional=preceding.filter(o=>lineUpBehindExit(plan,o));
     const wake=Math.max(towerWakeUntil(s,plan,t.modelId),arrivalWakeUntil(s,origin.id,plan,t.modelId));
-    const lineSeconds=Math.ceil((plan.lineEnd-g.motion.s)/2)+20;
+    const lineSeconds=lineUpSeconds(t,g,path,plan);
     const readyAt=Math.max(now+lineSeconds*1000,wake,...conditional.map(o=>o.vacateAt));
     const window=arrivalWindow(s,origin,plan,t.id,now,readyAt+plan.handoffSeconds*1000+plan.perf.seconds*1000,barriers);
     g.arrivalWindow=window;
     if(!window.allowed){g.towerWait="Arrival window insufficient";continue;}
-    if(!towerCanLineUp(plan,owners,vehicles,t.id,origin,conditional.map(o=>o.id))){g.towerWait="Runway corridor occupied";continue;}
+    // Do not admit a second departure against the same future final slot.
+    if(window.finalSlots?.length&&owners.some(o=>o.key===plan.key&&["Line-up","Line-up ready","Takeoff","Initial climb"].includes(o.stage))||!towerCanLineUp(plan,departureSlotOwners(owners,window,plan),vehicles,t.id,origin,conditional.map(o=>o.id))){g.towerWait="Runway corridor occupied";continue;}
     event(t.id,"LINE_UP",now);
     const current=record(s.tails.find(x=>x.id===t.id)).groundPreview;
-    current.tower={stage:"Line-up",grantedAt:now,plan,...(conditional.length?{conditionalLandingIds:conditional.map(o=>o.id),arrivalWindow:window}: {})};current.stage="Line-up";current.towerWait=null;current.reason=null;
+    current.tower={stage:"Line-up",grantedAt:now,plan,...(window.finalSlots?.length?{arrivalSlotIds:window.finalSlots}:{}),...(conditional.length?{conditionalLandingIds:conditional.map(o=>o.id),arrivalWindow:window}: {})};current.stage="Line-up";current.towerWait=null;current.reason=null;
     current.motion={...current.motion,end:plan.lineEnd,kind:"line-up",complete:false};
     paths.set(t.id,{stage:"Line-up",path});
     vehicles=vehicles.map(v=>v.id===t.id?{...v,path,s:current.motion.s,v:0,end:plan.lineEnd,crossingYields:[]}:v);
@@ -409,8 +446,9 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     const runway=airportRunwayCandidates(rr.origin,bearing(rr.origin,rr.destination),"departure",ctx.environmentAt(now),ctx.profile,t.modelId).find(q=>q.ident===z.plan.ident);
     const wakeUntil=Math.max(towerWakeUntil(s,z.plan,t.modelId),arrivalWakeUntil(s,origin.id,z.plan,t.modelId));
     g.wakeUntil=wakeUntil;
-    g.towerWait=runway?towerTakeoffWait(z.plan,grants,vehicles,t.id,origin,now,wakeUntil):"Runway direction unavailable";
-    if(!g.towerWait){g.arrivalWindow=arrivalWindow(s,origin,z.plan,t.id,now,now+(z.plan.perf.seconds+z.plan.handoffSeconds)*1000,barriers);if(!g.arrivalWindow.allowed)g.towerWait="Arrival window insufficient";}
+    g.arrivalWindow=arrivalWindow(s,origin,z.plan,t.id,now,now+(z.plan.perf.seconds+z.plan.handoffSeconds)*1000,barriers);
+    g.towerWait=runway?towerTakeoffWait(z.plan,departureSlotOwners(grants,g.arrivalWindow,z.plan),vehicles,t.id,origin,now,wakeUntil):"Runway direction unavailable";
+    if(!g.towerWait&&!g.arrivalWindow.allowed)g.towerWait="Arrival window insufficient";
     if(g.towerWait)continue;
     z.stage="Takeoff";z.rollAt=now;g.stage="Takeoff";g.reason=null;
     grants=localOwners();
@@ -420,7 +458,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   return {owners,vehicles,active};
  }
  function moveGround(now,{owners,vehicles,active}){
-  const choices=active?stepLiveGround(vehicles,origin,owners):[],end=now+LIVE_STEP_MS;
+  const corridors=owners.map(o=>["Landing final","Go-around"].includes(o.stage)?{...o,admittedIds:owners.filter(d=>d.stage==="Line-up"&&d.key===o.key&&d.ident===o.ident&&record(s.tails.find(t=>t.id===d.id))?.groundPreview?.tower?.arrivalSlotIds?.includes(o.id)).map(d=>d.id)}:o);
+  const choices=active?stepLiveGround(vehicles,origin,corridors):[],end=now+LIVE_STEP_MS;
   for(const x of choices)if(x.deadlockRecovery==="priority")s.groundRecovery.priority++;
   for(const x of choices){
    if(!x.path)continue;
