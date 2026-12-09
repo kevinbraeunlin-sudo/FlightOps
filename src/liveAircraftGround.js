@@ -36,11 +36,11 @@ export function liveSweep(path,from,to,origin,stable=false){
   const a=Math.max(lo,row.start),b=Math.min(hi,row.end);if(b<=a)continue;
   // Braking envelopes use fixed curve bins. A shorter braking interval
   // must not introduce a larger differently oriented mid-curve rectangle.
-  const fixed=stable&&!!row.p.control,lo=fixed?row.start:a,hi=fixed?row.end:b;
-  const n=row.p.control?Math.max(1,Math.ceil((hi-lo)/4)):1;
-  const first=fixed?Math.max(0,Math.floor((a-lo)/(hi-lo)*n)):0,last=fixed?Math.min(n,Math.ceil((b-lo)/(hi-lo)*n)):n;
+  const fixed=stable&&!!row.p.control,binLo=fixed?row.start:a,binHi=fixed?row.end:b;
+  const n=row.p.control?Math.max(1,Math.ceil((binHi-binLo)/4)):1;
+  const first=fixed?Math.max(0,Math.floor((a-binLo)/(binHi-binLo)*n)):0,last=fixed?Math.min(n,Math.ceil((b-binLo)/(binHi-binLo)*n)):n;
   for(let i=first;i<last;i++){
-   const x=lo+(hi-lo)*i/n,y=lo+(hi-lo)*(i+1)/n,m=(x+y)/2;
+   const x=binLo+(binHi-binLo)*i/n,y=binLo+(binHi-binLo)*(i+1)/n,m=(x+y)/2;
    const at=d=>{const q=groundPrimitivePosition(row.p,d-row.start);return {...q,heading:(q.heading+(path.reverse?180:0))%360};};
    const mid=at(m),r=liveShape(mid,path.modelId,origin),half=(y-x)/2;
    if(row.p.control){
