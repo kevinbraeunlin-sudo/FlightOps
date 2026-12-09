@@ -15,5 +15,5 @@ export function advancePoeAirportLab(state,scenario,environment,requested,change
  const target=poeLabTarget(state.cursor,requested);
  if(target<=state.cursor)return state;
  const home=scenario.profile.homebase,mapped=scenario.mappedAirports??[home];
- return advanceLiveProgressiveDay(state,target,{profile:scenario.profile,data:environment.ground[home.id],mappedAirports:mapped,groundByAirport:environment.ground,environmentAt:at=>({...environment,wall:at,winds:Object.fromEntries(mapped.map(a=>[a.id,labWind(at,change,a.icao)]))})});
+ return advanceLiveProgressiveDay(state,target,{profile:scenario.profile,data:environment.ground[home.id],mappedAirports:mapped,groundByAirport:environment.ground,dynamicActivation:scenario.dynamicActivation===true,environmentAt:at=>({...environment,wall:at,winds:Object.fromEntries(mapped.map(a=>[a.id,labWind(at,change,a.icao)]))})});
 }

@@ -29,6 +29,7 @@ import {prepareProgressiveTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTa
 import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand} from "./progressiveArrivalStand.js";
 import {distance} from "./runwayPlanning.js";
 import {retireGhostDepartures} from "./poeGhostTraffic.js";
+import {activationDepartureWait} from "./airportActivation.js";
 const clone=x=>JSON.parse(JSON.stringify(x));
 export function initLiveProgressiveDay(scenario,initial,from,to){
  return initLiveProgressiveDayFromOccupancy(scenario,initial?.gateState?.occupied||[],from,to);
@@ -45,7 +46,7 @@ export function liveLabMarkers(s,scenario){
   if(!mapped.has(t.airportId)&&tower?.stage!=="Initial climb"&&g?.departure?.stage!=="Climb"&&!(g?.center&&g.center.stage!=="Complete")&&!approachActive(g?.approach)&&!landingActive(g?.landing)&&!landingOwnsRunway(g?.landing))return [];
   const pose=g?.pose||(stand?.position&&{...stand.position,heading:stand.heading,groundSpeedKt:0});
   if(!pose||!Number.isFinite(pose.heading))return [];
-  const carrier=scenario.carriers[t.id];return [{id:t.id,airportId:t.airportId,modelId:t.modelId,carrier,number:r?carrier+r.number:carrier+" "+t.id,...pose,airborne:pose.airborne===true,parked:!pose.airborne&&r?.actual.OUT==null&&t.phase!=="Landing"&&t.phase!=="Taxi-in",ghost:!!r?.ghost,phase:g?.towerWait||g?.reason||g?.stage||t.phase,standLabel:r?.arrivalStand?.stand?.label??g?.taxiIn?.stand?.label??g?.stand?.label??stand?.label}];
+  const carrier=scenario.carriers[t.id];return [{id:t.id,airportId:t.airportId,modelId:t.modelId,carrier,number:r?carrier+r.number:carrier+" "+t.id,...pose,airborne:pose.airborne===true,parked:!pose.airborne&&r?.actual.OUT==null&&t.phase!=="Landing"&&t.phase!=="Taxi-in",ghost:!!r?.ghost,phase:g?.towerWait||g?.reason||r?.activationWait||g?.stage||t.phase,standLabel:r?.arrivalStand?.stand?.label??g?.taxiIn?.stand?.label??g?.stand?.label??stand?.label}];
  });
 }
 export function liveLabReport(s,scenario){
@@ -302,6 +303,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   // Generate only current requests. No pre-reservation of later movements.
   for(const t of local()){
    const r=record(t);if(!r||t.phase!=="Ready for departure"||r.groundPreview||now<r.scheduled)continue;
+   if(rootCtx.dynamicActivation){const wait=activationDepartureWait(s,r,t,scopeIndex);if(wait){r.activationWait=wait;continue;}delete r.activationWait;}
    r.flightPlan??=selectFlightPlan(route(r),t.flightKey,t.modelId,now);
    if(r.flightPlan.status==="Blocked"){r.groundPreview={stage:"Blocked",live:true,reason:r.flightPlan.reason};continue;}
    const g=prepareProgressiveGround(ctx,route(r),t.modelId,(s.parkedStands??s.initialStands)[t.id],now);
@@ -483,7 +485,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    const {owners,vehicles,active}=batches[0];
   if(!active){
    if(hasAirMotion()){const end=now+LIVE_STEP_MS;advance(end);const centerCommands=centerSnapshot(now);advanceDepartures(end);advanceCenters(end,centerCommands);advanceApproaches(end);advanceLandings(end);retireGhostDepartures(s);continue;}
-   const next=Math.min(target,s.queue[0]?.at??Infinity,...local().flatMap(t=>{const g=record(t)?.groundPreview;return t.phase==="Taxi-in"&&g?.taxiInRetryAt!=null&&g.taxiInRetryAt>s.cursor?[g.taxiInRetryAt]:[];}),...local().flatMap(t=>{const r=record(t);return t.phase==="Ready for departure"&&r&&!r.groundPreview?[Math.max(now+LIVE_STEP_MS,r.scheduled)]:[];}));
+   const next=Math.min(target,s.queue[0]?.at??Infinity,...local().flatMap(t=>{const g=record(t)?.groundPreview;return t.phase==="Taxi-in"&&g?.taxiInRetryAt!=null&&g.taxiInRetryAt>s.cursor?[g.taxiInRetryAt]:[];}),...local().flatMap(t=>{const r=record(t);return t.phase==="Ready for departure"&&r&&!r.groundPreview&&(!rootCtx.dynamicActivation||!r.activationWait)?[Math.max(now+LIVE_STEP_MS,r.scheduled)]:[];}));
    advance(Math.min(target,Math.max(now+LIVE_STEP_MS,Math.ceil(next/LIVE_STEP_MS)*LIVE_STEP_MS)));continue;
   }
   }
@@ -502,11 +504,11 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   // With every mover stopped and no change, wait for the next new readiness
   // event instead of iterating indefinitely. No hold timer is created.
   if(!rerouted&&!owners.length&&!localOwners().length&&!hasAirMotion()&&choices.every(x=>!x.path||x.movedM<EPS&&x.v<EPS&&!x.complete)){
-   const next=Math.min(target,s.queue[0]?.at??Infinity,...local().flatMap(t=>{const g=record(t)?.groundPreview;return t.phase==="Taxi-in"&&g?.taxiInRetryAt!=null&&g.taxiInRetryAt>s.cursor?[g.taxiInRetryAt]:[];}),...local().flatMap(t=>{const r=record(t);return t.phase==="Ready for departure"&&r&&!r.groundPreview?[Math.max(s.cursor+LIVE_STEP_MS,r.scheduled)]:[];}));
+   const next=Math.min(target,s.queue[0]?.at??Infinity,...local().flatMap(t=>{const g=record(t)?.groundPreview;return t.phase==="Taxi-in"&&g?.taxiInRetryAt!=null&&g.taxiInRetryAt>s.cursor?[g.taxiInRetryAt]:[];}),...local().flatMap(t=>{const r=record(t);return t.phase==="Ready for departure"&&r&&!r.groundPreview&&(!rootCtx.dynamicActivation||!r.activationWait)?[Math.max(s.cursor+LIVE_STEP_MS,r.scheduled)]:[];}));
    if(next>s.cursor)advance(Math.min(target,Math.ceil(next/LIVE_STEP_MS)*LIVE_STEP_MS));
   }  }
   if(scopes.length>1&&!hasAirMotion()&&batches.every(b=>!b.active&&!b.rerouted)&&scopes.every(q=>withScope(q,()=>!localOwners().length))){
-   const next=Math.min(target,s.queue[0]?.at??Infinity,...s.tails.flatMap(t=>{const r=record(t),g=r?.groundPreview;return t.phase==="Taxi-in"&&g?.taxiInRetryAt>s.cursor?[g.taxiInRetryAt]:t.phase==="Ready for departure"&&r&&!g&&scopeFor(t.airportId)?[Math.max(s.cursor+LIVE_STEP_MS,r.scheduled)]:[];}));
+   const next=Math.min(target,s.queue[0]?.at??Infinity,...s.tails.flatMap(t=>{const r=record(t),g=r?.groundPreview;return t.phase==="Taxi-in"&&g?.taxiInRetryAt>s.cursor?[g.taxiInRetryAt]:t.phase==="Ready for departure"&&r&&!g&&scopeFor(t.airportId)&&(!rootCtx.dynamicActivation||!r.activationWait)?[Math.max(s.cursor+LIVE_STEP_MS,r.scheduled)]:[];}));
    if(next>s.cursor)advance(Math.min(target,Math.ceil(next/LIVE_STEP_MS)*LIVE_STEP_MS));
   }
  }

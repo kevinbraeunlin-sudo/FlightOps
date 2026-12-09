@@ -107,3 +107,33 @@ test("physical runway identifiers and wake histories are scoped to airport IDs",
  assert.deepEqual(towerOwners(s,1).map(o=>o.id),[1]);assert.equal(towerOwners(s,7).length,0);
  assert.equal(towerWakeUntil(s,a,"a320neo"),181000);assert.equal(towerWakeUntil(s,b,"a320neo"),185000);
 });
+
+import {canonicalizeLabAirports,activationDemands,activateDueAirports,activationDepartureWait,ACTIVATION_RETRY_MS} from "../src/airportActivation.js";
+test("route airport activation uses real catalogue IDs rather than fixture aliases",()=>{
+ const remote={...o,id:9000000,icao:"TEST"},real={...o,id:7,icao:"TEST",scheduled:true,elevationFt:1000};
+ const sc={profile:{...profile,homebase:{...o,id:1},routes:[{...route,destination:remote}],fleet:[{...profile.fleet[0],location:remote}]}};
+ const c=canonicalizeLabAirports(sc,{...o,scheduled:true},{TEST:{airport:real}});
+ assert.equal(c.profile.routes[0].destination.id,7);assert.equal(c.profile.fleet[0].location.id,7);assert.equal(sc.profile.routes[0].destination.id,9000000);
+});
+test("due airport requests ignore camera, failures retry without changing unrelated world state",async()=>{
+ const s=state(),a={...o,id:7,icao:"TST2",scheduled:true},r=s.records[key];
+ const sc={dynamicActivation:true,mappedAirports:[o],profile:{...profile,routes:[{...route,origin:o,destination:a}]}};
+ r.originId=o.id;r.destinationId=a.id;r.scheduled=1000;r.actual={};s.tails[0].phase="Ready for departure";s.tails[0].airportId=o.id;
+ const env={ground:{},runways:{},stands:{},wall:0};
+ assert.deepEqual(activationDemands(s,sc).map(d=>d.airport.id),[7]);
+ let calls=0;const loader=async()=>{calls++;throw Object.assign(Error("Not published"),{unavailable:true});};
+ assert.equal(await activateDueAirports(s,sc,env,loader),false);
+ assert.equal(s.airportActivation[7].status,"Not published");assert.equal(s.airportActivation[7].retryAt,ACTIVATION_RETRY_MS);
+ assert.equal(s.cursor,0);assert.deepEqual(r.actual,{});assert.equal(activationDepartureWait(s,r,s.tails[0],new Map([[o.id,{}]])),"Destination airport package not active");
+ s.cursor=300000;await activateDueAirports(s,sc,env,loader);assert.equal(calls,1);
+ s.cursor=ACTIVATION_RETRY_MS;await activateDueAirports(s,sc,env,loader);assert.equal(calls,2);
+});
+test("developer activation installs verified geometry without resetting the world clock",async()=>{
+ const second={...o,id:7,icao:"TST2",scheduled:true,elevationFt:1000},s=state(),r=s.records[key];
+ const sc={dynamicActivation:true,mappedAirports:[o],profile:{...profile,routes:[{...route,origin:o,destination:second}]}};
+ r.originId=1;r.destinationId=7;r.scheduled=0;r.actual={};s.tails[0].phase="Ready for departure";
+ const env={ground:{},runways:{},stands:{},wall:0};
+ const g={...data,airportId:7};
+ const result=await activateDueAirports(s,sc,env,async()=>({ground:g,runways:[{le:"09",he:"27"}]}));
+ assert.equal(result,true,JSON.stringify(s.airportActivation));assert.equal(s.cursor,0);assert.equal(env.ground[7],g);assert.equal(sc.mappedAirports[1].id,7);assert.equal(s.airportActivation[7].status,"Active");assert.deepEqual(r.actual,{});
+});
