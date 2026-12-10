@@ -1,3 +1,4 @@
+import {validateFares} from "./ticketFares.js";
 import {validateOperationsMode,validateOperationsRoute,effectiveOperations} from "./operations.js";
 import {turnaroundPrediction} from "./groundTiming.js";
 import {learnedBlockMinutes} from "./blockHistory.js";
@@ -54,7 +55,7 @@ export function validateSchedule(raw){
   if(!Array.isArray(ids)||ids.length>2000||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=="string"||!/^(node|way)\/[1-9][0-9]{0,15}$/.test(id)))throw Error("Invalid flight stand selection");
   if(ids.length){if(gateNames[nameKey])throw Error("Choose either individual gates or a saved group");gateSelections[idsKey]=[...ids];}
  }
- return {id:raw.id,...gateNames,...gateSelections,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+ return {id:raw.id,...(raw.fares!=null?{fares:validateFares(raw.fares)}:{}),...gateNames,...gateSelections,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
 }
 export function validateSchedules(value){
  if(value==null)return [];
