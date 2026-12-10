@@ -30,13 +30,17 @@ export function validateOptions(id,value=defaultOptions(id)){
 }
 // Provisional game surcharges above the base economy-equipped aircraft.
 // Not seat catalogue prices, no retrospective charge for legacy fleets.
-const seatSurcharge={standard:0,extra:0,recliner:0,lieflat:0,suite:0,"large-suite":0};
 const cabinCosts={economy:{standard:0},premium:{standard:2000,extra:3500},business:{recliner:6000,lieflat:15000},first:{suite:30000,"large-suite":45000}};
+// Shared class-level surcharge calculation; not a retrofit quote.
+export function cabinUpgradeBreakdown(model,cabin){
+ const seats=validateCabin(model,cabin);
+ const classes=Object.fromEntries(CABIN_CLASSES.map(c=>[c.id,seats[c.id].count*cabinCosts[c.id][seats[c.id].style]]));
+ return {classes,total:Object.values(classes).reduce((a,b)=>a+b,0)};
+}
 export function orderQuote(model,cabin,options){
  if(!model?.marketEligible||!Number.isSafeInteger(model.gamePriceUsd))throw Error("Aircraft unavailable");
- const config=validateOptions(model.id,options),seats=validateCabin(model,cabin);
+ const config=validateOptions(model.id,options),cabinCost=cabinUpgradeBreakdown(model,cabin).total;
  const equipment=aircraftOptions(model.id).reduce((sum,g)=>sum+g.options.find(o=>o.id===config[g.id]).price,0);
- const cabinCost=CABIN_CLASSES.reduce((sum,c)=>sum+seats[c.id].count*cabinCosts[c.id][seats[c.id].style],0);
  return {base:model.gamePriceUsd,equipment,cabin:cabinCost,total:model.gamePriceUsd+equipment+cabinCost};
 }
 export function validateTemplates(value){

@@ -200,3 +200,26 @@ button.airport-map-pin.selected>.airport-pin-label{color:#fff;background:#12675e
 .market-cabin-preview{display:grid;gap:6px;border:1px solid rgba(128,128,128,.25);border-radius:10px;padding:8px;margin-top:8px}
 .market-technical details>a{display:block;margin-top:8px}
 .order-wizard .quantity-control{margin:12px 0}
+
+/* Mobile cabin management, modeled space proportions rather than physical geometry. */
+.cabin-management{display:grid;gap:9px;min-width:0}
+.cabin-overview-kpis,.cabin-class-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.cabin-overview-kpis>div,.cabin-class-metrics>div{display:grid;gap:3px;padding:8px;background:rgba(128,128,128,.12);border-radius:8px;min-width:0;overflow-wrap:anywhere}
+.cabin-overview-kpis strong{font-size:1.13rem}.cabin-overview-kpis small,.cabin-class-metrics small{font-size:.72rem}
+.cabin-graphic-label{display:flex;justify-content:space-between;align-items:center;gap:4px}
+.cabin-section-fuselage{display:flex;align-items:stretch;height:46px;border:1px solid #71869b;border-radius:28px 42px 42px 28px;overflow:hidden;padding:4px;background:#23374c}
+.cabin-nose,.cabin-tail{flex:0 0 14px;background:#52677b}.cabin-nose{border-radius:25px 0 0 25px}.cabin-tail{border-radius:0 40px 40px 0}
+.cabin-section-track{display:flex;flex:1;min-width:0;overflow:hidden}
+.cabin-section-track button{flex:none;padding:0;min-width:0;min-height:0;height:100%;margin:0;border:0;border-radius:0;overflow:hidden;white-space:nowrap;font-size:.75rem;font-weight:700}
+.cabin-section-track button.selected{box-shadow:inset 0 0 0 2px #eef5ff}
+.cabin-section-unused{background:#34485e;flex:none}
+.cabin-class-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.cabin-class-tiles button{display:grid;gap:3px;justify-items:center;min-height:72px;margin:0;padding:7px 2px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.cabin-class-tiles button.selected{border-color:var(--accent,#79a8db);box-shadow:inset 0 0 0 1px var(--accent,#79a8db)}
+.cabin-class-tiles small{font-size:.64rem;line-height:1.2}.cabin-class-code{font-size:.75rem}.cabin-class-tiles strong{font-size:1.1rem}
+.cabin-class-detail{display:grid;gap:8px;border:1px solid rgba(128,128,128,.3);border-radius:9px;padding:9px;min-width:0}
+.cabin-class-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cabin-adjust-rows{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center}
+.cabin-adjust-rows button{min-height:44px;margin:0;padding:4px;font-size:1.2rem}
+.cabin-adjust-rows input[type=range]{width:100%;min-width:0;margin:0;padding:0}
+.cabin-class-detail label,.cabin-class-detail select{min-width:0;width:100%;margin:0}
