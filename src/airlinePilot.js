@@ -45,7 +45,7 @@ export function advanceAirlinePilot(pilot,environment,requested){
  const {scenario,lifecycle}=pilot;
  const target=Math.floor(Math.min(requested,scenario.to,lifecycle.cursor+60*MIN)/LIVE_STEP_MS)*LIVE_STEP_MS;
  if(target<=lifecycle.cursor)return pilot;
- const next=advanceLiveProgressiveDay(lifecycle,target,{profile:scenario.profile,data:environment.ground[scenario.profile.homebase.id],mappedAirports:scenario.mappedAirports,groundByAirport:environment.ground,dynamicActivation:true,environmentAt:at=>({...environment,wall:at})});
+ const next=advanceLiveProgressiveDay(lifecycle,target,{profile:scenario.profile,data:environment.ground[scenario.profile.homebase.id],mappedAirports:scenario.mappedAirports,groundByAirport:environment.ground,dynamicActivation:true,environmentAt:at=>({...environment,wall:at,...(environment.frozenTrialWeather?{winds:Object.fromEntries(Object.entries(environment.winds||{}).map(([id,w])=>[id,{...w,observedAt:at,raw:"FROZEN SIMULATION WIND"}]))}: {})})});
  return {...pilot,lifecycle:next};
 }
 export function airlinePilotView(pilot){
