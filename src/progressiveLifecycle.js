@@ -50,14 +50,14 @@ function terminalCleanup(s,t,at,arrivalKey){
  enqueueTasks(s,t,arrivalKey,at);
 }
 function phase(t,p,at){t.phase=p;t.phaseAt=at;}
-function attach(s,t,at,arrivalKey=null){
+function attach(s,t,at,arrivalKey=null,afterCleanup=false){
  const row=t.duties[t.nextIndex],actual=s.turnaroundMode===ACTUAL_TURNAROUND;
  t.flightKey=null;t.tasks=[];t.readyAt=null;delete t.arrivalServiceKey;
  if(!row){phase(t,"Parked",at);if(actual)terminalCleanup(s,t,at,arrivalKey);return;}
  const key=flightKey(row);t.flightKey=key;
  const r=s.records[key];
  if(t.airportId!==row.originId){r.status="blocked";r.reason="Tail not at planned origin";phase(t,"Rotation blocked",at);if(actual)terminalCleanup(s,t,at,arrivalKey);return;}
- t.tasks=actual&&arrivalKey?actualTurnaroundTimeline(t.profile,row.scheduled,t.onBlockAt):handlingTimeline(t.profile,row.scheduled,t.onBlockAt,at);
+ t.tasks=afterCleanup?handlingTimeline(t.profile,row.scheduled,t.onBlockAt,at).filter(x=>!ARRIVAL_TASKS.has(x.id)):actual&&arrivalKey?actualTurnaroundTimeline(t.profile,row.scheduled,t.onBlockAt):handlingTimeline(t.profile,row.scheduled,t.onBlockAt,at);
  r.status="assigned";
  phase(t,"Parked",at);
  const ready=enqueueTasks(s,t,key,at);
@@ -74,7 +74,7 @@ function consume(s,e){
  if(e.kind==="ready"){
   if(t.tasks.some(x=>x.status!=="complete"))throw Error("Handling incomplete");
   if(detail){detail.tasks=clone(t.tasks);detail.status="complete";detail.completedAt=e.at;}
-  if(cleanup){delete t.arrivalServiceKey;phase(t,t.flightKey?"Rotation blocked":"Parked",e.at);return;}
+  if(cleanup){delete t.arrivalServiceKey;phase(t,t.flightKey?"Rotation blocked":"Parked",e.at);if(!t.flightKey&&t.duties[t.nextIndex])attach(s,t,e.at,e.key,true);return;}
   t.readyAt=e.at;r.readyAt=e.at;r.status="ready";phase(t,"Ready for departure",e.at);return;
  }
  const task=t.tasks.find(x=>x.id===e.task);
@@ -104,6 +104,28 @@ export function createLifecycle(profile,plan,at){
   s.tails.push(t);attach(s,t,at);
  }
  return drain(s,at);
+}
+// Extend a dated plan without reinitializing tails, parking, motion or tasks.
+// Previously committed rows are immutable. If arrival-only cleanup was
+// already started, finish it before scheduling the next departure tasks.
+export function appendLifecyclePlan(state,plan){
+ if(state?.version!==LIFECYCLE_VERSION||state.turnaroundMode!==ACTUAL_TURNAROUND||plan?.version!==1||!time(plan.from)||plan.from<state.cursor||!Array.isArray(plan.rows))throw Error("Invalid lifecycle extension");
+ const s=clone(state),tails=new Map(s.tails.map(t=>[t.id,t]));
+ for(const row of plan.rows){
+  const key=flightKey(row),t=tails.get(row.aircraftId);
+  if(s.records[key]||!time(row.scheduled)||row.scheduled<plan.from||row.scheduled>=plan.to||row.aircraftId!=null&&!t)throw Error("Invalid extended flight");
+  if(t&&t.duties.length&&row.scheduled<t.duties.at(-1).scheduled)throw Error("Extended duty order");
+  s.records[key]={...row,status:t?"planned":"unassigned",actual:{}};
+  if(t)t.duties.push(clone(row));
+ }
+ for(const t of s.tails){
+  if(t.flightKey||t.arrivalServiceKey||t.phase!=="Parked"||!t.duties[t.nextIndex])continue;
+  const previous=t.nextIndex>0?flightKey(t.duties[t.nextIndex-1]):null;
+  const incoming=previous?s.records[previous]:null;
+  if(incoming?.actual.IN!=null)attach(s,t,s.cursor,previous,true);
+  else attach(s,t,s.cursor);
+ }
+ return drain(s,s.cursor);
 }
 export function advanceLifecycle(state,target){
  if(state?.version!==LIFECYCLE_VERSION||!time(target)||target<state.cursor)throw Error("Invalid lifecycle checkpoint");
