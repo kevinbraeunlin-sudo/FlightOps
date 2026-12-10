@@ -28,7 +28,7 @@ export function advancePoeOperations(runtime,environment,at){
 export function restorePoeOperations(raw,profile,validateProfile){
  const r=restoreSavedAirlineTrial(raw,validateProfile),p=r.scenario.profile;
  if(!profile||profile.dispatch||p.airlineIcao!==profile.airlineIcao||p.createdAt!==profile.createdAt||["fleet","routes","groundProfiles","homebase","operationsMode"].some(k=>JSON.stringify(p[k])!==JSON.stringify(profile[k])))throw Error("POE operations and airline configuration disagree");
- if(raw.demandVersion!=null){if(raw.demandVersion!==DEMAND_VERSION)throw Error("Unsupported passenger demand version");for(const f of Object.values(r.lifecycle.records))validateFlightDemand(f.demand,f);const restored=restoreEconomy(raw,restorePassengerBookings(raw,{...r,demandVersion:DEMAND_VERSION}));if(operatingNet(restored)!==(profile.operatingNetUsd??0))throw Error("Operating ledger does not match balance");return restored;}
+ if(raw.demandVersion!=null){if(raw.demandVersion!==DEMAND_VERSION)throw Error("Unsupported passenger demand version");for(const f of Object.values(r.lifecycle.records))validateFlightDemand(f.demand,f);const restored=restoreEconomy(raw,restorePassengerBookings(raw,{...r,demandVersion:DEMAND_VERSION}));if(operatingNet(restored)!==(profile.operatingNetUsd??0)||(restored.scenario.profile.operatingNetUsd??0)!==(profile.operatingNetUsd??0)||restored.scenario.profile.balance!==profile.balance)throw Error("Operating ledger does not match balance");return restored;}
  if(raw.bookingVersion!=null)throw Error("Booking snapshot requires passenger demand");
  return r;
 }
