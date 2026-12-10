@@ -116,3 +116,25 @@ button.airport-map-pin.selected>.airport-pin-label{color:#fff;background:#12675e
 .queue-runway{background:#26384b;border:1px solid #728297;border-radius:6px;padding:10px;margin:6px 0}.queue-entries{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.queue-entries>div{border:1px solid #40566d;border-radius:6px;padding:5px;min-width:0}.queue-entries small{overflow-wrap:anywhere;display:block;margin:4px 0}.traffic-lab details.traffic-lab>summary{margin-bottom:8px}.traffic-lab details.traffic-lab>small{margin:5px 0}
 
 .munich-day .munich-test-flights{display:grid;gap:4px;max-height:300px;overflow:auto}.munich-test-flights button{text-align:left;display:flex;flex-direction:column;align-items:flex-start}.munich-day canvas{background:#101b28}.munich-day .traffic-lab-controls{flex-wrap:wrap}
+
+/* Mobile route management overview (phase 1). */
+.routes-overview .compact-title{flex-wrap:wrap}.routes-overview .compact-title button{margin:0;min-height:44px}
+.route-overview-controls,.route-direction-control{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end}
+.route-overview-controls label,.route-overview-controls select{min-width:0;width:100%;margin:0}
+.route-overview-card.compact-record{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:7px;width:100%;min-width:0;padding:13px;border-radius:12px;white-space:normal}
+.route-overview-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.route-overview-heading>strong{font-size:1.13rem}.route-overview-heading>span{font-size:.92rem;font-weight:650;font-variant-numeric:tabular-nums}
+.route-result-positive{color:#47b984}.route-result-negative{color:#e06b6b}
+.route-overview-names{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.route-demand-caption{display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(128,128,128,.25);padding-top:7px}
+.route-demand-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.route-demand-cell{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.route-demand-cell strong{font-size:.91rem}.route-demand-cell small{font-size:.7rem}.route-demand-track{height:4px;background:rgba(128,128,128,.25);border-radius:8px;overflow:hidden}
+.route-demand-track span{height:100%;display:block;background:var(--accent,#4285bc);border-radius:8px}
+.route-forecast-note{font-size:.69rem;line-height:1.35;white-space:normal;display:block;opacity:.85}
+.route-detail-demand{padding:10px 0;display:grid;gap:10px}.route-detail-demand .compact-title{flex-wrap:wrap}
+.route-direction-control button{min-width:0;min-height:44px;margin:0}
+.route-detail-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.route-detail-stats>div{display:grid;gap:3px}
+.route-class-table{display:grid;gap:5px;font-size:.8rem;font-variant-numeric:tabular-nums}
+.route-class-table>div{display:grid;grid-template-columns:.6fr 1fr 1.4fr 1fr;gap:4px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(128,128,128,.2)}
+.route-class-table>div>*{min-width:0;overflow-wrap:anywhere;text-align:right}.route-class-table>div>*:first-child{text-align:left}
