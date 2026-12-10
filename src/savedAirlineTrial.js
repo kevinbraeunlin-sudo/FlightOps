@@ -3,6 +3,7 @@
 import {initAirlinePilot,advanceAirlinePilot,AIRLINE_PILOT_VERSION} from "./airlinePilot.js";
 import {restoreLifecycle,ACTUAL_TURNAROUND} from "./progressiveLifecycle.js";
 import {MIN,DAY,flightKey} from "./dispatchConstants.js";
+import {extendTrialHorizon,ROLLING_LEAD_MS,MAX_TRIAL_RECORDS} from "./rollingAirlineTrial.js";
 import {LIVE_STEP_MS} from "./liveAircraftGround.js";
 const copy=x=>JSON.parse(JSON.stringify(x));
 const time=x=>Number.isSafeInteger(x)&&x>=Date.UTC(2000,0,1)&&x<=Date.UTC(2100,0,2);
@@ -24,18 +25,18 @@ export function startSavedAirlineTrial(profile,environment,at){
  const from=Math.ceil(at/LIVE_STEP_MS)*LIVE_STEP_MS;
  // Explicit new test copy, NOT a reconstruction of current physical aircraft.
  const {dispatch,...original}=profile;
- const pilot=initAirlinePilot(original,environment,from,from+DAY);
+ const pilot=initAirlinePilot(original,environment,from,from+DAY,{rolling:true});
  return {...pilot,trial:true,environmentSignature:trialEnvironmentSignature(pilot.scenario,environment),weather:{winds:copy(environment.winds||{}),runwayConditions:copy(environment.runwayConditions||{})}};
 }
 export function restoreSavedAirlineTrial(raw,validateProfile){
  if(!raw||raw.trial!==true||raw.version!==AIRLINE_PILOT_VERSION||!raw.scenario||!raw.lifecycle||!Array.isArray(raw.environmentSignature)||!raw.weather)fail();
  const s=raw.scenario,p=validateProfile(s.profile);
- if(!p||p.dispatch||s.assignments!=null||s.pilotVersion!==AIRLINE_PILOT_VERSION||s.dynamicActivation!==true||!time(s.from)||!time(s.to)||s.to-s.from!==DAY||!Array.isArray(s.mappedAirports)||!s.mappedAirports.length||s.mappedAirports.length>100)fail();
+ if(!p||p.dispatch||s.assignments!=null||s.pilotVersion!==AIRLINE_PILOT_VERSION||s.dynamicActivation!==true||!time(s.from)||!time(s.to)||s.to<=s.from||(s.to-s.from)%DAY!==0||!Array.isArray(s.mappedAirports)||!s.mappedAirports.length||s.mappedAirports.length>100)fail();
  const airports=new Map(s.mappedAirports.map(a=>[a.id,a])),fleet=new Map(p.fleet.map(a=>[a.id,a])),routes=new Map(p.routes.map(r=>[r.id,r]));
  if(airports.size!==s.mappedAirports.length||!airports.has(p.homebase.id)||s.mappedAirports.some(a=>!Number.isSafeInteger(a.id)||!Number.isFinite(a.lat)||!Number.isFinite(a.lng)))fail();
  if(raw.environmentSignature.length!==airports.size||raw.environmentSignature.some((v,i)=>!Array.isArray(v)||v.length!==3||v[0]!==s.mappedAirports[i].id||!Number.isSafeInteger(v[1])||v[1]<=0||!Number.isSafeInteger(v[2])))fail();
  const l=restoreLifecycle(raw.lifecycle);
- if(l.groundMode!=="live-outbound"||l.turnaroundMode!==ACTUAL_TURNAROUND||l.cursor<s.from||l.cursor>s.to||l.tails.length!==fleet.size||Object.keys(l.records).length>10000||l.ghostQueue?.length||l.ghostArchive?.length)fail();
+ if(l.groundMode!=="live-outbound"||l.turnaroundMode!==ACTUAL_TURNAROUND||l.cursor<s.from||l.cursor>s.to||l.tails.length!==fleet.size||Object.keys(l.records).length>MAX_TRIAL_RECORDS||l.ghostQueue?.length||l.ghostArchive?.length)fail();
  for(const t of l.tails){
   if(fleet.get(t.id)?.modelId!==t.modelId||t.airportId!=null&&!airports.has(t.airportId)||s.carriers?.[t.id]!==p.airlineIcao)fail();
   for(const d of t.duties){const r=l.records[flightKey(d)];if(!r||r.aircraftId!==t.id)fail();}
@@ -51,5 +52,18 @@ export function restoreSavedAirlineTrial(raw,validateProfile){
 export function advanceSavedAirlineTrial(trial,environment,target){
  if(!trial?.trial)throw Error("Start an airline trial first");
  if(JSON.stringify(trialEnvironmentSignature(trial.scenario,environment))!==JSON.stringify(trial.environmentSignature))throw Error("Airport geometry changed; keep the checkpoint or explicitly restart the trial");
- return advanceAirlinePilot(trial,{...environment,...trial.weather},target);
+ if(!Number.isSafeInteger(target)||target<trial.lifecycle.cursor)throw Error("Invalid airline trial checkpoint");
+ const end=Math.floor(Math.min(target,trial.lifecycle.cursor+60*MIN)/LIVE_STEP_MS)*LIVE_STEP_MS;
+ const env={...environment,...trial.weather};
+ let next=trial;
+ // Split at fixed simulation-time planning boundaries. A long request
+ // and several short requests therefore see the same extension state.
+ while(true){
+  if(next.lifecycle.cursor>=next.scenario.to-ROLLING_LEAD_MS)next=extendTrialHorizon(next);
+  if(next.lifecycle.cursor>=end)return next;
+  const boundary=next.scenario.to-ROLLING_LEAD_MS;
+  const before=next.lifecycle.cursor;
+  next=advanceAirlinePilot(next,env,Math.min(end,boundary));
+  if(next.lifecycle.cursor<=before)throw Error("Trial checkpoint made no progress");
+ }
 }
