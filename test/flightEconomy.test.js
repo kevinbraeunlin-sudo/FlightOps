@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {suggestedFares,validateFares} from "../src/ticketFares.js";
+import {flightSettlement,reconcileEconomy,restoreEconomy,applyEconomyProfile} from "../src/flightEconomy.js";
+import {validateFleetBalance} from "../src/fleet.js";
+import {getAircraft} from "../src/aircraft.js";
+const at=Date.UTC(2026,11,15),H=3600000;
+const a={id:1,lat:48.35,lng:11.78},b={id:2,lat:50.86,lng:7.14};
+const model=getAircraft("a320neo"),classes={economy:100,premium:0,business:10,first:0},r={routeId:1,originId:1,destinationId:2,scheduled:at,aircraftId:1,actual:{OUT:at,OFF:at+600000,ON:at+H,IN:at+H+600000},booking:{booked:classes,transported:classes}};
+const key="1:"+at;
+const profile={startingCapital:100000,balance:100000,fleet:[{id:1,modelId:model.id,pricePaid:1,testFunded:true}],routes:[{id:1,origin:a,destination:b}]};
+const runtime={bookingVersion:1,scenario:{profile,mappedAirports:[a,b],from:at- H,to:at+24*H},lifecycle:{cursor:at-H,records:{[key]:{...r,actual:{},booking:{booked:classes,transported:null}}}}};
+test("synthetic one-way fare curve is monotonic, degressive and class-specific",()=>{
+ const f=suggestedFares(500/1.852);assert.equal(f.economy,130);
+ const g=suggestedFares(10000/1.852);assert.equal(g.economy,880);
+ assert.ok(g.economy/10000<f.economy/500);
+ assert.ok(g.first>g.business&&g.business>g.premium&&g.premium>g.economy);
+ assert.deepEqual(validateFares(g),g);assert.throws(()=>validateFares({...g,economy:0}),/Invalid one-way/);
+});
+test("actual IN settlement recognizes manifest revenue once and reconciles cash",()=>{
+ const init=reconcileEconomy(runtime),old=init.lifecycle.records[key],finished={...init,lifecycle:{cursor:r.actual.IN,records:{[key]:{...old,...r}}}};
+ const done=reconcileEconomy(finished,init),x=done.lifecycle.records[key].settlement;
+ assert.equal(x.revenue,old.fares.economy*100+old.fares.business*10);
+ assert.equal(x.net,x.revenue-Object.values(x.costs).reduce((a,b)=>a+b,0));
+ assert.ok(x.fuelKg>0);assert.equal(flightSettlement({...r,actual:{}},model,a,b),null);
+ assert.deepEqual(reconcileEconomy(done,done),done);
+ const applied=applyEconomyProfile(profile,done);
+ assert.equal(applied.profile.balance,100000+x.net);
+ assert.deepEqual(applyEconomyProfile(applied.profile,applied.runtime),applied);
+ assert.equal(validateFleetBalance(100000,applied.profile.balance,profile.fleet,x.net),applied.profile.balance);
+ assert.deepEqual(restoreEconomy(applied.runtime,applied.runtime),applied.runtime);
+ const corrupt=JSON.parse(JSON.stringify(applied.runtime));corrupt.lifecycle.records[key].settlement.net++;
+ assert.throws(()=>restoreEconomy(corrupt,corrupt),/Invalid flight settlement/);
+});
+test("booked flight retains original prices; low-demand completed flight can lose cash",()=>{
+ const init=reconcileEconomy(runtime);
+ const changed={...init,scenario:{...init.scenario,profile:{...profile,routes:[{...profile.routes[0],fares:{economy:1,premium:1,business:1,first:1}}]}}};
+ assert.deepEqual(reconcileEconomy(changed,init).lifecycle.records[key].fares,init.lifecycle.records[key].fares);
+ const loss=flightSettlement({...r,fares:{economy:1,premium:1,business:1,first:1}},model,a,b);
+ assert.ok(loss.net<0);
+ assert.equal(validateFleetBalance(100,100+loss.net,[],loss.net),100+loss.net);
+ assert.throws(()=>validateFleetBalance(100,-10,[]),/Invalid airline finances/);
+});
