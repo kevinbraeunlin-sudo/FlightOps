@@ -174,3 +174,21 @@ test("live runway reservation defers a simultaneous departure and retries withou
  assert.equal(assigned[0].arrival,first.flights.find(x=>x.aircraftId!=null).arrival);
  assert.deepEqual(validateDispatch(JSON.parse(JSON.stringify(later)),f),later);
 });
+
+test("flexible widebody departure preserves three A320neo tails for overlapping restricted flights",()=>{
+ const models=["a320neo","a320neo","a320neo","747-8","787-9"];
+ const p={...profile,fleet:models.map((modelId,i)=>({...fleet[0],id:i+1,modelId,registration:"D-TEST"+i})),routes:[
+ route(1,a,b,"07:00",{modelIds:["a320neo","747-8","787-9"]}),
+ ...[2,3,4].map((id,i)=>route(id,a,b,"07:"+String(5+i*5).padStart(2,"0"),{modelIds:["a320neo"]}))
+ ]};
+ const start=startDispatch(p,time),end=advanceDispatch(p,start,time+80*min);
+ assert.ok([4,5].includes(end.flights.find(f=>f.routeId===1).aircraftId));
+ assert.deepEqual(end.flights.filter(f=>f.routeId!==1).map(f=>f.aircraftId).sort(),[1,2,3]);
+ assert.deepEqual(advanceDispatch(p,advanceDispatch(p,start,time+61*min),time+80*min),end);
+});
+test("per-type turnaround applies to the actual assigned aircraft, not the longest permitted type",()=>{
+ const p={...profile,fleet:[{...fleet[0],modelId:"a320neo"}],routes:[route(1,a,b,"07:00",{modelIds:["a320neo","747-8"],rotationTurnaroundByModel:{"a320neo":75,"747-8":150}}),route(2,b,a,"09:15",{modelIds:["a320neo"]})]};
+ const d=advanceDispatch(p,startDispatch(p,time),time+195*min);
+ assert.equal(d.flights.find(f=>f.routeId===2).aircraftId,1);
+ assert.equal(d.flights.find(f=>f.routeId===2).departure,time+195*min);
+});
