@@ -31,9 +31,20 @@ export function poeStandAccessShapes(stand,modelId,airport){
 export function poeStandPairClear(a,b){
  return !!a&&!!b&&!liveShapesConflict(a.access,[b.parked])&&!liveShapesConflict(b.access,[a.parked]);
 }
-export function initialPoeStandOccupancy(profile,at,standsByAirport){
+export function initialPoeStandOccupancy(profile,at,standsByAirport,selected=[]){
  const occupied=[],shapesByAirport=new Map();
+ // Preserve explicitly selected delivery stands before allocating unlocated tails.
+ for(const entry of selected){
+  const a=profile.fleet.find(x=>x.id===entry.aircraftId),stand=entry.stand,airport=a?.location;
+  const current=standsByAirport[entry.airportId]?.find(s=>s.id===stand?.id);
+  const geometry=s=>JSON.stringify([s.position,s.nodeId,s.accessPath,s.arrivalNodeId,s.arrivalAccessPath]);
+  if(!a||airport.id!==entry.airportId||a.acquiredAt>at||occupied.some(o=>o.aircraftId===a.id)||!current||geometry(current)!==geometry(stand))throw Error("Selected delivery stand requires verified matching geometry");
+  const shapes=poeStandAccessShapes(stand,a.modelId,airport),prior=shapesByAirport.get(airport.id)||[];
+  if(!shapes||!prior.every(p=>poeStandPairClear(p,shapes)))throw Error("Selected delivery stands have conflicting access envelopes");
+  occupied.push(entry);prior.push(shapes);shapesByAirport.set(airport.id,prior);
+ }
  for(const aircraft of profile.fleet||[]){
+  if(occupied.some(o=>o.aircraftId===aircraft.id))continue;
   const airport=aircraft.location,id=airport.id;
   const previous=shapesByAirport.get(id)||[];
   let pool=(standsByAirport[id]||[]).filter(s=>s.position&&s.parkingVersion===2&&s.accessPath?.length>=2);
