@@ -1,3 +1,4 @@
+import {remainingDepartureCoverage} from "./fleetCoverage.js";
 // POE-01: planning only. No path, weather, gate reservation or operational clearance.
 // Input snapshot is read-only. UTC horizon <= 7 days, actual active rotations frozen.
 import {MIN,DAY,flightKey} from "./dispatchConstants.js";
@@ -22,14 +23,27 @@ export function planProgressiveRotations(profile,checkpoint,from,to,{previous=[]
   return [{a,model,airportId:(t?.location||a.location).id,ready,previousRoute:t?.last?.routeId??null}];
  });
  const rows=[];
- for(const {r,scheduled} of departuresBetween(profile.routes,from-1,to-1)){
+ const events=departuresBetween(profile.routes,from-1,to-1);
+ for(const [index,{r,scheduled}] of events.entries()){
   const key=flightKey({routeId:r.id,scheduled});
   if(committed.has(key)||r.configuredAt>scheduled)continue;
   const old=byPrevious.get(key),linked=r.predecessorId??r.returnOfId??null;
   const distance=distanceNm(r.origin,r.destination),fixed=fixedAssignments?.[r.id];
   const options=tails.filter(t=>t.airportId===r.origin.id&&t.ready<=scheduled&&r.modelIds.includes(t.a.modelId)&&(!Number.isFinite(t.model.rangeNm)||distance<=t.model.rangeNm)&&(fixed==null||fixed===t.a.id));
   const preferred=old?.number===r.flightNumber&&old.originId===r.origin.id&&old.destinationId===r.destination.id?old.aircraftId:null;
-  options.sort((a,b)=>Number(b.a.id===preferred)-Number(a.a.id===preferred)||Number(linked!=null&&b.previousRoute===linked)-Number(linked!=null&&a.previousRoute===linked)||a.ready-b.ready||a.a.id-b.a.id);
+  const coverage=new Map();
+  if(!fixedAssignments&&new Set(options.map(t=>t.a.modelId)).size>1){
+   const remaining=[];
+   for(let i=index+1;i<events.length&&events[i].scheduled<=scheduled+90*MIN&&remaining.length<64;i++){
+    const {r:q,scheduled:at}=events[i];
+    if(q.origin.id!==r.origin.id||q.configuredAt>at||committed.has(flightKey({routeId:q.id,scheduled:at})))continue;
+    const nm=distanceNm(q.origin,q.destination);
+    const ids=tails.filter(t=>t.airportId===q.origin.id&&t.ready<=at&&q.modelIds.includes(t.a.modelId)&&(!Number.isFinite(t.model.rangeNm)||nm<=t.model.rangeNm)).map(t=>t.a.id);
+    if(ids.length)remaining.push(ids);
+   }
+   for(const t of options)coverage.set(t.a.id,remainingDepartureCoverage(remaining,t.a.id));
+  }
+  options.sort((a,b)=>(coverage.get(b.a.id)??0)-(coverage.get(a.a.id)??0)||Number(b.a.id===preferred)-Number(a.a.id===preferred)||Number(linked!=null&&b.previousRoute===linked)-Number(linked!=null&&a.previousRoute===linked)||a.ready-b.ready||a.a.id-b.a.id);
   const t=options[0],row={routeId:r.id,number:r.flightNumber,scheduled,originId:r.origin.id,destinationId:r.destination.id,aircraftId:t?.a.id??null,status:t?"planned":"unassigned"};
   if(t){
    const block=r.blockMinutes??blockTimePrediction(r.origin,r.destination,[t.a.modelId],profile.blockHistory||[]).minutes;
