@@ -326,3 +326,81 @@ assert.ok(quote(lowFare).booked>=quote(highFare).booked);
 assert.ok(economicRows.every(r=>r.pricing?.version===1&&r.settlement));
 assert.deepEqual(Object.values(economicBackup.poeOperations.lifecycle.records).map(r=>r.pricing),economicRows.map(r=>r.pricing));
 console.log("Authoritative fare-sensitive requests and priced ledger verified",JSON.stringify({discount:quote(lowFare),premium:quote(highFare),settlements:economicRows.map(r=>({number:r.number,net:r.settlement.net}))}));
+
+// BASE-06 multi-day normal-game acceptance. Do not waive failed operations
+// or replace actual milestones with planned times. The initial six hours
+// and reinvestment above are part of this same finite-capital playthrough.
+import {departuresBetween} from "../src/scheduledFlights.js";
+import {flightKey} from "../src/dispatchConstants.js";
+const dayMs=86400000,acceptEnd=DAY_START+3*dayMs;
+let acceptance=reinvested;
+const firstPair=acceptance.airlineProfile.routes;
+const firstOut=firstPair.find(r=>r.returnOfId==null),firstBack=firstPair.find(r=>r.returnOfId===firstOut.id);
+const initialSettlements=Object.fromEntries(Object.entries(acceptance.poeOperations.lifecycle.records).map(([k,r])=>[k,r.settlement]));
+acceptance=validateState(transition(acceptance,{type:"saveSchedule",route:{...firstOut,days:[0,1,2],fares:undefined},returnRoute:{...firstBack,days:[0,1,2]}},endEconomic,actualEnv));
+const secondModel="a318-100";
+const newOut={...normalRoute(legs[0]),modelIds:[secondModel],departure:"01:40",days:[1,2],flightNumber:"3101"};
+const newBack={...normalRoute(legs[1]),modelIds:[secondModel],departure:"04:10",days:[1,2],flightNumber:"3102"};
+acceptance=validateState(transition(acceptance,{type:"saveSchedule",route:newOut,returnRoute:newBack},endEconomic,actualEnv));
+const expected=departuresBetween(acceptance.airlineProfile.routes,DAY_START-1,acceptEnd-1).map(e=>flightKey({routeId:e.r.id,scheduled:e.scheduled}));
+assert.equal(expected.length,10);
+const initialInvestment=acceptance.airlineProfile.fleet.reduce((n,a)=>n+(a.testFunded?0:a.pricePaid),0);
+const startedWall=performance.now(),samples=[],safetySamples={runwayIntrusions:0,approachLoss:0,centerConflicts:0,waitCycles:0},problems=[];
+let restores=0,steps=0,maxBackupBytes=0,maxStepMs=0;
+function acceptanceAudit(state){
+ const rt=state.poeOperations,l=rt.lifecycle,rows=Object.values(l.records),report=liveLabReport(l,rt.scenario);
+ assert.equal(state.airlineProfile.dispatch,undefined);
+ assert.equal(new Set(l.tails.map(t=>t.id)).size,state.airlineProfile.fleet.length);
+ assert.equal(state.airlineProfile.balance,state.airlineProfile.startingCapital-initialInvestment+operatingNet(rt));
+ assert.equal(routeProfitability(rows).reduce((n,r)=>n+r.net,0),operatingNet(rt));
+ const claims=poeOperationsView(rt,l.cursor).gateState.occupied;
+ assert.equal(new Set(claims.map(x=>x.airportId+":"+x.stand.id)).size,claims.length,"Duplicate occupied gate");
+ for(const r of rows){
+  let last=-Infinity,missing=false;
+  for(const k of ["OUT","OFF","ON","IN"]){const v=r.actual[k];if(v==null){missing=true;continue;}assert.ok(!missing&&v>=last&&v<=l.cursor,"Invalid OOOI "+flightKey(r));last=v;}
+  if(r.booking?.boarded)for(const [k,n] of Object.entries(r.booking.boarded))assert.ok(n<=r.demand.seatsByClass[k]);
+  if(r.actual.IN!=null){assert.ok(r.settlement&&r.booking?.transported,"Completed flight missing passenger/cash settlement");assert.equal(r.settlement.at,r.actual.IN);}
+  else assert.equal(r.settlement,undefined,"Premature cash settlement");
+  if(r.turnaround?.previousFlightKey&&r.actual.OUT!=null){
+   const prev=l.records[r.turnaround.previousFlightKey];
+   assert.ok(prev?.actual.IN!=null&&r.actual.OUT>=prev.actual.IN);
+   assert.equal(r.departureStand.id,prev.arrivalStand.stand.id);
+  }
+ }
+ for(const t of l.tails){
+  const done=rows.filter(r=>r.aircraftId===t.id&&r.actual.OUT!=null).sort((a,b)=>a.actual.OUT-b.actual.OUT);
+  for(let i=1;i<done.length;i++)assert.ok(done[i-1].actual.IN!=null&&done[i-1].actual.IN<=done[i].actual.OUT,"Tail double assigned");
+ }
+ safetySamples.runwayIntrusions+=report.runwayIntrusions;safetySamples.approachLoss+=report.approach.loss;
+ safetySamples.centerConflicts+=report.center.actualConflicts;safetySamples.waitCycles+=report.cycles.length;
+ return {at:l.cursor,completed:rows.filter(r=>r.actual.IN!=null).length,unassigned:rows.filter(r=>r.scheduled<=l.cursor&&r.aircraftId==null).length,net:operatingNet(rt),cash:state.airlineProfile.balance,report:{cycles:report.cycles,blocked:report.blocked,unlocated:report.unlocated,recovery:report.recovery}};
+}
+try{
+ for(let target=endEconomic;target<acceptEnd;){
+  // Sample more densely around scheduled waves; no claim of continuous
+  // collision monitoring from these periodic diagnostic snapshots.
+  const minute=(target-DAY_START)%dayMs/MIN;
+  const stride=minute<6*60?5:60;
+  target=Math.min(acceptEnd,target+stride*MIN);
+  const t0=performance.now();
+  acceptance=validateState(runSimulationJob({type:"action",state:acceptance,action:{type:"syncDispatcher"},wall:target},actualEnv));
+  maxStepMs=Math.max(maxStepMs,performance.now()-t0);steps++;
+  const sample=acceptanceAudit(acceptance);
+  if(target%dayMs===0||target===acceptEnd){samples.push(sample);console.log("BASE06 day checkpoint",JSON.stringify(sample));}
+  if(target%dayMs===0||target===DAY_START+dayMs+2*60*MIN){
+   const backup=JSON.stringify(makeExport(acceptance,target));maxBackupBytes=Math.max(maxBackupBytes,Buffer.byteLength(backup));
+   const restored=readExport(JSON.parse(backup),target,acceptance.revision);
+   assert.deepEqual(restored.poeOperations,acceptance.poeOperations);assert.equal(restored.airlineProfile.balance,acceptance.airlineProfile.balance);
+   acceptance=restored;restores++;
+  }
+ }
+}catch(error){problems.push(String(error));}
+const finalRecords=acceptance.poeOperations.lifecycle.records;
+const missing=expected.filter(k=>finalRecords[k]?.actual.IN==null).map(k=>{const r=finalRecords[k];return {key:k,number:r?.number,tail:r?.aircraftId,actual:r?.actual,stage:r?.groundPreview?.stage,reason:r?.groundPreview?.reason??r?.groundPreview?.landing?.reason??r?.groundPreview?.approach?.reason??r?.reason};});
+const completed=expected.length-missing.length;
+for(const [key,x] of Object.entries(initialSettlements))if(JSON.stringify(finalRecords[key]?.settlement)!==JSON.stringify(x))problems.push("Historical settlement changed "+key);
+if(missing.length)problems.push("Incomplete scheduled flights: "+missing.length);
+if(safetySamples.runwayIntrusions||safetySamples.approachLoss||safetySamples.centerConflicts||safetySamples.waitCycles)problems.push("Sampled safety/separation/wait-cycle observations require investigation");
+const result={passed:!problems.length,scope:"3 simulated days, finite cash, 2 aircraft, EDDM/EDDS, frozen weather",expected:expected.length,completed,steps,restores,maxBackupBytes,maxStepMs:Math.round(maxStepMs),elapsedMs:Math.round(performance.now()-startedWall),safetySamples,samples,missing,problems,net:operatingNet(acceptance.poeOperations),cash:acceptance.airlineProfile.balance,passengers:Object.values(finalRecords).filter(r=>r.settlement).reduce((n,r)=>n+Object.values(r.booking.transported).reduce((a,b)=>a+b,0),0)};
+console.log("BASE06 ACCEPTANCE",JSON.stringify(result));
+assert.equal(result.passed,true,"BASE-06 three-day mapped acceptance failed: "+JSON.stringify(problems));
