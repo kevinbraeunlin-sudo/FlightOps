@@ -49,7 +49,7 @@ export function reconcileEconomy(runtime,previous=null){
   // A dated flight with reservations keeps its published fare; changes
   // apply to other/new services. Completed history is never repriced.
   const prior=old[key]??r;
-  const locked=prior.fares&&(prior.actual.OUT!=null||Object.values(prior.booking?.booked??{}).some(n=>n>0));
+  const locked=publishedFareLocked(prior);
   const fares=r.pricing?r.fares:locked?prior.fares:route?.fares??suggestedFares(distanceNm(a,b));
   const next={...r,fares};
   if(r.actual.OUT!=null&&r.actual.OUT>=since&&r.actual.IN!=null&&r.booking?.transported)next.settlement=flightSettlement(next,getAircraft(fleet.get(r.aircraftId)?.modelId),a,b);
