@@ -43,3 +43,34 @@ test("network changes cannot redraw already due flight demand; future flights sh
  assert.equal(xs.reduce((s,d)=>s+d.scenarioRequests,0),routeDailyDemand(profile,a,b,at).scenario);
  assert.equal(xs.reduce((s,d)=>s+d.expectedRequests,0),routeDailyDemand(profile,a,b,at).expected);
 });
+
+import {airportMarket,marketPotential} from "../src/airportMarket.js";
+import {validateHomebase} from "../src/homebase.js";
+test("airport category and leisure profiles influence hypothetical market demand",()=>{
+ const hub={...a,iata:"MUC",type:"large_airport",scheduled:true},regional={...b,iata:"ZZZ",type:"small_airport",scheduled:true},large={...b,iata:"ZZZ",type:"large_airport",scheduled:true};
+ assert.ok(routeDailyDemand(profile,hub,large,at).expected>routeDailyDemand(profile,hub,regional,at).expected);
+ assert.ok(routeDailyDemand(profile,hub,{...regional,scheduled:false},at).expected<routeDailyDemand(profile,hub,regional,at).expected);
+ const pmi={...b,iata:"PMI",type:"large_airport"},jan=Date.UTC(2026,0,5),jul=Date.UTC(2026,6,6);
+ assert.ok(routeDailyDemand(profile,hub,pmi,jul).expected>routeDailyDemand(profile,hub,pmi,jan).expected);
+ assert.ok(airportMarket(pmi).tourism>airportMarket(hub).tourism);
+ assert.equal(airportMarket(b).source,"unknown-category-fallback");
+ assert.ok(marketPotential(hub,large,250).base>marketPotential(hub,large,5000).base);
+ const snap=validateHomebase({...hub,ident:"EDDM",icao:"EDDM",name:"Munich",country:"DE"});
+ assert.equal(snap.type,"large_airport");assert.equal(snap.scheduled,true);assert.equal(snap.country,"DE");
+});
+test("existing market dates retain previous model during upgrade and new dates adopt airport model",()=>{
+ const old=attachPassengerDemand(runtime([first,second]));
+ const legacy=routeDailyDemand(profile,a,b,at,{legacy:true});
+ const records=Object.fromEntries([first,second].map((r,i)=>{
+  const d={...old.lifecycle.records[key(r)].demand,expectedRequests:Math.floor(legacy.expected/2)+(i===0?legacy.expected%2:0),scenarioRequests:Math.floor(legacy.scenario/2)+(i===0?legacy.scenario%2:0)};
+  delete d.marketModel;d.potentialServed=Math.min(d.seats,d.scenarioRequests);d.potentialUnserved=d.scenarioRequests-d.potentialServed;
+  return [key(r),{...r,demand:d}];
+ }));
+ const prior={...old,lifecycle:{cursor:first.scheduled,records}};
+ const tomorrow=row(r1,first.scheduled+DAY,1);
+ const next=attachPassengerDemand(runtime([first,second,tomorrow],first.scheduled),prior);
+ assert.deepEqual(next.lifecycle.records[key(first)].demand,records[key(first)].demand);
+ assert.equal(next.lifecycle.records[key(second)].demand.marketModel,1);
+ assert.equal(next.lifecycle.records[key(tomorrow)].demand.marketModel,2);
+ assert.equal(next.lifecycle.records[key(first)].demand.scenarioRequests+next.lifecycle.records[key(second)].demand.scenarioRequests,legacy.scenario);
+});
