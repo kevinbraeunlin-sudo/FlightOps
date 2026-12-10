@@ -62,6 +62,7 @@ console.log("Demand-driven real airport activation",JSON.stringify({before:munic
 import {prepareProgressiveGround} from "../src/progressiveGround.js";
 import {liveGroundPath,liveRunwayLimit,runwayBarriers} from "../src/liveAircraftGround.js";
 import {initialStandOccupancy} from "../src/gatePlanning.js";
+import {initAirlinePilot,advanceAirlinePilot,airlinePilotView} from "../src/airlinePilot.js";
 const rotation=createWorldLabDay(airports,packages,1),rotationEnv=createWorldLabEnvironment(rotation,packages);
 const tail=rotation.profile.fleet.find(t=>t.location.id===munich.id&&t.modelId==="a320neo");
 const legs=rotation.profile.routes.filter(r=>rotation.assignments[r.id]===tail.id).slice(0,2).map((r,i)=>({...r,departure:i?"03:40":"01:10",blockMinutes:75}));
@@ -84,14 +85,24 @@ for(const stand of rotationEnv.stands[munich.id]){
 }
 assert.ok(chosen,"No verified first-leg stand for isolated real geometry test");
 rotationEnv.stands[munich.id]=[chosen];
-let round=initPoeAirportLab(rotation,rotationEnv);assert.equal(round.tails.length,1);assert.equal(Object.keys(round.records).length,2);
+// Run the ordinary airline-profile integration boundary rather than a fixed
+// fictional tail assignment. Do not write to the legacy production save.
+const stopAt=DAY_START+6*60*MIN,profileBefore=JSON.stringify(rotation.profile);
+let pilot=initAirlinePilot(rotation.profile,rotationEnv,DAY_START,stopAt),round=pilot.lifecycle;
+assert.equal(round.tails.length,1);assert.equal(Object.keys(round.records).length,2);
+assert.equal(pilot.scenario.assignments,undefined);
+assert.equal(round.tails[0].id,tail.id);
+assert.equal(JSON.stringify(rotation.profile),profileBefore);
 rotationEnv.stands[munich.id]=env.stands[munich.id];
-const stopAt=DAY_START+6*60*MIN;
 while(round.cursor<stopAt){
  const next=Math.min(stopAt,round.cursor+60*MIN);
- round=advancePoeAirportLab(round,rotation,rotationEnv,next,false);
+ rotationEnv.winds=Object.fromEntries(airports.map(a=>[a.id,labWind(round.cursor,false,a.icao)]));
+ pilot=advanceAirlinePilot(pilot,rotationEnv,next);round=pilot.lifecycle;
  if(Object.values(round.records).every(r=>r.actual.IN!=null))break;
 }
+assert.equal(JSON.stringify(rotation.profile),profileBefore);
+assert.deepEqual(airlinePilotView(pilot).flights.map(f=>f.aircraftId),[tail.id,tail.id]);
+console.log("Production-shaped POE pilot",JSON.stringify({at:round.cursor,flights:airlinePilotView(pilot).flights}));
 const ordered=Object.values(round.records).sort((a,b)=>a.scheduled-b.scheduled),[outbound,returnLeg]=ordered;
 for(const r of ordered){let last=-Infinity,missing=false;for(const k of ["OUT","OFF","ON","IN"]){const v=r.actual[k];if(v==null){missing=true;continue;}assert.ok(!missing&&v>=last&&v<=round.cursor);last=v;}}
 assert.equal(round.tails[0].id,tail.id);
