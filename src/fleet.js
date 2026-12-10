@@ -48,7 +48,7 @@ export function validateFleetBalance(startingCapital,balance,fleet,operatingNetU
  if(!Number.isSafeInteger(operatingNetUsd))throw Error("Invalid operating result");
  const invested=fleetInvestment(fleet.filter(a=>!a.testFunded));
  if(startingCapital===null){if(balance!==null)throw Error("Sandbox balance must be unlimited");return null;}
- if(!Number.isSafeInteger(balance)||balance!==startingCapital-invested+operatingNetUsd)throw Error("Invalid airline finances");
+ if(!Number.isSafeInteger(balance)||(operatingNetUsd>=0&&balance<0)||balance!==startingCapital-invested+operatingNetUsd)throw Error("Invalid airline finances");
  return balance;
 }
 export function purchaseAircraft(profile,action,now){
