@@ -1,0 +1,28 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {PRIMARY_NAV,FLIGHT_TABS,FLEET_TABS,MORE_GROUPS,SETUP_TABS,canonicalPage,permittedPage,mainWorkspace,workspaceTabs,airportReturnPage,pageTitle} from "../src/workspaceNavigation.js";
+test("primary workspaces expose one canonical entry for each active management area",()=>{
+ assert.deepEqual(PRIMARY_NAV.map(t=>t.id),["Map","Flights","Fleet","More"]);
+ assert.equal(canonicalPage("Operations"),"Flights");
+ for(const t of FLIGHT_TABS){assert.equal(mainWorkspace(t.id),"Flights");assert.equal(workspaceTabs(t.id),FLIGHT_TABS);assert.equal(permittedPage(t.id,{founded:true}),t.id);}
+ for(const t of FLEET_TABS){assert.equal(mainWorkspace(t.id),"Fleet");assert.equal(workspaceTabs(t.id),FLEET_TABS);}
+ const ids=MORE_GROUPS.flatMap(g=>g.ids);assert.equal(new Set(ids).size,ids.length);
+ for(const id of ids){assert.equal(mainWorkspace(id),"More");assert.equal(permittedPage(id,{founded:true}),id);}
+ assert.equal(pageTitle("Operations"),"Flight operations");assert.equal(mainWorkspace("Search"),"Map");
+});
+test("setup navigation and unknown destinations cannot open invalid management pages",()=>{
+ for(const t of SETUP_TABS)assert.equal(permittedPage(t.id),t.id);
+ for(const page of ["Market","Fleet","Finance","Schedule","Network","Map","Airport","invalid"])assert.equal(permittedPage(page),"Airline");
+ assert.equal(permittedPage("Map",{choosingHub:true}),"Map");assert.equal(permittedPage("Airport",{choosingHub:true}),"Airport");
+ assert.equal(permittedPage("invalid",{founded:true}),"More");
+});
+test("airport and taxi detail retain originating workspace with safe fallbacks",()=>{
+ assert.equal(airportReturnPage("Fleet",{founded:true}),"Fleet");
+ assert.equal(mainWorkspace("Airport",{airportBack:"Fleet"}),"Fleet");
+ assert.equal(mainWorkspace("Airport",{airportBack:"Network"}),"Flights");
+ assert.equal(mainWorkspace("Taxi planner",{taxiBack:"Flights"}),"Flights");
+ assert.equal(mainWorkspace("Airport",{airportBack:"Airport"}),"Map");
+ assert.equal(mainWorkspace("Taxi planner",{taxiBack:"Taxi planner"}),"Flights");
+ assert.equal(airportReturnPage("Fleet",{choosingHub:true}),"Airline");
+ assert.equal(airportReturnPage("Map",{choosingHub:true}),"Map");
+});

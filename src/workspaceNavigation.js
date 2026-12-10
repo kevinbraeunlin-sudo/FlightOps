@@ -1,0 +1,38 @@
+// Shared workspace navigation. Navigation is transient UI state, never save data.
+export const PRIMARY_NAV=Object.freeze([{id:"Map",icon:"◉",label:"Map"},{id:"Flights",icon:"⇄",label:"Flights"},{id:"Fleet",icon:"✈",label:"Fleet"},{id:"More",icon:"☰",label:"More"}]);
+export const FLIGHT_TABS=Object.freeze([{id:"Flights",label:"Today"},{id:"Routes",label:"Routes"},{id:"Schedule",label:"Schedule"},{id:"Network",label:"Network"}]);
+export const FLEET_TABS=Object.freeze([{id:"Fleet",label:"My fleet"},{id:"Market",label:"Aircraft market"}]);
+export const SETUP_TABS=Object.freeze([{id:"Airline",icon:"✈",label:"Airline"},{id:"Overview",icon:"▦",label:"Overview"},{id:"Developer",icon:"⌘",label:"Developer"},{id:"Settings",icon:"⚙",label:"Settings"}]);
+const setupPages=SETUP_TABS.map(t=>t.id);
+export const MORE_GROUPS=Object.freeze([
+ {title:"Airline",ids:["Overview","Finance","Airline","Homebase"]},
+ {title:"Settings & operations",ids:["Settings","Ground operations"]},
+ {title:"Advanced & diagnostics",ids:["Airport data","Developer"],collapsed:true},
+ {title:"Planned modules",ids:["Fly","Crew","Maintenance","Service","Statistics"],collapsed:true}
+]);
+export const canonicalPage=id=>id==="Operations"?"Flights":id;
+export function permittedPage(id,{founded=false,choosingHub=false}={}){
+ const page=canonicalPage(id);
+ if(!founded)return setupPages.includes(page)||choosingHub&&["Map","Search","Airport"].includes(page)?page:"Airline";
+ return [...PRIMARY_NAV.map(t=>t.id),...FLIGHT_TABS.map(t=>t.id),...FLEET_TABS.map(t=>t.id),...MORE_GROUPS.flatMap(g=>g.ids),"Search","Airport","Taxi planner"].includes(page)?page:"More";
+}
+export function mainWorkspace(id,{airportBack="Map",taxiBack="Network"}={}){
+ const page=canonicalPage(id);
+ if(page==="Airport")return mainWorkspace(["Airport","Taxi planner"].includes(airportBack)?"Map":airportBack);
+ if(page==="Taxi planner")return mainWorkspace(["Airport","Taxi planner"].includes(taxiBack)?"Network":taxiBack);
+ if(["Map","Search"].includes(page))return "Map";
+ if(FLIGHT_TABS.some(t=>t.id===page))return "Flights";
+ if(FLEET_TABS.some(t=>t.id===page))return "Fleet";
+ return "More";
+}
+export function workspaceTabs(id){
+ const page=canonicalPage(id);
+ return FLIGHT_TABS.some(t=>t.id===page)?FLIGHT_TABS:FLEET_TABS.some(t=>t.id===page)?FLEET_TABS:[];
+}
+export function pageTitle(id){
+ return ({More:"Airline management",Airport:"Airport details",Search:"Airport search",Flights:"Flight operations",Routes:"Routes",Schedule:"Weekly schedule",Market:"Aircraft market",Fleet:"Fleet",Network:"Route network"})[canonicalPage(id)]??canonicalPage(id);
+}
+export function airportReturnPage(source,{founded=false,choosingHub=false}={}){
+ const page=canonicalPage(source);
+ return permittedPage(["Airport","Taxi planner"].includes(page)?"Map":page,{founded,choosingHub});
+}
