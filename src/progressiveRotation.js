@@ -7,15 +7,17 @@ import {getAircraft} from "./aircraft.js";
 import {distanceNm,blockTimePrediction} from "./schedule.js";
 import {turnaroundPrediction} from "./groundTiming.js";
 export const ROTATION_PLAN_VERSION=1;
-export function planProgressiveRotations(profile,checkpoint,from,to,{previous=[],fixedAssignments=null}={}){
+export function planProgressiveRotations(profile,checkpoint,from,to,{previous=[],fixedAssignments=null,projectedTails=null}={}){
  if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||to<=from||to-from>7*DAY||checkpoint&&from<checkpoint.cursor)throw Error("Invalid rotation horizon");
  const fleet=profile.fleet||[],actual=new Map((checkpoint?.tails||[]).map(t=>[t.id,t]));
  const committed=new Set((checkpoint?.flights||[]).filter(f=>f.aircraftId!=null).map(flightKey));
  for(const t of actual.values())if(t.last?.aircraftId!=null)committed.add(flightKey(t.last));
  const byPrevious=new Map(previous.map(f=>[flightKey(f),f]));
+ const projected=projectedTails==null?null:new Map(projectedTails.map(t=>[t.id,t]));
  const tails=fleet.flatMap(a=>{
   const model=getAircraft(a.modelId),t=actual.get(a.id);
   if(!model||t?.last?.groundArrival?.blocked)return [];
+  if(projected){const x=projected.get(a.id);return x&&Number.isFinite(x.readyAt)&&x.airportId!=null?[{a,model,airportId:x.airportId,ready:Math.max(from,a.acquiredAt,x.readyAt),previousRoute:x.previousRoute??null}]:[];}
   // Legacy snapshot's location is the destination of an in-progress leg.
   // Never reuse it until actual estimated arrival plus full applicable service.
   const ready=Math.max(from,a.acquiredAt,t?.readyAt??from,t?.last?.arrival??from,
