@@ -1,3 +1,4 @@
+import {canSelectPoe,restorePoeOperations} from "./poeOperations.js";
 import {restoreSavedAirlineTrial} from "./savedAirlineTrial.js";
 import {validateAirportPreferences,sharedAirportPreferences,attachSharedAirportPreferences,mergeAirportLibraries} from "./airportPreferences.js";
 import {createDatabaseConnection} from "./databaseConnection.js";
@@ -18,10 +19,13 @@ export function validateState(s){
  const airlineProfile=attached?{...attached,airportPreferences:validateAirportPreferences(attached.airportPreferences,attached.fleet)}:null;
  const poeTrial=s.poeTrial==null?null:restoreSavedAirlineTrial(s.poeTrial,validateProfile);
  if(poeTrial&&(!airlineProfile||poeTrial.scenario.profile.airlineIcao!==airlineProfile.airlineIcao||poeTrial.scenario.profile.createdAt!==airlineProfile.createdAt))throw Error("Saved trial belongs to a different airline");
+ if(s.poeMode!=null&&s.poeMode!==true)throw Error("Invalid POE engine selection");
+ const poeOperations=s.poeOperations==null?null:restorePoeOperations(s.poeOperations,airlineProfile,validateProfile);
+ if(s.poeMode&&(!airlineProfile||poeTrial||!poeOperations&&!canSelectPoe(airlineProfile))||poeOperations&&!s.poeMode)throw Error("Conflicting operations engines");
  if(airlineDraft&&airlineProfile)throw Error("Conflicting airline setup and profile");
  if(airlineProfile&&s.airlineName!==getAirline(airlineProfile.airlineIcao).name)throw Error("Airline identity mismatch");
  if(!Array.isArray(s.logs)||s.logs.length>MAX_LOG||s.logs.some(l=>!l||!validTime(l.at)||!validTime(l.gameAt)||typeof l.type!=="string"||l.type.length>40||typeof l.detail!=="string"||l.detail.length>200))throw Error("Invalid event log.");
- return {version:s.version,revision:s.revision,mode:s.mode,paused:s.paused,...(s.mode==="developer"&&s.timeRate>1?{timeRate:s.timeRate}:{}),anchorReal:s.anchorReal,anchorGame:s.anchorGame,airlineName:s.airlineName.trim(),airportZone:s.airportZone,airlineDraft,airlineProfile,airportLibrary,...(poeTrial?{poeTrial}:{}),logs:s.logs.map(({at,gameAt,type,detail})=>({at,gameAt,type,detail}))};
+ return {version:s.version,revision:s.revision,mode:s.mode,paused:s.paused,...(s.mode==="developer"&&s.timeRate>1?{timeRate:s.timeRate}:{}),anchorReal:s.anchorReal,anchorGame:s.anchorGame,airlineName:s.airlineName.trim(),airportZone:s.airportZone,airlineDraft,airlineProfile,airportLibrary,...(poeTrial?{poeTrial}:{}),...(s.poeMode?{poeMode:true}:{}),...(poeOperations?{poeOperations}:{}),logs:s.logs.map(({at,gameAt,type,detail})=>({at,gameAt,type,detail}))};
 }
 export function makeExport(s,now){return {format:"flightops-save",schema:SCHEMA,exportedAt:now,state:validateState(s)};}
 export function readExport(b,now,revision){
