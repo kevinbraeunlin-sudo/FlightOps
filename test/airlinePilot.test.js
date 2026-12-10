@@ -25,3 +25,33 @@ test("pilot rejects existing operations, future deliveries, missing infrastructu
  assert.throws(()=>airlinePilotScenario({...profile,routes:[]},from,to),/No active flight/);
  assert.throws(()=>initAirlinePilot(profile,{ground:{},runways:{}},from,to),/verified airport/);
 });
+
+import {transition,createState} from "../src/clockCore.js";
+import {makeExport,readExport,validateState,preparedSaveRecord} from "../src/storage.js";
+import {initLiveProgressiveDayFromOccupancy} from "../src/progressiveLiveLab.js";
+import {airlinePilotScenario as scenarioFor} from "../src/airlinePilot.js";
+test("normal airline save and backup preserve an isolated trial without changing the production profile",()=>{
+ let s=createState(from);
+ for(const action of [{type:"selectAirline",airlineIcao:"DLH"},{type:"selectDifficulty",difficulty:"sandbox"}])s=transition(s,action,from);
+ s=transition(s,{type:"configureGame",settings:s.airlineDraft.settings,reputation:s.airlineDraft.reputation},from);
+ s=transition(s,{type:"selectDraftHomebase",homebase:a},from);
+ s=transition(s,{type:"foundAirline"},from);
+ s=transition(s,{type:"purchaseAircraft",modelId:"a320neo",registration:"D-TEST",liveryId:null},from);
+ s=transition(s,{type:"saveSchedule",route:{...leg(112,a,b,"07:30"),id:undefined}},from);
+ const prior=JSON.stringify(s.airlineProfile),scenario=scenarioFor(s.airlineProfile,from,from+86400000);
+ const lifecycle=initLiveProgressiveDayFromOccupancy(scenario,[],from,from+86400000);
+ s.poeTrial={version:1,trial:true,scenario,lifecycle,environmentSignature:scenario.mappedAirports.map(a=>[a.id,1,1]),weather:{winds:{},runwayConditions:{}}};
+ const saved=validateState(s);
+ assert.deepEqual(saved.poeTrial.lifecycle,lifecycle);
+ assert.equal(JSON.stringify(saved.airlineProfile),prior);
+ const restored=readExport(JSON.parse(JSON.stringify(makeExport(saved,from))),from,99);
+ assert.deepEqual(restored.poeTrial,saved.poeTrial);
+ assert.equal(JSON.stringify(restored.airlineProfile),prior);
+ const next=transition(restored,{type:"discardAirlineTrial",confirmed:true},from);
+ assert.equal(next.poeTrial,undefined);assert.equal(JSON.stringify(next.airlineProfile),prior);
+ const bad=JSON.parse(JSON.stringify(saved));bad.poeTrial.lifecycle.records[Object.keys(bad.poeTrial.lifecycle.records)[0]].actual.IN=from;
+ assert.throws(()=>validateState(bad),/Invalid milestone history/);
+ assert.equal(transition(saved,{type:"newGame",confirmed:true},from).poeTrial,undefined);
+ const committed=preparedSaveRecord({schema:1,state:restored,history:[]},{...restored,revision:restored.revision+1},restored.revision,"syncAirlineTrial");
+ assert.equal(committed.history.length,0);assert.deepEqual(committed.state.poeTrial,restored.poeTrial);
+});
