@@ -14,7 +14,7 @@ import {flightKey} from "./dispatchConstants.js";
 const copy=x=>JSON.parse(JSON.stringify(x));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export const POE_LIVE_EDITS=["purchaseAircraft","purchaseAircraftBatch","saveSchedule","removeSchedule","addTypeToRoutes"];
-const operationalRoute=r=>{if(!r)return null;const {departure,days,enabled,configuredAt,...rest}=r;return rest;};
+const operationalRoute=r=>{if(!r)return null;const {departure,days,enabled,configuredAt,modelIds,...rest}=r;return rest;};
 export function updatePoeNetwork(runtime,profile,environment,action){
  const {scenario,lifecycle:old}=runtime,at=old.cursor,prior=scenario.profile;
  if(profile.dispatch||profile.fleet.length<prior.fleet.length||prior.fleet.some((a,i)=>!same(a,profile.fleet[i])))throw Error("Existing aircraft cannot be replaced during POE operations");
@@ -34,7 +34,7 @@ export function updatePoeNetwork(runtime,profile,environment,action){
   for(const d of t.duties)keep.add(flightKey(d));
   if(t.flightKey){
    const r=s.records[t.flightKey],before=oldRoutes.get(r.routeId),after=newRoutes.get(r.routeId);
-   if(!same(operationalRoute(before),operationalRoute(after)))throw Error("Flight "+r.number+" already has an assigned duty; operating parameters cannot change until that duty finishes. Adjust future days/times or add another schedule.");
+   if(!same(operationalRoute(before),operationalRoute(after))||!after?.modelIds.includes(t.modelId))throw Error("Flight "+r.number+" already has an assigned duty; operating parameters cannot change until that duty finishes. Adjust future days/times or add another schedule.");
   }
  }
  for(const [key,r] of Object.entries(s.records)){
@@ -43,7 +43,7 @@ export function updatePoeNetwork(runtime,profile,environment,action){
    if(r.actual.IN!=null||r.aircraftId==null&&!active){
     const original=r.historicalRoute??oldRoutes.get(r.routeId);
     if(original&&!same(original,newRoutes.get(r.routeId)))r.historicalRoute=copy(original);
-   }else if(!same(operationalRoute(oldRoutes.get(r.routeId)),operationalRoute(newRoutes.get(r.routeId))))throw Error("Flight "+r.number+" is a committed duty; wait until it finishes");
+   }else if(!same(operationalRoute(oldRoutes.get(r.routeId)),operationalRoute(newRoutes.get(r.routeId)))||!newRoutes.get(r.routeId)?.modelIds.includes(s.tails.find(t=>t.id===r.aircraftId)?.modelId))throw Error("Flight "+r.number+" is a committed duty; wait until it finishes");
   }else delete s.records[key];
  }
  const added=profile.fleet.slice(prior.fleet.length),carriers={...scenario.carriers};
