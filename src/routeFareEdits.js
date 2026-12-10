@@ -15,7 +15,9 @@ export function fareBaseline(legs,reference){
 export function setDirectionFares(profile,action){
  const {originId,destinationId,routeIds,confirmed}=action;
  if(confirmed!==true||!Number.isSafeInteger(originId)||!Number.isSafeInteger(destinationId)||originId===destinationId)throw Error("Confirm a valid directional fare edit");
- const changes=farePatch(action.fares),legs=directionSchedules(profile.routes,originId,destinationId);
+ const changes=farePatch(action.fares),direction=directionSchedules(profile.routes,originId,destinationId);
+ if(action.scope!=null&&action.scope!=="schedule")throw Error("Invalid fare edit scope");
+ const legs=action.scope==="schedule"?direction.filter(r=>r.id===action.scheduleId):direction;
  if(!legs.length||!Array.isArray(routeIds)||routeIds.length!==legs.length||new Set(routeIds).size!==legs.length||!legs.every(r=>routeIds.includes(r.id)))throw Error("Schedules changed; reopen the price editor");
  const ids=new Set(routeIds);
  return {...profile,routes:profile.routes.map(r=>ids.has(r.id)?{...r,fares:validateFares({...r.fares??suggestedFares(distanceNm(r.origin,r.destination)),...changes})}:r)};

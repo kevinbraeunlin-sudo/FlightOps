@@ -144,3 +144,23 @@ button.airport-map-pin.selected>.airport-pin-label{color:#fff;background:#12675e
 .fare-slider-input{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center}
 .fare-slider-input button{min-height:44px;margin:0;padding:4px;font-size:1.2rem}.fare-slider-input input[type=range]{width:100%;min-width:0;margin:0;padding:0}
 .fare-exact{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.75rem}.fare-exact input{width:95px;max-width:45%;margin:0}
+
+/* Rotation management: compact timeline and focused detail. */
+.rotation-management-card,.rotation-management-detail{display:grid;gap:10px;min-width:0}
+.rotation-weekdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.rotation-weekdays span{text-align:center;border-radius:5px;padding:5px 1px;font-size:.72rem;background:rgba(128,128,128,.13);opacity:.65}
+.rotation-weekdays span.active{background:rgba(47,160,103,.18);color:#4abf8a;opacity:1;font-weight:650}
+.rotation-leg-timeline{display:grid;gap:5px;min-width:0}
+.rotation-leg-times{display:grid;grid-template-columns:minmax(0,1fr) minmax(30px,1fr) minmax(0,1fr);align-items:center;gap:8px}
+.rotation-leg-times>div:first-child,.rotation-leg-times>div:last-child{display:flex;flex-direction:column;gap:1px;min-width:0}
+.rotation-leg-times>div:last-child{text-align:right}
+.rotation-leg-times strong{font-size:1.28rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rotation-leg-times sup{font-size:.58rem}.rotation-leg-times span{font-size:.78rem}
+.rotation-flight-line{position:relative;text-align:center;border-top:1px dashed rgba(128,128,128,.65);height:0}
+.rotation-flight-line span{display:inline-block;transform:translateY(-55%);font-size:1.05rem}
+.rotation-turn{display:flex;gap:6px;justify-content:center;align-items:center;flex-wrap:wrap;border-radius:7px;background:rgba(128,128,128,.12);padding:7px 4px;font-size:.76rem}
+.rotation-aircraft{display:flex;gap:9px;align-items:center;border-top:1px solid rgba(128,128,128,.22);padding-top:7px;min-width:0}
+.rotation-aircraft>div{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.rotation-aircraft .livery-thumb{width:96px;max-width:35%;object-fit:contain}
+.rotation-price-view{display:grid;gap:10px;min-width:0}.rotation-price-view .route-direction-control{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}
+.rotation-management-detail>.route-direction-control button{min-height:44px}

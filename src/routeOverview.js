@@ -12,14 +12,15 @@ const DAY=86400000,zero=()=>Object.fromEntries(FARE_CLASSES.map(k=>[k,0]));
 const sum=x=>FARE_CLASSES.reduce((n,k)=>n+x[k],0);
 const add=(a,b)=>{for(const k of FARE_CLASSES)a[k]+=b[k];};
 const blank=()=>({requested:zero(),booked:zero(),seats:zero(),unserved:zero(),departures:0,estimated:0,unassigned:0,revenue:0,costs:0,net:0});
-function direction(profile,from,to,events,records,fleet,start,patch=null){
+function direction(profile,from,to,events,records,fleet,start,patch=null,targetId=null){
  const result={...blank(),locked:0},nm=distanceNm(from,to),reference=suggestedFares(nm);
  for(let day=start;day<start+7*DAY;day+=DAY){
   const total=routeDailyDemand(profile,from,to,day).expected;
   const dated=events.filter(e=>e.scheduled>=day&&e.scheduled<day+DAY);
-  if(!dated.length){add(result.requested,classDemand(total));continue;}
+  if(!dated.length){if(targetId==null)add(result.requested,classDemand(total));continue;}
   for(const [i,e] of dated.entries()){
    const {r,scheduled}=e,requests=Math.floor(total/dated.length)+(i<total%dated.length?1:0);
+   if(targetId!=null&&r.id!==targetId)continue;
    const record=records.get(r.id+":"+scheduled);
    const datedRecord=record?.originId===from.id&&record?.destinationId===to.id?record:null;
    // Beyond the POE horizon, use a stable owned cabin permitted by the
@@ -63,10 +64,10 @@ export function sortRouteOverview(rows,sort,reverse=false){
  return [...rows].sort((a,b)=>(compare[sort]??compare.route)(a,b)||name(a).localeCompare(name(b))||a.key.localeCompare(b.key));
 }
 
-export function previewDirectionalFares(profile,from,to,now,runtime,patch){
+export function previewDirectionalFares(profile,from,to,now,runtime,patch,targetId=null){
  const start=demandDay(now),end=start+7*DAY;
  const fleet=[...(profile.fleet||[])].sort((a,b)=>String(a.id).localeCompare(String(b.id),undefined,{numeric:true}));
  const records=new Map(Object.values(runtime?.lifecycle?.records??{}).map(r=>[r.routeId+":"+r.scheduled,r]));
  const events=departuresBetween((profile.routes||[]).filter(r=>r.origin.id===from.id&&r.destination.id===to.id),start-1,end-1).filter(e=>!(e.r.configuredAt>e.scheduled));
- return direction(profile,from,to,events,records,fleet,start,patch);
+ return direction(profile,from,to,events,records,fleet,start,patch,targetId);
 }
