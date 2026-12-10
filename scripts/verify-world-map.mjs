@@ -313,3 +313,16 @@ assert.equal(reinvested.airlineProfile.balance,cash-reinvested.airlineProfile.fl
 assert.equal(reinvested.airlineProfile.operatingNetUsd,eNet);
 assert.deepEqual(routeProfitability(Object.values(reinvested.poeOperations.lifecycle.records)),routeProfitability(economicRows));
 console.log("Finite cash playable economy loop passed",JSON.stringify({initialCash,firstCost,net:eNet,cash,reinvestment:reinvested.airlineProfile.fleet.at(-1).pricePaid,remaining:reinvested.airlineProfile.balance,results:routeProfitability(economicRows)}));
+
+// Pricing is in the authoritative booking path, not only a UI calculator.
+import {flightBooking as pricedBooking,bookingTotals as priceTotals} from "../src/passengerBookings.js";
+const priced=economicRows[1],referenceFare=priced.pricing.reference;
+const lowFare=Object.fromEntries(Object.entries(referenceFare).map(([k,v])=>[k,Math.max(1,Math.round(v*.65))]));
+const highFare=Object.fromEntries(Object.entries(referenceFare).map(([k,v])=>[k,Math.round(v*2)]));
+const forecastAt=priced.scheduled-30*MIN;
+const quote=fares=>priceTotals(pricedBooking({...priced,actual:{},fares},forecastAt,DAY_START));
+assert.ok(quote(lowFare).requested>quote(highFare).requested);
+assert.ok(quote(lowFare).booked>=quote(highFare).booked);
+assert.ok(economicRows.every(r=>r.pricing?.version===1&&r.settlement));
+assert.deepEqual(Object.values(economicBackup.poeOperations.lifecycle.records).map(r=>r.pricing),economicRows.map(r=>r.pricing));
+console.log("Authoritative fare-sensitive requests and priced ledger verified",JSON.stringify({discount:quote(lowFare),premium:quote(highFare),settlements:economicRows.map(r=>({number:r.number,net:r.settlement.net}))}));
