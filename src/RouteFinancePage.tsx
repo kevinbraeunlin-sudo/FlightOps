@@ -1,0 +1,14 @@
+import React,{useMemo,useState} from "react";
+import {currency} from "./gameConfig.js";
+import {routeProfitability} from "./routeProfitability.js";
+import type {Profile} from "./AirlineSetup";
+export default function RouteFinancePage({profile,runtime,go}:{profile:Profile;runtime:any;go:(s:string)=>void}){
+ const [period,setPeriod]=useState("all");
+ const at=runtime?.lifecycle.cursor??profile.createdAt;
+ const rows=useMemo(()=>routeProfitability(Object.values(runtime?.lifecycle.records??{}),{from:period==="all"?-Infinity:at-Number(period)*86400000,to:at+1}),[runtime,period,at]);
+ const total=rows.reduce((s,r)=>({flights:s.flights+r.flights,revenue:s.revenue+r.revenue,costs:s.costs+r.costs,net:s.net+r.net}),{flights:0,revenue:0,costs:0,net:0});
+ const airports=new Map<number,any>((runtime?.scenario.mappedAirports??[]).map((a:any)=>[a.id,a]));
+ const code=(id:number)=>{const a=airports.get(id);return a?.iata||a?.icao||a?.ident||String(id);};
+ const pct=(n:number|null)=>n==null?"—":Math.round(n*100)+"%";
+ return <><section><div className="compact-title"><h2>Finance</h2><strong>{currency(profile.unlimitedTestFunds?null:profile.balance)}</strong></div><small>Available cash · all-time operating result {currency(profile.operatingNetUsd??0)}</small>{profile.balance!=null&&profile.balance<0&&<p role="alert">Cash is negative. New purchases require sufficient funds.</p>}<label>Settlement period<select value={period} onChange={e=>setPeriod(e.target.value)}><option value="all">All history</option><option value="7">Last 7 days</option><option value="28">Last 28 days</option></select></label><div className="split"><div><small>Revenue</small><strong>{currency(total.revenue)}</strong></div><div><small>Operating costs</small><strong>{currency(total.costs)}</strong></div><div><small>Net result</small><strong>{currency(total.net)}</strong></div></div><small>{total.flights} settled flights · excludes aircraft purchases and unimplemented expenses.</small><button onClick={()=>go("Schedule")}>Plan routes →</button></section><section><h3>Route profitability</h3>{!rows.length?<p>No settled flights in this period. Start POE operations to generate results.</p>:rows.map(r=><details key={r.key}><summary>{code(r.originId)} → {code(r.destinationId)} · {currency(r.net)}</summary><div className="split"><div><small>Flights / passengers</small><strong>{r.flights} / {r.passengers}</strong></div><div><small>Load factor</small><strong>{pct(r.loadFactor)}</strong></div><div><small>Revenue</small><strong>{currency(r.revenue)}</strong></div><div><small>Costs</small><strong>{currency(r.costs)}</strong></div><div><small>Operating margin</small><strong>{pct(r.margin)}</strong></div><div><small>Average / flight</small><strong>{currency(r.averageNet)}</strong></div></div></details>)}</section></>;
+}
