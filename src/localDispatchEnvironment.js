@@ -2,7 +2,7 @@
 export function dispatchAirports(profile){
  const p=profile;
  if(!p)return [];
- return [...new Map([p.homebase,...(p.fleet||[]).map(a=>a.location),...(p.dispatch?.tails||[]).map(t=>t.location),...(p.routes||[]).filter(r=>r.enabled).flatMap(r=>[r.origin,r.destination])].filter(Boolean).map(a=>[a.id,a])).values()];
+ return [...new Map([p.homebase,...(p.runtimeAirports||[]),...(p.fleet||[]).map(a=>a.location),...(p.dispatch?.tails||[]).map(t=>t.location),...(p.routes||[]).filter(r=>r.enabled).flatMap(r=>[r.origin,r.destination])].filter(Boolean).map(a=>[a.id,a])).values()];
 }
 export function createLocalDispatchLoader({ready,load}){
  const pending=new Map();
