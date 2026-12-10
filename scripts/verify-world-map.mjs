@@ -179,9 +179,11 @@ actual=validateState(transition(actual,{type:"startPoeOperations",confirmed:true
 assert.equal(actual.airlineProfile.dispatch,undefined);
 assert.equal(actual.poeOperations.lifecycle.initialStands[own.id].id,initial.id);
 assert.equal(poeOperationsView(actual.poeOperations,DAY_START).markers[0].registration,own.registration);
+let liveEditState=null;
 for(let minute=60;minute<=360;minute+=60){
  actual=validateState(runSimulationJob({type:"action",state:actual,action:{type:"syncDispatcher"},wall:DAY_START+minute*MIN},actualEnv));
  assert.equal(actual.airlineProfile.dispatch,undefined);
+ if(minute===60)liveEditState=validateState(runSimulationJob({type:"action",state:actual,action:{type:"syncDispatcher"},wall:DAY_START+80*MIN},actualEnv));
  if(minute===120)actual=readExport(JSON.parse(JSON.stringify(makeExport(actual,DAY_START+minute*MIN))),DAY_START+minute*MIN,actual.revision);
 }
 const actualView=poeOperationsView(actual.poeOperations,DAY_START+360*MIN);
@@ -191,3 +193,29 @@ assert.equal(actualView.tails[0].airport.id,munich.id);
 assert.equal(actualView.gateState.occupied[0].aircraftId,own.id);
 assert.equal(actualView.markers[0].registration,own.registration);
 console.log("Authoritative POE normal save and worker sync passed",JSON.stringify({completed:actualView.flights.length,tail:own.registration,at:actualView.at,flights:actualView.flights.map(f=>({number:f.number,actual:f.actual}))}));
+
+// Live expansion while the first aircraft is physically airborne. The same
+// dated record, pose and active task ownership must survive both edits.
+const editAt=DAY_START+80*MIN,editBefore=liveEditState,oldTail=editBefore.poeOperations.lifecycle.tails[0],oldKey=oldTail.flightKey,oldFlight=editBefore.poeOperations.lifecycle.records[oldKey];
+assert.ok(oldFlight.actual.OFF!=null&&oldFlight.actual.IN==null);
+let purchased=null,lastError=null;
+for(const stand of actualEnv.stands[munich.id].filter(s=>s.id!==chosen.id).slice(0,100)){
+ try{purchased=validateState(transition(editBefore,{type:"purchaseAircraft",modelId:"a320neo",registration:"D-TESA",liveryId:null,deliveryStandIds:[stand.id]},editAt,actualEnv));break;}catch(e){lastError=e;}
+}
+assert.ok(purchased,"Live purchase failed: "+lastError);
+assert.equal(purchased.airlineProfile.dispatch,undefined);
+assert.equal(purchased.airlineProfile.fleet.length,2);
+assert.deepEqual(purchased.poeOperations.lifecycle.records[oldKey],oldFlight);
+assert.deepEqual(purchased.poeOperations.lifecycle.tails[0].tasks,oldTail.tasks);
+const newTail=purchased.airlineProfile.fleet.at(-1);
+const newLeg={...normalRoute(legs[0]),departure:"02:40",flightNumber:"2999"};
+let expanded=validateState(transition(purchased,{type:"saveSchedule",route:newLeg},editAt,actualEnv));
+assert.deepEqual(expanded.poeOperations.lifecycle.records[oldKey],oldFlight);
+assert.equal(expanded.poeOperations.lifecycle.tails[0].airportId,null);
+const added=Object.values(expanded.poeOperations.lifecycle.records).find(r=>r.number==="2999");
+assert.equal(added.aircraftId,newTail.id);
+assert.equal(added.actual.OUT,undefined);
+expanded=readExport(JSON.parse(JSON.stringify(makeExport(expanded,editAt))),editAt,expanded.revision);
+assert.deepEqual(expanded.poeOperations.lifecycle.records[oldKey],oldFlight);
+assert.equal(poeOperationsView(expanded.poeOperations,editAt).markers.find(m=>m.id===newTail.id).registration,newTail.registration);
+console.log("Live POE expansion preserves airborne tail and assigns new aircraft",JSON.stringify({old:oldFlight.actual,newFlight:added.number,newTail:newTail.registration,aircraft:expanded.airlineProfile.fleet.length}));
