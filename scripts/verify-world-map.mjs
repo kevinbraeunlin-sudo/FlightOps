@@ -63,6 +63,7 @@ import {prepareProgressiveGround} from "../src/progressiveGround.js";
 import {liveGroundPath,liveRunwayLimit,runwayBarriers} from "../src/liveAircraftGround.js";
 import {initialStandOccupancy} from "../src/gatePlanning.js";
 import {initAirlinePilot,advanceAirlinePilot,airlinePilotView} from "../src/airlinePilot.js";
+import {startSavedAirlineTrial,restoreSavedAirlineTrial,advanceSavedAirlineTrial} from "../src/savedAirlineTrial.js";
 const rotation=createWorldLabDay(airports,packages,1),rotationEnv=createWorldLabEnvironment(rotation,packages);
 const tail=rotation.profile.fleet.find(t=>t.location.id===munich.id&&t.modelId==="a320neo");
 const legs=rotation.profile.routes.filter(r=>rotation.assignments[r.id]===tail.id).slice(0,2).map((r,i)=>({...r,departure:i?"03:40":"01:10",blockMinutes:75}));
@@ -103,6 +104,19 @@ while(round.cursor<stopAt){
 assert.equal(JSON.stringify(rotation.profile),profileBefore);
 assert.deepEqual(airlinePilotView(pilot).flights.map(f=>f.aircraftId),[tail.id,tail.id]);
 console.log("Production-shaped POE pilot",JSON.stringify({at:round.cursor,flights:airlinePilotView(pilot).flights}));
+// Check a persisted isolated trial at an intermediate real-geometry checkpoint.
+// The profile here is the compact fixture; full save validation is tested separately.
+const trialEnv={...rotationEnv,winds:Object.fromEntries(airports.map(a=>[a.id,labWind(DAY_START,false,a.icao)])),stands:{...rotationEnv.stands,[munich.id]:[chosen]}};
+const initialTrial=startSavedAirlineTrial(rotation.profile,trialEnv,DAY_START);
+const firstTrial=advanceSavedAirlineTrial(initialTrial,trialEnv,DAY_START+60*MIN);
+const restoredTrial=restoreSavedAirlineTrial(JSON.parse(JSON.stringify(firstTrial)),p=>p);
+const checkpointTarget=DAY_START+90*MIN;
+assert.deepEqual(advanceSavedAirlineTrial(restoredTrial,trialEnv,checkpointTarget),advanceSavedAirlineTrial(firstTrial,trialEnv,checkpointTarget));
+assert.throws(()=>advanceSavedAirlineTrial(restoredTrial,{...trialEnv,ground:{}},checkpointTarget),/Missing mapped infrastructure/);
+const invalid=JSON.parse(JSON.stringify(firstTrial));invalid.lifecycle.tails[0].modelId="747-8";
+assert.throws(()=>restoreSavedAirlineTrial(invalid,p=>p),/Invalid saved airline trial/);
+console.log("Saved airline trial real-pack checkpoint replay passed");
+
 const ordered=Object.values(round.records).sort((a,b)=>a.scheduled-b.scheduled),[outbound,returnLeg]=ordered;
 for(const r of ordered){let last=-Infinity,missing=false;for(const k of ["OUT","OFF","ON","IN"]){const v=r.actual[k];if(v==null){missing=true;continue;}assert.ok(!missing&&v>=last&&v<=round.cursor);last=v;}}
 assert.equal(round.tails[0].id,tail.id);
