@@ -1,4 +1,4 @@
-import {reconcileEconomy,applyEconomyProfile} from "./flightEconomy.js";
+import {preparePublishedFares,reconcileEconomy,applyEconomyProfile} from "./flightEconomy.js";
 import {reconcilePassengerBookings} from "./passengerBookings.js";
 import {attachPassengerDemand} from "./passengerDemand.js";
 import {POE_LIVE_EDITS,updatePoeNetwork} from "./poeNetworkEdits.js";
@@ -114,7 +114,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
   }
   n.airportLibrary=action.type==="importAirportLibrary"?n.airportLibrary:n.airlineProfile?sharedAirportPreferences(n.airlineProfile.airportPreferences):s.airportLibrary;
   n.airlineProfile=attachSharedAirportPreferences(n.airlineProfile,n.airportLibrary);
-  if(liveEdit)n.poeOperations=reconcileEconomy(reconcilePassengerBookings(attachPassengerDemand(updatePoeNetwork(s.poeOperations,n.airlineProfile,environment,action),s.poeOperations),s.poeOperations,{edited:true}),s.poeOperations);
+  if(liveEdit)n.poeOperations=reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(attachPassengerDemand(updatePoeNetwork(s.poeOperations,n.airlineProfile,environment,action),s.poeOperations),s.poeOperations),s.poeOperations,{edited:true}),s.poeOperations);
   if(n.poeOperations?.economyVersion!=null){const applied=applyEconomyProfile(n.airlineProfile,n.poeOperations);n.airlineProfile=applied.profile;n.poeOperations=applied.runtime;}
   n.revision=s.revision+1;
   n.logs=["syncDispatcher","syncAirlineTrial"].includes(action.type)?s.logs:[{at:now,gameAt:gameTime(n,now),type:action.type,detail},...s.logs].slice(0,MAX_LOG);
