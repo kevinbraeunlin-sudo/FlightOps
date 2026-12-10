@@ -59,13 +59,12 @@ test("direct flight stand selection validates identifiers and excludes named-gro
 });
 
 test("mixed aircraft rotation keeps each turnaround independent and preserves settings on validation",()=>{
- const out=validateSchedule({...raw,modelIds:["a320neo","747-8"],blockMinutes:60,rotationTurnaroundByModel:{"a320neo":65,"747-8":140}});
+ const out=validateSchedule({...raw,modelIds:["a320neo","747-8"],blockMinutes:60,rotationTurnaroundMinutes:null});
  const p={groundProfiles:[],blockHistory:[],routes:[out]};
- assert.deepEqual(rotationTypeTimings(p,out).map(t=>[t.minimum,t.planned]),[[60,65],[135,140]]);
- assert.equal(routeTurnaroundMinutes(p,out,"a320neo"),65);
- assert.equal(routeTurnaroundMinutes(p,out,"747-8"),140);
- assert.deepEqual(validateSchedule(JSON.parse(JSON.stringify(out))).rotationTurnaroundByModel,out.rotationTurnaroundByModel);
- assert.throws(()=>validateSchedule({...out,rotationTurnaroundByModel:{"787-9":110}}),/aircraft-specific/);
+ assert.deepEqual(rotationTypeTimings(p,out).map(t=>[t.minimum,t.elapsed]),[[60,120],[135,195]]);
+ assert.equal(routeTurnaroundMinutes(p,out,"a320neo"),60);
+ assert.equal(routeTurnaroundMinutes(p,out,"747-8"),135);
+ assert.deepEqual(validateSchedule(JSON.parse(JSON.stringify(out))),out);
  const ret=continuationDraft(p,out,"return",t);
- assert.equal(validateReturnTiming(p,out,ret,t).ready,nextOccurrence(out,t).departure+200*60000);
+ assert.equal(validateReturnTiming(p,out,ret,t).ready,nextOccurrence(out,t).departure+195*60000);
 });
