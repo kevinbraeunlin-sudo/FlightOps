@@ -152,7 +152,7 @@ test("POE selection prevents any legacy dispatch while the player prepares a fre
  assert.equal(transition(s,{type:"selectPoeEngine",enabled:false,confirmed:true},from).poeMode,undefined);
  assert.equal(canSelectPoe({...s.airlineProfile,dispatch:{flights:[{}]}}),false);
 });
-test("authoritative POE save restores without legacy dispatcher or editable active configuration",()=>{
+test("authoritative POE save restores without legacy dispatcher and protects active ground configuration",()=>{
  let s=freshPoeState();
  const runtime=rollingFixture(s.airlineProfile,from);
  s={...s,poeOperations:runtime};
@@ -164,8 +164,28 @@ test("authoritative POE save restores without legacy dispatcher or editable acti
  assert.equal(view.active,true);assert.equal(view.tails[0].aircraft.registration,"D-TEST");
  assert.equal(view.flights[0].actual.OUT,undefined);assert.equal(view.flights[0].departure,null);
  assert.throws(()=>transition(restored,{type:"resetDispatcher",confirmed:true},from),/locked/);
- assert.throws(()=>transition(restored,{type:"purchaseAircraft",modelId:"a320neo"},from),/locked/);
+ assert.throws(()=>transition(restored,{type:"saveGroundProfile",profile:{}},from),/locked/);
  assert.throws(()=>validateState({...restored,poeMode:undefined}),/Conflicting operations engines/);
  const n=transition(restored,{type:"newGame",confirmed:true},from);
  assert.equal(n.poeOperations,undefined);assert.equal(n.poeMode,undefined);
+});
+
+import {updatePoeNetwork} from "../src/poeNetworkEdits.js";
+import {trialEnvironmentSignature} from "../src/savedAirlineTrial.js";
+test("live timetable edit preserves attached flight, replans later duties and rejects incompatible committed changes",()=>{
+ const state=freshPoeState(),p=state.airlineProfile,first=p.routes[0],rt=rollingFixture(p,from);
+ const env={ground:Object.fromEntries(rt.scenario.mappedAirports.map(a=>[a.id,{graph:{nodes:{},edges:[]}}])),runways:Object.fromEntries(rt.scenario.mappedAirports.map(a=>[a.id,[{}]]))};
+ rt.environmentSignature=trialEnvironmentSignature(rt.scenario,env);
+ const before=JSON.stringify(rt),key=rt.lifecycle.tails[0].flightKey;
+ const nextRoute={...first,id:first.id+100,flightNumber:"222",origin:first.destination,destination:first.origin,departure:"10:30"};
+ const next=updatePoeNetwork(rt,{...p,routes:[first,nextRoute]},env,{type:"saveSchedule"});
+ assert.equal(JSON.stringify(rt),before);
+ assert.deepEqual(next.lifecycle.records[key],rt.lifecycle.records[key]);
+ assert.deepEqual(next.lifecycle.queue,rt.lifecycle.queue);
+ assert.equal(Object.values(next.lifecycle.records).find(r=>r.routeId===nextRoute.id).aircraftId,p.fleet[0].id);
+ assert.equal(next.lifecycle.tails[0].duties.length,2);
+ assert.throws(()=>updatePoeNetwork(rt,{...p,routes:[{...first,flightNumber:"999"}]},env,{type:"saveSchedule"}),/assigned duty/);
+ const removed=updatePoeNetwork(next,p,env,{type:"removeSchedule"});
+ assert.equal(removed.lifecycle.tails[0].duties.length,1);
+ assert.deepEqual(removed.lifecycle.records[key],rt.lifecycle.records[key]);
 });
