@@ -55,3 +55,57 @@ test("normal airline save and backup preserve an isolated trial without changing
  const committed=preparedSaveRecord({schema:1,state:restored,history:[]},{...restored,revision:restored.revision+1},restored.revision,"syncAirlineTrial");
  assert.equal(committed.history.length,0);assert.deepEqual(committed.state.poeTrial,restored.poeTrial);
 });
+
+import {extendTrialHorizon} from "../src/rollingAirlineTrial.js";
+import {advanceLifecycle,applyLifecycleEvent,restoreLifecycle} from "../src/progressiveLifecycle.js";
+import {restoreSavedAirlineTrial} from "../src/savedAirlineTrial.js";
+const DAY=86400000,M=60000;
+function rollingFixture(p,at){
+ const scenario=scenarioFor(p,at,at+DAY,{rolling:true});
+ return {version:1,trial:true,scenario,lifecycle:initLiveProgressiveDayFromOccupancy(scenario,[],at,at+DAY),environmentSignature:scenario.mappedAirports.map(a=>[a.id,1,1]),weather:{winds:{},runwayConditions:{}}};
+}
+test("rolling horizon adds dated duties without resetting airborne state or reusing flight keys",()=>{
+ const at=Date.UTC(2026,11,14,12),p={...profile,routes:[leg(112,a,b,"23:30",{days:[0,1]}),leg(113,b,a,"02:30",{days:[1,2],returnOfId:112})]};
+ let trial=rollingFixture(p,at);
+ let l=trial.lifecycle,t=l.tails[0],key=t.flightKey;
+ const dep=Date.UTC(2026,11,14,23,30);
+ for(const [kind,offset,extra] of [["OUT",0,{mode:"rollout"}],["HOLDING_POINT",1,{}],["LINE_UP",2,{}],["OFF",3,{}]])l=applyLifecycleEvent(l,{kind,at:dep+offset*M,tailId:t.id,flightKey:key,...extra});
+ l=advanceLifecycle(l,at+12*60*M);
+ trial={...trial,lifecycle:l};
+ const expanded=extendTrialHorizon(trial);
+ assert.equal(expanded.scenario.to,at+2*DAY);
+ assert.deepEqual(expanded.lifecycle.records[key],l.records[key]);
+ assert.equal(expanded.lifecycle.tails[0].phase,"Airborne");
+ assert.equal(expanded.lifecycle.tails[0].airportId,null);
+ assert.equal(Object.keys(expanded.lifecycle.records).length,4);
+ assert.equal(new Set(expanded.lifecycle.tails[0].duties.map(d=>d.routeId+":"+d.scheduled)).size,4);
+ assert.deepEqual(restoreSavedAirlineTrial(JSON.parse(JSON.stringify(expanded)),p=>p),expanded);
+});
+test("no-service days retain future airport scope and can plan later service without fictional flights",()=>{
+ const at=Date.UTC(2026,11,14),p={...profile,routes:[leg(112,a,b,"07:30",{days:[1]})]};
+ let trial=rollingFixture(p,at);
+ assert.equal(Object.keys(trial.lifecycle.records).length,0);
+ assert.deepEqual(trial.scenario.mappedAirports.map(a=>a.id),[1,2]);
+ trial.lifecycle=advanceLifecycle(trial.lifecycle,at+12*60*M);
+ const next=extendTrialHorizon(trial);
+ assert.equal(Object.keys(next.lifecycle.records).length,1);
+ assert.equal(next.lifecycle.tails[0].airportId,a.id);
+ assert.equal(next.lifecycle.records[next.lifecycle.tails[0].flightKey].actual.OUT,undefined);
+ assert.ok(next.lifecycle.queue.every(e=>e.at>next.lifecycle.cursor));
+ assert.deepEqual(restoreLifecycle(next.lifecycle),next.lifecycle);
+});
+test("terminal cleanup is not repeated when a previously idle tail receives next-day work",()=>{
+ const at=Date.UTC(2026,11,14),p={...profile,routes:[leg(112,a,b,"07:30"),leg(113,b,a,"02:30",{days:[1]})]};
+ let trial=rollingFixture(p,at),l=trial.lifecycle,key=l.tails[0].flightKey;
+ const dep=at+450*M;
+ for(const [kind,offset,extra] of [["OUT",0,{mode:"rollout"}],["HOLDING_POINT",1,{}],["LINE_UP",2,{}],["OFF",3,{}],["ON",60,{airportId:b.id}],["RUNWAY_VACATED",61,{}],["IN",62,{airportId:b.id}]])l=applyLifecycleEvent(l,{kind,at:dep+offset*M,tailId:91,flightKey:key,...extra});
+ l=advanceLifecycle(l,at+12*60*M);
+ assert.equal(l.records[key].arrivalService.status,"complete");
+ const oldService=JSON.parse(JSON.stringify(l.records[key].arrivalService));
+ const expanded=extendTrialHorizon({...trial,lifecycle:l}),t=expanded.lifecycle.tails[0],r=expanded.lifecycle.records[t.flightKey];
+ assert.equal(r.turnaround.previousFlightKey,key);
+ assert.equal(r.turnaround.onBlockAt,l.records[key].actual.IN);
+ assert.deepEqual(expanded.lifecycle.records[key].arrivalService,oldService);
+ assert.ok(t.tasks.every(x=>!["deboard","unload","clean"].includes(x.id)));
+ assert.ok(expanded.lifecycle.queue.every(e=>e.at>expanded.lifecycle.cursor));
+});
