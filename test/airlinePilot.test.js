@@ -128,3 +128,44 @@ test("rolling extension during terminal cleanup attaches next duty only after ex
  assert.ok(t.tasks.every(x=>!["deboard","unload","clean"].includes(x.id)));
  assert.ok(done.queue.every(e=>e.at>done.cursor));
 });
+
+import {canSelectPoe,poeOperationsView} from "../src/poeOperations.js";
+function freshPoeState(){
+ let s=createState(from);
+ for(const action of [{type:"selectAirline",airlineIcao:"DLH"},{type:"selectDifficulty",difficulty:"sandbox"}])s=transition(s,action,from);
+ s=transition(s,{type:"configureGame",settings:s.airlineDraft.settings,reputation:s.airlineDraft.reputation},from);
+ s=transition(s,{type:"selectDraftHomebase",homebase:a},from);
+ s=transition(s,{type:"foundAirline"},from);
+ s=transition(s,{type:"selectPoeEngine",enabled:true,confirmed:true},from);
+ s=transition(s,{type:"purchaseAircraft",modelId:"a320neo",registration:"D-TEST",liveryId:null},from);
+ s=transition(s,{type:"saveSchedule",route:{...leg(112,a,b,"07:30"),id:undefined}},from);
+ return s;
+}
+test("POE selection prevents any legacy dispatch while the player prepares a fresh airline",()=>{
+ const s=freshPoeState();
+ assert.equal(s.poeMode,true);assert.equal(s.airlineProfile.dispatch,undefined);
+ assert.throws(()=>transition(s,{type:"startDispatcher"},from),/Start POE/);
+ assert.throws(()=>transition(s,{type:"syncDispatcher"},from),/Start POE/);
+ assert.throws(()=>transition(s,{type:"startAirlineTrial",confirmed:true},from),/legacy setup/);
+ assert.throws(()=>transition(s,{type:"startPoeOperations",confirmed:true},from,{ground:{},runways:{}}),/verified airport/);
+ assert.equal(validateState(s).poeMode,true);
+ assert.equal(transition(s,{type:"selectPoeEngine",enabled:false,confirmed:true},from).poeMode,undefined);
+ assert.equal(canSelectPoe({...s.airlineProfile,dispatch:{flights:[{}]}}),false);
+});
+test("authoritative POE save restores without legacy dispatcher or editable active configuration",()=>{
+ let s=freshPoeState();
+ const runtime=rollingFixture(s.airlineProfile,from);
+ s={...s,poeOperations:runtime};
+ const saved=validateState(s);
+ const restored=readExport(JSON.parse(JSON.stringify(makeExport(saved,from))),from,99);
+ assert.deepEqual(restored.poeOperations,saved.poeOperations);
+ assert.equal(restored.airlineProfile.dispatch,undefined);
+ const view=poeOperationsView(restored.poeOperations,from);
+ assert.equal(view.active,true);assert.equal(view.tails[0].aircraft.registration,"D-TEST");
+ assert.equal(view.flights[0].actual.OUT,undefined);assert.equal(view.flights[0].departure,null);
+ assert.throws(()=>transition(restored,{type:"resetDispatcher",confirmed:true},from),/locked/);
+ assert.throws(()=>transition(restored,{type:"purchaseAircraft",modelId:"a320neo"},from),/locked/);
+ assert.throws(()=>validateState({...restored,poeMode:undefined}),/Conflicting operations engines/);
+ const n=transition(restored,{type:"newGame",confirmed:true},from);
+ assert.equal(n.poeOperations,undefined);assert.equal(n.poeMode,undefined);
+});
