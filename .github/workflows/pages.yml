@@ -34,6 +34,12 @@ jobs:
           fi
           test -s public/infrastructure/EDDM.json
       - run: npm run build
+      - name: Install mobile-sized browser regression tools
+        run: |
+          npm install --no-save --package-lock=false playwright@1.52.0
+          npx playwright install --with-deps chromium
+      - name: Verify aircraft market navigation in Chromium
+        run: node scripts/verify-market-browser.mjs
       - name: Smoke-test Munich day with real airport pack
         run: node scripts/verify-munich-day.mjs
       - name: Smoke-test Stuttgart day with real airport pack

@@ -244,3 +244,11 @@ nav.floating-dock button{flex:1;min-width:0;margin:0}
 .management-shell .rotation-management-card{padding:10px}
 .management-shell>div:not(.persistent-map)>main{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right));padding-bottom:calc(94px + env(safe-area-inset-bottom))}
 @media(max-width:360px){.workspace-subnav button{font-size:.75rem;padding-inline:5px}.fleet-kpis{gap:4px}.cabin-class-tiles small{font-size:.59rem}.compact-header .header-balance{max-width:50%;overflow-wrap:anywhere}}
+
+/* Mobile purchase flow: dedicated, mutually exclusive list/detail views.
+   Keep wizard actions in normal flow; sticky buttons covered registration
+   fields on narrow iOS viewports. */
+.market-detail-view,.market-list-view{min-width:0}
+.management-shell .order-wizard .wizard-buttons{position:static;bottom:auto;z-index:auto;background:transparent;padding:0}
+.order-wizard .order-cancel,.order-wizard .order-cancel-bottom{display:block;width:100%;min-height:44px;margin:6px 0;color:inherit}
+.order-wizard .order-cancel-bottom{margin-top:10px}

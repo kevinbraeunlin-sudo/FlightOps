@@ -22,3 +22,11 @@ test("market quote uses authoritative equipment and cabin price times quantity",
  assert.throws(()=>marketOrderSummary(model,cabin,options,0,profile),/1–50/);
  assert.equal(profile.balance,base.total*3);
 });
+
+test("747 model order follows generations, with SP between -200 and -300 and -8 last",()=>{
+ const family=marketFamilies(AIRCRAFT.filter(a=>a.maker==="Boeing")).find(g=>g.family==="747 Family");
+ assert.deepEqual(family.models.map(m=>m.id),["747-100","747-200","747sp","747-300","747-400","747-8"]);
+ const filtered=marketFamilies(family.models.filter(m=>["747-8","747-400","747-200"].includes(m.id)))[0];
+ assert.deepEqual(filtered.models.map(m=>m.id),["747-200","747-400","747-8"]);
+ const byPrice=marketFamilies(family.models,"price")[0];assert.equal(byPrice.models[0].id,"747-100");assert.equal(byPrice.models.at(-1).id,"747-8");
+});
