@@ -1,3 +1,4 @@
+import {reconcileEconomy,restoreEconomy,operatingNet} from "./flightEconomy.js";
 import {reconcilePassengerBookings,restorePassengerBookings,BOOKING_VERSION,bookingTotals} from "./passengerBookings.js";
 import {attachPassengerDemand,validateFlightDemand,DEMAND_VERSION} from "./passengerDemand.js";
 // Opt-in authoritative POE operations. The rolling runtime is reused, but
@@ -14,19 +15,20 @@ export function startPoeOperations(profile,environment,at){
  if(!canSelectPoe(profile))throw Error("Existing flight operations require a verified migration");
  const runtime=startSavedAirlineTrial(profile,environment,at,{initialOccupied:profile.dispatch?.gateState?.occupied??[]});
  if(runtime.lifecycle.tails.some(t=>!runtime.lifecycle.initialStands[t.id]?.position))throw Error("Every aircraft needs a verified compatible parking position before starting POE");
- return reconcilePassengerBookings(attachPassengerDemand(runtime));
+ return reconcileEconomy(reconcilePassengerBookings(attachPassengerDemand(runtime)));
 }
 export function advancePoeOperations(runtime,environment,at){
  if(runtime.demandVersion!==DEMAND_VERSION)runtime=attachPassengerDemand(runtime);
  if(runtime.bookingVersion!==BOOKING_VERSION)runtime=reconcilePassengerBookings(runtime,null,{migrate:true});
+ if(runtime.economyVersion==null)runtime=reconcileEconomy(runtime);
  const next=advanceSavedAirlineTrial(runtime,environment,at);
  const demand=next.scenario.to!==runtime.scenario.to?attachPassengerDemand(next,runtime):next;
- return reconcilePassengerBookings(demand,runtime);
+ return reconcileEconomy(reconcilePassengerBookings(demand,runtime),runtime);
 }
 export function restorePoeOperations(raw,profile,validateProfile){
  const r=restoreSavedAirlineTrial(raw,validateProfile),p=r.scenario.profile;
  if(!profile||profile.dispatch||p.airlineIcao!==profile.airlineIcao||p.createdAt!==profile.createdAt||["fleet","routes","groundProfiles","homebase","operationsMode"].some(k=>JSON.stringify(p[k])!==JSON.stringify(profile[k])))throw Error("POE operations and airline configuration disagree");
- if(raw.demandVersion!=null){if(raw.demandVersion!==DEMAND_VERSION)throw Error("Unsupported passenger demand version");for(const f of Object.values(r.lifecycle.records))validateFlightDemand(f.demand,f);return restorePassengerBookings(raw,{...r,demandVersion:DEMAND_VERSION});}
+ if(raw.demandVersion!=null){if(raw.demandVersion!==DEMAND_VERSION)throw Error("Unsupported passenger demand version");for(const f of Object.values(r.lifecycle.records))validateFlightDemand(f.demand,f);const restored=restoreEconomy(raw,restorePassengerBookings(raw,{...r,demandVersion:DEMAND_VERSION}));if(operatingNet(restored)!==(profile.operatingNetUsd??0))throw Error("Operating ledger does not match balance");return restored;}
  if(raw.bookingVersion!=null)throw Error("Booking snapshot requires passenger demand");
  return r;
 }
@@ -50,5 +52,5 @@ export function poeOperationsView(runtime,now){
   const a=fleet.get(m.id),t=tails.find(t=>t.id===m.id),r=t?.last,airport=t?.airport;
   return {...m,registration:a?.registration,icao:getAircraft(a?.modelId)?.icao,wingtip:a?.options?.wingtip,number:r?scenario.profile.airlineIcao+r.number:a?.registration,route:r?(r.origin.iata||r.origin.ident)+"–"+(r.destination.iata||r.destination.ident):airport?.iata||airport?.ident,altitudeFt:m.altitudeFt??airport?.elevationFt??0,altitudeReference:m.altitudeReference??"MSL",aglFt:m.aglFt??(m.airborne?undefined:0)};
  });
- return {active:true,poe:true,at,rewound:now<at,catchingUp:now-at>=60000,tails,flights:records,markers,gateState:{occupied,reservations},plannedUntil:scenario.to,cancelledBookings:Object.values(runtime.bookingCancellations??{}).reduce((n,c)=>n+Object.values(c.classes).reduce((a,b)=>a+b,0),0)};
+ return {active:true,poe:true,at,rewound:now<at,catchingUp:now-at>=60000,tails,flights:records,markers,gateState:{occupied,reservations},plannedUntil:scenario.to,operatingNetUsd:operatingNet(runtime),cancelledBookings:Object.values(runtime.bookingCancellations??{}).reduce((n,c)=>n+Object.values(c.classes).reduce((a,b)=>a+b,0),0)};
 }
