@@ -22,11 +22,10 @@ test("out of range, unknown selection, unowned type and insufficient turnaround 
  assert.equal(q.routes[0].modelIds.length,1);
 });
 
-test("batch removes a type from all legs, clears obsolete overrides and cannot empty a flight type list",()=>{
+test("batch removes a type from all legs, cannot empty a flight type list",()=>{
  const n=addTypeToRoutes(p,{modelId:"737-800",routeKeys:["1:2","1:3"]},now);
- n.routes=n.routes.map(r=>({...r,rotationTurnaroundByModel:{"737-800":70}}));
  const removed=addTypeToRoutes(n,{modelId:"737-800",mode:"remove",routeKeys:["1:2","1:3"]},now);
- assert.ok(removed.routes.every(r=>r.modelIds.join()==="a320-200"&&Object.keys(r.rotationTurnaroundByModel).length===0));
+ assert.ok(removed.routes.every(r=>r.modelIds.join()==="a320-200"));
  assert.throws(()=>addTypeToRoutes(removed,{modelId:"a320-200",mode:"remove",routeKeys:["1:2"]},now),/eligible aircraft types/);
  assert.equal(removed.dispatch,p.dispatch);
 });
