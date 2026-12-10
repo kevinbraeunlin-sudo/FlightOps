@@ -1,0 +1,44 @@
+// Opt-in authoritative POE operations. The rolling runtime is reused, but
+// there is no second dispatcher for this airline once operations start.
+import {startSavedAirlineTrial,advanceSavedAirlineTrial,restoreSavedAirlineTrial} from "./savedAirlineTrial.js";
+import {liveLabMarkers} from "./progressiveLiveLab.js";
+import {getAircraft} from "./aircraft.js";
+import {flightKey} from "./dispatchConstants.js";
+export function canSelectPoe(profile){
+ const d=profile?.dispatch;
+ return !!profile&&!d?.flights?.length&&!d?.tails?.some(t=>t.last||t.service||profile.fleet.find(a=>a.id===t.id)?.location.id!==t.location.id)&&!d?.gateState?.reservations?.length&&!d?.assignmentPlan?.rows?.length;
+}
+export function startPoeOperations(profile,environment,at){
+ if(!canSelectPoe(profile))throw Error("Existing flight operations require a verified migration");
+ const runtime=startSavedAirlineTrial(profile,environment,at,{initialOccupied:profile.dispatch?.gateState?.occupied??[]});
+ if(runtime.lifecycle.tails.some(t=>!runtime.lifecycle.initialStands[t.id]?.position))throw Error("Every aircraft needs a verified compatible parking position before starting POE");
+ return runtime;
+}
+export const advancePoeOperations=advanceSavedAirlineTrial;
+export function restorePoeOperations(raw,profile,validateProfile){
+ const r=restoreSavedAirlineTrial(raw,validateProfile),p=r.scenario.profile;
+ if(!profile||profile.dispatch||p.airlineIcao!==profile.airlineIcao||p.createdAt!==profile.createdAt||["fleet","routes","groundProfiles","homebase","operationsMode"].some(k=>JSON.stringify(p[k])!==JSON.stringify(profile[k])))throw Error("POE operations and airline configuration disagree");
+ return r;
+}
+export function poeOperationsView(runtime,now){
+ if(!runtime)return {active:false,tails:[],flights:[],markers:[],gateState:{occupied:[],reservations:[]},rewound:false,catchingUp:false,at:now,poe:true};
+ const {scenario,lifecycle:s}=runtime,p=scenario.profile,at=s.cursor;
+ const airports=new Map(scenario.mappedAirports.map(a=>[a.id,a])),fleet=new Map(p.fleet.map(a=>[a.id,a])),routes=new Map(p.routes.map(r=>[r.id,r]));
+ const records=Object.values(s.records).map(r=>{
+  const route=routes.get(r.routeId),t=s.tails.find(t=>t.id===r.aircraftId&&t.flightKey===flightKey(r)),g=r.groundPreview;
+  const phase=r.actual.IN!=null?"Arrived":r.aircraftId==null?"No aircraft":r.status==="blocked"||g?.stage==="Blocked"?"Ground issue":r.actual.OUT!=null?t?.phase??"Active":t?.phase==="Parked"?"Planned":t?.phase??"Planned";
+  return {...r,origin:route?.origin,destination:route?.destination,status:phase,phase,reason:r.activationWait??g?.reason??r.reason??null,registration:fleet.get(r.aircraftId)?.registration??null,modelId:fleet.get(r.aircraftId)?.modelId??null,departure:r.actual.OUT??null,arrival:r.actual.IN??null,scheduledArrival:r.estimatedArrival??null,gate:r.arrivalStand?.stand?.label??r.departureStand?.label??null};
+ });
+ const byKey=new Map(records.map(r=>[flightKey(r),r])),occupied=[],reservations=[];
+ const tails=s.tails.map(t=>{
+  const a=fleet.get(t.id),r=byKey.get(t.flightKey),stand=(s.parkedStands??s.initialStands)?.[t.id]??null;
+  if(stand&&t.airportId!=null)occupied.push({aircraftId:t.id,airportId:t.airportId,stand});
+  if(r?.arrivalStand?.status==="Reserved")reservations.push({aircraftId:t.id,airportId:r.destinationId,stand:r.arrivalStand.stand,routeId:r.routeId,scheduled:r.scheduled});
+  return {...t,aircraft:a,airport:airports.get(t.airportId)??null,stand,status:t.phase,serviceLabel:t.phase,last:r??null};
+ });
+ const markers=liveLabMarkers(s,scenario).map(m=>{
+  const a=fleet.get(m.id),t=tails.find(t=>t.id===m.id),r=t?.last,airport=t?.airport;
+  return {...m,registration:a?.registration,icao:getAircraft(a?.modelId)?.icao,wingtip:a?.options?.wingtip,number:r?scenario.profile.airlineIcao+r.number:a?.registration,route:r?(r.origin.iata||r.origin.ident)+"–"+(r.destination.iata||r.destination.ident):airport?.iata||airport?.ident,altitudeFt:m.altitudeFt??airport?.elevationFt??0,altitudeReference:m.altitudeReference??"MSL",aglFt:m.aglFt??(m.airborne?undefined:0)};
+ });
+ return {active:true,poe:true,at,rewound:now<at,catchingUp:now-at>=60000,tails,flights:records,markers,gateState:{occupied,reservations},plannedUntil:scenario.to};
+}
