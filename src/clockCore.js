@@ -1,3 +1,4 @@
+import {reconcileEconomy,applyEconomyProfile} from "./flightEconomy.js";
 import {reconcilePassengerBookings} from "./passengerBookings.js";
 import {attachPassengerDemand} from "./passengerDemand.js";
 import {POE_LIVE_EDITS,updatePoeNetwork} from "./poeNetworkEdits.js";
@@ -34,7 +35,7 @@ export function transition(s, action, now, environment=null) {
    const target=Math.floor(t/LIVE_STEP_MS)*LIVE_STEP_MS;
    if(target-s.poeOperations.lifecycle.cursor>60*60000)throw Error("POE is catching up. Try again after synchronization.");
    const runtime=advancePoeOperations(s.poeOperations,environment,target);
-   s={...s,poeOperations:runtime};t=runtime.lifecycle.cursor;
+   const applied=applyEconomyProfile(s.airlineProfile,runtime);s={...s,airlineProfile:applied.profile,poeOperations:applied.runtime};t=runtime.lifecycle.cursor;
   }
   if(s.poeOperations&&!liveEdit&&!["syncDispatcher","settings","developer","pause","resume","advance","setTime","real","setTimeRate","newGame"].includes(action.type))throw Error("POE is active: fleet, schedules and airport profiles are locked in this first release. Keep your backup; live network editing is not yet supported.");
   if(s.poeMode&&!s.poeOperations&&s.airlineProfile?.dispatch){if(!canSelectPoe(s.airlineProfile))throw Error("Cannot stage an already operating legacy airline");const d=s.airlineProfile.dispatch;s={...s,airlineProfile:{...s.airlineProfile,dispatch:{...d,cursor:Math.max(t,d.cursor)}}};}
@@ -113,7 +114,8 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
   }
   n.airportLibrary=action.type==="importAirportLibrary"?n.airportLibrary:n.airlineProfile?sharedAirportPreferences(n.airlineProfile.airportPreferences):s.airportLibrary;
   n.airlineProfile=attachSharedAirportPreferences(n.airlineProfile,n.airportLibrary);
-  if(liveEdit)n.poeOperations=reconcilePassengerBookings(attachPassengerDemand(updatePoeNetwork(s.poeOperations,n.airlineProfile,environment,action),s.poeOperations),s.poeOperations,{edited:true});
+  if(liveEdit)n.poeOperations=reconcileEconomy(reconcilePassengerBookings(attachPassengerDemand(updatePoeNetwork(s.poeOperations,n.airlineProfile,environment,action),s.poeOperations),s.poeOperations,{edited:true}),s.poeOperations);
+  if(n.poeOperations?.economyVersion!=null){const applied=applyEconomyProfile(n.airlineProfile,n.poeOperations);n.airlineProfile=applied.profile;n.poeOperations=applied.runtime;}
   n.revision=s.revision+1;
   n.logs=["syncDispatcher","syncAirlineTrial"].includes(action.type)?s.logs:[{at:now,gameAt:gameTime(n,now),type:action.type,detail},...s.logs].slice(0,MAX_LOG);
   return n;
