@@ -53,7 +53,7 @@ function phase(t,p,at){t.phase=p;t.phaseAt=at;}
 function attach(s,t,at,arrivalKey=null,afterCleanup=false){
  const row=t.duties[t.nextIndex],actual=s.turnaroundMode===ACTUAL_TURNAROUND;
  t.flightKey=null;t.tasks=[];t.readyAt=null;delete t.arrivalServiceKey;
- if(!row){phase(t,"Parked",at);if(actual)terminalCleanup(s,t,at,arrivalKey);return;}
+ if(!row){phase(t,"Parked",at);if(actual&&!afterCleanup)terminalCleanup(s,t,at,arrivalKey);return;}
  const key=flightKey(row);t.flightKey=key;
  const r=s.records[key];
  if(t.airportId!==row.originId){r.status="blocked";r.reason="Tail not at planned origin";phase(t,"Rotation blocked",at);if(actual)terminalCleanup(s,t,at,arrivalKey);return;}
@@ -74,7 +74,7 @@ function consume(s,e){
  if(e.kind==="ready"){
   if(t.tasks.some(x=>x.status!=="complete"))throw Error("Handling incomplete");
   if(detail){detail.tasks=clone(t.tasks);detail.status="complete";detail.completedAt=e.at;}
-  if(cleanup){delete t.arrivalServiceKey;phase(t,t.flightKey?"Rotation blocked":"Parked",e.at);if(!t.flightKey&&t.duties[t.nextIndex])attach(s,t,e.at,e.key,true);return;}
+  if(cleanup){delete t.arrivalServiceKey;phase(t,t.flightKey?"Rotation blocked":"Parked",e.at);if(!t.flightKey&&t.duties[t.nextIndex]){attach(s,t,e.at,e.key,true);s.queue.sort(compare);}return;}
   t.readyAt=e.at;r.readyAt=e.at;r.status="ready";phase(t,"Ready for departure",e.at);return;
  }
  const task=t.tasks.find(x=>x.id===e.task);
