@@ -57,7 +57,7 @@ export function attachPassengerDemand(runtime,previous=null){
   const locked=new Map();
   for(const {key,r} of group){
    const prev=old[key];
-   if(prev?.demand&&(prev.actual.OUT!=null||prev.scheduled<=previous.lifecycle.cursor)){locked.set(key,prev.demand);possible.delete(key);}
+   if(prev?.demand&&(r.actual.OUT!=null||prev.scheduled<=previous.lifecycle.cursor)){locked.set(key,prev.demand);possible.delete(key);}
    else possible.set(key,r.scheduled);
   }
   const remaining=[...possible].sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0])).map(([k])=>k);
