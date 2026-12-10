@@ -10,7 +10,7 @@ import {LIVE_STEP_MS} from "./liveAircraftGround.js";
 import {MIN,DAY} from "./dispatchConstants.js";
 const clone=x=>JSON.parse(JSON.stringify(x));
 export const AIRLINE_PILOT_VERSION=1;
-export function airlinePilotScenario(profile,from,to){
+export function airlinePilotScenario(profile,from,to,{rolling=false}={}){
  if(!profile?.homebase||!profile.fleet?.length)throw Error("Choose a homebase and acquire an aircraft first");
  if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from%LIVE_STEP_MS||to%LIVE_STEP_MS||to<=from||to-from>DAY)throw Error("Invalid pilot horizon");
  // Do not infer actual arrival/parking from legacy planned positions.
@@ -23,12 +23,12 @@ export function airlinePilotScenario(profile,from,to){
   ids.add(a.id);
  }
  const dated=departuresBetween(p.routes,from-1,to-1).filter(e=>!(e.r.configuredAt>e.scheduled));
- if(!dated.length)throw Error("No active flight in the pilot horizon");
- const mappedAirports=[...new Map([p.homebase,...p.fleet.map(a=>a.location),...dated.flatMap(({r})=>[r.origin,r.destination])].map(a=>[a.id,a])).values()];
+ if(!dated.length&&(!rolling||!p.routes?.some(r=>r.enabled)))throw Error("No active flight in the pilot horizon");
+ const mappedAirports=[...new Map([p.homebase,...p.fleet.map(a=>a.location),...(rolling?p.routes.filter(r=>r.enabled):dated.map(e=>e.r)).flatMap(r=>[r.origin,r.destination])].map(a=>[a.id,a])).values()];
  return {profile:p,carriers:Object.fromEntries(p.fleet.map(a=>[a.id,p.airlineIcao])),mappedAirports,from,to,pilotVersion:AIRLINE_PILOT_VERSION,dynamicActivation:true};
 }
-export function initAirlinePilot(profile,environment,from,to){
- const scenario=airlinePilotScenario(profile,from,to),stands={};
+export function initAirlinePilot(profile,environment,from,to,options={}){
+ const scenario=airlinePilotScenario(profile,from,to,options),stands={};
  for(const a of scenario.mappedAirports){
   const verified=inspectActivationPack(a,environment?.ground?.[a.id],environment?.runways?.[a.id]);
   // Use only verified positions offered by the supplied environment.
