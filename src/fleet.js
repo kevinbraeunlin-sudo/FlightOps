@@ -44,17 +44,18 @@ export function fleetInvestment(fleet){
  if(!Number.isSafeInteger(total))throw Error("Invalid fleet investment");
  return total;
 }
-export function validateFleetBalance(startingCapital,balance,fleet){
+export function validateFleetBalance(startingCapital,balance,fleet,operatingNetUsd=0){
+ if(!Number.isSafeInteger(operatingNetUsd))throw Error("Invalid operating result");
  const invested=fleetInvestment(fleet.filter(a=>!a.testFunded));
  if(startingCapital===null){if(balance!==null)throw Error("Sandbox balance must be unlimited");return null;}
- if(!Number.isSafeInteger(balance)||balance<0||balance!==startingCapital-invested)throw Error("Invalid airline finances");
+ if(!Number.isSafeInteger(balance)||balance!==startingCapital-invested+operatingNetUsd)throw Error("Invalid airline finances");
  return balance;
 }
 export function purchaseAircraft(profile,action,now){
  if(!profile?.homebase)throw Error("Choose a homebase before purchasing aircraft");
  const model=getAircraft(action.modelId);
  if(!model?.marketEligible||!Number.isSafeInteger(model.gamePriceUsd)||model.gamePriceUsd<=0)throw Error("Aircraft is not offered for purchase");
- const fleet=validateFleet(profile.fleet,profile.airlineIcao),balance=validateFleetBalance(profile.startingCapital,profile.balance,fleet);
+ const fleet=validateFleet(profile.fleet,profile.airlineIcao),balance=validateFleetBalance(profile.startingCapital,profile.balance,fleet,profile.operatingNetUsd??0);
  if(fleet.length>=MAX_FLEET)throw Error("Prototype fleet limit reached");
  const registration=normalizeRegistration(action.registration);
  if(fleet.some(a=>registrationKey(a.registration)===registrationKey(registration)))throw Error("Registration already in use");
