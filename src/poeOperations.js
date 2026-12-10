@@ -1,3 +1,4 @@
+import {attachPassengerDemand,validateFlightDemand,DEMAND_VERSION} from "./passengerDemand.js";
 // Opt-in authoritative POE operations. The rolling runtime is reused, but
 // there is no second dispatcher for this airline once operations start.
 import {startSavedAirlineTrial,advanceSavedAirlineTrial,restoreSavedAirlineTrial} from "./savedAirlineTrial.js";
@@ -12,12 +13,16 @@ export function startPoeOperations(profile,environment,at){
  if(!canSelectPoe(profile))throw Error("Existing flight operations require a verified migration");
  const runtime=startSavedAirlineTrial(profile,environment,at,{initialOccupied:profile.dispatch?.gateState?.occupied??[]});
  if(runtime.lifecycle.tails.some(t=>!runtime.lifecycle.initialStands[t.id]?.position))throw Error("Every aircraft needs a verified compatible parking position before starting POE");
- return runtime;
+ return attachPassengerDemand(runtime);
 }
-export const advancePoeOperations=advanceSavedAirlineTrial;
+export function advancePoeOperations(runtime,environment,at){
+ const next=advanceSavedAirlineTrial(runtime,environment,at);
+ return runtime.demandVersion!==DEMAND_VERSION||next.scenario.to!==runtime.scenario.to?attachPassengerDemand(next,runtime):next;
+}
 export function restorePoeOperations(raw,profile,validateProfile){
  const r=restoreSavedAirlineTrial(raw,validateProfile),p=r.scenario.profile;
  if(!profile||profile.dispatch||p.airlineIcao!==profile.airlineIcao||p.createdAt!==profile.createdAt||["fleet","routes","groundProfiles","homebase","operationsMode"].some(k=>JSON.stringify(p[k])!==JSON.stringify(profile[k])))throw Error("POE operations and airline configuration disagree");
+ if(raw.demandVersion!=null){if(raw.demandVersion!==DEMAND_VERSION)throw Error("Unsupported passenger demand version");for(const f of Object.values(r.lifecycle.records))validateFlightDemand(f.demand,f);return {...r,demandVersion:DEMAND_VERSION};}
  return r;
 }
 export function poeOperationsView(runtime,now){
