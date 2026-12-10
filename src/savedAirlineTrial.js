@@ -54,7 +54,7 @@ export function advanceSavedAirlineTrial(trial,environment,target){
  if(JSON.stringify(trialEnvironmentSignature(trial.scenario,environment))!==JSON.stringify(trial.environmentSignature))throw Error("Airport geometry changed; keep the checkpoint or explicitly restart the trial");
  if(!Number.isSafeInteger(target)||target<trial.lifecycle.cursor)throw Error("Invalid airline trial checkpoint");
  const end=Math.floor(Math.min(target,trial.lifecycle.cursor+60*MIN)/LIVE_STEP_MS)*LIVE_STEP_MS;
- const env={...environment,...trial.weather};
+ const env={...environment,...trial.weather,frozenTrialWeather:true};
  let next=trial;
  // Split at fixed simulation-time planning boundaries. A long request
  // and several short requests therefore see the same extension state.
