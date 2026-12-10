@@ -44,8 +44,6 @@ export function validateSchedule(raw){
  if(predecessorId!==null&&(!Number.isSafeInteger(predecessorId)||predecessorId<=0||predecessorId===raw.id))throw Error("Invalid preceding flight");
  const rotationTurnaroundMinutes=raw.rotationTurnaroundMinutes??null;
  if(rotationTurnaroundMinutes!==null&&(!Number.isInteger(rotationTurnaroundMinutes)||rotationTurnaroundMinutes<0||rotationTurnaroundMinutes>1440))throw Error("Planned turnaround must be 0–1440 minutes");
- const rotationTurnaroundByModel=raw.rotationTurnaroundByModel;
- if(rotationTurnaroundByModel!=null&&(typeof rotationTurnaroundByModel!=="object"||Array.isArray(rotationTurnaroundByModel)||Object.entries(rotationTurnaroundByModel).some(([id,v])=>!raw.modelIds.includes(id)||!Number.isInteger(v)||v<0||v>1440)))throw Error("Invalid aircraft-specific turnaround");
  const returnOfId=raw.returnOfId??null;
  if(returnOfId!==null&&(!Number.isSafeInteger(returnOfId)||returnOfId<=0||returnOfId===raw.id))throw Error("Invalid outbound flight link");
  if(raw.configuredAt!=null&&(!Number.isSafeInteger(raw.configuredAt)||raw.configuredAt<Date.UTC(2000,0,1)||raw.configuredAt>Date.UTC(2100,0,3)))throw Error("Invalid schedule configuration time");
@@ -56,7 +54,7 @@ export function validateSchedule(raw){
   if(!Array.isArray(ids)||ids.length>2000||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=="string"||!/^(node|way)\/[1-9][0-9]{0,15}$/.test(id)))throw Error("Invalid flight stand selection");
   if(ids.length){if(gateNames[nameKey])throw Error("Choose either individual gates or a saved group");gateSelections[idsKey]=[...ids];}
  }
- return {id:raw.id,...gateNames,...gateSelections,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundByModel!=null?{rotationTurnaroundByModel:{...rotationTurnaroundByModel}}:rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+ return {id:raw.id,...gateNames,...gateSelections,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
 }
 export function validateSchedules(value){
  if(value==null)return [];
@@ -193,24 +191,21 @@ export function addAllowedType(ids,id){return getAircraft(id)?.marketEligible&&!
 // The chosen aircraft owns its servicing allowance. A legacy shared
 // planning value is NOT copied into every aircraft's actual service time.
 export function routeTurnaroundMinutes(profile,route,modelId){
- const min=turnaroundPrediction(route.destination.id,[modelId],profile.blockHistory||[],profile.groundProfiles||[]).minutes;
- return Math.max(min,route.rotationTurnaroundByModel?.[modelId]??0);
+ return turnaroundPrediction(route.destination.id,[modelId],profile.blockHistory||[],profile.groundProfiles||[]).minutes;
 }
-export function rotationTypeTimings(profile,route){
- return route.modelIds.map(id=>{
-  const minimum=turnaroundPrediction(route.destination.id,[id],profile.blockHistory||[],profile.groundProfiles||[]).minutes;
-  const planned=route.rotationTurnaroundByModel?.[id]??minimum;
-  const block=route.blockMinutes??blockTimePrediction(route.origin,route.destination,[id],profile.blockHistory||[]).minutes;
-  return {modelId:id,minimum,planned,block,elapsed:block+Math.max(minimum,planned)};
+export function rotationTypeTimings(profile,route,returnBlock=null){
+ return route.modelIds.filter(id=>getAircraft(id)?.marketEligible).map(modelId=>{
+  const minimum=routeTurnaroundMinutes(profile,route,modelId);
+  const block=route.blockMinutes??blockTimePrediction(route.origin,route.destination,[modelId],profile.blockHistory||[]).minutes;
+  const back=returnBlock??blockTimePrediction(route.destination,route.origin,[modelId],profile.blockHistory||[]).minutes;
+  return {modelId,minimum,block,back,elapsed:block+minimum,roundtrip:block+minimum+back};
  });
 }
 function rotationElapsed(profile,r){
- if(r.rotationTurnaroundByModel!=null){
-  const timings=rotationTypeTimings(profile,r);
-  for(const t of timings)if(t.planned<t.minimum)throw Error(getAircraft(t.modelId).icao+" turnaround requires at least "+t.minimum+" min");
-  return Math.max(...timings.map(t=>t.elapsed));
- }
- return scheduleMetrics(r,[],profile.blockHistory||[]).blockMinutes+(r.rotationTurnaroundMinutes??turnaroundPrediction(r.destination.id,r.modelIds,profile.blockHistory||[],profile.groundProfiles||[]).minutes);
+ const timings=rotationTypeTimings(profile,r);
+ // Legacy manual timetable allowance remains readable, but does not
+ // change the actual type-specific service duration.
+ return Math.max(...timings.map(t=>t.block+(r.rotationTurnaroundMinutes??t.minimum)));
 }
 // Compare the return on the actual local calendar day when turnaround is complete.
 export function validateReturnTiming(profile,previous,ret,now){
@@ -218,10 +213,10 @@ export function validateReturnTiming(profile,previous,ret,now){
  if(!previous.modelIds.every(id=>ret.modelIds.includes(id))||!ret.modelIds.every(id=>previous.modelIds.includes(id)))throw Error("Outbound and return must use the same allowed aircraft types");
  const history=profile.blockHistory||[],minimum=turnaroundPrediction(previous.destination.id,previous.modelIds,history,profile.groundProfiles||[]).minutes;
  const turn=previous.rotationTurnaroundMinutes??minimum;
- if(previous.rotationTurnaroundByModel==null&&turn<minimum)throw Error("Planned turnaround requires at least "+minimum+" min");
+ if(turn<minimum)throw Error("Planned turnaround requires at least "+minimum+" min");
  const next=nextOccurrence({...previous,enabled:true},Math.floor(now/MIN)*MIN,history);
  if(!next)throw Error("No outbound occurrence available");
- const ready=previous.rotationTurnaroundByModel!=null?next.departure+rotationElapsed(profile,previous)*MIN:next.arrival+turn*MIN,p=scheduleLocalParts(ready,scheduleZone(ret));
+ const ready=next.departure+rotationElapsed(profile,previous)*MIN,p=scheduleLocalParts(ready,scheduleZone(ret));
  const o=scheduleLocalParts(next.departure,scheduleZone(previous)),shift=Math.round((Date.UTC(p.year,p.month-1,p.day)-Date.UTC(o.year,o.month-1,o.day))/DAY);
  const expected=previous.days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b);
  if(expected.join(",")!==[...ret.days].sort((a,b)=>a-b).join(","))throw Error("Return operating days must match the outbound rotation after turnaround");
@@ -235,7 +230,7 @@ export function continuationDraft(profile,previous,kind,now,timeBasis=previous.t
  const next=nextOccurrence({...previous,enabled:true},Math.floor(now/MIN)*MIN,profile.blockHistory||[]);
  let departure=previous.departure,days=[...previous.days];
  if(next){
-  const ready=kind==="return"&&previous.rotationTurnaroundByModel!=null?next.departure+rotationElapsed(profile,previous)*MIN:next.arrival+(kind==="return"&&previous.rotationTurnaroundMinutes!=null?previous.rotationTurnaroundMinutes:turnaroundPrediction(previous.destination.id,previous.modelIds,profile.blockHistory||[],profile.groundProfiles||[]).minutes)*MIN,p=scheduleLocalParts(ready,timeBasis==="utc"?"UTC":previous.destination.zone),o=scheduleLocalParts(next.departure,scheduleZone(previous));
+  const ready=kind==="return"?next.departure+rotationElapsed(profile,previous)*MIN:next.arrival+turnaroundPrediction(previous.destination.id,previous.modelIds,profile.blockHistory||[],profile.groundProfiles||[]).minutes*MIN,p=scheduleLocalParts(ready,timeBasis==="utc"?"UTC":previous.destination.zone),o=scheduleLocalParts(next.departure,scheduleZone(previous));
   departure=String(p.hour).padStart(2,"0")+":"+String(p.minute).padStart(2,"0");
   const shift=Math.round((Date.UTC(p.year,p.month-1,p.day)-Date.UTC(o.year,o.month-1,o.day))/DAY);
   days=days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b);
