@@ -5,7 +5,7 @@ import {GROUND_TASKS,ownedModelIds,defaultGroundProfile,getGroundProfile,groundP
 import {learnedGroundService} from "./blockHistory.js";
 const COLORS=["#589bc5","#8e9cbd","#76a8a0","#b9a170","#d1a459","#8e9cbd","#319e81","#ad94da"];
 const duration=(m:number)=>Math.floor(m/60)+"h "+String(m%60).padStart(2,"0")+"m";
-function ProfileEditor({profile,modelId,busy,act}:{profile:Profile;modelId:string;busy:boolean;act:(a:any)=>Promise<boolean>}){
+export function ProfileEditor({profile,modelId,busy,act}:{profile:Profile;modelId:string;busy:boolean;act:(a:any)=>Promise<boolean>}){
  const [draft,setDraft]=useState(()=>getGroundProfile(profile,modelId));
  const model=getAircraft(modelId)!,stats=groundProfileStats(draft),learn=learnedGroundService(profile.blockHistory||[],modelId);
  let problem="";try{validateGroundProfile(draft);}catch(e){problem=e instanceof Error?e.message:String(e);}
