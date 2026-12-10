@@ -1,3 +1,4 @@
+import {remainingDepartureCoverage} from "./fleetCoverage.js";
 import {createFootprintPlanner} from "./footprintReservations.js";
 import {createJunctionPlanner,planJunctionHold} from "./junctionReservations.js";
 import {updateFlowPlan,flowWindowAllowed,flowSelectionEnvironment} from "./runwayFlowPlan.js";
@@ -52,20 +53,7 @@ function retryRoute(profile,f){
 // Bounded bipartite matching for overlapping departures from one airport.
 // Prefer the candidate that leaves the greatest number of other flights
 // coverable. This is a look-ahead ranking, not a reservation or clearance.
-export function remainingDepartureCoverage(options,excluded){
- const matched=new Map();
- function augment(i,seen){
-  for(const id of options[i]){
-   if(id===excluded||seen.has(id))continue;
-   seen.add(id);
-   if(!matched.has(id)||augment(matched.get(id),seen)){matched.set(id,i);return true;}
-  }
-  return false;
- }
- let count=0;
- for(let i=0;i<options.length;i++)if(augment(i,new Set()))count++;
- return count;
-}
+export {remainingDepartureCoverage} from "./fleetCoverage.js";
 export function advanceDispatch(profile,d,target,environment=null,skipGates=false){
  if(!d||target<d.cursor)return d;
  const until=Math.min(Math.floor(target),d.cursor+MAX_DAYS*DAY),fleet=profile.fleet||[],byId=new Map(fleet.map(a=>[a.id,a]));
