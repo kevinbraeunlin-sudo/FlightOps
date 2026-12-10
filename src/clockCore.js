@@ -1,3 +1,4 @@
+import {canSelectPoe,startPoeOperations,advancePoeOperations} from "./poeOperations.js";
 import {startSavedAirlineTrial,advanceSavedAirlineTrial} from "./savedAirlineTrial.js";
 import {parkDeliveredOrder} from "./deliveryParking.js";
 import {assignParkedStand} from "./gatePlanning.js";
@@ -23,10 +24,13 @@ export function gameTime(s, now) { return s.mode==="real"?now:s.paused?s.anchorG
 export function transition(s, action, now, environment=null) {
   s=migrateAirportLibrary(s);
   const t=gameTime(s,now);
+  if(s.poeOperations&&!["syncDispatcher","settings","developer","pause","resume","advance","setTime","real","setTimeRate","newGame"].includes(action.type))throw Error("POE is active: fleet, schedules and airport profiles are locked in this first release. Keep your backup; live network editing is not yet supported.");
+  if(s.poeMode&&!s.poeOperations&&s.airlineProfile?.dispatch){if(!canSelectPoe(s.airlineProfile))throw Error("Cannot stage an already operating legacy airline");const d=s.airlineProfile.dispatch;s={...s,airlineProfile:{...s.airlineProfile,dispatch:{...d,cursor:Math.max(t,d.cursor)}}};}
+
   // Planning-only configuration edits use the last valid dispatch checkpoint.
   // They never run ground simulation or rewrite already assigned flights as a side effect of saving.
   const changes=["addTypeToRoutes","saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand","saveTaxiPreference","removeTaxiPreference","saveGateProfile","removeGateProfile","saveStandDeparture","setStandCode","saveAircraftGateRules"];
-  if(s.airlineProfile?.dispatch&&changes.includes(action.type)){
+  if(!s.poeMode&&s.airlineProfile?.dispatch&&changes.includes(action.type)){
    const d=s.airlineProfile.dispatch;
    if(t<d.cursor)throw Error("Return to the dispatcher time or reset the dispatcher before editing operations.");
    const dispatch=advanceDispatch(s.airlineProfile,d,t,environment);
@@ -36,12 +40,14 @@ export function transition(s, action, now, environment=null) {
   }
   let n={...s}, detail="";
   switch(action.type){
-    case "startAirlineTrial": {if(s.poeTrial)throw Error("Discard the existing trial first");if(action.confirmed!==true)throw Error("Confirm isolated trial");n.poeTrial=startSavedAirlineTrial(s.airlineProfile,environment,t);detail="Isolated airline trial";break;}
+    case "selectPoeEngine": {if(action.enabled!==true&&action.enabled!==false||action.confirmed!==true||!canSelectPoe(s.airlineProfile)||s.poeTrial)throw Error("Choose POE before flight operations and discard any isolated trial first");if(action.enabled)n.poeMode=true;else delete n.poeMode;detail=action.enabled?"POE selected":"Legacy selected";break;}
+    case "startPoeOperations": {if(!s.poeMode||s.poeOperations||s.poeTrial||action.confirmed!==true)throw Error("Select POE and confirm start first");n.poeOperations=startPoeOperations(s.airlineProfile,environment,t);const {dispatch,...profile}=s.airlineProfile;n.airlineProfile=profile;detail="POE authoritative";break;}
+    case "startAirlineTrial": {if(s.poeMode)throw Error("Switch to legacy setup before starting an isolated trial");if(s.poeTrial)throw Error("Discard the existing trial first");if(action.confirmed!==true)throw Error("Confirm isolated trial");n.poeTrial=startSavedAirlineTrial(s.airlineProfile,environment,t);detail="Isolated airline trial";break;}
     case "syncAirlineTrial": {if(!s.poeTrial)throw Error("No saved airline trial");const target=t;if(target<s.poeTrial.lifecycle.cursor)throw Error("Game time precedes trial checkpoint");n.poeTrial=advanceSavedAirlineTrial(s.poeTrial,environment,target);break;}
     case "discardAirlineTrial": {if(action.confirmed!==true)throw Error("Confirm trial discard");delete n.poeTrial;detail="Isolated trial removed";break;}
-    case "startDispatcher": {if(!s.airlineProfile||s.airlineProfile.dispatch)throw Error("Dispatcher already started or no airline");n.airlineProfile=validateProfile({...s.airlineProfile,dispatch:startDispatch(s.airlineProfile,t)});break;}
-    case "resetDispatcher": {if(!s.airlineProfile?.dispatch||action.confirmed!==true)throw Error("Confirm dispatcher reset");const {dispatch,...profile}=s.airlineProfile;n.airlineProfile=validateProfile(canStartDispatch(profile)?{...profile,dispatch:startDispatch(profile,t)}:profile);break;}
-    case "syncDispatcher": {const p=s.airlineProfile;if(!p||!p.dispatch&&!canStartDispatch(p))throw Error("Acquire an aircraft first");n.airlineProfile=validateProfile({...p,dispatch:advanceDispatch(p,p.dispatch||startDispatch(p,t),t,environment)});break;}
+    case "startDispatcher": {if(s.poeMode)throw Error("Use Start POE operations");if(!s.airlineProfile||s.airlineProfile.dispatch)throw Error("Dispatcher already started or no airline");n.airlineProfile=validateProfile({...s.airlineProfile,dispatch:startDispatch(s.airlineProfile,t)});break;}
+    case "resetDispatcher": {if(s.poeMode)throw Error("POE does not support legacy reset");if(!s.airlineProfile?.dispatch||action.confirmed!==true)throw Error("Confirm dispatcher reset");const {dispatch,...profile}=s.airlineProfile;n.airlineProfile=validateProfile(canStartDispatch(profile)?{...profile,dispatch:startDispatch(profile,t)}:profile);break;}
+    case "syncDispatcher": {if(s.poeMode){if(!s.poeOperations)throw Error("Start POE operations first");n.poeOperations=advancePoeOperations(s.poeOperations,environment,t);break;}const p=s.airlineProfile;if(!p||!p.dispatch&&!canStartDispatch(p))throw Error("Acquire an aircraft first");n.airlineProfile=validateProfile({...p,dispatch:advanceDispatch(p,p.dispatch||startDispatch(p,t),t,environment)});break;}
     case "setTimeRate": {if(!validRate(action.rate))throw Error("Invalid simulation speed");if(s.mode==="real"&&action.rate===1)break;const {timeRate,...old}=n;n={...old,mode:"developer",paused:s.mode==="developer"&&s.paused,anchorGame:t,anchorReal:now,...(action.rate===1?{}:{timeRate:action.rate})};detail=action.rate+"x";break;}
     case "developer": if(s.mode==="developer") throw Error("Already in developer mode"); n={...n,mode:"developer",paused:true,anchorGame:t,anchorReal:now}; break;
     case "real": {const {timeRate,...old}=n;n={...old,mode:"real",paused:false,anchorGame:now,anchorReal:now};break;}
@@ -60,7 +66,7 @@ case "selectDifficulty": {if(s.airlineProfile||s.airlineDraft?.step!=="difficult
 case "configureGame": {if(s.airlineProfile||s.airlineDraft?.step!=="settings")throw Error("Select difficulty first");const c=configuration(s.airlineDraft.difficulty,action.settings,action.reputation);n.airlineDraft=validateDraft({...s.airlineDraft,...c,operationsMode:validateOperationsMode(action.operationsMode??s.airlineDraft.operationsMode,"hub"),step:"homebase"});break;}
 case "selectDraftHomebase": {if(s.airlineProfile||s.airlineDraft?.step!=="homebase")throw Error("Choose game settings first");const homebase=validateHomebase(action.homebase);if(!homebase?.zone)throw Error("Choose an airport with a known time zone");n.airlineDraft=validateDraft({...s.airlineDraft,homebase,step:"review"});detail=homebase.ident;break;}
 case "setupBack": {if(s.airlineProfile||!s.airlineDraft)throw Error("No setup in progress");const step=s.airlineDraft.step;n.airlineDraft=step==="difficulty"?null:validateDraft({...s.airlineDraft,step:step==="review"?"homebase":step==="homebase"?"settings":"difficulty"});break;}
-case "newGame": {if(!s.airlineProfile||action.confirmed!==true)throw Error("Confirm new game first");detail="Previous airline: "+s.airlineProfile.airlineIcao;n.airlineProfile=null;n.airlineDraft=null;delete n.poeTrial;n.airlineName="My Airline";break;}
+case "newGame": {if(!s.airlineProfile||action.confirmed!==true)throw Error("Confirm new game first");detail="Previous airline: "+s.airlineProfile.airlineIcao;n.airlineProfile=null;n.airlineDraft=null;delete n.poeTrial;delete n.poeMode;delete n.poeOperations;n.airlineName="My Airline";break;}
 case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw Error("Complete airline setup first");const draft=validateDraft(s.airlineDraft);if(!draft.homebase?.zone)throw Error("Select your permanent homebase first");const d=getDifficulty(draft.difficulty),a=getAirline(draft.airlineIcao);n.airlineProfile=validateProfile({...draft,createdAt:t,startingCapital:d.capital,balance:d.capital,airportPreferences:s.airportLibrary});n.airportZone=draft.homebase.zone;n.airlineDraft=null;n.airlineName=a.name;detail=a.icao+" / "+d.id;break;}
     case "setHomebase": {if(!s.airlineProfile)throw Error("Found an airline first");if(s.airlineProfile.homebase)throw Error("The founding homebase is permanent");const homebase=validateHomebase(action.homebase);if(!homebase?.zone)throw Error("Select an airport with a known time zone");n.airlineProfile=validateProfile({...s.airlineProfile,homebase});detail=homebase.ident;break;}
     case "setUnlimitedTestFunds": {if(!s.airlineProfile||typeof action.enabled!=="boolean")throw Error("Invalid test budget setting");n.airlineProfile=validateProfile({...s.airlineProfile,unlimitedTestFunds:action.enabled});detail=action.enabled?"Enabled":"Disabled";break;}
