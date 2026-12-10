@@ -21,6 +21,7 @@ export function validateState(s){
  if(poeTrial&&(!airlineProfile||poeTrial.scenario.profile.airlineIcao!==airlineProfile.airlineIcao||poeTrial.scenario.profile.createdAt!==airlineProfile.createdAt))throw Error("Saved trial belongs to a different airline");
  if(s.poeMode!=null&&s.poeMode!==true)throw Error("Invalid POE engine selection");
  const poeOperations=s.poeOperations==null?null:restorePoeOperations(s.poeOperations,airlineProfile,validateProfile);
+ if(!poeOperations&&(airlineProfile?.operatingNetUsd??0)!==0)throw Error("Operating ledger missing");
  if(s.poeMode&&(!airlineProfile||poeTrial||!poeOperations&&!canSelectPoe(airlineProfile))||poeOperations&&!s.poeMode)throw Error("Conflicting operations engines");
  if(airlineDraft&&airlineProfile)throw Error("Conflicting airline setup and profile");
  if(airlineProfile&&s.airlineName!==getAirline(airlineProfile.airlineIcao).name)throw Error("Airline identity mismatch");
