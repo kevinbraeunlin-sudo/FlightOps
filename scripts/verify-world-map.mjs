@@ -127,3 +127,30 @@ if(returnLeg.actual.OUT!=null){assert.ok(outbound.actual.IN!=null);assert.ok(ret
 const completed=returnLeg.actual.IN!=null;
 console.log("Real mapped scheduled rotation",JSON.stringify({completed,tail:tail.id,initialStand:chosen.label,phase:round.tails[0].phase,legs:ordered.map(r=>({number:r.number,actual:r.actual,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason??r.groundPreview?.landing?.reason??r.groundPreview?.approach?.reason??r.reason,turnaround:r.turnaround,arrivalStand:r.arrivalStand?.stand?.label,departureStand:r.departureStand})),report:liveLabReport(round,rotation)}));
 if(!completed)console.warn("Real mapped round-trip acceptance remains open; see actual milestones and current controller state.");
+
+// A new dated duty crosses UTC midnight while physically airborne. Preserve
+// the same record and pose on restore, then exercise the next-day horizon.
+const midnight=DAY_START+24*60*MIN,startNight=midnight-120*MIN;
+const nightProfile={...rotation.profile,routes:legs.map((r,i)=>({...r,departure:i?"02:30":"23:50",days:i?[1,2]:[0,1]}))};
+const nightEnv={...trialEnv,winds:Object.fromEntries(airports.map(a=>[a.id,labWind(startNight,false,a.icao)]))};
+let night=startSavedAirlineTrial(nightProfile,nightEnv,startNight);
+nightEnv.stands={...rotationEnv.stands};
+while(night.lifecycle.cursor<midnight)night=advanceSavedAirlineTrial(night,nightEnv,midnight);
+const nightKey=legs[0].id+":"+(midnight-10*MIN),atMidnight=night.lifecycle.records[nightKey];
+assert.ok(atMidnight.actual.OFF!=null&&atMidnight.actual.IN==null,"Expected actual airborne leg across UTC midnight");
+assert.equal(night.lifecycle.tails[0].phase,"Airborne");
+const midnightBackup=restoreSavedAirlineTrial(JSON.parse(JSON.stringify(night)),p=>p);
+const resumed=advanceSavedAirlineTrial(midnightBackup,nightEnv,midnight+60*MIN);
+assert.deepEqual(resumed,advanceSavedAirlineTrial(night,nightEnv,midnight+60*MIN));
+night=resumed;
+const extension=startNight+12*60*MIN;
+while(night.lifecycle.cursor<extension)night=advanceSavedAirlineTrial(night,nightEnv,extension);
+assert.equal(night.scenario.to,startNight+2*86400000);
+assert.equal(Object.keys(night.lifecycle.records).length,4);
+assert.ok(night.lifecycle.records[nightKey].actual.IN>=midnight);
+assert.equal(night.lifecycle.records[nightKey].actual.OFF,atMidnight.actual.OFF);
+assert.equal(night.lifecycle.tails[0].id,tail.id);
+const nextDayReturn=night.lifecycle.records[legs[1].id+":"+(midnight+150*MIN)];
+assert.ok(nextDayReturn.actual.IN!=null,"Expected next-day return to finish on mapped geometry");
+assert.equal(nextDayReturn.departureStand.id,night.lifecycle.records[nightKey].arrivalStand.stand.id);
+console.log("Rolling trial midnight and next-day actual rotation passed",JSON.stringify({at:night.lifecycle.cursor,plannedUntil:night.scenario.to,first:night.lifecycle.records[nightKey].actual,return:nextDayReturn.actual,records:Object.keys(night.lifecycle.records).length}));
