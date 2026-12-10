@@ -32,10 +32,10 @@ test("weekly preview reacts to class price and preserves locked dated fare",()=>
 test("POE fare-only update keeps committed duty, booked fares and cash settlement unchanged",()=>{
  const seatsByClass={economy:195,premium:0,business:0,first:0},scheduled=at+24*H;
  const create=(id,requests)=>{const r={routeId:id,originId:1,destinationId:2,scheduled,actual:{},aircraftId:1,demand:{scenarioRequests:requests,seatsByClass,seats:195},pricing:{version:1,reference},fares:reference};return {...r,booking:flightBooking(r,at,at-H)};};
- const booked=create(1,500),empty=create(2,0),tails=[{id:1,flightKey:"committed"}],queue=[{at:at+H}],runtime={bookingVersion:1,bookingSince:at-H,economyVersion:1,economySince:at-H,scenario:{profile:p,mappedAirports:[a,b]},lifecycle:{cursor:at,tails,queue,records:{booked,empty}}};
+ const booked=create(1,500),empty=create(2,0),legacy={...create(2,0),pricing:undefined},tails=[{id:1,flightKey:"committed"}],queue=[{at:at+H}],runtime={bookingVersion:1,bookingSince:at-H,economyVersion:1,economySince:at-H,scenario:{profile:p,mappedAirports:[a,b]},lifecycle:{cursor:at,tails,queue,records:{booked,empty,legacy}}};
  const next=applyPoeFareEdit(runtime,setDirectionFares(p,action));
  assert.strictEqual(next.lifecycle.tails,tails);assert.strictEqual(next.lifecycle.queue,queue);
  assert.deepEqual(next.lifecycle.records.booked.fares,reference);assert.deepEqual(next.lifecycle.records.booked.booking,booked.booking);
- assert.equal(next.lifecycle.records.empty.fares.economy,20);assert.deepEqual(next.lifecycle.records.empty.actual,{});
+ assert.equal(next.lifecycle.records.empty.fares.economy,20);assert.deepEqual(next.lifecycle.records.legacy.fares,reference);assert.deepEqual(next.lifecycle.records.empty.actual,{});
  assert.deepEqual(next.bookingCancellations,{});assert.deepEqual(runtime.lifecycle.records.empty.fares,reference);
 });
