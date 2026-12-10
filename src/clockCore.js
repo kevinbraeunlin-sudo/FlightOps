@@ -1,3 +1,5 @@
+import {POE_LIVE_EDITS,updatePoeNetwork} from "./poeNetworkEdits.js";
+import {LIVE_STEP_MS} from "./liveAircraftGround.js";
 import {canSelectPoe,startPoeOperations,advancePoeOperations} from "./poeOperations.js";
 import {startSavedAirlineTrial,advanceSavedAirlineTrial} from "./savedAirlineTrial.js";
 import {parkDeliveredOrder} from "./deliveryParking.js";
@@ -23,8 +25,16 @@ export const validRate=r=>TIME_RATES.includes(r);
 export function gameTime(s, now) { return s.mode==="real"?now:s.paused?s.anchorGame:s.anchorGame+Math.max(0,now-s.anchorReal)*(s.timeRate??1); }
 export function transition(s, action, now, environment=null) {
   s=migrateAirportLibrary(s);
-  const t=gameTime(s,now);
-  if(s.poeOperations&&!["syncDispatcher","settings","developer","pause","resume","advance","setTime","real","setTimeRate","newGame"].includes(action.type))throw Error("POE is active: fleet, schedules and airport profiles are locked in this first release. Keep your backup; live network editing is not yet supported.");
+  let t=gameTime(s,now);
+  const liveEdit=!!s.poeOperations&&POE_LIVE_EDITS.includes(action.type);
+  if(liveEdit){
+   if(t<s.poeOperations.lifecycle.cursor)throw Error("Return to the saved POE time before editing");
+   const target=Math.floor(t/LIVE_STEP_MS)*LIVE_STEP_MS;
+   if(target-s.poeOperations.lifecycle.cursor>60*60000)throw Error("POE is catching up. Try again after synchronization.");
+   const runtime=advancePoeOperations(s.poeOperations,environment,target);
+   s={...s,poeOperations:runtime};t=runtime.lifecycle.cursor;
+  }
+  if(s.poeOperations&&!liveEdit&&!["syncDispatcher","settings","developer","pause","resume","advance","setTime","real","setTimeRate","newGame"].includes(action.type))throw Error("POE is active: fleet, schedules and airport profiles are locked in this first release. Keep your backup; live network editing is not yet supported.");
   if(s.poeMode&&!s.poeOperations&&s.airlineProfile?.dispatch){if(!canSelectPoe(s.airlineProfile))throw Error("Cannot stage an already operating legacy airline");const d=s.airlineProfile.dispatch;s={...s,airlineProfile:{...s.airlineProfile,dispatch:{...d,cursor:Math.max(t,d.cursor)}}};}
 
   // Planning-only configuration edits use the last valid dispatch checkpoint.
@@ -70,7 +80,7 @@ case "newGame": {if(!s.airlineProfile||action.confirmed!==true)throw Error("Conf
 case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw Error("Complete airline setup first");const draft=validateDraft(s.airlineDraft);if(!draft.homebase?.zone)throw Error("Select your permanent homebase first");const d=getDifficulty(draft.difficulty),a=getAirline(draft.airlineIcao);n.airlineProfile=validateProfile({...draft,createdAt:t,startingCapital:d.capital,balance:d.capital,airportPreferences:s.airportLibrary});n.airportZone=draft.homebase.zone;n.airlineDraft=null;n.airlineName=a.name;detail=a.icao+" / "+d.id;break;}
     case "setHomebase": {if(!s.airlineProfile)throw Error("Found an airline first");if(s.airlineProfile.homebase)throw Error("The founding homebase is permanent");const homebase=validateHomebase(action.homebase);if(!homebase?.zone)throw Error("Select an airport with a known time zone");n.airlineProfile=validateProfile({...s.airlineProfile,homebase});detail=homebase.ident;break;}
     case "setUnlimitedTestFunds": {if(!s.airlineProfile||typeof action.enabled!=="boolean")throw Error("Invalid test budget setting");n.airlineProfile=validateProfile({...s.airlineProfile,unlimitedTestFunds:action.enabled});detail=action.enabled?"Enabled":"Disabled";break;}
-    case "purchaseAircraft": {if(!s.airlineProfile)throw Error("Found an airline first");const p=s.airlineProfile,order=purchaseAircraft(p,action,t);n.airlineProfile=validateProfile(action.deliveryStandIds!==undefined?parkDeliveredOrder(p,order,t,action.deliveryStandIds,environment?.stands?.[p.homebase.id]):order);const a=n.airlineProfile.fleet.at(-1);detail=a.registration+" / "+a.modelId+" / USD "+a.pricePaid;break;}
+    case "purchaseAircraft": {if(!s.airlineProfile)throw Error("Found an airline first");const p=s.airlineProfile,order=purchaseAircraft(p,action,t);n.airlineProfile=validateProfile(!liveEdit&&action.deliveryStandIds!==undefined?parkDeliveredOrder(p,order,t,action.deliveryStandIds,environment?.stands?.[p.homebase.id]):order);const a=n.airlineProfile.fleet.at(-1);detail=a.registration+" / "+a.modelId+" / USD "+a.pricePaid;break;}
     case "purchaseAircraftBatch": {if(!s.airlineProfile)throw Error("Found an airline first");const p=s.airlineProfile,order=purchaseAircraftBatch(p,action,t);n.airlineProfile=validateProfile(action.deliveryStandIds!==undefined?parkDeliveredOrder(p,order,t,action.deliveryStandIds,environment?.stands?.[p.homebase.id]):order);detail=action.modelId+" / "+action.registrations.length+" aircraft";break;}
     case "saveAircraftTemplate": case "removeAircraftTemplate": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeTemplate(s.airlineProfile,action));detail=action.modelId;break;}
     case "changeAircraftLivery": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftLivery(s.airlineProfile,action));detail=String(action.id);break;}
@@ -101,6 +111,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
   }
   n.airportLibrary=action.type==="importAirportLibrary"?n.airportLibrary:n.airlineProfile?sharedAirportPreferences(n.airlineProfile.airportPreferences):s.airportLibrary;
   n.airlineProfile=attachSharedAirportPreferences(n.airlineProfile,n.airportLibrary);
+  if(liveEdit)n.poeOperations=updatePoeNetwork(s.poeOperations,n.airlineProfile,environment,action);
   n.revision=s.revision+1;
   n.logs=["syncDispatcher","syncAirlineTrial"].includes(action.type)?s.logs:[{at:now,gameAt:gameTime(n,now),type:action.type,detail},...s.logs].slice(0,MAX_LOG);
   return n;
