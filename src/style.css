@@ -252,3 +252,18 @@ nav.floating-dock button{flex:1;min-width:0;margin:0}
 .management-shell .order-wizard .wizard-buttons{position:static;bottom:auto;z-index:auto;background:transparent;padding:0}
 .order-wizard .order-cancel,.order-wizard .order-cancel-bottom{display:block;width:100%;min-height:44px;margin:6px 0;color:inherit}
 .order-wizard .order-cancel-bottom{margin-top:10px}
+
+/* Compact network airport rows. */
+.network-airport.network-airport-compact{display:grid;gap:3px;padding:7px 9px;margin:5px 0}
+.network-airport-open{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin:0;padding:2px 0;min-height:44px;background:transparent;border:0;text-align:left}
+.network-airport-open>span:first-child{display:grid;gap:2px;min-width:0;flex:1}
+.network-airport-open>span:last-child{display:flex;gap:6px;align-items:center;flex-shrink:0}
+.network-airport-open small{font-size:.73rem;line-height:1.2}
+.network-airport-open .network-status-ready small{color:#66d5b3}
+.network-airport-open .network-status-partial small,.network-airport-open .network-status-error small,.network-airport-open .network-status-unavailable small{color:#edbd6f}
+.network-airport-extra{width:100%;margin:0;padding:0;border:0}
+.network-airport-extra>summary{font-size:.75rem;min-height:28px;display:list-item;padding:4px 0;cursor:pointer}
+.network-airport-extra>small{display:block;font-size:.73rem;line-height:1.35;padding:3px 0}
+.network-airport-actions{display:flex;gap:5px;flex-wrap:wrap}
+.network-airport-actions button{margin:0;min-height:44px;font-size:.78rem;padding:5px 9px}
+.fare-unavailable{font-size:.73rem;opacity:.85}

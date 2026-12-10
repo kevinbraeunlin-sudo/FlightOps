@@ -15,6 +15,8 @@ seed=transition(seed,{type:"selectDraftHomebase",homebase},at);
 seed=transition(seed,{type:"foundAirline"},at);
 seed=transition(seed,{type:"selectPoeEngine",enabled:true,confirmed:true},at);
 seed=validateState(transition(seed,{type:"purchaseAircraft",modelId:"a320neo",registration:"D-TEST",liveryId:null},at));
+const destination={...unpackAirport(catalogue.airports.find(r=>[r[1],r[2],r[4]].includes("EDDS"))),zone:"Europe/Berlin"};
+seed=validateState(transition(seed,{type:"saveSchedule",route:{origin:homebase,destination,flightNumber:"9000",departure:"09:00",timeBasis:"utc",days:[0,1,2,3,4,5,6],modelIds:["a320neo"],blockMinutes:60,enabled:true}},at));
 const server=await preview({preview:{host:"127.0.0.1",port:4173,strictPort:true}});
 let browser;
 try{
@@ -51,8 +53,34 @@ try{
  await selectJumbo();await page.getByRole("button",{name:"My fleet",exact:true}).click();await noOrder();await page.locator(".fleet-overview").waitFor();
  await page.getByRole("button",{name:"Aircraft market",exact:true}).click();await selectJumbo();await nav.getByRole("button",{name:"More",exact:true}).click();await noOrder();await page.locator(".more-menu").waitFor();
  await fleet.click();await page.getByRole("button",{name:"Aircraft market",exact:true}).click();await list.waitFor();await noOrder();
+ // Finance must render even before POE has started.
+ await nav.getByRole("button",{name:"More",exact:true}).click();
+ await page.locator(".more-menu").getByRole("button",{name:/^Finance/}).click();
+ await page.getByRole("heading",{name:"Financial overview"}).waitFor();
+ await page.getByText("No active POE operating ledger",{exact:false}).waitFor();
+ await nav.getByRole("button",{name:"Flights",exact:true}).click();
+ await page.getByRole("button",{name:"Network",exact:true}).click();
+ const airportRow=page.locator(".network-airport-compact").first();await airportRow.waitFor();
+ assert.equal(await airportRow.locator("details").getAttribute("open"),null);
+ await airportRow.getByText("Ground & data",{exact:true}).click();
+ await airportRow.getByRole("button",{name:"Taxi-out →",exact:true}).waitFor();
+ await page.getByRole("button",{name:"Routes",exact:true}).click();
+ await page.locator(".route-overview-card").first().click();
+ assert.equal(await page.locator(".fare-sliders").count(),0);
+ await page.getByRole("button",{name:"Route Planner · Demand & aircraft →",exact:true}).click();
+ await page.locator(".route-planner").waitFor();
+ assert.equal(await page.locator(".fare-sliders").count(),0);
+ await page.getByRole("button",{name:"← Route",exact:true}).click();
+ await page.locator(".rotation-management-card").first().getByRole("button",{name:"Manage flight →",exact:true}).click();
+ await page.getByRole("button",{name:"Manage / Prices",exact:true}).click();
+ for(const k of ["economy","premium","business","first"])await page.getByRole("slider",{name:k+" ticket price",exact:true}).waitFor();
+ assert.equal(await page.locator(".fare-unavailable").count(),3);
+ await page.getByRole("spinbutton",{name:"business exact fare in USD",exact:true}).fill("333");
+ page.once("dialog",d=>d.accept());
+ await page.getByRole("button",{name:"Save prices · LH9000",exact:true}).click();
+ await page.getByText("Prices saved for future eligible flights.",{exact:true}).waitFor();
  // Confirm all abandoned orders left the isolated persisted fleet untouched.
  const saved=await page.evaluate(()=>new Promise((resolve,reject)=>{const req=indexedDB.open("flightops-local",1);req.onsuccess=()=>{const db=req.result,r=db.transaction("saves").objectStore("saves").get("primary");r.onsuccess=()=>{db.close();resolve(r.result.state.airlineProfile);};r.onerror=()=>reject(r.error);};req.onerror=()=>reject(req.error);}));
- assert.deepEqual(saved.fleet.map(a=>[a.id,a.registration,a.modelId]),seed.airlineProfile.fleet.map(a=>[a.id,a.registration,a.modelId]));assert.equal(saved.balance,seed.airlineProfile.balance);
- console.log("MARKET BROWSER ACCEPTANCE: exclusive list/detail, same-tab reset, cabin and delivery cancel, cross-page exit, unchanged fleet and 747 variant order passed.");
+ assert.deepEqual(saved.fleet.map(a=>[a.id,a.registration,a.modelId]),seed.airlineProfile.fleet.map(a=>[a.id,a.registration,a.modelId]));assert.equal(saved.balance,seed.airlineProfile.balance);assert.equal(saved.routes[0].fares.business,333);
+ console.log("MARKET BROWSER ACCEPTANCE: exclusive list/detail, same-tab reset, cabin and delivery cancel, cross-page exit, unchanged fleet, 747 order, Finance, compact airports and single fare editor passed.");
 }finally{await browser?.close();await new Promise(resolve=>server.httpServer.close(resolve));}

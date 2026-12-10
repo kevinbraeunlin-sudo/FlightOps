@@ -1,5 +1,4 @@
 import React,{useMemo,useState} from "react";
-import FareSliders from "./FareSliders";
 import {fareBaseline} from "./routeFareEdits.js";
 import type {Homebase,Profile} from "./AirlineSetup";
 import {AIRCRAFT,getAircraft} from "./aircraft.js";
@@ -11,13 +10,12 @@ import {suggestedFares,FARE_CLASSES} from "./ticketFares.js";
 import {weeklyMarket,weeklyAircraftPreview,recommendFrequency,rankWeeklyAircraft} from "./weeklyDemandPlanning.js";
 const num=(n:number)=>Math.round(n).toLocaleString("en-US");
 const pct=(n:number|null)=>n==null?"—":Math.round(n*100)+"%";
-type Fares=Record<string,number>;
 type Mode="schedule"|"frequency"|"aircraft";
-export default function RoutePlanner({profile,origin,destination,legs,onBack,now,draft=false,onApplyFares,onApplyType,canApplyReverse=false}:{now:number;profile:Profile;origin:Homebase;destination:Homebase;legs:any[];onBack:()=>void;draft?:boolean;canApplyReverse?:boolean;onApplyFares?:(fares:Fares,reverse:boolean)=>void;onApplyType?:(modelId:string)=>void}){
+export default function RoutePlanner({profile,origin,destination,legs,onBack,now,draft=false,onApplyType}:{now:number;profile:Profile;origin:Homebase;destination:Homebase;legs:any[];onBack:()=>void;draft?:boolean;onApplyType?:(modelId:string)=>void}){
  const owned=new Set((profile.fleet||[]).map(a=>a.modelId));
  const [reverse,setReverse]=useState(false),[mode,setMode]=useState<Mode>("schedule"),[frequency,setFrequency]=useState(2),[onlyOwned,setOnlyOwned]=useState(owned.size>0);
- const [selected,setSelected]=useState(""),[choice,setChoice]=useState<Record<string,string>>({}),[fareChanges,setFareChanges]=useState<Record<string,Fares>>({});
- const from=reverse?destination:origin,to=reverse?origin:destination,nm=distanceNm(from,to),direction=from.id+":"+to.id;
+ const [selected,setSelected]=useState(""),[choice,setChoice]=useState<Record<string,string>>({});
+ const from=reverse?destination:origin,to=reverse?origin:destination,nm=distanceNm(from,to);
  const market=useMemo(()=>weeklyMarket(profile,from,to,now,legs),[profile,from,to,Math.floor(now/86400000),legs]);
  const totalBase=market.reduce((n,d)=>n+d.expected,0),scheduled=market.reduce((n,d)=>n+d.scheduled,0);
  const models=AIRCRAFT.filter(a=>a.marketEligible&&a.role!=="cargo"&&a.maxPassengers>0&&Number.isFinite(a.rangeNm)&&a.rangeNm>=nm&&(!onlyOwned||owned.has(a.id)));
@@ -25,7 +23,7 @@ export default function RoutePlanner({profile,origin,destination,legs,onBack,now
  const config=(m:any)=>{const cs=cabinChoices(m);return cs.find(x=>x.key===choice[m.id])??cs.find(x=>x.key.startsWith("aircraft:"))??cs[0];};
  const directionalLegs=legs.filter(r=>r.enabled&&r.origin?.id===from.id&&r.destination?.id===to.id);
  const reference=suggestedFares(nm),{base:baseFares,mixed}=fareBaseline(directionalLegs,reference);
- const changes=fareChanges[direction]??{},fares={...baseFares,...changes};
+ const fares=baseFares;
  const preview=(m:any,f:number|null)=>weeklyAircraftPreview(profile,from,to,market,m,config(m).cabin,f,1,fares);
  const effectiveMode=mode==="schedule"&&scheduled===0?"frequency":mode;
  const ranked=useMemo(()=>effectiveMode==="aircraft"?[]:rankWeeklyAircraft(models.map(model=>({model,result:preview(model,effectiveMode==="schedule"?null:frequency)}))),[profile,from,to,market,onlyOwned,effectiveMode,frequency,choice,JSON.stringify(fares)]);
@@ -38,9 +36,7 @@ export default function RoutePlanner({profile,origin,destination,legs,onBack,now
  return <section className="route-planner"><button onClick={onBack}>← {draft?"Flight editor":"Route"}</button><div className="compact-title"><h2>Demand &amp; Planning</h2><small>{num(nm)} nm</small></div>
  <div className="planner-directions"><button className={!reverse?"primary":""} onClick={()=>{setReverse(false);setSelected("");}}>{shortAirport(origin)} → {shortAirport(destination)}</button><button className={reverse?"primary":""} onClick={()=>{setReverse(true);setSelected("");}}>{shortAirport(destination)} → {shortAirport(origin)}</button></div>
  <div className="homebase-summary" aria-live="polite"><small>Next 7 days · {weekLabel} UTC</small><div className="compact-title"><strong>Weekly demand</strong><strong style={{fontSize:"1.55rem"}}>{num(result?.requested??totalBase)} pax</strong></div><small>{result?num(totalBase)+" at standard fares · estimated interest at selected prices":"Estimated interest at standard fares"}</small><div className="compact-title"><span>Scheduled departures</span><strong>{scheduled} / week</strong></div></div>
- <FareSliders base={baseFares} reference={reference} mixed={mixed} changes={changes} offered={FARE_CLASSES.filter(k=>(current?.cabin?.[k]?.count??0)>0)} onChange={(k,n)=>{if(model)setSelected(model.id);setFareChanges(old=>({...old,[direction]:{...old[direction],[k]:n}}));}} onReset={()=>setFareChanges(old=>({...old,[direction]:{}}))}/>
- <small>{mixed.length?"Mixed schedule fares · single-cabin scenario uses reference for mixed classes. ":""}One way · USD. Unchanged classes are not overwritten when applying to the flight editor.</small>
- {onApplyFares&&(!reverse||canApplyReverse)&&<button disabled={!Object.keys(changes).length} onClick={()=>onApplyFares(changes,reverse)}>Use changed prices in flight editor</button>}
+ <div className="homebase-summary"><strong>Configured one-way fares · USD</strong><div className="planner-stats">{FARE_CLASSES.map((k,i)=><span key={k}><small>{["Y","W","J","F"][i]}</small><strong>{mixed.includes(k)?"Mixed":currency(fares[k])}</strong></span>)}</div><small>{mixed.length?"Mixed class fares use reference prices for this single-cabin estimate. ":""}Prices are read-only here. Save a schedule, then open its Manage / Prices tab to edit fares.</small></div>
  <h3>Plan flights</h3><div className="planner-directions"><button className={effectiveMode==="frequency"?"primary":""} onClick={()=>switchMode("frequency")}>Choose frequency</button><button className={effectiveMode==="aircraft"?"primary":""} onClick={()=>switchMode("aircraft")}>Choose aircraft</button></div>{scheduled>0&&<button className={effectiveMode==="schedule"?"primary":""} onClick={()=>switchMode("schedule")}>Use existing weekly schedule</button>}
  {effectiveMode==="frequency"&&<label>Flights per day · one direction<input type="number" min="1" max="12" inputMode="numeric" value={frequency} onChange={e=>{setFrequency(Math.max(1,Math.min(12,Math.floor(Number(e.target.value)||1))));setSelected("");}}/></label>}
  <label className="airport-check"><input type="checkbox" checked={onlyOwned} onChange={e=>{setOnlyOwned(e.target.checked);setSelected("");}}/> Owned aircraft only</label>
@@ -50,6 +46,6 @@ export default function RoutePlanner({profile,origin,destination,legs,onBack,now
  {effectiveMode==="aircraft"&&result&&<small>Suggests the fewest daily departures covering at least 90% of estimated weekly demand, up to 12/day. If that is not possible, shows best coverage.</small>}
  </>:<p className="hint">No aircraft with a known sufficient reference range. Disable Owned only to see market options.</p>}
  <details><summary>Daily breakdown</summary>{market.map((d,i)=>{const x=result?.days[i];return <div key={d.at} className="compact-title"><span>{new Date(d.at).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"})}</span><small>{num(x?.requested??d.expected)} pax · {x?.departures??d.scheduled} flights</small></div>})}</details>
- <small>Estimated future demand, not actual reservations. Changes here are previews; prices and aircraft are only applied when explicitly chosen in the editor and saved. Frequency suggestions do not create flights. Actual gate availability, rotations and published booking locks still apply.</small>
+ <small>Estimated future demand, not actual reservations. This is a read-only demand estimate. Aircraft choices are only applied when explicitly chosen in the flight editor and saved. Frequency suggestions do not create flights. Actual gate availability, rotations and published booking locks still apply.</small>
  </section>;
 }
