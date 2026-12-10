@@ -253,3 +253,19 @@ assert.equal(futureBooking.boarded,null);assert.equal(futureBooking.transported,
 const corruptBooking=JSON.parse(JSON.stringify(expanded));corruptBooking.poeOperations.lifecycle.records[oldKey].booking.boarded.economy++;
 assert.throws(()=>validateState(corruptBooking),/Invalid passenger booking snapshot/);
 console.log("Authoritative POE bookings and actual OUT/IN manifests verified",JSON.stringify(actualView.flights.map(f=>({number:f.number,...bookingTotals(f.booking)}))));
+
+import {operatingNet} from "../src/flightEconomy.js";
+assert.equal(actual.poeOperations.economyVersion,1);
+for(const f of actualView.flights){
+ assert.ok(f.settlement&&f.settlement.at===f.actual.IN);
+ assert.equal(f.settlement.revenue,Object.entries(f.booking.transported).reduce((n,[k,v])=>n+v*f.fares[k],0));
+ assert.equal(f.settlement.net,f.settlement.revenue-Object.values(f.settlement.costs).reduce((n,v)=>n+v,0));
+}
+assert.equal(actual.airlineProfile.operatingNetUsd,operatingNet(actual.poeOperations));
+assert.equal(oldFlight.settlement,undefined);
+assert.deepEqual(expanded.poeOperations.lifecycle.records[oldKey].fares,oldFlight.fares);
+const savedEconomy=readExport(JSON.parse(JSON.stringify(makeExport(actual,DAY_START+360*MIN))),DAY_START+360*MIN,actual.revision);
+assert.equal(savedEconomy.airlineProfile.operatingNetUsd,actual.airlineProfile.operatingNetUsd);
+const corruptLedger=JSON.parse(JSON.stringify(savedEconomy));Object.values(corruptLedger.poeOperations.lifecycle.records)[0].settlement.net++;
+assert.throws(()=>validateState(corruptLedger),/Invalid flight settlement/);
+console.log("Authoritative POE actual arrival economy and ledger verified",JSON.stringify(actualView.flights.map(f=>({number:f.number,...f.settlement}))));
