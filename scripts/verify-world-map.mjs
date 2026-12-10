@@ -397,10 +397,10 @@ try{
 }catch(error){problems.push(String(error));}
 const finalRecords=acceptance.poeOperations.lifecycle.records;
 const missing=expected.filter(k=>finalRecords[k]?.actual.IN==null).map(k=>{const r=finalRecords[k];return {key:k,number:r?.number,tail:r?.aircraftId,actual:r?.actual,stage:r?.groundPreview?.stage,reason:r?.groundPreview?.reason??r?.groundPreview?.landing?.reason??r?.groundPreview?.approach?.reason??r?.reason};});
-const completed=expected.length-missing.length;
+const acceptanceCompleted=expected.length-missing.length;
 for(const [key,x] of Object.entries(initialSettlements))if(JSON.stringify(finalRecords[key]?.settlement)!==JSON.stringify(x))problems.push("Historical settlement changed "+key);
 if(missing.length)problems.push("Incomplete scheduled flights: "+missing.length);
 if(safetySamples.runwayIntrusions||safetySamples.approachLoss||safetySamples.centerConflicts||safetySamples.waitCycles)problems.push("Sampled safety/separation/wait-cycle observations require investigation");
-const result={passed:!problems.length,scope:"3 simulated days, finite cash, 2 aircraft, EDDM/EDDS, frozen weather",expected:expected.length,completed,steps,restores,maxBackupBytes,maxStepMs:Math.round(maxStepMs),elapsedMs:Math.round(performance.now()-startedWall),safetySamples,samples,missing,problems,net:operatingNet(acceptance.poeOperations),cash:acceptance.airlineProfile.balance,passengers:Object.values(finalRecords).filter(r=>r.settlement).reduce((n,r)=>n+Object.values(r.booking.transported).reduce((a,b)=>a+b,0),0)};
+const result={passed:!problems.length,scope:"3 simulated days, finite cash, 2 aircraft, EDDM/EDDS, frozen weather",expected:expected.length,completed:acceptanceCompleted,steps,restores,maxBackupBytes,maxStepMs:Math.round(maxStepMs),elapsedMs:Math.round(performance.now()-startedWall),safetySamples,samples,missing,problems,net:operatingNet(acceptance.poeOperations),cash:acceptance.airlineProfile.balance,passengers:Object.values(finalRecords).filter(r=>r.settlement).reduce((n,r)=>n+Object.values(r.booking.transported).reduce((a,b)=>a+b,0),0)};
 console.log("BASE06 ACCEPTANCE",JSON.stringify(result));
 assert.equal(result.passed,true,"BASE-06 three-day mapped acceptance failed: "+JSON.stringify(problems));
