@@ -69,6 +69,7 @@ export function remainingDepartureCoverage(options,excluded){
 export function advanceDispatch(profile,d,target,environment=null,skipGates=false){
  if(!d||target<d.cursor)return d;
  const until=Math.min(Math.floor(target),d.cursor+MAX_DAYS*DAY),fleet=profile.fleet||[],byId=new Map(fleet.map(a=>[a.id,a]));
+ const currentAssignmentSignature=assignmentSignature(profile);
  const tails=new Map(d.tails.map(t=>[t.id,{...t}]));
  for(const a of fleet)if(!tails.has(a.id))tails.set(a.id,{id:a.id,location:a.location,readyAt:Math.max(a.acquiredAt,d.cursor+1),last:null});
  // Recover older last-flight tails without altering immutable flight records or active departures.
@@ -140,7 +141,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
 
  const early=attempt<scheduled;
  if(!retryKey&&committedKeys.has(r.id+":"+scheduled))continue;
- const previousAssignment=(d.assignmentPlan?.signature===assignmentSignature(profile)?d.assignmentPlan.rows||[]:[]).find(f=>f.routeId===r.id&&f.scheduled===scheduled&&f.number===r.flightNumber&&f.origin.id===r.origin.id&&f.destination.id===r.destination.id)?.aircraftId;
+ const previousAssignment=(d.assignmentPlan?.signature===currentAssignmentSignature?d.assignmentPlan.rows||[]:[]).find(f=>f.routeId===r.id&&f.scheduled===scheduled&&f.number===r.flightNumber&&f.origin.id===r.origin.id&&f.destination.id===r.destination.id)?.aircraftId;
  const earlyAllowed=t=>t.location.id===r.origin.id&&r.modelIds.includes(byId.get(t.id)?.modelId)&&(previousAssignment==null||previousAssignment===t.id)&&earlyTurnaroundEligible(t,scheduled,attempt,r.configuredAt);
  if(early&&![...tails.values()].some(earlyAllowed))continue;
  if(groundEnabled)syncGroundGates(Math.max(gateCursor,attempt-1));
@@ -344,7 +345,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  }
  if(d.assignmentPlan)result.assignmentPlan={...d.assignmentPlan,rows:savedAssignments({...profile,dispatch:{...d,flights:updated}},until)};
  if(environment?.persistAssignments&&!skipGates){
-  const signature=assignmentSignature(profile);
+  const signature=currentAssignmentSignature;
   if(!result.assignmentPlan||result.assignmentPlan.signature!==signature||JSON.stringify(result.flowPlans)!==JSON.stringify(d.flowPlans)||until-result.assignmentPlan.at>=30*MIN){
    const projection=advanceDispatch(profile,result,until+24*60*MIN,environment,true);
    const rows=projection.flights.filter(f=>f.aircraftId!=null&&f.scheduled>until&&f.departure>until).map(f=>({routeId:f.routeId,number:f.number,scheduled:f.scheduled,departure:f.departure,arrival:f.arrival,aircraftId:f.aircraftId,origin:f.origin,destination:f.destination,reason:f.reason,...(f.gates?{gates:f.gates}:{}),...(f.scheduledArrival!=null?{scheduledArrival:f.scheduledArrival}:{})}));
