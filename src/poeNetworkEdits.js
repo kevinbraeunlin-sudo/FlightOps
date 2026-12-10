@@ -19,7 +19,9 @@ export function updatePoeNetwork(runtime,profile,environment,action){
  const {scenario,lifecycle:old}=runtime,at=old.cursor,prior=scenario.profile;
  if(profile.dispatch||profile.fleet.length<prior.fleet.length||prior.fleet.some((a,i)=>!same(a,profile.fleet[i])))throw Error("Existing aircraft cannot be replaced during POE operations");
  if(!same(trialEnvironmentSignature(scenario,environment),runtime.environmentSignature))throw Error("Airport geometry changed; keep the checkpoint");
- const mapped=[...new Map([...scenario.mappedAirports,...profile.routes.filter(r=>r.enabled).flatMap(r=>[r.origin,r.destination]),...profile.fleet.map(a=>a.location)].map(a=>[a.id,a])).values()];
+ const scope=new Map(scenario.mappedAirports.map(a=>[a.id,a]));
+ for(const a of [...profile.routes.filter(r=>r.enabled).flatMap(r=>[r.origin,r.destination]),...profile.fleet.map(a=>a.location)]){const old=scope.get(a.id);if(old&&(old.lat!==a.lat||old.lng!==a.lng))throw Error("Existing mapped airport identity changed");if(!old)scope.set(a.id,a);}
+ const mapped=[...scope.values()];
  if(mapped.length>100)throw Error("POE mapped airport limit reached");
  const priorIds=new Set(scenario.mappedAirports.map(a=>a.id));
  for(const a of mapped)if(!priorIds.has(a.id))inspectActivationPack(a,environment.ground[a.id],environment.runways[a.id]);
@@ -48,7 +50,7 @@ export function updatePoeNetwork(runtime,profile,environment,action){
  if(added.length){
   const home=profile.homebase,ids=action.deliveryStandIds;
   if(!Array.isArray(ids)||ids.length!==added.length||new Set(ids).size!==ids.length)throw Error("Select a different verified delivery stand for every aircraft");
-  if(s.tails.some(t=>t.airportId===home.id&&s.records[t.flightKey]?.actual.OUT!=null&&s.records[t.flightKey]?.actual.IN==null))throw Error("Wait until moving aircraft at your homebase have cleared the ground before delivery");
+  if(s.tails.some(t=>{const r=s.records[t.flightKey],g=r?.groundPreview;return t.airportId===home.id&&r?.actual.OUT!=null&&r.actual.IN==null||r?.destinationId===home.id&&g?.landing&&r.actual.IN==null;}))throw Error("Wait until moving aircraft at your homebase have cleared the ground before delivery");
   const verified=inspectActivationPack(home,environment.ground[home.id],environment.runways[home.id]),pool=(environment.stands?.[home.id]||[]).filter(x=>verified.some(v=>v.id===x.id));
   const parked=s.parkedStands??=copy(s.initialStands),occupied=s.tails.flatMap(t=>t.airportId===home.id&&parked[t.id]?[{aircraftId:t.id,airportId:home.id,stand:parked[t.id]}]:[]);
   const reservations=Object.values(s.records).filter(r=>r.arrivalStand?.status==="Reserved"&&r.destinationId===home.id&&r.actual.IN==null).map(r=>({aircraftId:r.aircraftId,airportId:home.id,stand:r.arrivalStand.stand}));
