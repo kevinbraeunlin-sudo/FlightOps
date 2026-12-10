@@ -108,9 +108,11 @@ console.log("Production-shaped POE pilot",JSON.stringify({at:round.cursor,flight
 // The profile here is the compact fixture; full save validation is tested separately.
 const trialEnv={...rotationEnv,winds:Object.fromEntries(airports.map(a=>[a.id,labWind(DAY_START,false,a.icao)])),stands:{...rotationEnv.stands,[munich.id]:[chosen]}};
 const initialTrial=startSavedAirlineTrial(rotation.profile,trialEnv,DAY_START);
-const firstTrial=advanceSavedAirlineTrial(initialTrial,trialEnv,DAY_START+60*MIN);
+const firstHour=advanceSavedAirlineTrial(initialTrial,trialEnv,DAY_START+60*MIN);
+const firstTrial=advanceSavedAirlineTrial(firstHour,trialEnv,DAY_START+90*MIN);
+assert.ok(Object.values(firstTrial.lifecycle.records).some(r=>r.actual.OUT!=null),"Checkpoint must include a real flight already underway");
 const restoredTrial=restoreSavedAirlineTrial(JSON.parse(JSON.stringify(firstTrial)),p=>p);
-const checkpointTarget=DAY_START+90*MIN;
+const checkpointTarget=DAY_START+100*MIN;
 assert.deepEqual(advanceSavedAirlineTrial(restoredTrial,trialEnv,checkpointTarget),advanceSavedAirlineTrial(firstTrial,trialEnv,checkpointTarget));
 assert.throws(()=>advanceSavedAirlineTrial(restoredTrial,{...trialEnv,ground:{}},checkpointTarget),/Missing mapped infrastructure/);
 const invalid=JSON.parse(JSON.stringify(firstTrial));invalid.lifecycle.tails[0].modelId="747-8";
