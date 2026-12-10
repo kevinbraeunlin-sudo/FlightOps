@@ -37,7 +37,7 @@ export function transition(s, action, now, environment=null) {
   let n={...s}, detail="";
   switch(action.type){
     case "startAirlineTrial": {if(s.poeTrial)throw Error("Discard the existing trial first");if(action.confirmed!==true)throw Error("Confirm isolated trial");n.poeTrial=startSavedAirlineTrial(s.airlineProfile,environment,t);detail="Isolated airline trial";break;}
-    case "syncAirlineTrial": {if(!s.poeTrial)throw Error("No saved airline trial");const target=Math.min(t,s.poeTrial.scenario.to);if(target<s.poeTrial.lifecycle.cursor)throw Error("Game time precedes trial checkpoint");n.poeTrial=advanceSavedAirlineTrial(s.poeTrial,environment,target);break;}
+    case "syncAirlineTrial": {if(!s.poeTrial)throw Error("No saved airline trial");const target=t;if(target<s.poeTrial.lifecycle.cursor)throw Error("Game time precedes trial checkpoint");n.poeTrial=advanceSavedAirlineTrial(s.poeTrial,environment,target);break;}
     case "discardAirlineTrial": {if(action.confirmed!==true)throw Error("Confirm trial discard");delete n.poeTrial;detail="Isolated trial removed";break;}
     case "startDispatcher": {if(!s.airlineProfile||s.airlineProfile.dispatch)throw Error("Dispatcher already started or no airline");n.airlineProfile=validateProfile({...s.airlineProfile,dispatch:startDispatch(s.airlineProfile,t)});break;}
     case "resetDispatcher": {if(!s.airlineProfile?.dispatch||action.confirmed!==true)throw Error("Confirm dispatcher reset");const {dispatch,...profile}=s.airlineProfile;n.airlineProfile=validateProfile(canStartDispatch(profile)?{...profile,dispatch:startDispatch(profile,t)}:profile);break;}
