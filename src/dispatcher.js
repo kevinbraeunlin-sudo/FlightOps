@@ -17,7 +17,7 @@ import {cruisePredictions,selectPerformanceRunways,performancePosition,PERFORMAN
 import {flightTelemetry} from "./flightTelemetry.js";
 import {lockRunways,plannedPosition,airportRunwayCandidates,airportRunwaySelection,bearing,rankedRunways} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
-import {distanceNm,blockTimePrediction} from "./schedule.js";
+import {distanceNm,blockTimePrediction,routeTurnaroundMinutes} from "./schedule.js";
 import {turnaroundCountdown,departureCountdown,DEPARTURE_PREPARATION_MS} from "./turnaroundCountdown.js";
 import {turnaroundPrediction,arrivalServiceTiming} from "./groundTiming.js";
 import {MIN,DAY,MAX_DAYS,HISTORY,DELAY,flightKey} from "./dispatchConstants.js";
@@ -48,6 +48,23 @@ const nextMinute=at=>(Math.floor(at/MIN)+1)*MIN;
 function retryRoute(profile,f){
  const r=(profile.routes||[]).find(r=>r.id===f.routeId&&r.enabled&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&r.flightNumber===f.number);
  return r&&departuresBetween([r],f.scheduled-1,f.scheduled).length?r:null;
+}
+// Bounded bipartite matching for overlapping departures from one airport.
+// Prefer the candidate that leaves the greatest number of other flights
+// coverable. This is a look-ahead ranking, not a reservation or clearance.
+export function remainingDepartureCoverage(options,excluded){
+ const matched=new Map();
+ function augment(i,seen){
+  for(const id of options[i]){
+   if(id===excluded||seen.has(id))continue;
+   seen.add(id);
+   if(!matched.has(id)||augment(matched.get(id),seen)){matched.set(id,i);return true;}
+  }
+  return false;
+ }
+ let count=0;
+ for(let i=0;i<options.length;i++)if(augment(i,new Set()))count++;
+ return count;
 }
 export function advanceDispatch(profile,d,target,environment=null,skipGates=false){
  if(!d||target<d.cursor)return d;
@@ -123,7 +140,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
 
  const early=attempt<scheduled;
  if(!retryKey&&committedKeys.has(r.id+":"+scheduled))continue;
- const previousAssignment=(d.assignmentPlan?.rows||[]).find(f=>f.routeId===r.id&&f.scheduled===scheduled&&f.number===r.flightNumber&&f.origin.id===r.origin.id&&f.destination.id===r.destination.id)?.aircraftId;
+ const previousAssignment=(d.assignmentPlan?.signature===assignmentSignature(profile)?d.assignmentPlan.rows||[]:[]).find(f=>f.routeId===r.id&&f.scheduled===scheduled&&f.number===r.flightNumber&&f.origin.id===r.origin.id&&f.destination.id===r.destination.id)?.aircraftId;
  const earlyAllowed=t=>t.location.id===r.origin.id&&r.modelIds.includes(byId.get(t.id)?.modelId)&&(previousAssignment==null||previousAssignment===t.id)&&earlyTurnaroundEligible(t,scheduled,attempt,r.configuredAt);
  if(early&&![...tails.values()].some(earlyAllowed))continue;
  if(groundEnabled)syncGroundGates(Math.max(gateCursor,attempt-1));
@@ -137,7 +154,22 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  const atFlowStand=t=>{const standId=gateState?.occupied.find(o=>o.aircraftId===t.id&&o.airportId===r.origin.id)?.stand.id;return departureSelection.runways.some(rw=>operatingStandIds(profile,r.origin.id,"departure",rw,byId.get(t.id)?.modelId).includes(standId));};
  const atPreferredStand=t=>preferredDeparture.has(gateState?.occupied.find(o=>o.aircraftId===t.id&&o.airportId===r.origin.id)?.stand.id);
 
-  candidates.sort((a,b)=>Number(b.id===previousAssignment)-Number(a.id===previousAssignment)||Math.max(scheduled,readyForRoute(a,r))-Math.max(scheduled,readyForRoute(b,r))||Number(atPreferredStand(b))-Number(atPreferredStand(a))||Number(atFlowStand(b))-Number(atFlowStand(a))||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
+  // Count alternative assignments over the near-term same-origin bank.
+  // Never rely on a future repositioning or change a committed flight.
+  const coverage=new Map();
+  if(!environment?.munichLab&&new Set(candidates.map(t=>byId.get(t.id)?.modelId)).size>1){
+   const next=departuresBetween((profile.routes||[]).filter(q=>q.origin.id===r.origin.id),scheduled-1,scheduled+90*MIN)
+    .filter(e=>(e.r.id!==r.id||e.scheduled!==scheduled)&&!committedKeys.has(e.r.id+":"+e.scheduled)).slice(0,64);
+   const options=next.map(({r:q,scheduled:at})=>{
+    const nm=distanceNm(q.origin,q.destination);
+    return [...tails.values()].filter(t=>{
+     const aircraft=byId.get(t.id),m=getAircraft(aircraft?.modelId);
+     return aircraft&&m&&aircraft.acquiredAt<=at&&t.location.id===q.origin.id&&!t.last?.groundArrival?.blocked&&(!t.last||t.last.arrival<=at)&&readyForRoute(t,q)<=at&&q.modelIds.includes(aircraft.modelId)&&(!Number.isFinite(m.rangeNm)||nm<=m.rangeNm);
+    }).map(t=>t.id).sort((a,b)=>a-b);
+   }).filter(ids=>ids.length).sort((a,b)=>a.length-b.length);
+   for(const t of candidates)coverage.set(t.id,remainingDepartureCoverage(options,t.id));
+  }
+  candidates.sort((a,b)=>Math.max(scheduled,readyForRoute(a,r))-Math.max(scheduled,readyForRoute(b,r))||(coverage.get(b.id)??0)-(coverage.get(a.id)??0)||Number(b.id===previousAssignment)-Number(a.id===previousAssignment)||Number(atPreferredStand(b))-Number(atPreferredStand(a))||Number(atFlowStand(b))-Number(atFlowStand(a))||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
  const originData=environment?.ground?.[r.origin.id],usePerformance=r.motionMode==="performance"||(r.motionMode==null&&environment?.speedBasedDefault);
  let t=null,a=null,departure=scheduled,block=0,arrival=scheduled,runwayPlan=null,motion=null,ground=null,stand=null,inbound=null,blockedReason="";
  for(const candidate of candidates){
@@ -219,7 +251,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
     const choose=at=>{
      const checkStand=environment?.rotationStandFeasibility===true?((stand,path)=>{
       const onBlock=at+path.durationMs;
-      const turn=turnaroundPrediction(r.destination.id,[model.modelId],profile.blockHistory||[],profile.groundProfiles||[]).minutes;
+      const turn=routeTurnaroundMinutes(profile,r,model.modelId);
       const ready=onBlock+turn*MIN;
       const nextRoutes=(profile.routes||[]).filter(q=>q.enabled&&q.origin.id===r.destination.id&&q.modelIds.includes(model.modelId)&&(!Number.isFinite(getAircraft(model.modelId)?.rangeNm)||distanceNm(q.origin,q.destination)<=getAircraft(model.modelId).rangeNm));
       const nextEvents=departuresBetween(nextRoutes,Math.max(onBlock-DELAY,ready-DELAY)-1,Math.max(ready,onBlock)+SERVICE_WINDOW);
@@ -280,7 +312,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   if(!inbound.blocked){gateState=gateState||{occupied:[],reservations:[]};gateState={...gateState,reservations:[...gateState.reservations,{aircraftId:t.id,airportId:r.destination.id,stand:inbound.stand,routeId:r.id,scheduled,eta:arrival}]};}
  }
  else if(!useMotion&&t&&environment)x={...x,runwayPlan:{departureLocked:false,arrivalLocked:false,departure:null,arrival:null}};
- if(t){const turn=turnaroundPrediction(r.destination.id,[a.modelId],profile.blockHistory||[],profile.groundProfiles||[]).minutes;t.location=r.destination;t.readyAt=arrival+turn*MIN;t.last=x;delete t.service;setArrivalService(profile,t,a,turn);}
+ if(t){const turn=routeTurnaroundMinutes(profile,r,a.modelId);t.location=r.destination;t.readyAt=arrival+turn*MIN;t.last=x;delete t.service;setArrivalService(profile,t,a,turn);}
  flights.push(x);committedKeys.add(flightKey(x));
  if(aircraftWait(x)&&attempt<scheduled+DELAY){waiting.set(flightKey(x),{f:x,r});planAircraftRetry(x,r,attempt);}
  if(t)for(const {f:pending,r:pendingRoute} of waiting.values())if(aircraftWait(pending)&&pendingRoute.origin.id===t.location.id)planAircraftRetry(pending,pendingRoute,attempt);
