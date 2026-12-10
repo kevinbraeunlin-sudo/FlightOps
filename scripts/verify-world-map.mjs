@@ -270,7 +270,7 @@ const corruptLedger=JSON.parse(JSON.stringify(savedEconomy));Object.values(corru
 assert.throws(()=>validateState(corruptLedger),/Invalid flight settlement/);
 console.log("Authoritative POE actual arrival economy and ledger verified",JSON.stringify(actualView.flights.map(f=>({number:f.number,...f.settlement}))));
 
-// Normal finite-cash playthrough. Force a cheap outbound and higher-priced
+// Normal finite-cash playthrough. Force a cheap outbound and standard-priced
 // return to verify both profit signs without relying on a particular demand seed.
 import {routeProfitability} from "../src/routeProfitability.js";
 let economic=createState(DAY_START);
@@ -284,7 +284,7 @@ economic=transition(economic,{type:"purchaseAircraft",modelId:"a320neo",registra
 const firstCost=economic.airlineProfile.fleet[0].pricePaid;
 assert.equal(economic.airlineProfile.balance,initialCash-firstCost);
 const flatFare=n=>({economy:n,premium:n,business:n,first:n});
-economic=transition(economic,{type:"saveSchedule",route:{...normalRoute(legs[0]),fares:flatFare(1)},returnRoute:{...normalRoute(legs[1]),fares:flatFare(500)}},DAY_START,actualEnv);
+economic=transition(economic,{type:"saveSchedule",route:{...normalRoute(legs[0]),fares:flatFare(1)},returnRoute:{...normalRoute(legs[1])}},DAY_START,actualEnv);
 economic=validateState(transition(economic,{type:"startPoeOperations",confirmed:true},DAY_START,actualEnv));
 for(let minute=60;minute<=360;minute+=60){
  economic=validateState(runSimulationJob({type:"action",state:economic,action:{type:"syncDispatcher"},wall:DAY_START+minute*MIN},actualEnv));
@@ -295,6 +295,7 @@ assert.equal(economicRows.length,2);
 assert.ok(economicRows.every(r=>r.actual.IN!=null&&r.settlement));
 assert.ok(economicRows[0].settlement.net<0);
 assert.ok(economicRows[1].settlement.net>0);
+assert.ok(economicRows.every(r=>r.pricing?.version===1));
 const eNet=operatingNet(economic.poeOperations),cash=economic.airlineProfile.balance;
 assert.equal(cash,initialCash-firstCost+eNet);
 assert.equal(routeProfitability(economicRows).reduce((n,r)=>n+r.net,0),eNet);
