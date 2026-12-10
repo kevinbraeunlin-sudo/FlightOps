@@ -233,3 +233,23 @@ assert.deepEqual(expandedView.flights.find(f=>f.number==="2999").demand.seatsByC
 const corruptDemand=JSON.parse(JSON.stringify(expanded));corruptDemand.poeOperations.lifecycle.records[oldKey].demand.seats++;
 assert.throws(()=>validateState(corruptDemand),/Invalid flight demand snapshot/);
 console.log("Authoritative POE directional demand and capacity save integration passed");
+
+import {bookingTotals} from "../src/passengerBookings.js";
+assert.equal(actual.poeOperations.bookingVersion,1);
+for(const f of actualView.flights){
+ const b=bookingTotals(f.booking);
+ assert.equal(f.booking.status,"completed");
+ assert.ok(b.booked>0&&b.booked<=f.demand.seats);
+ assert.equal(b.boarded,b.booked);assert.equal(b.transported,b.boarded);
+ assert.equal(b.booked+b.denied,b.requested);
+}
+const airborneBooking=bookingTotals(oldFlight.booking);
+assert.equal(oldFlight.booking.status,"departed");
+assert.equal(airborneBooking.boarded,airborneBooking.booked);
+assert.equal(airborneBooking.transported,null);
+assert.deepEqual(expanded.poeOperations.lifecycle.records[oldKey].booking,oldFlight.booking);
+const futureBooking=expandedView.flights.find(f=>f.number==="2999").booking;
+assert.equal(futureBooking.boarded,null);assert.equal(futureBooking.transported,null);
+const corruptBooking=JSON.parse(JSON.stringify(expanded));corruptBooking.poeOperations.lifecycle.records[oldKey].booking.boarded.economy++;
+assert.throws(()=>validateState(corruptBooking),/Invalid passenger booking snapshot/);
+console.log("Authoritative POE bookings and actual OUT/IN manifests verified",JSON.stringify(actualView.flights.map(f=>({number:f.number,...bookingTotals(f.booking)}))));
