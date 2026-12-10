@@ -1,3 +1,4 @@
+import {startSavedAirlineTrial,advanceSavedAirlineTrial} from "./savedAirlineTrial.js";
 import {parkDeliveredOrder} from "./deliveryParking.js";
 import {assignParkedStand} from "./gatePlanning.js";
 import {startDispatch,advanceDispatch,dispatchView,canStartDispatch} from "./dispatcher.js";
@@ -35,6 +36,9 @@ export function transition(s, action, now, environment=null) {
   }
   let n={...s}, detail="";
   switch(action.type){
+    case "startAirlineTrial": {if(s.poeTrial)throw Error("Discard the existing trial first");if(action.confirmed!==true)throw Error("Confirm isolated trial");n.poeTrial=startSavedAirlineTrial(s.airlineProfile,environment,t);detail="Isolated airline trial";break;}
+    case "syncAirlineTrial": {if(!s.poeTrial)throw Error("No saved airline trial");const target=Math.min(t,s.poeTrial.scenario.to);if(target<s.poeTrial.lifecycle.cursor)throw Error("Game time precedes trial checkpoint");n.poeTrial=advanceSavedAirlineTrial(s.poeTrial,environment,target);break;}
+    case "discardAirlineTrial": {if(action.confirmed!==true)throw Error("Confirm trial discard");delete n.poeTrial;detail="Isolated trial removed";break;}
     case "startDispatcher": {if(!s.airlineProfile||s.airlineProfile.dispatch)throw Error("Dispatcher already started or no airline");n.airlineProfile=validateProfile({...s.airlineProfile,dispatch:startDispatch(s.airlineProfile,t)});break;}
     case "resetDispatcher": {if(!s.airlineProfile?.dispatch||action.confirmed!==true)throw Error("Confirm dispatcher reset");const {dispatch,...profile}=s.airlineProfile;n.airlineProfile=validateProfile(canStartDispatch(profile)?{...profile,dispatch:startDispatch(profile,t)}:profile);break;}
     case "syncDispatcher": {const p=s.airlineProfile;if(!p||!p.dispatch&&!canStartDispatch(p))throw Error("Acquire an aircraft first");n.airlineProfile=validateProfile({...p,dispatch:advanceDispatch(p,p.dispatch||startDispatch(p,t),t,environment)});break;}
@@ -56,7 +60,7 @@ case "selectDifficulty": {if(s.airlineProfile||s.airlineDraft?.step!=="difficult
 case "configureGame": {if(s.airlineProfile||s.airlineDraft?.step!=="settings")throw Error("Select difficulty first");const c=configuration(s.airlineDraft.difficulty,action.settings,action.reputation);n.airlineDraft=validateDraft({...s.airlineDraft,...c,operationsMode:validateOperationsMode(action.operationsMode??s.airlineDraft.operationsMode,"hub"),step:"homebase"});break;}
 case "selectDraftHomebase": {if(s.airlineProfile||s.airlineDraft?.step!=="homebase")throw Error("Choose game settings first");const homebase=validateHomebase(action.homebase);if(!homebase?.zone)throw Error("Choose an airport with a known time zone");n.airlineDraft=validateDraft({...s.airlineDraft,homebase,step:"review"});detail=homebase.ident;break;}
 case "setupBack": {if(s.airlineProfile||!s.airlineDraft)throw Error("No setup in progress");const step=s.airlineDraft.step;n.airlineDraft=step==="difficulty"?null:validateDraft({...s.airlineDraft,step:step==="review"?"homebase":step==="homebase"?"settings":"difficulty"});break;}
-case "newGame": {if(!s.airlineProfile||action.confirmed!==true)throw Error("Confirm new game first");detail="Previous airline: "+s.airlineProfile.airlineIcao;n.airlineProfile=null;n.airlineDraft=null;n.airlineName="My Airline";break;}
+case "newGame": {if(!s.airlineProfile||action.confirmed!==true)throw Error("Confirm new game first");detail="Previous airline: "+s.airlineProfile.airlineIcao;n.airlineProfile=null;n.airlineDraft=null;delete n.poeTrial;n.airlineName="My Airline";break;}
 case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw Error("Complete airline setup first");const draft=validateDraft(s.airlineDraft);if(!draft.homebase?.zone)throw Error("Select your permanent homebase first");const d=getDifficulty(draft.difficulty),a=getAirline(draft.airlineIcao);n.airlineProfile=validateProfile({...draft,createdAt:t,startingCapital:d.capital,balance:d.capital,airportPreferences:s.airportLibrary});n.airportZone=draft.homebase.zone;n.airlineDraft=null;n.airlineName=a.name;detail=a.icao+" / "+d.id;break;}
     case "setHomebase": {if(!s.airlineProfile)throw Error("Found an airline first");if(s.airlineProfile.homebase)throw Error("The founding homebase is permanent");const homebase=validateHomebase(action.homebase);if(!homebase?.zone)throw Error("Select an airport with a known time zone");n.airlineProfile=validateProfile({...s.airlineProfile,homebase});detail=homebase.ident;break;}
     case "setUnlimitedTestFunds": {if(!s.airlineProfile||typeof action.enabled!=="boolean")throw Error("Invalid test budget setting");n.airlineProfile=validateProfile({...s.airlineProfile,unlimitedTestFunds:action.enabled});detail=action.enabled?"Enabled":"Disabled";break;}
@@ -92,7 +96,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
   n.airportLibrary=action.type==="importAirportLibrary"?n.airportLibrary:n.airlineProfile?sharedAirportPreferences(n.airlineProfile.airportPreferences):s.airportLibrary;
   n.airlineProfile=attachSharedAirportPreferences(n.airlineProfile,n.airportLibrary);
   n.revision=s.revision+1;
-  n.logs=action.type==="syncDispatcher"?s.logs:[{at:now,gameAt:gameTime(n,now),type:action.type,detail},...s.logs].slice(0,MAX_LOG);
+  n.logs=["syncDispatcher","syncAirlineTrial"].includes(action.type)?s.logs:[{at:now,gameAt:gameTime(n,now),type:action.type,detail},...s.logs].slice(0,MAX_LOG);
   return n;
 }
 export function backup(s,now){return {version:VERSION,mode:s.mode,paused:s.paused,...(s.mode==="developer"&&s.timeRate>1?{timeRate:s.timeRate}:{}),gameTime:gameTime(s,now),airportZone:s.airportZone,airlineName:s.airlineName};}
