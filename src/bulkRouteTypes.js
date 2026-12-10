@@ -7,7 +7,7 @@ export function bulkTypeOptions(profile,modelId,now,mode="add"){
  const model=getAircraft(modelId),owned=profile.fleet?.some(a=>a.modelId===modelId);
  if(!model?.marketEligible||!owned)return [];
  return groupRoutes(profile.routes||[],profile.homebase?.id).map(group=>{
-  const missing=group.legs.filter(r=>mode==="remove"?r.modelIds.includes(modelId):!r.modelIds.includes(modelId)),updates=missing.map(r=>{const modelIds=mode==="remove"?r.modelIds.filter(id=>id!==modelId):[...r.modelIds,modelId];return {...r,modelIds,...(r.rotationTurnaroundByModel?{rotationTurnaroundByModel:Object.fromEntries(Object.entries(r.rotationTurnaroundByModel).filter(([id])=>modelIds.includes(id)))}:{})};});
+  const missing=group.legs.filter(r=>mode==="remove"?r.modelIds.includes(modelId):!r.modelIds.includes(modelId)),updates=missing.map(r=>{const modelIds=mode==="remove"?r.modelIds.filter(id=>id!==modelId):[...r.modelIds,modelId];return {...r,modelIds};});
   let problem=null;
   if(missing.length)try{
    if(mode==="add"&&Number.isFinite(model.rangeNm)&&group.legs.some(r=>distanceNm(r.origin,r.destination)>model.rangeNm))throw Error("Distance exceeds reference range");
