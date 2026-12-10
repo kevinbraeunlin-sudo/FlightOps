@@ -17,6 +17,7 @@ import {changeAirportPreference,migrateAirportLibrary,sharedAirportPreferences,a
 import {saveGroundProfile,validateOwnedSchedule} from "./groundTiming.js";
 import {addTypeToRoutes} from "./bulkRouteTypes.js";
 import {saveSchedule,removeSchedule} from "./schedule.js";
+import {setDirectionFares,applyPoeFareEdit} from "./routeFareEdits.js";
 import {validateHomebase} from "./homebase.js";
 import {validateZone} from "./timezone.js";
 export const VERSION = "0.0.1";
@@ -42,7 +43,7 @@ export function transition(s, action, now, environment=null) {
 
   // Planning-only configuration edits use the last valid dispatch checkpoint.
   // They never run ground simulation or rewrite already assigned flights as a side effect of saving.
-  const changes=["addTypeToRoutes","saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand","saveTaxiPreference","removeTaxiPreference","saveGateProfile","removeGateProfile","saveStandDeparture","setStandCode","saveAircraftGateRules"];
+  const changes=["setDirectionFares","addTypeToRoutes","saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand","saveTaxiPreference","removeTaxiPreference","saveGateProfile","removeGateProfile","saveStandDeparture","setStandCode","saveAircraftGateRules"];
   if(!s.poeMode&&s.airlineProfile?.dispatch&&changes.includes(action.type)){
    const d=s.airlineProfile.dispatch;
    if(t<d.cursor)throw Error("Return to the dispatcher time or reset the dispatcher before editing operations.");
@@ -88,6 +89,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     case "saveAircraftTemplate": case "removeAircraftTemplate": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeTemplate(s.airlineProfile,action));detail=action.modelId;break;}
     case "changeAircraftLivery": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftLivery(s.airlineProfile,action));detail=String(action.id);break;}
     case "changeAircraftCabin": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftCabin(s.airlineProfile,action));detail=String(action.id);break;}
+    case "setDirectionFares": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(setDirectionFares(s.airlineProfile,action));detail=action.originId+" → "+action.destinationId+" / "+action.routeIds.length+" schedules";break;}
     case "saveSchedule": {if(!s.airlineProfile)throw Error("Found an airline first");const route=action.route,old=s.airlineProfile.routes?.find(r=>r.id===route?.id);if(!old||route.enabled!==false||JSON.stringify(old.modelIds)!==JSON.stringify(route.modelIds))validateOwnedSchedule(s.airlineProfile,route);if(action.returnRoute)validateOwnedSchedule(s.airlineProfile,action.returnRoute);n.airlineProfile=validateProfile(saveSchedule(s.airlineProfile,action,s.revision,t));detail="Flight "+action.route.flightNumber;break;}
     case "addTypeToRoutes": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(addTypeToRoutes(s.airlineProfile,action,t));detail=action.modelId+" · "+action.routeKeys.length+" routes";break;}
     case "removeSchedule": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(removeSchedule(s.airlineProfile,action));detail=String(action.id);break;}
@@ -114,7 +116,8 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
   }
   n.airportLibrary=action.type==="importAirportLibrary"?n.airportLibrary:n.airlineProfile?sharedAirportPreferences(n.airlineProfile.airportPreferences):s.airportLibrary;
   n.airlineProfile=attachSharedAirportPreferences(n.airlineProfile,n.airportLibrary);
-  if(liveEdit)n.poeOperations=reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(attachPassengerDemand(updatePoeNetwork(s.poeOperations,n.airlineProfile,environment,action),s.poeOperations),s.poeOperations),s.poeOperations,{edited:true}),s.poeOperations);
+  if(liveEdit&&action.type==="setDirectionFares")n.poeOperations=applyPoeFareEdit(s.poeOperations,n.airlineProfile);
+  else if(liveEdit)n.poeOperations=reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(attachPassengerDemand(updatePoeNetwork(s.poeOperations,n.airlineProfile,environment,action),s.poeOperations),s.poeOperations),s.poeOperations,{edited:true}),s.poeOperations);
   if(n.poeOperations?.economyVersion!=null){const applied=applyEconomyProfile(n.airlineProfile,n.poeOperations);n.airlineProfile=applied.profile;n.poeOperations=applied.runtime;}
   n.revision=s.revision+1;
   n.logs=["syncDispatcher","syncAirlineTrial"].includes(action.type)?s.logs:[{at:now,gameAt:gameTime(n,now),type:action.type,detail},...s.logs].slice(0,MAX_LOG);

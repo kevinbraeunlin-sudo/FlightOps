@@ -13,7 +13,7 @@ import {getAircraft} from "./aircraft.js";
 import {flightKey} from "./dispatchConstants.js";
 const copy=x=>JSON.parse(JSON.stringify(x));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-export const POE_LIVE_EDITS=["purchaseAircraft","purchaseAircraftBatch","saveSchedule","removeSchedule","addTypeToRoutes"];
+export const POE_LIVE_EDITS=["setDirectionFares","purchaseAircraft","purchaseAircraftBatch","saveSchedule","removeSchedule","addTypeToRoutes"];
 const operationalRoute=r=>{if(!r)return null;const {departure,days,enabled,configuredAt,modelIds,fares,...rest}=r;return rest;};
 export function updatePoeNetwork(runtime,profile,environment,action){
  const {scenario,lifecycle:old}=runtime,at=old.cursor,prior=scenario.profile;

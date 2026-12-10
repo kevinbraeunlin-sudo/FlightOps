@@ -15,6 +15,7 @@ export function estimateFlightCosts(model,nm,hours,airHours,pax){
  const costs={fuel:Math.round(fuelKg*.85),airport:Math.round(500+750*scale+nm*.18*scale),handling:Math.round(400+350*scale+5*pax),operations:Math.round(hours*2100*Math.pow(scale,.7))};
  return {fuelKg,costs};
 }
+export function publishedFareLocked(r){return !!r?.fares&&(!r.pricing||r.actual?.OUT!=null||Object.values(r.booking?.booked??{}).some(n=>n>0)||r.booking?.status==="closed"||r.booking?.status==="unassigned");}
 // Only newly published flights adopt elasticity. Already published legacy
 // records keep their model, and a flight with reservations keeps its fare.
 export function preparePublishedFares(runtime,previous=null){
@@ -25,7 +26,7 @@ export function preparePublishedFares(runtime,previous=null){
   if(!prior.pricing&&(prior.fares||prior.booking||r.actual.OUT!=null))continue;
   const reference=prior.pricing?.reference??suggestedFares(distanceNm(airports.get(r.originId),airports.get(r.destinationId)));
   const pricing=prior.pricing??{version:PRICE_MODEL,reference};
-  const locked=prior.fares&&(prior.actual.OUT!=null||Object.values(prior.booking?.booked??{}).some(n=>n>0)||prior.booking?.status==="closed"||prior.booking?.status==="unassigned");
+  const locked=publishedFareLocked(prior);
   const fares=locked?prior.fares:(r.historicalRoute??routes.get(r.routeId))?.fares??reference;
   records[key]={...r,pricing,fares};
  }

@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {setDirectionFares,fareBaseline,applyPoeFareEdit} from "../src/routeFareEdits.js";
+import {previewDirectionalFares} from "../src/routeOverview.js";
+import {suggestedFares} from "../src/ticketFares.js";
+import {distanceNm} from "../src/schedule.js";
+import {getAircraft} from "../src/aircraft.js";
+import {defaultCabin} from "../src/cabin.js";
+import {flightBooking} from "../src/passengerBookings.js";
+const at=Date.UTC(2026,11,14),H=3600000,a={id:1,iata:"MUC",lat:48.35,lng:11.78,zone:"Europe/Berlin"},b={id:2,iata:"HAM",lat:53.63,lng:9.99,zone:"Europe/Berlin"};
+const m=getAircraft("a320neo"),reference=suggestedFares(distanceNm(a,b)),cabin=defaultCabin(m);
+const leg={id:1,origin:a,destination:b,enabled:true,timeBasis:"utc",departure:"09:00",days:[0,2,4],modelIds:[m.id],configuredAt:at-H,fares:reference};
+const p={airlineIcao:"DLH",createdAt:at-H,reputation:70,settings:{dynamicDemand:true},homebase:a,blockHistory:[],fleet:[{id:1,modelId:m.id,cabin}],routes:[leg,{...leg,id:2,departure:"14:00",fares:{...reference,business:reference.business+10}},{...leg,id:3,origin:b,destination:a,returnOfId:1},{...leg,id:4,enabled:false}]};
+const action={originId:a.id,destinationId:b.id,routeIds:[1,2],confirmed:true,fares:{economy:20}};
+test("directional save changes only touched classes and active selected legs, not timetable",()=>{
+ const before=JSON.stringify(p),q=setDirectionFares(p,action);
+ assert.equal(JSON.stringify(p),before);assert.equal(q.routes[0].fares.economy,20);assert.equal(q.routes[1].fares.economy,20);
+ assert.equal(q.routes[1].fares.business,reference.business+10);assert.equal(q.routes[0].configuredAt,leg.configuredAt);
+ assert.strictEqual(q.routes[2],p.routes[2]);assert.strictEqual(q.routes[3],p.routes[3]);
+ assert.deepEqual(fareBaseline(p.routes.slice(0,2),reference).mixed,["business"]);
+ assert.throws(()=>setDirectionFares(p,{...action,routeIds:[1]}),/Schedules changed/);
+ assert.throws(()=>setDirectionFares(p,{...action,fares:{economy:0}}),/Invalid cabin/);
+ assert.throws(()=>setDirectionFares(p,{...action,confirmed:false}),/Confirm/);
+});
+test("weekly preview reacts to class price and preserves locked dated fare",()=>{
+ const scheduled=at+9*H,record={routeId:1,originId:1,destinationId:2,scheduled,aircraftId:1,actual:{},pricing:{version:1,reference},fares:reference,booking:{booked:{economy:2},status:"open"}};
+ const runtime={lifecycle:{records:{x:record}}};
+ const low=previewDirectionalFares(p,a,b,at,runtime,{economy:20}),high=previewDirectionalFares(p,a,b,at,runtime,{economy:500});
+ assert.equal(low.locked,1);assert.equal(low.capacity,high.capacity);assert.ok(low.requested.economy>high.requested.economy);
+ assert.equal(record.fares.economy,reference.economy);
+});
+test("POE fare-only update keeps committed duty, booked fares and cash settlement unchanged",()=>{
+ const seatsByClass={economy:195,premium:0,business:0,first:0},scheduled=at+24*H;
+ const create=(id,requests)=>{const r={routeId:id,originId:1,destinationId:2,scheduled,actual:{},aircraftId:1,demand:{scenarioRequests:requests,seatsByClass,seats:195},pricing:{version:1,reference},fares:reference};return {...r,booking:flightBooking(r,at,at-H)};};
+ const booked=create(1,500),empty=create(2,0),tails=[{id:1,flightKey:"committed"}],queue=[{at:at+H}],runtime={bookingVersion:1,bookingSince:at-H,economyVersion:1,economySince:at-H,scenario:{profile:p,mappedAirports:[a,b]},lifecycle:{cursor:at,tails,queue,records:{booked,empty}}};
+ const next=applyPoeFareEdit(runtime,setDirectionFares(p,action));
+ assert.strictEqual(next.lifecycle.tails,tails);assert.strictEqual(next.lifecycle.queue,queue);
+ assert.deepEqual(next.lifecycle.records.booked.fares,reference);assert.deepEqual(next.lifecycle.records.booked.booking,booked.booking);
+ assert.equal(next.lifecycle.records.empty.fares.economy,20);assert.deepEqual(next.lifecycle.records.empty.actual,{});
+ assert.deepEqual(next.bookingCancellations,{});assert.deepEqual(runtime.lifecycle.records.empty.fares,reference);
+});

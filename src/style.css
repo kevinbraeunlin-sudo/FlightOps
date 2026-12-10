@@ -138,3 +138,9 @@ button.airport-map-pin.selected>.airport-pin-label{color:#fff;background:#12675e
 .route-class-table{display:grid;gap:5px;font-size:.8rem;font-variant-numeric:tabular-nums}
 .route-class-table>div{display:grid;grid-template-columns:.6fr 1fr 1.4fr 1fr;gap:4px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(128,128,128,.2)}
 .route-class-table>div>*{min-width:0;overflow-wrap:anywhere;text-align:right}.route-class-table>div>*:first-child{text-align:left}
+
+/* Class price controls, shared by management and planning. */
+.fare-sliders{display:grid;gap:8px;min-width:0}.fare-slider-row{display:grid;gap:5px;border:1px solid rgba(128,128,128,.25);border-radius:10px;padding:10px;min-width:0}
+.fare-slider-input{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center}
+.fare-slider-input button{min-height:44px;margin:0;padding:4px;font-size:1.2rem}.fare-slider-input input[type=range]{width:100%;min-width:0;margin:0;padding:0}
+.fare-exact{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.75rem}.fare-exact input{width:95px;max-width:45%;margin:0}
