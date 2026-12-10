@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {distanceNm,validateSchedule,validateSchedules,saveSchedule,removeSchedule,scheduleMetrics,localDepartureUtc,nextOccurrence,activeNetwork,routeSegments,networkGeoJSON,continuationDraft,validateReturnTiming} from "../src/schedule.js";
+import {distanceNm,validateSchedule,validateSchedules,saveSchedule,removeSchedule,scheduleMetrics,localDepartureUtc,nextOccurrence,activeNetwork,routeSegments,networkGeoJSON,continuationDraft,validateReturnTiming,rotationTypeTimings,routeTurnaroundMinutes} from "../src/schedule.js";
 import {createState,transition} from "../src/clock.js";
 import {validateState,makeExport,readExport} from "../src/storage.js";
 const a={id:1,ident:"EDDM",icao:"EDDM",iata:"MUC",name:"Munich",lat:48.3538,lng:11.7861,zone:"Europe/Berlin"},b={id:2,ident:"KJFK",icao:"KJFK",iata:"JFK",name:"New York",lat:40.6413,lng:-73.7781,zone:"America/New_York"};
@@ -56,4 +56,16 @@ test("direct flight stand selection validates identifiers and excludes named-gro
  assert.throws(()=>validateSchedule({...raw,departureStandIds:["bad"]}));
  assert.throws(()=>validateSchedule({...raw,departureStandIds:["way/1","way/1"]}));
  assert.equal(validateSchedule({...raw,departureStandIds:[]}).departureStandIds,undefined);
+});
+
+test("mixed aircraft rotation keeps each turnaround independent and preserves settings on validation",()=>{
+ const out=validateSchedule({...raw,modelIds:["a320neo","747-8"],blockMinutes:60,rotationTurnaroundByModel:{"a320neo":65,"747-8":140}});
+ const p={groundProfiles:[],blockHistory:[],routes:[out]};
+ assert.deepEqual(rotationTypeTimings(p,out).map(t=>[t.minimum,t.planned]),[[60,65],[135,140]]);
+ assert.equal(routeTurnaroundMinutes(p,out,"a320neo"),65);
+ assert.equal(routeTurnaroundMinutes(p,out,"747-8"),140);
+ assert.deepEqual(validateSchedule(JSON.parse(JSON.stringify(out))).rotationTurnaroundByModel,out.rotationTurnaroundByModel);
+ assert.throws(()=>validateSchedule({...out,rotationTurnaroundByModel:{"787-9":110}}),/aircraft-specific/);
+ const ret=continuationDraft(p,out,"return",t);
+ assert.equal(validateReturnTiming(p,out,ret,t).ready,nextOccurrence(out,t).departure+200*60000);
 });
