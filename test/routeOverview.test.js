@@ -8,7 +8,7 @@ import {suggestedFares} from "../src/ticketFares.js";
 import {distanceNm} from "../src/schedule.js";
 const now=Date.UTC(2026,11,14,0),DAY=86400000;
 const a={id:1,iata:"MUC",lat:48.35,lng:11.78,zone:"Europe/Berlin"},b={id:2,iata:"HAM",lat:53.63,lng:9.99,zone:"Europe/Berlin"};
-const m=getAircraft("a320neo"),n=getAircraft("a318");
+const m=getAircraft("a320neo"),n=getAircraft("a318-100");
 const leg={id:1,origin:a,destination:b,enabled:true,timeBasis:"utc",departure:"09:00",days:[0,2,4],modelIds:[m.id]};
 const tail={id:1,modelId:m.id,cabin:defaultCabin(m)},other={id:2,modelId:n.id,cabin:defaultCabin(n)};
 const p={airlineIcao:"DLH",createdAt:now,reputation:70,settings:{dynamicDemand:true},homebase:a,blockHistory:[],fleet:[tail,other],routes:[leg]};
