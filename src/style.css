@@ -184,3 +184,19 @@ button.airport-map-pin.selected>.airport-pin-label{color:#fff;background:#12675e
 .fleet-next-duty{display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(128,128,128,.2);padding-top:7px;gap:6px}
 .fleet-next-duty>span:first-child{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 .fleet-next-duty strong{font-size:.83rem}.fleet-aircraft-detail{display:grid;gap:10px}
+
+/* Aircraft market: compact families, variant and live order cards. */
+.market-family-heading,.market-family-price{display:grid;gap:3px;min-width:0}
+.market-family-price{text-align:right;font-size:.86rem}.market-family-heading strong{font-size:1rem}
+.aircraft-family>summary .market-family-heading{flex:1}
+.market-variant.compact-record .livery-thumb{width:76px;max-width:26%;object-fit:contain}
+.market-variant .record-end{max-width:34%;overflow-wrap:anywhere}
+.maker-tabs button small{display:inline;font-size:.7rem;opacity:.8;margin-left:3px}
+.market-model-header .compact-title{flex-wrap:wrap}
+.market-model-stats,.market-live-quote{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:9px 0}
+.market-model-stats>div,.market-live-quote>div{display:grid;gap:4px;padding:8px;background:rgba(128,128,128,.1);border-radius:8px;min-width:0;overflow-wrap:anywhere}
+.market-live-quote{border:1px solid rgba(128,128,128,.3);border-radius:10px;padding:8px}
+.market-live-quote>small{grid-column:1/-1}
+.market-cabin-preview{display:grid;gap:6px;border:1px solid rgba(128,128,128,.25);border-radius:10px;padding:8px;margin-top:8px}
+.market-technical details>a{display:block;margin-top:8px}
+.order-wizard .quantity-control{margin:12px 0}
