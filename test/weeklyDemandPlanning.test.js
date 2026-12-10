@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {weeklyMarket,weeklyAircraftPreview,recommendFrequency,rankWeeklyAircraft} from "../src/weeklyDemandPlanning.js";
+import {getAircraft} from "../src/aircraft.js";
+import {defaultCabin} from "../src/cabin.js";
+const now=Date.UTC(2026,11,14,12),DAY=86400000,a={id:1,iata:"MUC",lat:48.35,lng:11.78,zone:"Europe/Berlin"},b={id:2,iata:"HAM",lat:53.63,lng:9.99,zone:"Europe/Berlin"};
+const profile={airlineIcao:"DLH",createdAt:now,reputation:70,settings:{dynamicDemand:true},blockHistory:[]};
+const model=getAircraft("a320neo"),cabin=defaultCabin(model);
+const leg={id:1,origin:a,destination:b,enabled:true,timeBasis:"utc",departure:"09:00",days:[0,2,4],modelIds:[model.id]};
+test("next seven UTC days count directional schedule and retain demand on days without service",()=>{
+ const market=weeklyMarket(profile,a,b,now,[leg,{...leg,id:2,origin:b,destination:a}]);
+ assert.equal(market.length,7);assert.equal(market[0].at,now-12*3600000);
+ assert.equal(market[6].at-market[0].at,6*DAY);assert.equal(market.reduce((n,d)=>n+d.scheduled,0),3);
+ const p=weeklyAircraftPreview(profile,a,b,market,model,cabin,null);
+ assert.equal(p.departures,3);assert.equal(p.seats,3*195);
+ assert.ok(p.days[1].requested>0);assert.equal(p.days[1].booked,0);assert.equal(p.days[1].costs,0);
+ assert.equal(p.requested,p.days.reduce((n,d)=>n+d.requested,0));assert.equal(p.unserved,p.requested-p.booked);assert.equal(p.net,p.revenue-p.costs);
+});
+test("price slider changes weekly demand and bookings using the real pricing model",()=>{
+ const market=weeklyMarket(profile,a,b,now,[leg]),preview=(f,m)=>weeklyAircraftPreview(profile,a,b,market,model,cabin,f,m);
+ const low=preview(2,.65),high=preview(2,1.7);
+ assert.equal(low.departures,14);assert.ok(low.requested>high.requested);assert.ok(low.booked>=high.booked);assert.ok(low.booked<=low.seats);
+ const recommendation=recommendFrequency(f=>preview(f,1));assert.ok(recommendation.frequency>=1&&recommendation.frequency<=12);
+ if(recommendation.result.coverage>=.9&&recommendation.frequency>1)assert.ok(preview(recommendation.frequency-1,1).coverage<.9);
+});
+test("aircraft ranking prefers adequate coverage and then weekly operating result",()=>{
+ const opts=[{model:{id:"a"},result:{coverage:.8,net:1000}},{model:{id:"b"},result:{coverage:.91,net:100}},{model:{id:"c"},result:{coverage:.95,net:200}}];
+ assert.deepEqual(rankWeeklyAircraft(opts).map(x=>x.model.id),["c","b","a"]);
+ assert.equal(weeklyAircraftPreview(profile,a,b,weeklyMarket(profile,a,b,now),{...model,rangeNm:1},cabin,2),null);
+});
