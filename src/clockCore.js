@@ -1,3 +1,4 @@
+import {reconcilePassengerBookings} from "./passengerBookings.js";
 import {attachPassengerDemand} from "./passengerDemand.js";
 import {POE_LIVE_EDITS,updatePoeNetwork} from "./poeNetworkEdits.js";
 import {LIVE_STEP_MS} from "./liveAircraftGround.js";
@@ -112,7 +113,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
   }
   n.airportLibrary=action.type==="importAirportLibrary"?n.airportLibrary:n.airlineProfile?sharedAirportPreferences(n.airlineProfile.airportPreferences):s.airportLibrary;
   n.airlineProfile=attachSharedAirportPreferences(n.airlineProfile,n.airportLibrary);
-  if(liveEdit)n.poeOperations=attachPassengerDemand(updatePoeNetwork(s.poeOperations,n.airlineProfile,environment,action),s.poeOperations);
+  if(liveEdit)n.poeOperations=reconcilePassengerBookings(attachPassengerDemand(updatePoeNetwork(s.poeOperations,n.airlineProfile,environment,action),s.poeOperations),s.poeOperations,{edited:true});
   n.revision=s.revision+1;
   n.logs=["syncDispatcher","syncAirlineTrial"].includes(action.type)?s.logs:[{at:now,gameAt:gameTime(n,now),type:action.type,detail},...s.logs].slice(0,MAX_LOG);
   return n;
