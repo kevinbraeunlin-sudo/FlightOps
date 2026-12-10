@@ -269,3 +269,46 @@ assert.equal(savedEconomy.airlineProfile.operatingNetUsd,actual.airlineProfile.o
 const corruptLedger=JSON.parse(JSON.stringify(savedEconomy));Object.values(corruptLedger.poeOperations.lifecycle.records)[0].settlement.net++;
 assert.throws(()=>validateState(corruptLedger),/Invalid flight settlement/);
 console.log("Authoritative POE actual arrival economy and ledger verified",JSON.stringify(actualView.flights.map(f=>({number:f.number,...f.settlement}))));
+
+// Normal finite-cash playthrough. Force a cheap outbound and higher-priced
+// return to verify both profit signs without relying on a particular demand seed.
+import {routeProfitability} from "../src/routeProfitability.js";
+let economic=createState(DAY_START);
+for(const action of [{type:"selectAirline",airlineIcao:"DLH"},{type:"selectDifficulty",difficulty:"easy"}])economic=transition(economic,action,DAY_START);
+economic=transition(economic,{type:"configureGame",settings:economic.airlineDraft.settings,reputation:economic.airlineDraft.reputation},DAY_START);
+economic=transition(economic,{type:"selectDraftHomebase",homebase:{...munich,zone:"Europe/Berlin"}},DAY_START);
+economic=transition(economic,{type:"foundAirline"},DAY_START);
+economic=transition(economic,{type:"selectPoeEngine",enabled:true,confirmed:true},DAY_START);
+const initialCash=economic.airlineProfile.balance;
+economic=transition(economic,{type:"purchaseAircraft",modelId:"a320neo",registration:"D-ECOA",liveryId:null,deliveryStandIds:[chosen.id]},DAY_START,actualEnv);
+const firstCost=economic.airlineProfile.fleet[0].pricePaid;
+assert.equal(economic.airlineProfile.balance,initialCash-firstCost);
+const flatFare=n=>({economy:n,premium:n,business:n,first:n});
+economic=transition(economic,{type:"saveSchedule",route:{...normalRoute(legs[0]),fares:flatFare(1)},returnRoute:{...normalRoute(legs[1]),fares:flatFare(500)}},DAY_START,actualEnv);
+economic=validateState(transition(economic,{type:"startPoeOperations",confirmed:true},DAY_START,actualEnv));
+for(let minute=60;minute<=360;minute+=60){
+ economic=validateState(runSimulationJob({type:"action",state:economic,action:{type:"syncDispatcher"},wall:DAY_START+minute*MIN},actualEnv));
+ if(minute===120)economic=readExport(JSON.parse(JSON.stringify(makeExport(economic,DAY_START+minute*MIN))),DAY_START+minute*MIN,economic.revision);
+}
+const endEconomic=DAY_START+360*MIN,economicRows=Object.values(economic.poeOperations.lifecycle.records);
+assert.equal(economicRows.length,2);
+assert.ok(economicRows.every(r=>r.actual.IN!=null&&r.settlement));
+assert.ok(economicRows[0].settlement.net<0);
+assert.ok(economicRows[1].settlement.net>0);
+const eNet=operatingNet(economic.poeOperations),cash=economic.airlineProfile.balance;
+assert.equal(cash,initialCash-firstCost+eNet);
+assert.equal(routeProfitability(economicRows).reduce((n,r)=>n+r.net,0),eNet);
+economic=validateState(runSimulationJob({type:"action",state:economic,action:{type:"syncDispatcher"},wall:endEconomic},actualEnv));
+assert.equal(economic.airlineProfile.balance,cash);
+const economicBackup=readExport(JSON.parse(JSON.stringify(makeExport(economic,endEconomic))),endEconomic,economic.revision);
+assert.equal(economicBackup.airlineProfile.balance,cash);
+assert.throws(()=>transition(economicBackup,{type:"purchaseAircraft",modelId:"a320neo",registration:"D-ECOB",liveryId:null,deliveryStandIds:[chosen.id]},endEconomic,actualEnv),/Insufficient funds/);
+let reinvested=null,reinvestmentError=null;
+for(const stand of actualEnv.stands[munich.id].filter(s=>s.id!==chosen.id).slice(0,100)){
+ try{reinvested=validateState(transition(economicBackup,{type:"purchaseAircraft",modelId:"a318-100",registration:"D-ECOC",liveryId:null,deliveryStandIds:[stand.id]},endEconomic,actualEnv));break;}catch(e){reinvestmentError=e;}
+}
+assert.ok(reinvested,"Finite cash reinvestment failed: "+reinvestmentError);
+assert.equal(reinvested.airlineProfile.balance,cash-reinvested.airlineProfile.fleet.at(-1).pricePaid);
+assert.equal(reinvested.airlineProfile.operatingNetUsd,eNet);
+assert.deepEqual(routeProfitability(Object.values(reinvested.poeOperations.lifecycle.records)),routeProfitability(economicRows));
+console.log("Finite cash playable economy loop passed",JSON.stringify({initialCash,firstCost,net:eNet,cash,reinvestment:reinvested.airlineProfile.fleet.at(-1).pricePaid,remaining:reinvested.airlineProfile.balance,results:routeProfitability(economicRows)}));
