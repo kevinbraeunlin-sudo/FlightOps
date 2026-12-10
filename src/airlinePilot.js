@@ -35,7 +35,7 @@ export function initAirlinePilot(profile,environment,from,to,options={}){
   const offered=environment.stands?.[a.id];
   stands[a.id]=offered?verified.filter(s=>offered.some(o=>o.id===s.id)):verified;
  }
- const occupied=initialPoeStandOccupancy(scenario.profile,from,stands);
+ const occupied=initialPoeStandOccupancy(scenario.profile,from,stands,options.initialOccupied??[]);
  const lifecycle=initLiveProgressiveDayFromOccupancy(scenario,occupied,from,to);
  // No fake movement if the initial parking allocator cannot locate a tail.
  return {version:AIRLINE_PILOT_VERSION,scenario,lifecycle};
