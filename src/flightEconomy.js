@@ -22,9 +22,9 @@ export function preparePublishedFares(runtime,previous=null){
  const routes=new Map(p.routes.map(r=>[r.id,r])),airports=new Map(scenario.mappedAirports.map(a=>[a.id,a]));
  for(const [key,r] of Object.entries(records)){
   const prior=old[key]??r;
-  const reference=suggestedFares(distanceNm(airports.get(r.originId),airports.get(r.destinationId)));
-  const pricing=prior.pricing??(!prior.fares&&!prior.booking&&r.actual.OUT==null?{version:PRICE_MODEL,reference}:null);
-  if(!pricing)continue;
+  if(!prior.pricing&&(prior.fares||prior.booking||r.actual.OUT!=null))continue;
+  const reference=prior.pricing?.reference??suggestedFares(distanceNm(airports.get(r.originId),airports.get(r.destinationId)));
+  const pricing=prior.pricing??{version:PRICE_MODEL,reference};
   const locked=prior.fares&&(prior.actual.OUT!=null||Object.values(prior.booking?.booked??{}).some(n=>n>0)||prior.booking?.status==="closed"||prior.booking?.status==="unassigned");
   const fares=locked?prior.fares:(r.historicalRoute??routes.get(r.routeId))?.fares??reference;
   records[key]={...r,pricing,fares};
