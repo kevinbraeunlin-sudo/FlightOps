@@ -1,3 +1,5 @@
+import {priceAdjustedRequests,validatePricing} from "./priceResponse.js";
+import {validateFares} from "./ticketFares.js";
 // BASE-03: deterministic aggregate ticket reservations (no cash settlement yet).
 // One dated flight identity, four cabin classes, and actual OUT/IN milestones.
 import {CABIN_CLASSES} from "./cabin.js";
@@ -30,8 +32,9 @@ export function flightBooking(r,at,since){
  // absent entirely, its customers may choose economy instead.
  const offered={...requests};
  for(const k of ids.slice(1))if(d.seatsByClass[k]===0){offered.economy+=offered[k];offered[k]=0;}
+ const potential=r.pricing?priceAdjustedRequests(offered,validateFares(r.fares)??(()=>{throw Error("Missing priced flight fares");})(),validatePricing(r.pricing).reference):offered;
  const fraction=bookingFraction(r.scheduled,cutoff);
- const requested=Object.fromEntries(ids.map(k=>[k,Math.floor(offered[k]*fraction+1e-9)]));
+ const requested=Object.fromEntries(ids.map(k=>[k,Math.floor(potential[k]*fraction+1e-9)]));
  const booked=Object.fromEntries(ids.map(k=>[k,Math.min(requested[k],d.seatsByClass[k])]));
  const denied=Object.fromEntries(ids.map(k=>[k,requested[k]-booked[k]]));
  const status=r.actual.IN!=null?"completed":r.actual.OUT!=null?"departed":r.aircraftId==null&&at>=r.scheduled?"unassigned":at>=close?"closed":"open";
