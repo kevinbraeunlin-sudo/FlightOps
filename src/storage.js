@@ -1,3 +1,4 @@
+import {restoreSavedAirlineTrial} from "./savedAirlineTrial.js";
 import {validateAirportPreferences,sharedAirportPreferences,attachSharedAirportPreferences,mergeAirportLibraries} from "./airportPreferences.js";
 import {createDatabaseConnection} from "./databaseConnection.js";
 import {validateDraft,validateProfile,getAirline} from "./airlines.js";
@@ -15,10 +16,12 @@ export function validateState(s){
  if(airportLibrary.some(p=>p.taxiRoutes.some(t=>t.routeId!=null)))throw Error("Shared airport library cannot contain flight-specific taxi routes");
  const attached=attachSharedAirportPreferences(validatedProfile,airportLibrary);
  const airlineProfile=attached?{...attached,airportPreferences:validateAirportPreferences(attached.airportPreferences,attached.fleet)}:null;
+ const poeTrial=s.poeTrial==null?null:restoreSavedAirlineTrial(s.poeTrial,validateProfile);
+ if(poeTrial&&(!airlineProfile||poeTrial.scenario.profile.airlineIcao!==airlineProfile.airlineIcao||poeTrial.scenario.profile.createdAt!==airlineProfile.createdAt))throw Error("Saved trial belongs to a different airline");
  if(airlineDraft&&airlineProfile)throw Error("Conflicting airline setup and profile");
  if(airlineProfile&&s.airlineName!==getAirline(airlineProfile.airlineIcao).name)throw Error("Airline identity mismatch");
  if(!Array.isArray(s.logs)||s.logs.length>MAX_LOG||s.logs.some(l=>!l||!validTime(l.at)||!validTime(l.gameAt)||typeof l.type!=="string"||l.type.length>40||typeof l.detail!=="string"||l.detail.length>200))throw Error("Invalid event log.");
- return {version:s.version,revision:s.revision,mode:s.mode,paused:s.paused,...(s.mode==="developer"&&s.timeRate>1?{timeRate:s.timeRate}:{}),anchorReal:s.anchorReal,anchorGame:s.anchorGame,airlineName:s.airlineName.trim(),airportZone:s.airportZone,airlineDraft,airlineProfile,airportLibrary,logs:s.logs.map(({at,gameAt,type,detail})=>({at,gameAt,type,detail}))};
+ return {version:s.version,revision:s.revision,mode:s.mode,paused:s.paused,...(s.mode==="developer"&&s.timeRate>1?{timeRate:s.timeRate}:{}),anchorReal:s.anchorReal,anchorGame:s.anchorGame,airlineName:s.airlineName.trim(),airportZone:s.airportZone,airlineDraft,airlineProfile,airportLibrary,...(poeTrial?{poeTrial}:{}),logs:s.logs.map(({at,gameAt,type,detail})=>({at,gameAt,type,detail}))};
 }
 export function makeExport(s,now){return {format:"flightops-save",schema:SCHEMA,exportedAt:now,state:validateState(s)};}
 export function readExport(b,now,revision){
@@ -40,12 +43,12 @@ async function transaction(fn){
 function replace(current,next){return {schema:SCHEMA,state:validateState(next),history:[current.state,...current.history].slice(0,MAX_HISTORY)};}
 function checkRevision(current,revision){if(current.state.revision!==revision)throw Error("Save changed in another tab. Reload and retry.");}
 export const loadState=()=>transaction(current=>{const state=validateState(current.state);return Object.prototype.hasOwnProperty.call(current.state,"airportLibrary")&&Object.prototype.hasOwnProperty.call(current.state,"airlineDraft")&&Object.prototype.hasOwnProperty.call(current.state,"airlineProfile")&&(!current.state.airlineProfile||(Array.isArray(current.state.airlineProfile.fleet)&&Array.isArray(current.state.airlineProfile.routes)&&Array.isArray(current.state.airlineProfile.blockHistory)&&Array.isArray(current.state.airlineProfile.groundProfiles)&&Array.isArray(current.state.airlineProfile.airportPreferences)&&typeof current.state.airlineProfile.operationsMode==="string"&&current.state.airlineProfile.routes.every(r=>Object.prototype.hasOwnProperty.call(r,"operationsMode")&&Object.prototype.hasOwnProperty.call(r,"predecessorId"))&&current.state.airlineProfile.fleet.every(a=>a.cabinVersion===2)))?current:{...current,state};});
-export const applyAction=(action,revision)=>transaction(current=>{checkRevision(current,revision);const next=transition(validateState(current.state),action,Date.now());return action.type==="syncDispatcher"?{...current,state:validateState(next)}:replace(current,next);});
+export const applyAction=(action,revision)=>transaction(current=>{checkRevision(current,revision);const next=transition(validateState(current.state),action,Date.now());return ["syncDispatcher","syncAirlineTrial"].includes(action.type)?{...current,state:validateState(next)}:replace(current,next);});
 // Worker-computed transitions are committed exactly once, under the same revision lease.
 export function preparedSaveRecord(current,next,revision,actionType){
  checkRevision(current,revision);if(next?.revision!==revision+1)throw Error("Invalid prepared save revision");
  const state=validateState(next);
- return actionType==="syncDispatcher"?{...current,state}:{schema:SCHEMA,state,history:[current.state,...current.history].slice(0,MAX_HISTORY)};
+ return ["syncDispatcher","syncAirlineTrial"].includes(actionType)?{...current,state}:{schema:SCHEMA,state,history:[current.state,...current.history].slice(0,MAX_HISTORY)};
 }
 export const commitPreparedAction=(next,revision,actionType)=>transaction(current=>preparedSaveRecord(current,next,revision,actionType));
 export const exportSave=async()=>makeExport(await loadState(),Date.now());
