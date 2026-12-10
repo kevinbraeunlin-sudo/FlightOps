@@ -219,3 +219,17 @@ expanded=readExport(JSON.parse(JSON.stringify(makeExport(expanded,editAt))),edit
 assert.deepEqual(expanded.poeOperations.lifecycle.records[oldKey],oldFlight);
 assert.equal(poeOperationsView(expanded.poeOperations,editAt).markers.find(m=>m.id===newTail.id).registration,newTail.registration);
 console.log("Live POE expansion preserves airborne tail and assigns new aircraft",JSON.stringify({old:oldFlight.actual,newFlight:added.number,newTail:newTail.registration,aircraft:expanded.airlineProfile.fleet.length}));
+
+import {aircraftSeatCapacity,routeDailyDemand} from "../src/passengerDemand.js";
+assert.equal(actual.poeOperations.demandVersion,1);
+for(const f of actualView.flights){
+ assert.deepEqual(f.demand.seatsByClass,aircraftSeatCapacity(own));
+ assert.equal(f.demand.potentialServed+f.demand.potentialUnserved,f.demand.scenarioRequests);
+}
+const expandedView=poeOperationsView(expanded.poeOperations,editAt),sameDirection=expandedView.flights.filter(f=>f.originId===oldFlight.originId&&f.destinationId===oldFlight.destinationId);
+assert.equal(sameDirection.reduce((n,f)=>n+f.demand.scenarioRequests,0),routeDailyDemand(expanded.airlineProfile,munich,stuttgart,editAt).scenario);
+assert.deepEqual(expanded.poeOperations.lifecycle.records[oldKey].demand,oldFlight.demand);
+assert.deepEqual(expandedView.flights.find(f=>f.number==="2999").demand.seatsByClass,aircraftSeatCapacity(newTail));
+const corruptDemand=JSON.parse(JSON.stringify(expanded));corruptDemand.poeOperations.lifecycle.records[oldKey].demand.seats++;
+assert.throws(()=>validateState(corruptDemand),/Invalid flight demand snapshot/);
+console.log("Authoritative POE directional demand and capacity save integration passed");
