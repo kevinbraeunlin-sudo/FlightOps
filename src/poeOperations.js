@@ -1,4 +1,4 @@
-import {reconcileEconomy,restoreEconomy,operatingNet} from "./flightEconomy.js";
+import {preparePublishedFares,reconcileEconomy,restoreEconomy,operatingNet} from "./flightEconomy.js";
 import {reconcilePassengerBookings,restorePassengerBookings,BOOKING_VERSION,bookingTotals} from "./passengerBookings.js";
 import {attachPassengerDemand,validateFlightDemand,DEMAND_VERSION} from "./passengerDemand.js";
 // Opt-in authoritative POE operations. The rolling runtime is reused, but
@@ -15,7 +15,7 @@ export function startPoeOperations(profile,environment,at){
  if(!canSelectPoe(profile))throw Error("Existing flight operations require a verified migration");
  const runtime=startSavedAirlineTrial(profile,environment,at,{initialOccupied:profile.dispatch?.gateState?.occupied??[]});
  if(runtime.lifecycle.tails.some(t=>!runtime.lifecycle.initialStands[t.id]?.position))throw Error("Every aircraft needs a verified compatible parking position before starting POE");
- return reconcileEconomy(reconcilePassengerBookings(attachPassengerDemand(runtime)));
+ return reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(attachPassengerDemand(runtime))));
 }
 export function advancePoeOperations(runtime,environment,at){
  if(runtime.demandVersion!==DEMAND_VERSION)runtime=attachPassengerDemand(runtime);
@@ -23,7 +23,7 @@ export function advancePoeOperations(runtime,environment,at){
  if(runtime.economyVersion==null)runtime=reconcileEconomy(runtime);
  const next=advanceSavedAirlineTrial(runtime,environment,at);
  const demand=next.scenario.to!==runtime.scenario.to?attachPassengerDemand(next,runtime):next;
- return reconcileEconomy(reconcilePassengerBookings(demand,runtime),runtime);
+ return reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(demand,runtime),runtime),runtime);
 }
 export function restorePoeOperations(raw,profile,validateProfile){
  const r=restoreSavedAirlineTrial(raw,validateProfile),p=r.scenario.profile;
