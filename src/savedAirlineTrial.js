@@ -20,12 +20,12 @@ export function trialEnvironmentSignature(scenario,environment){
   return [a.id,raw.length,h>>>0];
  });
 }
-export function startSavedAirlineTrial(profile,environment,at){
+export function startSavedAirlineTrial(profile,environment,at,options={}){
  if(!profile)throw Error("Found an airline first");
  const from=Math.ceil(at/LIVE_STEP_MS)*LIVE_STEP_MS;
  // Explicit new test copy, NOT a reconstruction of current physical aircraft.
  const {dispatch,...original}=profile;
- const pilot=initAirlinePilot(original,environment,from,from+DAY,{rolling:true});
+ const pilot=initAirlinePilot(original,environment,from,from+DAY,{rolling:true,...options});
  return {...pilot,trial:true,environmentSignature:trialEnvironmentSignature(pilot.scenario,environment),weather:{winds:copy(environment.winds||{}),runwayConditions:copy(environment.runwayConditions||{})}};
 }
 export function restoreSavedAirlineTrial(raw,validateProfile){
