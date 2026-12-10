@@ -3,14 +3,14 @@ import {distanceNm,validateSchedule,validateSchedules,validateReturnTiming} from
 import {validateOperationsRoute} from "./operations.js";
 import {groupRoutes} from "./routeGroups.js";
 // All legs of a city pair are edited together. Existing type lists are additive.
-export function bulkTypeOptions(profile,modelId,now){
+export function bulkTypeOptions(profile,modelId,now,mode="add"){
  const model=getAircraft(modelId),owned=profile.fleet?.some(a=>a.modelId===modelId);
  if(!model?.marketEligible||!owned)return [];
  return groupRoutes(profile.routes||[],profile.homebase?.id).map(group=>{
-  const missing=group.legs.filter(r=>!r.modelIds.includes(modelId)),updates=missing.map(r=>({...r,modelIds:[...r.modelIds,modelId]}));
+  const missing=group.legs.filter(r=>mode==="remove"?r.modelIds.includes(modelId):!r.modelIds.includes(modelId)),updates=missing.map(r=>{const modelIds=mode==="remove"?r.modelIds.filter(id=>id!==modelId):[...r.modelIds,modelId];return {...r,modelIds,...(r.rotationTurnaroundByModel?{rotationTurnaroundByModel:Object.fromEntries(Object.entries(r.rotationTurnaroundByModel).filter(([id])=>modelIds.includes(id)))}:{})};});
   let problem=null;
   if(missing.length)try{
-   if(Number.isFinite(model.rangeNm)&&group.legs.some(r=>distanceNm(r.origin,r.destination)>model.rangeNm))throw Error("Distance exceeds reference range");
+   if(mode==="add"&&Number.isFinite(model.rangeNm)&&group.legs.some(r=>distanceNm(r.origin,r.destination)>model.rangeNm))throw Error("Distance exceeds reference range");
    const byId=new Map(group.legs.map(r=>[r.id,r]));
    for(const r of updates)byId.set(r.id,validateOperationsRoute(profile,validateSchedule(r)));
    for(const ret of byId.values())if(ret.returnOfId!=null){
@@ -26,9 +26,10 @@ export function bulkTypeOptions(profile,modelId,now){
 export function addTypeToRoutes(profile,action,now){
  const model=getAircraft(action.modelId);
  if(!model?.marketEligible||!profile.fleet?.some(a=>a.modelId===action.modelId))throw Error("Choose an owned aircraft type");
+ const mode=action.mode??"add";if(!["add","remove"].includes(mode))throw Error("Invalid bulk aircraft operation");
  const keys=action.routeKeys;
  if(!Array.isArray(keys)||!keys.length||keys.length>1000||new Set(keys).size!==keys.length||keys.some(k=>typeof k!=="string"))throw Error("Select valid routes");
- const options=new Map(bulkTypeOptions(profile,action.modelId,now).map(g=>[g.key,g])),updates=new Map();
+ const options=new Map(bulkTypeOptions(profile,action.modelId,now,mode).map(g=>[g.key,g])),updates=new Map();
  for(const key of keys){
   const g=options.get(key);if(!g)throw Error("Selected route no longer exists");
   if(g.problem)throw Error(g.origin.ident+"–"+g.destination.ident+": "+g.problem);
