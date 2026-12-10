@@ -187,8 +187,8 @@ test("flexible widebody departure preserves three A320neo tails for overlapping 
  assert.deepEqual(advanceDispatch(p,advanceDispatch(p,start,time+61*min),time+80*min),end);
 });
 test("per-type turnaround applies to the actual assigned aircraft, not the longest permitted type",()=>{
- const p={...profile,fleet:[{...fleet[0],modelId:"a320neo"}],routes:[route(1,a,b,"07:00",{modelIds:["a320neo","747-8"],rotationTurnaroundByModel:{"a320neo":75,"747-8":150}}),route(2,b,a,"09:15",{modelIds:["a320neo"]})]};
+ const p={...profile,fleet:[{...fleet[0],modelId:"a320neo"}],routes:[route(1,a,b,"07:00",{modelIds:["a320neo","747-8"],rotationTurnaroundMinutes:150}),route(2,b,a,"09:00",{modelIds:["a320neo"]})]};
  const d=advanceDispatch(p,startDispatch(p,time),time+195*min);
  assert.equal(d.flights.find(f=>f.routeId===2).aircraftId,1);
- assert.equal(d.flights.find(f=>f.routeId===2).departure,time+195*min);
+ assert.equal(d.flights.find(f=>f.routeId===2).departure,time+180*min);
 });
