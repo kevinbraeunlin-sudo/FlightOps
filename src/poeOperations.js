@@ -25,7 +25,7 @@ export function poeOperationsView(runtime,now){
  const {scenario,lifecycle:s}=runtime,p=scenario.profile,at=s.cursor;
  const airports=new Map(scenario.mappedAirports.map(a=>[a.id,a])),fleet=new Map(p.fleet.map(a=>[a.id,a])),routes=new Map(p.routes.map(r=>[r.id,r]));
  const records=Object.values(s.records).map(r=>{
-  const route=routes.get(r.routeId),t=s.tails.find(t=>t.id===r.aircraftId&&t.flightKey===flightKey(r)),g=r.groundPreview;
+  const route=r.historicalRoute??routes.get(r.routeId),t=s.tails.find(t=>t.id===r.aircraftId&&t.flightKey===flightKey(r)),g=r.groundPreview;
   const phase=r.actual.IN!=null?"Arrived":r.aircraftId==null?"No aircraft":r.status==="blocked"||g?.stage==="Blocked"?"Ground issue":r.actual.OUT!=null?t?.phase??"Active":t?.phase==="Parked"?"Planned":t?.phase??"Planned";
   return {...r,origin:route?.origin,destination:route?.destination,status:phase,phase,reason:r.activationWait??g?.reason??r.reason??null,registration:fleet.get(r.aircraftId)?.registration??null,modelId:fleet.get(r.aircraftId)?.modelId??null,departure:r.actual.OUT??null,arrival:r.actual.IN??null,scheduledArrival:r.estimatedArrival??null,gate:r.arrivalStand?.stand?.label??r.departureStand?.label??null};
  });
