@@ -109,3 +109,22 @@ test("terminal cleanup is not repeated when a previously idle tail receives next
  assert.ok(t.tasks.every(x=>!["deboard","unload","clean"].includes(x.id)));
  assert.ok(expanded.lifecycle.queue.every(e=>e.at>expanded.lifecycle.cursor));
 });
+
+test("rolling extension during terminal cleanup attaches next duty only after existing service finishes",()=>{
+ const at=Date.UTC(2026,11,14),p={...profile,routes:[leg(112,a,b,"10:50"),leg(113,b,a,"02:30",{days:[1]})]};
+ let trial=rollingFixture(p,at),l=trial.lifecycle,key=l.tails[0].flightKey;
+ const dep=at+650*M;
+ for(const [kind,offset,extra] of [["OUT",0,{mode:"rollout"}],["HOLDING_POINT",1,{}],["LINE_UP",2,{}],["OFF",3,{}],["ON",60,{airportId:b.id}],["RUNWAY_VACATED",61,{}],["IN",62,{airportId:b.id}]])l=applyLifecycleEvent(l,{kind,at:dep+offset*M,tailId:91,flightKey:key,...extra});
+ l=advanceLifecycle(l,at+12*60*M);
+ assert.equal(l.tails[0].arrivalServiceKey,key);
+ const expanded=extendTrialHorizon({...trial,lifecycle:l});
+ assert.equal(expanded.lifecycle.tails[0].flightKey,null);
+ assert.equal(expanded.lifecycle.tails[0].arrivalServiceKey,key);
+ const done=advanceLifecycle(expanded.lifecycle,at+13*60*M);
+ const t=done.tails[0],r=done.records[t.flightKey];
+ assert.equal(t.arrivalServiceKey,undefined);
+ assert.equal(done.records[key].arrivalService.status,"complete");
+ assert.equal(r.turnaround.previousFlightKey,key);
+ assert.ok(t.tasks.every(x=>!["deboard","unload","clean"].includes(x.id)));
+ assert.ok(done.queue.every(e=>e.at>done.cursor));
+});
