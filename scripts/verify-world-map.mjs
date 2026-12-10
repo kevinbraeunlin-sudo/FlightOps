@@ -154,3 +154,40 @@ const nextDayReturn=night.lifecycle.records[legs[1].id+":"+(midnight+150*MIN)];
 assert.ok(nextDayReturn.actual.IN!=null,"Expected next-day return to finish on mapped geometry");
 assert.equal(nextDayReturn.departureStand.id,night.lifecycle.records[nightKey].arrivalStand.stand.id);
 console.log("Rolling trial midnight and next-day actual rotation passed",JSON.stringify({at:night.lifecycle.cursor,plannedUntil:night.scenario.to,first:night.lifecycle.records[nightKey].actual,return:nextDayReturn.actual,records:Object.keys(night.lifecycle.records).length}));
+
+// Full application state transition, not just a trial wrapper. A new
+// airline explicitly selects POE, purchases a plane at a verified stand,
+// saves a real timetable, and advances through the ordinary sync action.
+import {createState,transition} from "../src/clockCore.js";
+import {makeExport,readExport,validateState} from "../src/storage.js";
+import {runSimulationJob} from "../src/simulationJobs.js";
+import {poeOperationsView} from "../src/poeOperations.js";
+let actual=createState(DAY_START);
+for(const action of [{type:"selectAirline",airlineIcao:"DLH"},{type:"selectDifficulty",difficulty:"sandbox"}])actual=transition(actual,action,DAY_START);
+actual=transition(actual,{type:"configureGame",settings:actual.airlineDraft.settings,reputation:actual.airlineDraft.reputation},DAY_START);
+actual=transition(actual,{type:"selectDraftHomebase",homebase:{...munich,zone:"Europe/Berlin"}},DAY_START);
+actual=transition(actual,{type:"foundAirline"},DAY_START);
+actual=transition(actual,{type:"selectPoeEngine",enabled:true,confirmed:true},DAY_START);
+const actualEnv={...trialEnv,stands:rotationEnv.stands};
+actual=transition(actual,{type:"purchaseAircraft",modelId:"a320neo",registration:"D-TEST",liveryId:null,deliveryStandIds:[chosen.id]},DAY_START,actualEnv);
+const normalRoute=r=>({...r,id:undefined,origin:{...r.origin,zone:"Europe/Berlin"},destination:{...r.destination,zone:"Europe/Berlin"}});
+actual=transition(actual,{type:"saveSchedule",route:normalRoute(legs[0]),returnRoute:normalRoute(legs[1])},DAY_START,actualEnv);
+assert.equal(actual.airlineProfile.dispatch.flights.length,0);
+const own=actual.airlineProfile.fleet[0],initial=actual.airlineProfile.dispatch.gateState.occupied[0].stand;
+assert.equal(initial.id,chosen.id);
+actual=validateState(transition(actual,{type:"startPoeOperations",confirmed:true},DAY_START,actualEnv));
+assert.equal(actual.airlineProfile.dispatch,undefined);
+assert.equal(actual.poeOperations.lifecycle.initialStands[own.id].id,initial.id);
+assert.equal(poeOperationsView(actual.poeOperations,DAY_START).markers[0].registration,own.registration);
+for(let minute=60;minute<=360;minute+=60){
+ actual=validateState(runSimulationJob({type:"action",state:actual,action:{type:"syncDispatcher"},wall:DAY_START+minute*MIN},actualEnv));
+ assert.equal(actual.airlineProfile.dispatch,undefined);
+ if(minute===120)actual=readExport(JSON.parse(JSON.stringify(makeExport(actual,DAY_START+minute*MIN))),DAY_START+minute*MIN,actual.revision);
+}
+const actualView=poeOperationsView(actual.poeOperations,DAY_START+360*MIN);
+assert.equal(actualView.flights.length,2);
+assert.ok(actualView.flights.every(f=>f.actual.IN!=null&&f.aircraftId===own.id),"Authoritative POE must complete both mapped legs");
+assert.equal(actualView.tails[0].airport.id,munich.id);
+assert.equal(actualView.gateState.occupied[0].aircraftId,own.id);
+assert.equal(actualView.markers[0].registration,own.registration);
+console.log("Authoritative POE normal save and worker sync passed",JSON.stringify({completed:actualView.flights.length,tail:own.registration,at:actualView.at,flights:actualView.flights.map(f=>({number:f.number,actual:f.actual}))}));
