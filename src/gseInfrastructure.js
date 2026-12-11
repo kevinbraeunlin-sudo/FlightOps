@@ -18,7 +18,7 @@ export function normalizeGseInfrastructure(raw){
   if(!Array.isArray(coords)||!coords.length||coords.some(p=>!finite(p)))continue;
   points+=coords.length;if(points>200000)throw Error("GSE geometry exceeds limit");
   const ids=e.type==="node"?[e.id]:Array.isArray(e.nodes)&&e.nodes.length===coords.length&&e.nodes.every(idOk)?e.nodes.slice():[];
-  const geometry=coords.map(p=>({lat:p.lat,lon:p.lon})),meta={id,geometry,nodeIds:ids,name:tag(t,"name"),ref:tag(t,"ref"),access:tag(t,"access"),motorVehicle:tag(t,"motor_vehicle"),vehicle:tag(t,"vehicle"),oneway:tag(t,"oneway"),sourceTag:isRoad?(t.aeroway==="service_road"?"aeroway=service_road":"highway=service"):(t.aeroway==="vehicle_parking"?"aeroway=vehicle_parking":"parking=ground_support_equipment")};
+  const geometry=coords.map(p=>({lat:p.lat,lon:p.lon})),meta={id,geometry,nodeIds:ids,name:tag(t,"name"),ref:tag(t,"ref"),airside:tag(t,"airside"),access:tag(t,"access"),motorVehicle:tag(t,"motor_vehicle"),vehicle:tag(t,"vehicle"),oneway:tag(t,"oneway"),sourceTag:isRoad?(t.aeroway==="service_road"?"aeroway=service_road":"highway=service"):(t.aeroway==="vehicle_parking"?"aeroway=vehicle_parking":"parking=ground_support_equipment")};
   if(isParking)parking.push(meta);
   if(!isRoad||isParking||t.area==="yes"||ids.length<2||t.junction==="roundabout"&&!meta.oneway||!["","yes","1","true","no","0","false","-1"].includes(meta.oneway)||[meta.access,meta.vehicle,meta.motorVehicle].includes("no"))continue;
   roads.push(meta);
