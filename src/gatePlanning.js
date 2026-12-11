@@ -6,7 +6,7 @@ import {sceneryStandCapacity} from "./standReference.js";
 import {bearing} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {adjacentStandConflict} from "./standConflicts.js";
-import {airportPreference,isPreferredStand,standDeparturePreference,gateProfileStands,aircraftStandAllowed} from "./airportPreferences.js";
+import {airportPreference,isPreferredStand,standDeparturePreference,gateProfileStands,aircraftStandAllowed,aircraftGateRule} from "./airportPreferences.js";
 import {MIN,flightKey as key} from "./dispatchConstants.js";
 const LEAD=20*MIN,BUFFER=2*MIN;
 const validId=n=>Number.isSafeInteger(n)&&n>0;
@@ -118,6 +118,21 @@ export function standCapacitySuitable(s,model,allowUnknown=false){
  if(s.maxWingspanM==null){if(s.standCode)return true; return allowUnknown||!["D","E","F"].includes(aircraftCode(span))&&model?.icao!=="A388"&&model?.icao!=="B748";}
  return Number.isFinite(span)&&span<=s.maxWingspanM;
 }
+// Shared typed-gate policy. A saved explicit allowlist approves missing
+// capacity metadata, never a known smaller code/span or missing geometry.
+// Legacy auto-assignment can retain its historical unknown-capacity policy.
+export function configuredStandCapacity(profile,airportId,modelId,standId){
+ return aircraftGateRule(profile,airportId,modelId)?.standIds.includes(standId)===true;
+}
+export function standTypeCompatibility(profile,airportId,modelId,stand,allowUnknown=false){
+ const model=getAircraft(modelId);
+ if(!stand||!model||!Number.isFinite(model.wingspanM))return {ok:false,reason:"missing"};
+ if(!aircraftStandAllowed(profile,airportId,modelId,stand.id))return {ok:false,reason:"not configured"};
+ const configured=configuredStandCapacity(profile,airportId,modelId,stand.id);
+ const known=!!stand.standCode||stand.maxWingspanM!=null;
+ if(!standCapacitySuitable(stand,model,allowUnknown||configured))return {ok:false,reason:known?"capacity too small":"capacity unverified",configured};
+ return {ok:true,reason:known?"capacity verified":configured?"configured for aircraft type":"provisional capacity",configured};
+}
 export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,reservations,departures=[],flightKey=null,now=eta,routeId=null,operatingStands=[],allocationKey=null){
  const aircraft=profile.fleet.find(a=>a.id===aircraftId),model=getAircraft(aircraft?.modelId),allowUnknown=true,pref=airportPreference(profile,airportId);
  if(!model)return null;
@@ -125,7 +140,7 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
  const seed=airportId+":"+aircraftId+":"+(allocationKey??flightKey??(routeId==null?aircraft.acquiredAt:routeId+":"+eta));
  const modelFor=o=>getAircraft(profile.fleet.find(a=>a.id===o.aircraftId)?.modelId);
  const available=s=>!adjacentStandConflict(s,model,reservations,airportId,modelFor,r=>key(r)===flightKey)&&!adjacentStandConflict(s,model,occupied,airportId,modelFor,o=>o.aircraftId===aircraftId||departures.some(f=>f.aircraftId===o.aircraftId&&f.origin.id===airportId&&f.departure>=now&&f.departure+BUFFER<=eta));
- return (stands||[]).filter(s=>aircraftStandAllowed(profile,airportId,aircraft.modelId,s.id)&&suitable(s,model,allowUnknown)&&available(s)).sort((a,b)=>Number(preferred.has(b.id))-Number(preferred.has(a.id))||Number(following.has(b.id))-Number(following.has(a.id))||Number(flowPreferred.has(b.id))-Number(flowPreferred.has(a.id))||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||compareStandLottery(a,b,seed))[0]||null;
+ return (stands||[]).filter(s=>standTypeCompatibility(profile,airportId,aircraft.modelId,s,allowUnknown).ok&&(s.parkingVersion!==2||!!s.position)&&available(s)).sort((a,b)=>Number(preferred.has(b.id))-Number(preferred.has(a.id))||Number(following.has(b.id))-Number(following.has(a.id))||Number(flowPreferred.has(b.id))-Number(flowPreferred.has(a.id))||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||compareStandLottery(a,b,seed))[0]||null;
 }
 function initialStandOrientation(profile,airportId,stand){if(!stand?.requiresPushback&&stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
 // Shared initial parking allocation. No flight prediction or movement authority.

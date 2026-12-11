@@ -1,6 +1,6 @@
 // POE authoritative towing lifecycle. No separate ground simulation.
 // Keep both stands claimed until the stationary uncoupling completes.
-import {prepareGroundTow,planTowRoute,TOW_VERSION,TOW_MAX_KT,configuredTowCapacity} from "./groundTow.js";
+import {prepareGroundTow,revalidateTowPlan,TOW_VERSION,TOW_MAX_KT,configuredTowCapacity} from "./groundTow.js";
 import {livePose,liveRunwayIntrusion,runwayBarriers} from "./liveAircraftGround.js";
 import {validateStand} from "./gatePlanning.js";
 import {distance} from "./runwayPlanning.js";
@@ -22,7 +22,8 @@ export function requestPoeGroundTow(runtime,environment,action){
  const reservations=[...towReservations(old),...Object.values(old.records).filter(r=>r.arrivalStand?.status==="Reserved"&&r.actual.IN==null).map(r=>({aircraftId:r.aircraftId,airportId:r.destinationId,stand:r.arrivalStand.stand}))];
  const source=occupied.find(x=>x.aircraftId===t.id);
  const target=stands.find(x=>x.id===action.standId);
- if(!source?.stand?.accessPath||source.stand.parkingVersion!==2||target?.parkingVersion!==2)throw Error("Verified mapped parking geometry required");
+ if(!source?.stand?.accessPath?.length||source.stand.parkingVersion!==2)throw Error("Source stand "+(source?.stand?.label??"unknown")+" lacks a verified mapped lead-in");
+ if(target?.parkingVersion!==2||!target.accessPath?.length)throw Error("Destination stand "+(target?.label??action.standId)+" lacks a verified mapped lead-in");
  // Canonical geometry, independently revalidated against the same airport pack
  // when the simulation resumes. Never trust a client-supplied route.
  source.stand=validateStand(source.stand);
@@ -88,7 +89,7 @@ export function revalidateTowRoutes(s,scopes){
  for(const j of activeGroundTows(s)){
   const scope=scopes.find(q=>q.origin.id===j.airportId);
   if(!scope)throw Error("Missing tow airport");
-  const p=planTowRoute(scope.ctx.data,j.plan.modelId,j.plan.source,j.plan.target,scope.origin,configuredTowCapacity(scope.ctx.profile,j.airportId,j.plan.modelId,j.plan.target.id));
+  const p=revalidateTowPlan(scope.ctx.data,j.plan,scope.origin,configuredTowCapacity(scope.ctx.profile,j.airportId,j.plan.modelId,j.plan.target.id));
   if(!p||!same(p.paths,j.plan.paths)||!same(livePose(p.paths[j.leg],j.s,j.v),j.pose))throw Error("Saved tow route no longer matches mapped geometry");
   j.plan=p;
  }

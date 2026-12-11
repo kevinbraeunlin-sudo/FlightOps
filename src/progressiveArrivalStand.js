@@ -2,7 +2,7 @@ import {towReservations} from "./poeGroundTow.js";
 // POE-06 Early Gate Assignment. One canonical reservation per dated flight.
 // Stand management owns allocation; Center/Approach request it, Ground consumes it.
 import {getAircraft} from "./aircraft.js";
-import {selectStand,validateStand,standCapacitySuitable} from "./gatePlanning.js";
+import {selectStand,validateStand,standTypeCompatibility} from "./gatePlanning.js";
 import {standRoutingSource} from "./standLeadIn.js";
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
 import {operatingStandIds} from "./airportOperatingProfiles.js";
@@ -29,7 +29,7 @@ export function arrivalStandPool(ctx,state,tail,record,at,barriers,vehicles=[],r
  const catalog=ctx.environmentAt(at).stands?.[airportId]||[],claims=arrivalStandClaims(state,tail,airportId);
  const otherShapes=vehicles.filter(v=>v.id!==tail.id).flatMap(v=>liveStoppingShapes(v,origin));
  const remaining=catalog.filter(s=>{
-  if(s.parkingVersion!==2||!s.position||!s.accessPath?.length||!standCapacitySuitable(s,model,false))return false;
+  if(s.parkingVersion!==2||!s.position||!s.accessPath?.length||!standTypeCompatibility(ctx.profile,airportId,tail.modelId,s).ok)return false;
   try{return !liveRunwayIntrusion({...s.position,heading:s.heading},tail.modelId,origin,barriers).length&&!liveShapesConflict([liveShape({...s.position,heading:s.heading},tail.modelId,origin)],otherShapes);}catch{return false;}
  });
  const preferred=operatingStandIds(ctx.profile,airportId,"arrival",runway,tail.modelId);

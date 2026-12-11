@@ -164,3 +164,16 @@ for(const [a,b] of [["232","233"],["233","234"],["231","232"]]){
  assert.equal(job.stage,"Complete");assert.ok(distance(job.vehicle.pose,to.position)*1852<.2);
  console.log("EDDM D5 reverse-past-target acceptance",a,b,Math.round(plan.distanceM),"m");
 }
+
+ // Regression against the actual southern apron, not only synthetic gates.
+ // Run both directions, the CRJ model's own dynamics, and the full tow step.
+ for(const [a,b] of [["341","342"],["342","341"],["341","343"],["342","343"],["232","233"],["233","232"]]){
+  const from=towStands.find(s=>s.label===a),to=towStands.find(s=>s.label===b);
+  assert.ok(from?.position&&to?.position,"EDDM CRJ mapped stops "+a+" -> "+b);
+  const plan=planTowRoute(ground,"crj-900",from,to,home,true);
+  assert.ok(plan,"EDDM CRJ route "+a+" -> "+b);
+  let job=beginGroundTow({status:"Planned",plan,airportId:home.id,aircraftId:1});
+  for(let n=0;n<1800&&job.stage!=="Complete";n++)job=advanceGroundTow(job,stepLiveGround([job.vehicle],home)[0]);
+  assert.equal(job.stage,"Complete");assert.ok(distance(job.vehicle.pose,to.position)*1852<.2);
+  console.log("EDDM CRJ900 real-pack stand transfer",a,b,Math.round(plan.distanceM),"m");
+ }

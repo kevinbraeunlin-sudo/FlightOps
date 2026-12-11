@@ -134,3 +134,27 @@ test("A380 explicit gate configuration approves unknown capacity, not known smal
  const done=advanceLiveProgressiveDay(validateTowLifecycle(restoreLifecycle(JSON.parse(JSON.stringify(moved)))),at+1200000,ctx);
  assert.equal(done.parkedStands[1].id,end.id);assert.equal(towReservations(done).length,0);
 });
+
+import {standTypeCompatibility} from "../src/gatePlanning.js";
+import {getAircraft} from "../src/aircraft.js";
+import {planTowRoutes,revalidateTowPlan} from "../src/groundTow.js";
+test("type gate decision is identical for CRJ, all 787 variants and A380, without inventing capacity",()=>{
+ for(const modelId of ["crj-900","a320neo","787-8","787-9","787-10","a380-800"]){
+  const a=getAircraft(modelId);assert.ok(a,modelId);
+  const unknown={...target,standCode:undefined,maxWingspanM:null};
+  const p={fleet:[{id:1,modelId}],airportPreferences:[{airportId:1,stands:[],taxiRoutes:[],aircraftGateRules:[{modelId,standIds:[target.id]}]}]};
+  assert.deepEqual(standTypeCompatibility(p,1,modelId,unknown),{ok:true,reason:"configured for aircraft type",configured:true});
+  assert.equal(standTypeCompatibility(p,1,modelId,{...unknown,id:"way/999"}).reason,"not configured");
+  assert.equal(standTypeCompatibility(p,1,modelId,{...unknown,maxWingspanM:a.wingspanM-1}).reason,"capacity too small");
+  const result=prepareGroundTow({...req,profile:p,stands:[source,unknown]});
+  assert.equal(result.status,"Planned",modelId+": "+result.reason);
+  assert.ok(revalidateTowPlan(data,result.plan,origin,true));
+ }
+});
+test("route acceptance reports rejected candidates rather than calling a gate incompatible",()=>{
+ const all=planTowRoutes(data,"a320neo",source,target,origin);
+ assert.ok(all.length);
+ const result=prepareGroundTow({...req,checkRoute:()=> "parked D-TEST at stand 103"});
+ assert.equal(result.status,"Unavailable");assert.match(result.reason,/parked D-TEST at stand 103/);assert.match(result.reason,/candidate paths checked/);
+ assert.equal(prepareGroundTow({...req,checkRoute:()=>null}).status,"Planned");
+});

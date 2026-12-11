@@ -1,7 +1,7 @@
 // Legacy checkpoint adapter. Reuses the authoritative shared ground movement
 // primitives; no instant stand assignment. Until legacy traffic can yield in
 // the same controller, permit only an idle airport and hold new dispatch there.
-import {prepareGroundTow,planTowRoute,beginGroundTow,advanceGroundTow,configuredTowCapacity} from "./groundTow.js";
+import {prepareGroundTow,revalidateTowPlan,beginGroundTow,advanceGroundTow,configuredTowCapacity} from "./groundTow.js";
 import {livePose,stepLiveGround} from "./liveAircraftGround.js";
 import {validateStand} from "./gatePlanning.js";
 import {getAircraft} from "./aircraft.js";
@@ -22,7 +22,18 @@ function moveResult(j,v,result){
  const {vehicle:out,...rest}=next;
  return {...rest,s:out.s,v:out.v,pose:out.pose};
 }
-function move(j,obstacles,origin){const v=vehicle(j);return moveResult(j,v,stepLiveGround([v,...obstacles],origin).find(x=>x.id===j.aircraftId));}
+function checkParkedRoute(plan,aircraftId,airportId,at,obstacles,origin,profile,state){
+ let tow=beginGroundTow({status:"Planned",plan,aircraftId,airportId},at),stuck=0;
+ for(let i=0;i<3600&&tow.stage!=="Complete";i++){
+  const prev=tow,result=stepLiveGround([tow.vehicle,...obstacles],origin).find(x=>x.id===aircraftId);
+  tow=advanceGroundTow(tow,result);stuck=tow.leg===prev.leg&&Math.abs(tow.vehicle.s-prev.vehicle.s)<1e-5?stuck+1:0;
+  if(stuck>5){
+   const b=profile.fleet.find(a=>a.id===result.blocker),stand=state.occupied.find(o=>o.aircraftId===result.blocker)?.stand;
+   return b?"parked "+(b.registration??b.id)+(stand?" at stand "+stand.label:"")+" (aircraft clearance)":"no safe progress on mapped path";
+  }
+ }
+ return tow.stage==="Complete"?null:"supported towing time limit exceeded";
+}
 export function requestLegacyGroundTow(profile,d,environment,action){
  const {airportId,aircraftId,standId}=action,tail=d.tails.find(t=>t.id===aircraftId),a=profile.fleet.find(a=>a.id===aircraftId),at=d.cursor,origin=tail?.location,data=environment?.ground?.[airportId];
  if(action.confirmed!==true||!a||!tail||origin?.id!==airportId||a.acquiredAt>at||tail.readyAt>at||tail.last&&(tail.last.arrival>at||tail.last.groundArrival?.blocked))throw Error("Select an available parked aircraft.");
@@ -31,16 +42,12 @@ export function requestLegacyGroundTow(profile,d,environment,action){
  if(d.groundTows?.[aircraftId]||!legacyTugAvailable(d.groundTows,airportId,a.modelId))throw Error("No available tug of the required game class; aircraft or tug already assigned.");
  if(committedTraffic(d,airportId,at))throw Error("Ground tow waits for a quiet airport: a committed flight is using this airport. Legacy flight traffic cannot yet yield to tugs.");
  const state=d.gateState??{occupied:[],reservations:[]},source=state.occupied.find(o=>o.aircraftId===aircraftId&&o.airportId===airportId)?.stand,target=environment?.stands?.[airportId]?.find(s=>s.id===standId);
- if(source?.parkingVersion!==2||target?.parkingVersion!==2||!source.accessPath||!target.accessPath)throw Error("Verified mapped parking lead-ins required.");
- const preview=prepareGroundTow({data,airportId,profile,aircraftId,targetStandId:standId,stands:[validateStand(target)],gateState:{...state,reservations:[...state.reservations,...legacyTowReservations(d)],occupied:state.occupied.map(o=>o.aircraftId===aircraftId?{...o,stand:validateStand(o.stand)}:o)},origin});
+ if(source?.parkingVersion!==2||!source.accessPath?.length)throw Error("Source stand "+(source?.label??"unknown")+" lacks a verified mapped lead-in.");
+ if(target?.parkingVersion!==2||!target.accessPath?.length)throw Error("Destination stand "+(target?.label??standId)+" lacks a verified mapped lead-in.");
+ const obstacles=parkedObstacles(profile,state,airportId,aircraftId,d.groundTows);
+ const preview=prepareGroundTow({data,airportId,profile,aircraftId,targetStandId:standId,stands:[validateStand(target)],gateState:{...state,reservations:[...state.reservations,...legacyTowReservations(d)],occupied:state.occupied.map(o=>o.aircraftId===aircraftId?{...o,stand:validateStand(o.stand)}:o)},origin,checkRoute:plan=>checkParkedRoute(plan,aircraftId,airportId,at,obstacles,origin,profile,state)});
  if(preview.status!=="Planned")throw Error(preview.reason);
  const {vehicle:v,...base}=beginGroundTow(preview,at),j={...base,s:0,v:0,pose:v.pose,stage:"Coupling tug",requestedAt:at,stepAt:at,until:at+60000};
- // Reject a route which cannot reach its destination with the present
- // parked obstacles. No changes to the game during this bounded preview.
- const obstacles=parkedObstacles(profile,state,airportId,aircraftId,d.groundTows);
- let probe={...j,stage:v.path.reverse?"Pushback":"Under tow"},stuck=0;
- for(let i=0;i<3600&&probe.stage!=="Complete";i++){const prev=probe;probe=move(probe,obstacles,origin);stuck=probe.leg===prev.leg&&Math.abs(probe.s-prev.s)<1e-5?stuck+1:0;if(stuck>5)break;}
- if(probe.stage!=="Complete")throw Error("Tow route blocked by parked aircraft or exceeds the supported travel limit.");
  const {assignmentPlan,...rest}=d;
  return {...rest,groundTows:{...d.groundTows,[aircraftId]:j}};
 }
@@ -54,7 +61,7 @@ export function advanceLegacyTows(profile,jobs,gateState,tails,environment,at){
   const initial=group(),origin=tails.get(initial[0].aircraftId)?.location,data=environment?.ground?.[airportId];
   if(!data||!origin)continue;
   // Freeze the complete airport group if any geometry is unavailable/stale.
-  if(initial.some(j=>{const p=planTowRoute(data,j.plan.modelId,j.plan.source,j.plan.target,origin,configuredTowCapacity(profile,j.airportId,j.plan.modelId,j.plan.target.id));return !p||!same(p.paths,j.plan.paths);}))continue;
+  if(initial.some(j=>{const p=revalidateTowPlan(data,j.plan,origin,configuredTowCapacity(profile,j.airportId,j.plan.modelId,j.plan.target.id));return !p||!same(p.paths,j.plan.paths);}))continue;
   let steps=0;
   while(group().length&&steps++<7200){
    const rows=group(),tick=Math.min(...rows.map(j=>j.stepAt))+1000;

@@ -1,8 +1,7 @@
 // Ground Movements phase 1: isolated, read-only route preparation and shared
 // ground-controller adapter. No dispatcher or persistent state mutation.
 import {getAircraft} from "./aircraft.js";
-import {standCapacitySuitable} from "./gatePlanning.js";
-import {aircraftGateRule,aircraftStandAllowed} from "./airportPreferences.js";
+import {standCapacitySuitable,standTypeCompatibility,configuredStandCapacity} from "./gatePlanning.js";
 import {adjacentStandConflict} from "./standConflicts.js";
 import {munichD3Access,munichD5TowAccess,isMunichD5TowStand} from "./standLeadIn.js";
 import {mappedPushback} from "./standDeparture.js";
@@ -31,19 +30,31 @@ function matchesPose(path,at,stand){
 // approval for unknown capacity only. Known incompatible capacity remains a
 // hard limit, and approval never substitutes for mapped geometry.
 export function configuredTowCapacity(profile,airportId,modelId,standId){
- return aircraftGateRule(profile,airportId,modelId)?.standIds.includes(standId)===true;
+ return configuredStandCapacity(profile,airportId,modelId,standId);
 }
 export function towStandCompatible(profile,airportId,modelId,stand){
- return !!stand&&aircraftStandAllowed(profile,airportId,modelId,stand.id)&&standCapacitySuitable(stand,getAircraft(modelId),configuredTowCapacity(profile,airportId,modelId,stand.id));
+ return standTypeCompatibility(profile,airportId,modelId,stand).ok;
 }
 export function planTowRoute(data,modelId,source,target,origin,allowUnknown=false){
- // Keep previously valid plans byte-for-byte; only repair the reviewed D5
- // dead-end access when the ordinary forward-only route search fails.
+ return planTowRoutes(data,modelId,source,target,origin,allowUnknown)[0]??null;
+}
+// Preserve previous first choice, expose alternate verified paths for an
+// occupancy-aware caller. Checkpoint replay selects the exact accepted path.
+export function planTowRoutes(data,modelId,source,target,origin,allowUnknown=false){
+ if(!data?.graph?.nodes||!source?.position||!target?.position||!validPoint(origin))return [];
  const original=planTowRouteCore(data,modelId,source,target,origin,allowUnknown);
- if(original)return original;
  const a=munichD5TowAccess(data,source),b=munichD5TowAccess(data,target);
- const repaired=a!==source||b!==target?planTowRouteCore(data,modelId,a,b,origin,allowUnknown):null;
- return repaired??d5ReversePastTarget(data,modelId,a,b,origin,allowUnknown);
+ const repaired=a!==source||b!==target?planTowRouteCore(data,modelId,a,b,origin,allowUnknown):[];
+ const fallback=d5ReversePastTarget(data,modelId,a,b,origin,allowUnknown);
+ const seen=new Set(),out=[];
+ for(const plan of [...original,...repaired,...(fallback?[fallback]:[])]){
+  const key=JSON.stringify(plan.paths);if(!seen.has(key)){seen.add(key);out.push(plan);}
+ }
+ return out;
+}
+export function revalidateTowPlan(data,plan,origin,allowUnknown=false){
+ const key=JSON.stringify(plan.paths);
+ return planTowRoutes(data,plan.modelId,plan.source,plan.target,origin,allowUnknown).find(p=>JSON.stringify(p.paths)===key)??null;
 }
 // D5 is a dead-end apron lane; a southbound transfer may need to
 // reverse beyond the destination before driving forward into its spur.
@@ -83,15 +94,15 @@ function d5ReversePastTarget(data,modelId,source,target,origin,allowUnknown){
  return null;
 }
 function planTowRouteCore(data,modelId,source,target,origin,allowUnknown){
- if(!data?.graph?.nodes||!Array.isArray(data.features)||!validPoint(origin)||!source?.position||!target?.position||source.id===target.id)return null;
+ if(!data?.graph?.nodes||!Array.isArray(data.features)||!validPoint(origin)||!source?.position||!target?.position||source.id===target.id)return [];
  const model=getAircraft(modelId);
- if(!Number.isFinite(model?.lengthM)||!Number.isFinite(model?.wingspanM)||!standCapacitySuitable(target,model,allowUnknown))return null;
+ if(!Number.isFinite(model?.lengthM)||!Number.isFinite(model?.wingspanM)||!standCapacitySuitable(target,model,allowUnknown))return [];
  source=munichD3Access(data,source);target=munichD3Access(data,target);
  const a=access(data,source),b=access(data,target,true);
- if(!a||!b||a.node===b.node)return null;
+ if(!a||!b||a.node===b.node)return [];
  const nodes=data.graph.nodes,at=n=>coord(nodes[n]),barriers=runwayBarriers(data,origin);
  // Without mapped runway protection do not authorize a path.
- if(!barriers.length)return null;
+ if(!barriers.length)return [];
  const canTurn=(prev,cur,next)=>turn(bearing(at(prev),at(cur)),bearing(at(cur),next==null?b.path.at(-2):at(next)))<=135;
  const options=computeStandTransferRoutes(data,a.node,b.node,canTurn);
  const plans=[];
@@ -115,11 +126,11 @@ function planTowRouteCore(data,modelId,source,target,origin,allowUnknown){
    plans.push({version:TOW_VERSION,modelId,source,target,paths,distanceM:paths.reduce((sum,p)=>sum+p.length,0),maxSpeedKt:TOW_MAX_KT});
   }catch{/* Reject unsupported geometry; never teleport or invent a link. */}
  }
- return plans.sort((a,b)=>a.distanceM-b.distanceM)[0]??null;
+ return plans.sort((a,b)=>a.distanceM-b.distanceM);
 }
 // Caller supplies authoritative current fleet, occupancy and stand catalogue.
 // A successful preview is not a reservation or clearance.
-export function prepareGroundTow({data,airportId,profile,aircraftId,targetStandId,stands,gateState,origin}){
+export function prepareGroundTow({data,airportId,profile,aircraftId,targetStandId,stands,gateState,origin,checkRoute=null}){
  const fail=reason=>({status:"Unavailable",reason});
  const aircraft=profile?.fleet?.find(a=>a.id===aircraftId),model=getAircraft(aircraft?.modelId);
  const source=gateState?.occupied?.find(o=>o.airportId===airportId&&o.aircraftId===aircraftId)?.stand;
@@ -127,17 +138,28 @@ export function prepareGroundTow({data,airportId,profile,aircraftId,targetStandI
  if(!aircraft||!source)return fail("Aircraft is not parked at this airport");
  if(!target)return fail("Destination stand not found in current airport catalogue");
  if(target.id===source.id)return fail("Aircraft is already at this stand");
- if(!aircraftStandAllowed(profile,airportId,aircraft.modelId,target.id))return fail("Destination stand is not allowed in Aircraft & gates for this aircraft type");
- if(!towStandCompatible(profile,airportId,aircraft.modelId,target)){
-  if(target.standCode||target.maxWingspanM!=null)return fail("Destination stand capacity is too small for "+model.name+" ("+(target.standCode?"Code "+target.standCode:"")+(target.maxWingspanM!=null?" · "+target.maxWingspanM+" m":"")+")");
-  return fail("Destination stand capacity is unverified. Select it in Aircraft & gates for this type, or set a suitable stand code.");
+ const context=" ["+(aircraft.registration??model?.name??aircraft.modelId)+" · "+source.label+" → "+target.label+"]";
+ const compatibility=standTypeCompatibility(profile,airportId,aircraft.modelId,target);
+ if(!compatibility.ok){
+  if(compatibility.reason==="not configured")return fail("Destination stand is not allowed in Aircraft & gates for this aircraft type"+context);
+  if(compatibility.reason==="capacity too small")return fail("Destination stand capacity is too small for "+model.name+" ("+[target.standCode?"Code "+target.standCode:null,target.maxWingspanM!=null?target.maxWingspanM+" m limit":null].filter(Boolean).join(" · ")+"; aircraft "+model.wingspanM+" m)"+context);
+  if(compatibility.reason==="missing")return fail("Missing aircraft dimensions"+context);
+  return fail("Destination stand capacity is unverified. Select it in Aircraft & gates for this type, or set a suitable stand code."+context);
  }
+ if(source.parkingVersion===2&&!source.accessPath?.length||target.parkingVersion===2&&!target.accessPath?.length)return fail("Verified mapped parking lead-in missing"+context);
  const modelFor=o=>getAircraft(profile.fleet.find(a=>a.id===o.aircraftId)?.modelId);
  const entries=[...(gateState.occupied||[]),...(gateState.reservations||[])];
- if(adjacentStandConflict(target,model,entries,airportId,modelFor,o=>o.aircraftId===aircraftId&&o.stand.id===source.id))return fail("Destination stand is occupied, reserved or conflicts with adjacent aircraft");
- const plan=planTowRoute(data,aircraft.modelId,source,target,origin,configuredTowCapacity(profile,airportId,aircraft.modelId,target.id));
- if(!plan)return fail("No verified runway-free towing path");
- return {status:"Planned",airportId,aircraftId,plan,reservationIntent:{airportId,aircraftId,stand:target}};
+ const conflict=adjacentStandConflict(target,model,entries,airportId,modelFor,o=>o.aircraftId===aircraftId&&o.stand.id===source.id);
+ if(conflict)return fail("Destination stand is occupied, reserved or conflicts with adjacent aircraft "+(profile.fleet.find(a=>a.id===conflict.aircraftId)?.registration??conflict.aircraftId)+" at "+conflict.stand.label+context);
+ const plans=planTowRoutes(data,aircraft.modelId,source,target,origin,configuredTowCapacity(profile,airportId,aircraft.modelId,target.id));
+ if(!plans.length)return fail("No verified runway-free towing path"+context);
+ const failures=[];
+ for(const plan of plans.slice(0,8)){
+  const rejected=checkRoute?.(plan);
+  if(rejected){failures.push(rejected);continue;}
+  return {status:"Planned",airportId,aircraftId,plan,reservationIntent:{airportId,aircraftId,stand:target}};
+ }
+ return fail("Tow route blocked: "+[...new Set(failures)].join("; ")+" ("+failures.length+" candidate paths checked)"+context);
 }
 // A future lifecycle owner must reserve the destination and exclude the tail
 // from dispatch first. Insert this vehicle into the SAME stepLiveGround
