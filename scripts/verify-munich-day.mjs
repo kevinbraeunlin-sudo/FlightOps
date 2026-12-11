@@ -132,3 +132,25 @@ for(const label of ["234","263"]){
  assert.ok(out.some(e=>e.startsWith("08"))&&out.some(e=>e.startsWith("26")),"CRJ900 needs departures in both Munich flows at "+label);
  assert.ok(incoming.some(e=>e.startsWith("08"))&&incoming.some(e=>e.startsWith("26")),"CRJ900 needs arrivals in both Munich flows at "+label);
 }
+
+// Owner regression: real EDDM D5 stand 233 -> 232, screenshot v57.
+// The source parking lead-in meets a curved dead-end taxiway spur.
+// Never replace this check with a synthetic straight-line link.
+
+import {planTowRoute} from "../src/groundTow.js";
+import {livePose,liveRunwayLimit,runwayBarriers,stepLiveGround} from "../src/liveAircraftGround.js";
+import {beginGroundTow,advanceGroundTow} from "../src/groundTow.js";
+
+const towStands=standCatalog(ground,"EDDM"),towSource=towStands.find(s=>s.label==="233"),towTarget=towStands.find(s=>s.label==="232");
+assert.ok(towSource?.position&&towTarget?.position,"Real D5 stand geometry required");
+const d5Tow=planTowRoute(ground,"a320neo",towSource,towTarget,home);
+assert.ok(d5Tow,"EDDM 233 -> 232 must have a mapped runway-free A320neo tow");
+assert.equal(d5Tow.paths.length,2);assert.equal(d5Tow.paths[0].reverse,true);assert.equal(d5Tow.paths[1].reverse,false);
+assert.ok(distance(livePose(d5Tow.paths[0],0),towSource.position)*1852<.2);
+assert.ok(distance(livePose(d5Tow.paths[1],d5Tow.paths[1].length),towTarget.position)*1852<.2);
+for(const path of d5Tow.paths)assert.equal(liveRunwayLimit(path,runwayBarriers(ground,home),home,null).distance,path.length);
+assert.deepEqual(planTowRoute(ground,"a320neo",d5Tow.source,d5Tow.target,home).paths,d5Tow.paths);
+let d5Job=beginGroundTow({status:"Planned",plan:d5Tow,airportId:home.id,aircraftId:1});
+for(let i=0;i<1800&&d5Job.stage!=="Complete";i++)d5Job=advanceGroundTow(d5Job,stepLiveGround([d5Job.vehicle],home)[0]);
+assert.equal(d5Job.stage,"Complete");assert.ok(distance(d5Job.vehicle.pose,towTarget.position)*1852<.2);
+console.log("EDDM D5 owner regression: 233 -> 232, A320neo, mapped pushback and tow completed",Math.round(d5Tow.distanceM),"m");

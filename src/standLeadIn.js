@@ -57,3 +57,38 @@ export function munichD3Access(data,stand,airportCode=data?.icao||data?.code){
 export function isMunichD3Stand(data,stand){
  return String(data?.icao||data?.code||"").toUpperCase()==="EDDM"&&munichD3ById.get(stand?.id)?.label===stand?.label&&stand?.nodeId===munichD3ById.get(stand?.id)?.junction;
 }
+
+// EDDM D5: the published parking line ends on a curved, two-way dead-end
+// taxi spur, not directly on the trunk. For towing only, treat the whole
+// reviewed spur as stand access so the reversing/forward handoff is searched
+// at the real junction instead of applying forward-only turns inside it.
+const munichD5TowRows=[
+ {id:"way/509625810",label:"234",tip:3658979921,junction:3658979915,spur:"way/361423065"},
+ {id:"way/509625811",label:"233",tip:4988211796,junction:3658979923,spur:"way/361423066"},
+ {id:"way/509625812",label:"232",tip:4988211797,junction:3658983931,spur:"way/361423067"},
+ {id:"way/509625813",label:"231",tip:4988220952,junction:3658983939,spur:"way/361423068"}
+];
+export function munichD5TowAccess(data,stand){
+ if(String(data?.icao||data?.code).toUpperCase()!=="EDDM"||!stand?.position||!stand.accessPath?.length||stand.driveThrough)return stand;
+ const r=munichD5TowRows.find(x=>x.id===stand.id&&x.label===stand.label);
+ if(!r||stand.nodeId!==r.tip)return stand;
+ const g=data.graph,feature=data.features.find(f=>f.id===r.id&&f.ref===r.label&&f.kind==="parking_position"),spur=data.features.find(f=>f.id===r.spur&&["taxiway","taxilane"].includes(f.kind)&&!f.area);
+ if(!feature?.nodeIds?.includes(r.tip)||!spur?.nodeIds?.length||!["","no","0","false"].includes(String(spur.oneway||"").toLowerCase()))return stand;
+ const ids=spur.nodeIds[0]===r.tip?spur.nodeIds:[...spur.nodeIds].reverse();
+ if(ids[0]!==r.tip||ids.at(-1)!==r.junction||new Set(ids).size!==ids.length||ids.some(n=>!g.nodes[n]))return stand;
+ const runwayNodes=new Set(data.features.filter(f=>f.kind==="runway").flatMap(f=>f.nodeIds||[]));
+ if(ids.some(n=>runwayNodes.has(n)))return stand;
+ const at=n=>({lat:g.nodes[n].lat,lng:g.nodes[n].lon});
+ if(!near(stand.accessPath.at(-1),at(r.tip)))return stand;
+ for(let i=0;i<ids.length-1;i++){
+  const n=ids[i],next=ids[i+1],incident=g.edges.filter(e=>["taxiway","taxilane"].includes(e.kind)&&(e.from===n||e.to===n));
+  if(incident.length!==(i===0?1:2)||incident.some(e=>e.wayId!==r.spur||!["","no","0","false"].includes(String(e.oneway||"").toLowerCase()))||!incident.some(e=>e.from===next||e.to===next))return stand;
+ }
+ const trunk=g.edges.filter(e=>["taxiway","taxilane"].includes(e.kind)&&(e.from===r.junction||e.to===r.junction)&&e.wayId!==r.spur);
+ if(trunk.length<2||!trunk.some(e=>e.ref==="D5"))return stand;
+ const accessPath=[...stand.accessPath,...ids.slice(1).map(at)];
+ if(accessPath.length>200)return stand;
+ const length=accessPath.slice(1).reduce((sum,p,i)=>sum+Math.hypot((p.lat-accessPath[i].lat)*110574,(p.lng-accessPath[i].lng)*111320*Math.cos(p.lat*Math.PI/180)),0);
+ if(length>200)return stand;
+ return {...stand,nodeId:r.junction,accessPath};
+}

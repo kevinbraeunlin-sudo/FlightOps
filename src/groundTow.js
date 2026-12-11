@@ -4,7 +4,7 @@ import {getAircraft} from "./aircraft.js";
 import {standCapacitySuitable} from "./gatePlanning.js";
 import {aircraftStandAllowed} from "./airportPreferences.js";
 import {adjacentStandConflict} from "./standConflicts.js";
-import {munichD3Access} from "./standLeadIn.js";
+import {munichD3Access,munichD5TowAccess} from "./standLeadIn.js";
 import {mappedPushback} from "./standDeparture.js";
 import {computeStandTransferRoutes} from "./taxiRouting.js";
 import {bearing,distance} from "./runwayPlanning.js";
@@ -28,6 +28,14 @@ function matchesPose(path,at,stand){
  const p=livePose(path,at);return near(p,stand.position)&&turn(p.heading,stand.heading)<2;
 }
 export function planTowRoute(data,modelId,source,target,origin){
+ // Keep previously valid plans byte-for-byte; only repair the reviewed D5
+ // dead-end access when the ordinary forward-only route search fails.
+ const original=planTowRouteCore(data,modelId,source,target,origin);
+ if(original)return original;
+ const a=munichD5TowAccess(data,source),b=munichD5TowAccess(data,target);
+ return a!==source||b!==target?planTowRouteCore(data,modelId,a,b,origin):null;
+}
+function planTowRouteCore(data,modelId,source,target,origin){
  if(!data?.graph?.nodes||!Array.isArray(data.features)||!validPoint(origin)||!source?.position||!target?.position||source.id===target.id)return null;
  const model=getAircraft(modelId);
  if(!Number.isFinite(model?.lengthM)||!Number.isFinite(model?.wingspanM)||!standCapacitySuitable(target,model,false))return null;
