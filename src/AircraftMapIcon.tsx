@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from "react";
+import {version as appVersion} from "../package.json";
 import {AIRCRAFT_ICON_PATHS,aircraftIconPath,aircraftIconSize,resolveAircraftIcon} from "./aircraftIcons.js";
 import {readLiveryImage,importLiveryZip,localAircraftIconCount} from "./liveryImages.js";
 export function AircraftMapIcon({icao,metersPerPixel=1,heading=0,wingtip,detailZoom=false,ground=false,aglFt}:{aglFt?:number;ground?:boolean;detailZoom?:boolean;icao:string;metersPerPixel?:number;heading?:number;wingtip?:string}){
@@ -9,5 +10,5 @@ export function AircraftMapIcon({icao,metersPerPixel=1,heading=0,wingtip,detailZ
 }
 export function AircraftIconImport(){const [count,setCount]=useState(0),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  useEffect(()=>{localAircraftIconCount().then(setCount).catch(()=>{});},[]);
- return <div className="livery-import"><label>Import aircraft map icons ZIP · {count}/{AIRCRAFT_ICON_PATHS.size} local icons<input type="file" accept=".zip,application/zip" disabled={busy} onChange={async e=>{const file=e.target.files?.[0];e.target.value="";if(!file)return;setBusy(true);setMessage("");try{const n=await importLiveryZip(file,"aircraft");setCount(await localAircraftIconCount());setMessage(n+" map icons imported for offline use.");}catch(err){setMessage("Import failed: "+String(err));}finally{setBusy(false);}}}/></label><small>CRJ icons: CRJ2.png, CRJ7.png, CRJ9.png, CRJX.png (model names such as CRJ-900.png also accepted).</small>{message&&<small role="status">{message}</small>}</div>;
+ return <div className="livery-import"><label>Import aircraft map icons ZIP · {count}/{AIRCRAFT_ICON_PATHS.size} local icons<input type="file" accept=".zip,application/zip" disabled={busy} onChange={async e=>{const file=e.target.files?.[0];e.target.value="";if(!file)return;setBusy(true);setMessage("");try{const n=await importLiveryZip(file,"aircraft");setCount(await localAircraftIconCount());setMessage(n+" map icons imported for offline use.");}catch(err){setMessage("Import failed: "+String(err));}finally{setBusy(false);}}}/></label><small>Importer v{appVersion} · CRJ icons: CRJ2.png, CRJ7.png, CRJ9.png, CRJX.png (model names such as CRJ-900.png also accepted).</small>{message&&<small role="status">{message}</small>}</div>;
 }
