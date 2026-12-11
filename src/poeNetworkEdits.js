@@ -17,6 +17,7 @@ export const POE_LIVE_EDITS=["setDirectionFares","purchaseAircraft","purchaseAir
 const operationalRoute=r=>{if(!r)return null;const {departure,days,enabled,configuredAt,modelIds,fares,...rest}=r;return rest;};
 export function updatePoeNetwork(runtime,profile,environment,action){
  const {scenario,lifecycle:old}=runtime,at=old.cursor,prior=scenario.profile;
+ if(Object.keys(old.groundTows??{}).length)throw Error("Wait for active ground movements before editing fleet or schedules");
  if(profile.dispatch||profile.fleet.length<prior.fleet.length||prior.fleet.some((a,i)=>!same(a,profile.fleet[i])))throw Error("Existing aircraft cannot be replaced during POE operations");
  if(!same(trialEnvironmentSignature(scenario,environment),runtime.environmentSignature))throw Error("Airport geometry changed; keep the checkpoint");
  const scope=new Map(scenario.mappedAirports.map(a=>[a.id,a]));

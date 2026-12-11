@@ -1,3 +1,4 @@
+import {requestPoeGroundTow} from "./poeGroundTow.js";
 import {preparePublishedFares,reconcileEconomy,applyEconomyProfile} from "./flightEconomy.js";
 import {reconcilePassengerBookings} from "./passengerBookings.js";
 import {attachPassengerDemand} from "./passengerDemand.js";
@@ -30,15 +31,15 @@ export function gameTime(s, now) { return s.mode==="real"?now:s.paused?s.anchorG
 export function transition(s, action, now, environment=null) {
   s=migrateAirportLibrary(s);
   let t=gameTime(s,now);
-  const liveEdit=!!s.poeOperations&&POE_LIVE_EDITS.includes(action.type);
-  if(liveEdit){
+  const liveEdit=!!s.poeOperations&&POE_LIVE_EDITS.includes(action.type),towEdit=!!s.poeOperations&&action.type==="requestGroundTow";
+  if(liveEdit||towEdit){
    if(t<s.poeOperations.lifecycle.cursor)throw Error("Return to the saved POE time before editing");
    const target=Math.floor(t/LIVE_STEP_MS)*LIVE_STEP_MS;
    if(target-s.poeOperations.lifecycle.cursor>60*60000)throw Error("POE is catching up. Try again after synchronization.");
    const runtime=advancePoeOperations(s.poeOperations,environment,target);
    const applied=applyEconomyProfile(s.airlineProfile,runtime);s={...s,airlineProfile:applied.profile,poeOperations:applied.runtime};t=runtime.lifecycle.cursor;
   }
-  if(s.poeOperations&&!liveEdit&&!["syncDispatcher","settings","developer","pause","resume","advance","setTime","real","setTimeRate","newGame"].includes(action.type))throw Error("POE is active: fleet, schedules and airport profiles are locked in this first release. Keep your backup; live network editing is not yet supported.");
+  if(s.poeOperations&&!liveEdit&&!towEdit&&!["syncDispatcher","settings","developer","pause","resume","advance","setTime","real","setTimeRate","newGame"].includes(action.type))throw Error("POE is active: fleet, schedules and airport profiles are locked in this first release. Keep your backup; live network editing is not yet supported.");
   if(s.poeMode&&!s.poeOperations&&s.airlineProfile?.dispatch){if(!canSelectPoe(s.airlineProfile))throw Error("Cannot stage an already operating legacy airline");const d=s.airlineProfile.dispatch;s={...s,airlineProfile:{...s.airlineProfile,dispatch:{...d,cursor:Math.max(t,d.cursor)}}};}
 
   // Planning-only configuration edits use the last valid dispatch checkpoint.
@@ -94,6 +95,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     case "addTypeToRoutes": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(addTypeToRoutes(s.airlineProfile,action,t));detail=action.modelId+" · "+action.routeKeys.length+" routes";break;}
     case "removeSchedule": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(removeSchedule(s.airlineProfile,action));detail=String(action.id);break;}
     case "setOperationsMode": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(setOperationsMode(s.airlineProfile,action.operationsMode));detail=n.airlineProfile.operationsMode;break;}
+    case "requestGroundTow": {if(!s.poeOperations)throw Error("Ground towing requires active POE operations");n.poeOperations=requestPoeGroundTow(s.poeOperations,environment,action);detail=String(action.standId);break;}
     case "assignParkedStand": {const p=s.airlineProfile;if(!p?.dispatch)throw Error("No dispatcher");const dispatch=assignParkedStand(p,p.dispatch,t,action.airportId,action.aircraftId,action.standId,environment?.stands?.[action.airportId]);n.airlineProfile=validateProfile({...p,dispatch});detail=String(action.standId);break;}
     case "saveGroundProfile": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(saveGroundProfile(s.airlineProfile,action.profile));detail=action.profile.modelId;break;}
     case "saveAircraftGateRules": case "setStandCode": case "saveStandDeparture": case "setStandPolicy": case "toggleStandExclusion": case "togglePreferredStand": case "saveTaxiPreference": case "removeTaxiPreference": case "saveGateProfile": case "removeGateProfile": case "saveOperatingRule": case "removeOperatingRule": case "saveOperatingConfiguration": case "removeOperatingConfiguration": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAirportPreference(s.airlineProfile,action));detail="Airport "+action.airportId;break;}

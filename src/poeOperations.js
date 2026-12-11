@@ -1,3 +1,4 @@
+import {towAvailable,towReservations,activeGroundTows} from "./poeGroundTow.js";
 import {preparePublishedFares,reconcileEconomy,restoreEconomy,operatingNet} from "./flightEconomy.js";
 import {reconcilePassengerBookings,restorePassengerBookings,BOOKING_VERSION,bookingTotals} from "./passengerBookings.js";
 import {attachPassengerDemand,validateFlightDemand,DEMAND_VERSION} from "./passengerDemand.js";
@@ -41,12 +42,13 @@ export function poeOperationsView(runtime,now){
   const phase=r.actual.IN!=null?"Arrived":r.aircraftId==null?"No aircraft":r.status==="blocked"||g?.stage==="Blocked"?"Ground issue":r.actual.OUT!=null?t?.phase??"Active":t?.phase==="Parked"?"Planned":t?.phase??"Planned";
   return {...r,passengers:bookingTotals(r.booking),origin:route?.origin,destination:route?.destination,status:phase,phase,reason:r.activationWait??g?.reason??r.reason??null,registration:fleet.get(r.aircraftId)?.registration??null,modelId:fleet.get(r.aircraftId)?.modelId??null,departure:r.actual.OUT??null,arrival:r.actual.IN??null,scheduledArrival:r.estimatedArrival??null,gate:r.arrivalStand?.stand?.label??r.departureStand?.label??null};
  });
- const byKey=new Map(records.map(r=>[flightKey(r),r])),occupied=[],reservations=[];
+ const byKey=new Map(records.map(r=>[flightKey(r),r])),occupied=[],reservations=towReservations(s);
  const tails=s.tails.map(t=>{
   const a=fleet.get(t.id),r=byKey.get(t.flightKey),stand=(s.parkedStands??s.initialStands)?.[t.id]??null;
   if(stand&&t.airportId!=null)occupied.push({aircraftId:t.id,airportId:t.airportId,stand});
   if(r?.arrivalStand?.status==="Reserved")reservations.push({aircraftId:t.id,airportId:r.destinationId,stand:r.arrivalStand.stand,routeId:r.routeId,scheduled:r.scheduled});
-  return {...t,aircraft:a,airport:airports.get(t.airportId)??null,stand,status:t.phase,serviceLabel:t.phase,last:r??null};
+  const tow=s.groundTows?.[t.id];
+  return {...t,aircraft:a,airport:airports.get(t.airportId)??null,stand,towAvailable:towAvailable(s,t),tow: tow?{stage:tow.stage,from:tow.plan.source.label,to:tow.plan.target.label}:null,status:tow?.stage??t.phase,serviceLabel:tow?.stage??t.phase,last:r??null};
  });
  const markers=liveLabMarkers(s,scenario).map(m=>{
   const a=fleet.get(m.id),t=tails.find(t=>t.id===m.id),r=t?.last,airport=t?.airport;
@@ -55,7 +57,7 @@ export function poeOperationsView(runtime,now){
    if(approach?.runway){const pts=approach.points;let at=m;for(const [phase,target] of [["Approach",approach.stage==="Entry"?pts?.start:null],["Downwind",["Entry","Downwind"].includes(approach.stage)?pts?.base:null],["Base",["Entry","Downwind","Base"].includes(approach.stage)?pts?.intercept:null],["Final",approach.runway.threshold]])if(target){flightIntent.push({phase,points:[at,target]});at=target;}}
    else if(r.destination){flightIntent.push({phase:"En route",points:[m,...(progress?.legs??[]).slice(progress?.nextIndex??0).map(l=>l.point),r.destination]});}
   }
-  return {...m,flightIntent,registration:a?.registration,icao:getAircraft(a?.modelId)?.icao,wingtip:a?.options?.wingtip,number:r?scenario.profile.airlineIcao+r.number:a?.registration,route:r?(r.origin.iata||r.origin.ident)+"–"+(r.destination.iata||r.destination.ident):airport?.iata||airport?.ident,altitudeFt:m.altitudeFt??airport?.elevationFt??0,altitudeReference:m.altitudeReference??"MSL",aglFt:m.aglFt??(m.airborne?undefined:0)};
+  return {...m,flightIntent,registration:a?.registration,icao:getAircraft(a?.modelId)?.icao,wingtip:a?.options?.wingtip,number:r?scenario.profile.airlineIcao+r.number:a?.registration,route:t?.tow?"Tow "+t.tow.from+" → "+t.tow.to:r?(r.origin.iata||r.origin.ident)+"–"+(r.destination.iata||r.destination.ident):airport?.iata||airport?.ident,altitudeFt:m.altitudeFt??airport?.elevationFt??0,altitudeReference:m.altitudeReference??"MSL",aglFt:m.aglFt??(m.airborne?undefined:0)};
  });
- return {active:true,poe:true,at,rewound:now<at,catchingUp:now-at>=60000,tails,flights:records,markers,gateState:{occupied,reservations},plannedUntil:scenario.to,operatingNetUsd:operatingNet(runtime),cancelledBookings:Object.values(runtime.bookingCancellations??{}).reduce((n,c)=>n+Object.values(c.classes).reduce((a,b)=>a+b,0),0)};
+ return {active:true,poe:true,at,rewound:now<at,catchingUp:now-at>=60000,tails,flights:records,markers,gateState:{occupied,reservations},groundMovements:activeGroundTows(s).map(j=>({aircraftId:j.aircraftId,airportId:j.airportId,stage:j.stage,from:j.plan.source.label,to:j.plan.target.label,requestedAt:j.requestedAt})),plannedUntil:scenario.to,operatingNetUsd:operatingNet(runtime),cancelledBookings:Object.values(runtime.bookingCancellations??{}).reduce((n,c)=>n+Object.values(c.classes).reduce((a,b)=>a+b,0),0)};
 }

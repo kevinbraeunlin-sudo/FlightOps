@@ -1,3 +1,4 @@
+import {towReservations} from "./poeGroundTow.js";
 // POE-06 Early Gate Assignment. One canonical reservation per dated flight.
 // Stand management owns allocation; Center/Approach request it, Ground consumes it.
 import {getAircraft} from "./aircraft.js";
@@ -12,7 +13,7 @@ const metres=(a,b)=>distance(a,b)*1852,point=n=>({lat:n.lat,lng:n.lon});
 const copy=x=>JSON.parse(JSON.stringify(x));
 export function arrivalStandClaims(state,tail,airportId){
  const parked=state.parkedStands??state.initialStands??{};
- const occupied=[],reservations=[];
+ const occupied=[],reservations=towReservations(state,airportId,tail.id);
  for(const t of state.tails){
   if(t.id===tail.id)continue;
   const r=state.records[t.flightKey],stand=parked[t.id],a=r?.arrivalStand;

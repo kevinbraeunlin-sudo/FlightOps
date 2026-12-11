@@ -9,7 +9,7 @@ const turnMinutes=t=>Math.max(0,...t.profile.tasks.map(x=>x.start+x.duration));
 export function projectedTrialTails(state){
  return state.tails.flatMap(t=>{
   const current=state.records[t.flightKey];
-  if(t.phase==="Rotation blocked"||current?.groundPreview?.stage==="Blocked")return [];
+  if(t.phase==="Ground movement"||t.phase==="Rotation blocked"||current?.groundPreview?.stage==="Blocked")return [];
   const pending=t.duties.slice(t.nextIndex),last=pending.at(-1);
   if(last){
    const r=state.records[flightKey(last)];

@@ -1,3 +1,4 @@
+import {validateTowLifecycle} from "./poeGroundTow.js";
 import {validateSchedule} from "./schedule.js";
 // Saved, explicitly isolated airline trial. Never substitutes for production dispatch.
 // A trial uses a frozen copy of an airline's original fleet and timetable.
@@ -36,7 +37,7 @@ export function restoreSavedAirlineTrial(raw,validateProfile){
  const airports=new Map(s.mappedAirports.map(a=>[a.id,a])),fleet=new Map(p.fleet.map(a=>[a.id,a])),routes=new Map(p.routes.map(r=>[r.id,r]));
  if(airports.size!==s.mappedAirports.length||!airports.has(p.homebase.id)||s.mappedAirports.some(a=>!Number.isSafeInteger(a.id)||!Number.isFinite(a.lat)||!Number.isFinite(a.lng)))fail();
  if(raw.environmentSignature.length!==airports.size||raw.environmentSignature.some((v,i)=>!Array.isArray(v)||v.length!==3||v[0]!==s.mappedAirports[i].id||!Number.isSafeInteger(v[1])||v[1]<=0||!Number.isSafeInteger(v[2])))fail();
- const l=restoreLifecycle(raw.lifecycle);
+ const l=validateTowLifecycle(restoreLifecycle(raw.lifecycle));
  if(l.groundMode!=="live-outbound"||l.turnaroundMode!==ACTUAL_TURNAROUND||l.cursor<s.from||l.cursor>s.to||l.tails.length!==fleet.size||Object.keys(l.records).length>MAX_TRIAL_RECORDS||l.ghostQueue?.length||l.ghostArchive?.length)fail();
  for(const t of l.tails){
   if(fleet.get(t.id)?.modelId!==t.modelId||t.airportId!=null&&!airports.has(t.airportId)||s.carriers?.[t.id]!==p.airlineIcao)fail();

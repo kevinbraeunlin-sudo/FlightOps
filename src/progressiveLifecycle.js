@@ -166,7 +166,7 @@ export function applyLifecycleEvent(state,event){
 export function restoreLifecycle(raw){
  const s=clone(raw);
  if(s?.version!==LIFECYCLE_VERSION||!time(s.cursor)||!Array.isArray(s.tails)||!Array.isArray(s.queue)||!s.records||typeof s.records!=="object")throw Error("Invalid lifecycle snapshot");
- const ids=new Set(),phases=new Set(["Parked","Ground handling","Boarding","Final checks","Ready for departure","Rotation blocked","Pushback","Taxi-out","Holding point","Line-up","Airborne","Landing","Taxi-in"]);
+ const ids=new Set(),phases=new Set(["Parked","Ground handling","Boarding","Final checks","Ready for departure","Rotation blocked","Pushback","Taxi-out","Holding point","Line-up","Airborne","Landing","Taxi-in","Ground movement"]);
  for(const t of s.tails){
   if(ids.has(t.id)||!phases.has(t.phase)||!time(t.phaseAt)||t.phaseAt>s.cursor||!Array.isArray(t.duties)||!Array.isArray(t.tasks)||!Number.isInteger(t.nextIndex)||t.nextIndex<0||t.nextIndex>t.duties.length||t.flightKey!=null&&(!s.records[t.flightKey]||s.records[t.flightKey].aircraftId!==t.id))throw Error("Invalid lifecycle tail");
   if(t.arrivalServiceKey!=null&&(!s.records[t.arrivalServiceKey]?.arrivalService||s.records[t.arrivalServiceKey].aircraftId!==t.id))throw Error("Invalid terminal service reference");

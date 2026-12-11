@@ -38,3 +38,29 @@ test("reject occupied, reserved, incompatible, wrong-airport and unconnected des
  const crossing={...data,features:[...data.features.slice(0,2),{...data.features[2],geometry:[coords(p(j,90,300)),coords(p(p(j,90,300),180,1000))]}]};
  assert.equal(planTowRoute(crossing,"a320neo",source,target,origin),null);
 });
+
+import {requestPoeGroundTow,towAvailable,towReservations,validateTowLifecycle} from "../src/poeGroundTow.js";
+import {advanceLiveProgressiveDay,liveLabMarkers} from "../src/progressiveLiveLab.js";
+import {createLifecycle,restoreLifecycle,ACTUAL_TURNAROUND} from "../src/progressiveLifecycle.js";
+import {projectedTrialTails} from "../src/rollingAirlineTrial.js";
+import {arrivalStandClaims} from "../src/progressiveArrivalStand.js";
+test("authoritative POE tow reserves both stands, moves in shared loop, survives JSON reload, and completes without flight records",()=>{
+ const at=Date.UTC(2026,11,11),airport={...origin,id:1,icao:"EDDM",elevationFt:1487},canonical=s=>({...s,remote:true,maxWingspanM:null,parkingVersion:2});
+ const start=canonical(source),end=canonical(target),p={...profile,homebase:airport,fleet:[{id:1,modelId:"a320neo",acquiredAt:at,location:airport}],routes:[],airlineIcao:"DLH"};
+ const scenario={profile:p,mappedAirports:[airport],carriers:{1:"DLH"}},l=createLifecycle(p,{version:1,from:at,rows:[]},at);
+ l.initialStands={1:start};l.groundMode="live-outbound";l.turnaroundMode=ACTUAL_TURNAROUND;
+ const env={ground:{1:data},stands:{1:[start,end]}};
+ const order={aircraftId:1,airportId:1,standId:end.id,confirmed:true};
+ const runtime=requestPoeGroundTow({scenario,lifecycle:l},env,order);
+ let s=runtime.lifecycle;assert.equal(s.tails[0].phase,"Ground movement");assert.equal(towAvailable(s,s.tails[0]),false);assert.equal(projectedTrialTails(s).length,0);
+ assert.equal(towReservations(s)[0].stand.id,end.id);assert.equal(arrivalStandClaims(s,{id:2},1).reservations[0].stand.id,end.id);
+ assert.equal(s.parkedStands[1].id,start.id);assert.throws(()=>requestPoeGroundTow(runtime,env,order));
+ const ctx={profile:p,data,mappedAirports:[airport],groundByAirport:{1:data},dynamicActivation:true,environmentAt:()=>env};
+ s=advanceLiveProgressiveDay(s,at+30000,ctx);assert.equal(s.groundTows[1].stage,"Coupling tug");assert.equal(s.groundTows[1].s,0);
+ s=advanceLiveProgressiveDay(s,at+180000,ctx);assert.ok(s.groundTows[1]);assert.ok(distance(liveLabMarkers(s,scenario)[0],start.position)*1852>1);
+ const restored=validateTowLifecycle(restoreLifecycle(JSON.parse(JSON.stringify(s))));
+ const final=advanceLiveProgressiveDay(restored,at+900000,ctx);
+ assert.equal(final.tails[0].phase,"Parked");assert.equal(final.parkedStands[1].id,end.id);assert.equal(towReservations(final).length,0);assert.equal(Object.keys(final.records).length,0);
+ assert.equal(final.groundTowHistory.length,1);assert.equal(towAvailable(final,final.tails[0]),true);
+ assert.equal(l.parkedStands,undefined);assert.equal(l.tails[0].phase,"Parked");
+});
