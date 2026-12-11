@@ -20,3 +20,10 @@ test("candidate prefilter respects current airport, duties, claims, geometry and
  assert.deepEqual(groundTowCandidates({...r,lifecycle:{...s,tails:[{...t,flightKey:"a"}]}},1,stands),[]);
  assert.deepEqual(groundTowCandidates(null,1,stands),[]);
 });
+
+test("A380 configured unknown capacity appears in candidates; E and unselected gates do not",()=>{
+ const start={...source,standCode:"F"},approved={...free,standCode:undefined,maxWingspanM:null},wrong={...other,standCode:"E"},unknown={...target,standCode:undefined,maxWingspanM:null};
+ const p={...scenario.profile,fleet:[{id:1,modelId:"a380-800",registration:"D-AIMA"}],airportPreferences:[{airportId:1,stands:[],taxiRoutes:[],aircraftGateRules:[{modelId:"a380-800",standIds:[start.id,approved.id,wrong.id]}]}]};
+ const r={scenario:{...scenario,profile:p},lifecycle:{...lifecycle,tails:[{...t,modelId:"a380-800"}],initialStands:{1:start}}};
+ assert.deepEqual(groundTowCandidates(r,1,{1:[start,approved,wrong,unknown]}).map(s=>s.id),[approved.id]);
+});

@@ -1,7 +1,7 @@
 // Legacy checkpoint adapter. Reuses the authoritative shared ground movement
 // primitives; no instant stand assignment. Until legacy traffic can yield in
 // the same controller, permit only an idle airport and hold new dispatch there.
-import {prepareGroundTow,planTowRoute,beginGroundTow,advanceGroundTow} from "./groundTow.js";
+import {prepareGroundTow,planTowRoute,beginGroundTow,advanceGroundTow,configuredTowCapacity} from "./groundTow.js";
 import {livePose,stepLiveGround} from "./liveAircraftGround.js";
 import {validateStand} from "./gatePlanning.js";
 import {getAircraft} from "./aircraft.js";
@@ -54,7 +54,7 @@ export function advanceLegacyTows(profile,jobs,gateState,tails,environment,at){
   const initial=group(),origin=tails.get(initial[0].aircraftId)?.location,data=environment?.ground?.[airportId];
   if(!data||!origin)continue;
   // Freeze the complete airport group if any geometry is unavailable/stale.
-  if(initial.some(j=>{const p=planTowRoute(data,j.plan.modelId,j.plan.source,j.plan.target,origin);return !p||!same(p.paths,j.plan.paths);}))continue;
+  if(initial.some(j=>{const p=planTowRoute(data,j.plan.modelId,j.plan.source,j.plan.target,origin,configuredTowCapacity(profile,j.airportId,j.plan.modelId,j.plan.target.id));return !p||!same(p.paths,j.plan.paths);}))continue;
   let steps=0;
   while(group().length&&steps++<7200){
    const rows=group(),tick=Math.min(...rows.map(j=>j.stepAt))+1000;

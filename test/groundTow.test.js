@@ -109,3 +109,28 @@ test("legacy simultaneous A320neo and A380 stand transfers share a tick and reta
  assert.equal(final.groundTows,undefined);assert.equal(final.gateState.occupied.find(o=>o.aircraftId===1).stand.id,end.id);assert.equal(final.gateState.occupied.find(o=>o.aircraftId===2).stand.id,end2.id);
  assert.deepEqual(final,advanceDispatch(p2,mid,at+1200000,env));
 });
+
+test("A380 explicit gate configuration approves unknown capacity, not known smaller limits",()=>{
+ const at=Date.UTC(2026,11,11),airport={...origin,id:1,icao:"EDDM",ident:"EDDM",iata:"MUC",elevationFt:1487};
+ const canonical=s=>({...s,remote:true,maxWingspanM:null,parkingVersion:2});
+ const start=canonical({...source,standCode:"F"}),end=canonical({...target,standCode:undefined});
+ const p={...profile,homebase:airport,fleet:[{id:1,registration:"D-AIMA",modelId:"a380-800",acquiredAt:at,location:airport}],routes:[],airlineIcao:"DLH",airportPreferences:[{airportId:1,stands:[],taxiRoutes:[],aircraftGateRules:[{modelId:"a380-800",standIds:[start.id,end.id]}]}]};
+ const d={startedAt:at,cursor:at,tails:[{id:1,location:airport,readyAt:at,last:null}],flights:[],gateState:{occupied:[{aircraftId:1,airportId:1,stand:start}],reservations:[]}};
+ const env={ground:{1:data},stands:{1:[start,end]}},order={airportId:1,aircraftId:1,standId:end.id,confirmed:true};
+ const unconfigured={...p,airportPreferences:[]};
+ assert.throws(()=>requestLegacyGroundTow(unconfigured,d,env,order),/capacity is unverified/);
+ assert.throws(()=>requestLegacyGroundTow(p,d,{...env,stands:{1:[start,{...end,standCode:"E"}]}},order),/capacity is too small/);
+ assert.throws(()=>requestLegacyGroundTow(p,d,{...env,stands:{1:[start,{...end,maxWingspanM:65}]}},order),/capacity is too small/);
+ const j=requestLegacyGroundTow(p,d,env,order);
+ assert.equal(j.groundTows[1].plan.target.standCode,undefined);
+ const mid=advanceDispatch(p,j,at+180000,env);assert.ok(mid.groundTows[1]);assert.ok(distance(mid.groundTows[1].pose,start.position)*1852>1);
+ const restored=JSON.parse(JSON.stringify(mid));restored.groundTows=validateLegacyTows(restored.groundTows,restored,p.fleet);
+ const final=advanceDispatch(p,restored,at+1200000,env);
+ assert.equal(final.groundTows,undefined);assert.equal(final.gateState.occupied[0].stand.id,end.id);
+ const l=createLifecycle(p,{version:1,from:at,rows:[]},at);l.initialStands={1:start};l.groundMode="live-outbound";l.turnaroundMode=ACTUAL_TURNAROUND;
+ const scenario={profile:p,mappedAirports:[airport],carriers:{1:"DLH"}},runtime=requestPoeGroundTow({scenario,lifecycle:l},env,order);
+ const ctx={profile:p,data,mappedAirports:[airport],groundByAirport:{1:data},dynamicActivation:true,environmentAt:()=>env};
+ const moved=advanceLiveProgressiveDay(runtime.lifecycle,at+180000,ctx);assert.ok(distance(moved.groundTows[1].pose,start.position)*1852>1);
+ const done=advanceLiveProgressiveDay(validateTowLifecycle(restoreLifecycle(JSON.parse(JSON.stringify(moved)))),at+1200000,ctx);
+ assert.equal(done.parkedStands[1].id,end.id);assert.equal(towReservations(done).length,0);
+});

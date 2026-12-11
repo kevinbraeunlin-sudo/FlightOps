@@ -1,8 +1,7 @@
 import {getAircraft} from "./aircraft.js";
 import {getGroundVehicle} from "./groundVehicles.js";
 import {tugPoolAt,findAvailableTug} from "./tugDispatcher.js";
-import {standCapacitySuitable} from "./gatePlanning.js";
-import {aircraftStandAllowed} from "./airportPreferences.js";
+import {towStandCompatible} from "./groundTow.js";
 import {adjacentStandConflict} from "./standConflicts.js";
 import {activeGroundTows,towAvailable,towReservations} from "./poeGroundTow.js";
 export function groundMovementBoard(runtime){
@@ -29,5 +28,5 @@ export function groundTowCandidates(runtime,aircraftId,stands){
  const occupied=s.tails.flatMap(a=>{const stand=(s.parkedStands??s.initialStands)[a.id];return stand&&a.airportId!=null?[{aircraftId:a.id,airportId:a.airportId,stand}]:[];});
  const reservations=[...towReservations(s),...Object.values(s.records).filter(r=>r.arrivalStand?.status==="Reserved"&&r.actual.IN==null).map(r=>({aircraftId:r.aircraftId,airportId:r.destinationId,stand:r.arrivalStand.stand}))];
  const entries=[...occupied,...reservations],modelFor=o=>getAircraft(p.fleet.find(a=>a.id===o.aircraftId)?.modelId);
- return (stands?.[t.airportId]??[]).filter(a=>a.id!==source.id&&a.position&&a.parkingVersion===2&&a.accessPath?.length&&aircraftStandAllowed(p,t.airportId,t.modelId,a.id)&&standCapacitySuitable(a,model,false)&&!adjacentStandConflict(a,model,entries,t.airportId,modelFor,o=>o.aircraftId===t.id&&o.stand.id===source.id)).sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true})||a.id.localeCompare(b.id));
+ return (stands?.[t.airportId]??[]).filter(a=>a.id!==source.id&&a.position&&a.parkingVersion===2&&a.accessPath?.length&&towStandCompatible(p,t.airportId,t.modelId,a)&&!adjacentStandConflict(a,model,entries,t.airportId,modelFor,o=>o.aircraftId===t.id&&o.stand.id===source.id)).sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true})||a.id.localeCompare(b.id));
 }

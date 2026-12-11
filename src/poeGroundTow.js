@@ -1,6 +1,6 @@
 // POE authoritative towing lifecycle. No separate ground simulation.
 // Keep both stands claimed until the stationary uncoupling completes.
-import {prepareGroundTow,planTowRoute,TOW_VERSION,TOW_MAX_KT} from "./groundTow.js";
+import {prepareGroundTow,planTowRoute,TOW_VERSION,TOW_MAX_KT,configuredTowCapacity} from "./groundTow.js";
 import {livePose,liveRunwayIntrusion,runwayBarriers} from "./liveAircraftGround.js";
 import {validateStand} from "./gatePlanning.js";
 import {distance} from "./runwayPlanning.js";
@@ -88,7 +88,7 @@ export function revalidateTowRoutes(s,scopes){
  for(const j of activeGroundTows(s)){
   const scope=scopes.find(q=>q.origin.id===j.airportId);
   if(!scope)throw Error("Missing tow airport");
-  const p=planTowRoute(scope.ctx.data,j.plan.modelId,j.plan.source,j.plan.target,scope.origin);
+  const p=planTowRoute(scope.ctx.data,j.plan.modelId,j.plan.source,j.plan.target,scope.origin,configuredTowCapacity(scope.ctx.profile,j.airportId,j.plan.modelId,j.plan.target.id));
   if(!p||!same(p.paths,j.plan.paths)||!same(livePose(p.paths[j.leg],j.s,j.v),j.pose))throw Error("Saved tow route no longer matches mapped geometry");
   j.plan=p;
  }
