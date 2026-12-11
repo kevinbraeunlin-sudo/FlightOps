@@ -64,3 +64,27 @@ test("authoritative POE tow reserves both stands, moves in shared loop, survives
  assert.equal(final.groundTowHistory.length,1);assert.equal(final.groundTowHistory[0].tugId,"GSE:1:tld_tpx_100_e");assert.equal(final.groundTugs["GSE:1:tld_tpx_100_e"].assignedAircraftId,null);assert.ok(final.groundTugs["GSE:1:tld_tpx_100_e"].lastCompletedAt>at);assert.equal(towAvailable(final,final.tails[0]),true);
  assert.equal(l.parkedStands,undefined);assert.equal(l.tails[0].phase,"Parked");
 });
+
+import {requestLegacyGroundTow,validateLegacyTows,legacyTowReservations} from "../src/legacyGroundTow.js";
+import {advanceDispatch,dispatchView,needsDispatchSync} from "../src/dispatcher.js";
+test("legacy normal-map stand order uses actual shared tow, never instant assignment, and resumes saved state",()=>{
+ const at=Date.UTC(2026,11,11),airport={...origin,id:1,icao:"EDDM",ident:"EDDM",iata:"MUC",elevationFt:1487},canonical=s=>({...s,remote:true,maxWingspanM:null,parkingVersion:2});
+ const start=canonical(source),end=canonical(target),p={...profile,homebase:airport,fleet:[{id:1,registration:"D-TEST",modelId:"a320neo",acquiredAt:at,location:airport}],routes:[],airlineIcao:"DLH"};
+ const d={startedAt:at,cursor:at,tails:[{id:1,location:airport,readyAt:at,last:null}],flights:[],gateState:{occupied:[{aircraftId:1,airportId:1,stand:start}],reservations:[]}};
+ const env={ground:{1:data},stands:{1:[start,end]}},order={aircraftId:1,airportId:1,standId:end.id,confirmed:true};
+ const requested=requestLegacyGroundTow(p,d,env,order);
+ assert.equal(d.groundTows,undefined);assert.equal(requested.groundTows[1].stage,"Coupling tug");
+ assert.equal(requested.gateState.occupied[0].stand.id,start.id);assert.equal(legacyTowReservations(requested)[0].stand.id,end.id);
+ assert.equal(needsDispatchSync({...p,dispatch:requested},at+1000),true);
+ assert.throws(()=>requestLegacyGroundTow(p,requested,env,order),/quiet airport/);
+ assert.throws(()=>requestLegacyGroundTow(p,{...d,flights:[{aircraftId:1,origin:airport,destination:airport,arrival:at+60000}]},env,order),/quiet airport/);
+ const early=advanceDispatch(p,requested,at+30000,env);assert.equal(early.groundTows[1].stage,"Coupling tug");
+ const mid=advanceDispatch(p,early,at+180000,env);assert.ok(mid.groundTows[1]);assert.equal(mid.gateState.occupied[0].stand.id,start.id);
+ const marker=dispatchView({...p,dispatch:mid},mid.cursor,mid).markers[0];
+ assert.ok(distance(marker,start.position)*1852>1);assert.equal(marker.groundTowActive,true);assert.ok(Number.isFinite(marker.towTugHeading));
+ const reloaded=JSON.parse(JSON.stringify(mid));reloaded.groundTows=validateLegacyTows(reloaded.groundTows,reloaded,p.fleet);
+ const final=advanceDispatch(p,reloaded,at+900000,env);
+ assert.equal(final.groundTows,undefined);assert.equal(final.gateState.occupied[0].stand.id,end.id);assert.equal(final.flights.length,0);
+ assert.equal(dispatchView({...p,dispatch:final},final.cursor,final).markers[0].phase,"Parked");
+ assert.deepEqual(final,advanceDispatch(p,mid,at+900000,env));
+});

@@ -21,6 +21,7 @@ export function requestLegacyGroundTow(profile,d,environment,action){
  const {airportId,aircraftId,standId}=action,tail=d.tails.find(t=>t.id===aircraftId),a=profile.fleet.find(a=>a.id===aircraftId),at=d.cursor,origin=tail?.location,data=environment?.ground?.[airportId];
  if(action.confirmed!==true||!a||!tail||origin?.id!==airportId||a.acquiredAt>at||tail.readyAt>at||tail.last&&(tail.last.arrival>at||tail.last.groundArrival?.blocked))throw Error("Select an available parked aircraft.");
  if(!data)throw Error("Download mapped airport infrastructure first.");
+ if(profile.fleet.some(x=>x.location?.id===airportId&&x.acquiredAt>at))throw Error("Wait for pending aircraft deliveries at this airport before requesting a legacy tow.");
  if(legacyTowAirportLocked(d.groundTows,airportId)||committedTraffic(d,airportId,at))throw Error("Ground tow waits for a quiet airport: an active tow or committed flight is using this airport. Legacy traffic cannot yet yield to tugs.");
  const state=d.gateState??{occupied:[],reservations:[]},source=state.occupied.find(o=>o.aircraftId===aircraftId&&o.airportId===airportId)?.stand,target=environment?.stands?.[airportId]?.find(s=>s.id===standId);
  if(source?.parkingVersion!==2||target?.parkingVersion!==2||!source.accessPath||!target.accessPath)throw Error("Verified mapped parking lead-ins required.");

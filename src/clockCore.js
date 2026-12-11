@@ -53,6 +53,7 @@ export function transition(s, action, now, environment=null) {
    if(["changeAircraftCabin","changeAircraftLivery"].includes(action.type)&&dispatchView({...s.airlineProfile,dispatch},t).tails.some(x=>x.id===action.id&&x.status!=="Parked"))throw Error("Aircraft must be parked and available.");
    s={...s,airlineProfile:{...s.airlineProfile,dispatch}};
   }
+  if(Object.keys(s.airlineProfile?.dispatch?.groundTows??{}).length&&["purchaseAircraft","purchaseAircraftBatch","saveStandDeparture","setStandCode","saveAircraftGateRules","resetDispatcher"].includes(action.type))throw Error("Wait for the ground tow to finish before changing fleet or stand geometry.");
   let n={...s}, detail="";
   switch(action.type){
     case "selectPoeEngine": {if(action.enabled!==true&&action.enabled!==false||action.confirmed!==true||!canSelectPoe(s.airlineProfile)||s.poeTrial)throw Error("Choose POE before flight operations and discard any isolated trial first");if(action.enabled)n.poeMode=true;else delete n.poeMode;detail=action.enabled?"POE selected":"Legacy selected";break;}
