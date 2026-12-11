@@ -4,7 +4,7 @@ import {aircraftIconPath,aircraftIconSize,resolveAircraftIcon} from "./aircraftI
 import {readLiveryImage} from "./liveryImages.js";
 import {groundVehicleMarkers,groundVehicleIconSize,resolveGroundVehicleIcon} from "./groundVehicleMap.js";
 import {getGroundVehicle} from "./groundVehicles.js";
-import {animatedAircraftAt,createMotionSampler,aircraftVisibleAtZoom,hasAnimatedMotion} from "./aircraftMotion.js";
+import {animatedAircraftAt,createMotionSampler,aircraftVisibleAtZoom,hasAnimatedMotion,frameAircraft} from "./aircraftMotion.js";
 import {recordPerformance} from "./performanceDiagnostics.js";
 import {aircraftLabel} from "./flightTelemetry.js";
 import {metersPerPixel} from "./runwayMapGeometry.js";
@@ -60,10 +60,10 @@ export default function OnlineMap(props:Props){
   }
   let standCleanup=()=>{};
   function installStands(m:any,lib:any,kind:"vector"|"raster"){
-   const entries=new Map<string,any>();
-   const update=()=>{if(disposed)return;const z=m.getZoom(),bounds=m.getBounds(),list=z>=(kind==="vector"?14:15)?(latest.current.stands||[]).filter(s=>{const p=s.position||s.mapPosition;return standMapLabel(s)!=null&&p&&bounds.contains(kind==="vector"?[p.lng,p.lat]:[p.lat,p.lng]);}).slice(0,650):[];
+   const entries=new Map<string,any>();let lastStandUpdate=-Infinity,standTimer:ReturnType<typeof setTimeout>|undefined;
+   const update=()=>{if(disposed)return;lastStandUpdate=performance.now();const z=m.getZoom(),bounds=m.getBounds(),list=z>=(kind==="vector"?14:15)?(latest.current.stands||[]).filter(s=>{const p=s.position||s.mapPosition;return standMapLabel(s)!=null&&p&&bounds.contains(kind==="vector"?[p.lng,p.lat]:[p.lat,p.lng]);}).slice(0,650):[];
     const key=(s:any)=>s.airportId+":"+s.id,keep=new Set(list.map(key));
-    for(const [id,e] of entries)if(!keep.has(id)){e.marker.remove();entries.delete(id);}
+    for(const [id,e] of entries)if((!animatedOnly||movingIds.has(id))&&!keep.has(id)){e.marker.remove();entries.delete(id);}
     for(const s of list){const id=key(s),p=s.position||s.mapPosition;let e=entries.get(id);
      if(!e){const el=document.createElement("button");el.type="button";el.className="stand-map-pin";el.addEventListener("pointerdown",ev=>ev.stopPropagation());el.addEventListener("click",ev=>{ev.stopPropagation();const current=(latest.current.stands||[]).find(x=>key(x)===id);if(current)latest.current.onStand?.(current);});
       const marker=kind==="vector"?new lib.Marker({element:el,anchor:"center"}).setLngLat([p.lng,p.lat]).addTo(m):lib.marker([p.lat,p.lng],{icon:lib.divIcon({className:"stand-leaflet-pin",html:el,iconSize:[24,18],iconAnchor:[12,9]}),keyboard:false,zIndexOffset:80}).addTo(m);e={el,marker};entries.set(id,e);}
@@ -71,26 +71,28 @@ export default function OnlineMap(props:Props){
      const label=standMapLabel(s)||"",state=!s.position?"unknown":s.occupied!=null?"occupied":s.reserved!=null?"reserved":s.adjacentConflict?"reserved":"free";if(e.el.textContent!==label){e.el.textContent=label;e.el.title="Stand "+(label==="?"?"Unnumbered":label);}if(e.el.dataset.state!==state)e.el.dataset.state=state;
     }
    };
-   refreshStands.current=update;m.on("moveend",update);m.on("zoom",update);update();
-   standCleanup=()=>{m.off("moveend",update);m.off("zoom",update);for(const e of entries.values())e.marker.remove();refreshStands.current=()=>{};};
+   const moved=()=>{const wait=250-(performance.now()-lastStandUpdate);if(wait<=0){clearTimeout(standTimer);standTimer=undefined;update();}else if(standTimer==null)standTimer=setTimeout(()=>{standTimer=undefined;update();},wait);};
+   refreshStands.current=update;m.on("moveend",moved);m.on("zoom",update);update();
+   standCleanup=()=>{clearTimeout(standTimer);m.off("moveend",moved);m.off("zoom",update);for(const e of entries.values())e.marker.remove();refreshStands.current=()=>{};};
   }
   let aircraftCleanup=()=>{};
   function installAircraft(m:any,lib:any,kind:"vector"|"raster"){
    // Separate Leaflet pane avoids latitude-dependent z-index inversions.
    if(kind==="raster"){const pane=m.getPane("groundVehicles")||m.createPane("groundVehicles");pane.style.zIndex="590";pane.style.pointerEvents="none";}
-   const entries=new Map<number,any>(),tugEntries=new Map<string,any>(),urls=new Map<string,string>(),loading=new Set<string>();let iconGeneration=0,frame=0,lastFrame=-Infinity;const sampleMotion=createMotionSampler();
-   function update(){
-    if(disposed)return;const started=performance.now();
+   const entries=new Map<number,any>(),tugEntries=new Map<string,any>(),urls=new Map<string,string>(),loading=new Set<string>();let iconGeneration=0,frame=0,lastFrame=-Infinity,lastFull=-Infinity,viewportTimer:ReturnType<typeof setTimeout>|undefined;const sampleMotion=createMotionSampler();
+   function update(animatedOnly=false){
+    if(disposed)return;const started=performance.now();if(!animatedOnly)lastFull=started;
     const z=m.getZoom(),wall=Date.now(),detail=kind==="vector"?Math.max(12,m.getLayer("aeroway-taxiway")?.minzoom??12):13,at=sampleMotion(latest.current.motionClock,wall),bounds=m.getBounds();
     const inView=(a:any)=>bounds.contains(kind==="vector"?[a.lng,a.lat]:[a.lat,a.lng]);
     const sampled=new Map<number,any>();
     const sample=(a:any)=>{if(!sampled.has(a.id))sampled.set(a.id,animatedAircraftAt(a,at,latest.current.motionClock,wall));return sampled.get(a.id);};
-    const list=(latest.current.aircraft||[]).filter(a=>a.id===latest.current.followId||a.motionFlight||a.towMotion||inView(a)).map(sample).filter(a=>a.id===latest.current.followId||aircraftVisibleAtZoom(a,z,detail)&&inView(a)),keep=new Set(list.map(a=>a.id));
+    const aircraftRows=frameAircraft(latest.current.aircraft,latest.current.motionClock,animatedOnly),groundRows=frameAircraft(latest.current.groundAircraft,latest.current.motionClock,animatedOnly),movingIds=new Set([...aircraftRows,...groundRows].map(a=>a.id));
+    const list=aircraftRows.filter(a=>a.id===latest.current.followId||a.motionFlight||a.towMotion||inView(a)).map(sample).filter(a=>a.id===latest.current.followId||aircraftVisibleAtZoom(a,z,detail)&&inView(a)),keep=new Set(list.map(a=>a.id));
     for(const [id,e] of entries)if(!keep.has(id)){e.marker.remove();entries.delete(id);}
     // Separate marker collection, same sampled clock and existing authoritative aircraft poses.
-    const tugs=z>=(kind==="vector"?15:16)?groundVehicleMarkers((latest.current.groundAircraft||[]).filter(a=>a.motionFlight||a.towMotion||inView(a)).map(a=>({...sample(a),tugStandPreview:a.tugStandPreview}))).filter(inView):[];
+    const tugs=z>=(kind==="vector"?15:16)?groundVehicleMarkers(groundRows.filter(a=>a.motionFlight||a.towMotion||inView(a)).map(a=>({...sample(a),tugStandPreview:a.tugStandPreview}))).filter(inView):[];
     const tugKeep=new Set(tugs.map(t=>t.id));
-    for(const [id,e] of tugEntries)if(!tugKeep.has(id)){e.marker.remove();tugEntries.delete(id);}
+    for(const [id,e] of tugEntries)if((!animatedOnly||movingIds.has(e.aircraftId))&&!tugKeep.has(id)){e.marker.remove();tugEntries.delete(id);}
     for(const t of tugs){
      const size=groundVehicleIconSize(t.vehicleId,metersPerPixel(t.lat,z,kind==="vector"?512:256),t.heading),vehicle=getGroundVehicle(t.vehicleId);if(!size||!vehicle)continue;
      let e=tugEntries.get(t.id);
@@ -98,8 +100,9 @@ export default function OnlineMap(props:Props){
       el.className="ground-vehicle-marker";el.dataset.vehicleId=t.vehicleId;img.className="ground-vehicle-symbol";img.alt="";img.style.display="none";fallback.className="ground-vehicle-fallback";el.append(img,fallback);
       img.onload=()=>{img.style.display="block";fallback.style.display="none";};img.onerror=()=>{img.style.display="none";fallback.style.display="block";};
       const marker=kind==="vector"?new lib.Marker({element:el,anchor:"center"}).setLngLat([t.lng,t.lat]).addTo(m):lib.marker([t.lat,t.lng],{icon:lib.divIcon({className:"ground-vehicle-leaflet-pin",html:el,iconSize:[0,0],iconAnchor:[0,0]}),pane:"groundVehicles",interactive:false,keyboard:false,zIndexOffset:0}).addTo(m);
-      e={el,img,fallback,marker};tugEntries.set(t.id,e);
+      e={el,img,fallback,marker,aircraftId:t.aircraftId};tugEntries.set(t.id,e);
      }
+     e.aircraftId=t.aircraftId;
      if(e.lat!==t.lat||e.lng!==t.lng){if(kind==="vector")e.marker.setLngLat([t.lng,t.lat]);else e.marker.setLatLng([t.lat,t.lng]);e.lat=t.lat;e.lng=t.lng;}
      const visualKey=[t.vehicleId,t.aircraftId,t.phase,t.couplingProgress,t.registration,t.assigned,size.widthPx,size.heightPx,size.rotationDeg].join("|");
      if(e.visualKey!==visualKey){e.visualKey=visualKey;e.el.dataset.vehicleId=t.vehicleId;e.el.dataset.aircraftId=String(t.aircraftId);e.el.dataset.phase=t.phase;e.el.dataset.couplingProgress=String(t.couplingProgress);e.el.title=vehicle.name+" · "+t.registration+" · "+(t.assigned?t.id+" · ":"")+t.phase;
@@ -121,12 +124,16 @@ export default function OnlineMap(props:Props){
      if(path&&!urls.has(path)&&!loading.has(path)){loading.add(path);const generation=iconGeneration;resolveAircraftIcon(path,readLiveryImage,import.meta.env.BASE_URL).then(url=>{if(disposed||generation!==iconGeneration){if(url.startsWith("blob:"))URL.revokeObjectURL(url);return;}loading.delete(path);urls.set(path,url);update();});}
      if(path&&urls.has(path)&&e.img.getAttribute("src")!==urls.get(path))e.img.src=urls.get(path)!;
     }
-    if(latest.current.animate)recordPerformance("map-update",performance.now()-started);
+    if(latest.current.animate){recordPerformance("map-update",performance.now()-started);recordPerformance(animatedOnly?"map-motion":"map-full",performance.now()-started);}
    }
    function reload(){iconGeneration++;for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);urls.clear();loading.clear();update();}
-   refreshAircraft.current=update;m.on("zoom",update);m.on("moveend",update);window.addEventListener("flightops-liveries",reload);update();
-   const animate=(t:number)=>{if(disposed)return;if(latest.current.animate&&(latest.current.motionClock?.running||latest.current.motionClock?.towRunning)&&(hasAnimatedMotion(latest.current.aircraft,latest.current.motionClock)||hasAnimatedMotion(latest.current.groundAircraft,latest.current.motionClock))&&t-lastFrame>=30){lastFrame=t;update();}frame=requestAnimationFrame(animate);};frame=requestAnimationFrame(animate);
-   aircraftCleanup=()=>{cancelAnimationFrame(frame);m.off("zoom",update);m.off("moveend",update);window.removeEventListener("flightops-liveries",reload);for(const e of entries.values())e.marker.remove();for(const e of tugEntries.values())e.marker.remove();for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);refreshAircraft.current=()=>{};};
+   const full=()=>update(false);
+   // Follow-camera moveend may fire 20 times/sec. Refresh static viewport
+   // membership at most four times/sec; moving markers still update per frame.
+   const moved=()=>{const wait=250-(performance.now()-lastFull);if(wait<=0){clearTimeout(viewportTimer);viewportTimer=undefined;full();}else if(viewportTimer==null)viewportTimer=setTimeout(()=>{viewportTimer=undefined;full();},wait);};
+   refreshAircraft.current=full;m.on("zoom",full);m.on("moveend",moved);window.addEventListener("flightops-liveries",reload);full();
+   const animate=(t:number)=>{if(disposed)return;if(latest.current.animate&&(latest.current.motionClock?.running||latest.current.motionClock?.towRunning)&&(hasAnimatedMotion(latest.current.aircraft,latest.current.motionClock)||hasAnimatedMotion(latest.current.groundAircraft,latest.current.motionClock))&&t-lastFrame>=30){lastFrame=t;update(true);}frame=requestAnimationFrame(animate);};frame=requestAnimationFrame(animate);
+   aircraftCleanup=()=>{cancelAnimationFrame(frame);clearTimeout(viewportTimer);m.off("zoom",full);m.off("moveend",moved);window.removeEventListener("flightops-liveries",reload);for(const e of entries.values())e.marker.remove();for(const e of tugEntries.values())e.marker.remove();for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);refreshAircraft.current=()=>{};};
   }
   function installCachedTaxi(m:any){
    const id="flightops-cached-taxiway",rw="flightops-cached-runway";

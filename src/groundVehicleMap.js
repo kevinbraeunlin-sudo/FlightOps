@@ -34,9 +34,19 @@ export async function orientGroundVehicleIcon(blob){
  if(typeof document==="undefined"||typeof Image==="undefined")return blob;
  const url=URL.createObjectURL(blob);
  try{const img=await new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=reject;i.src=url;});
-  const w=img.naturalWidth,h=img.naturalHeight;if(!w||!h||w<=h||w*h>8*1024*1024)return blob;
-  const canvas=document.createElement("canvas");canvas.width=h;canvas.height=w;const ctx=canvas.getContext("2d");if(!ctx)return blob;
-  ctx.translate(0,w);ctx.rotate(-Math.PI/2);ctx.drawImage(img,0,0);
+  const w=img.naturalWidth,h=img.naturalHeight;if(!w||!h||w*h>8*1024*1024)return blob;
+  const d=groundVehicleTextureSize(w,h);
+  if(!d.rotate&&d.width===w&&d.height===h)return blob;
+  const canvas=document.createElement("canvas");canvas.width=d.width;canvas.height=d.height;const ctx=canvas.getContext("2d");if(!ctx)return blob;
+  if(d.rotate){ctx.translate(0,d.height);ctx.rotate(-Math.PI/2);ctx.drawImage(img,0,0,d.height,d.width);}
+  else ctx.drawImage(img,0,0,d.width,d.height);
   return await new Promise(resolve=>canvas.toBlob(b=>resolve(b||blob),"image/png"));
  }catch{return blob;}finally{URL.revokeObjectURL(url);}
+}
+
+// Display-only texture budget. At max map zoom a 7.65 m tug is well below
+// 512 physical pixels even on high-DPI screens. Preserve imported blobs.
+export function groundVehicleTextureSize(w,h,max=512){
+ const rotate=w>h,scale=Math.min(1,max/Math.max(w,h));
+ return {rotate,width:Math.max(1,Math.round((rotate?h:w)*scale)),height:Math.max(1,Math.round((rotate?w:h)*scale))};
 }

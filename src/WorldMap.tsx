@@ -79,7 +79,8 @@ export default function WorldMap({timeRate=1,timeBusy=false,changeRate,togglePau
  return [...markers.values()].map(s=>{const own=entries.find(o=>o.airportId===s.airportId&&o.stand.id===s.id),model=own?modelFor(own):getAircraft("a320-200"),hit=adjacentStandConflict(s,model,entries,s.airportId,modelFor,o=>o.stand.id===s.id);return {...s,adjacentConflict:hit?{label:hit.stand.label,aircraftId:hit.aircraftId}:null};});},[standCatalogs,standClaimKey,fleetModelKey]);
  const chosenStand=selectedStand&&standMarkers.find(s=>s.airportId===selectedStand.airportId&&s.id===selectedStand.id),availableAircraft=tails.filter(t=>t.status==="Parked"&&(!towMode||t.towAvailable)&&t.airport?.id===chosenStand?.airportId&&t.aircraft);
  const [routesVisible,setRoutesVisible]=useState(true),[aircraftVisible,setAircraftVisible]=useState(true),[groundVehiclesVisible,setGroundVehiclesVisible]=useState(true);
- const routeData=useMemo(()=>routesVisible?networkGeoJSON(profile):{type:"FeatureCollection",features:[]},[profile.routes,routesVisible]);
+ const networkKey=JSON.stringify(profile.routes);
+ const routeData=useMemo(()=>routesVisible?networkGeoJSON(profile):{type:"FeatureCollection",features:[]},[networkKey,routesVisible]);
  const [airportsVisible,setAirportsVisible]=useState(true),[selected,setSelected]=useState<Airport|null>(null),[markerError,setMarkerError]=useState("");
  useEffect(()=>{if(searchAirport){setSelected(searchAirport);setAirportsVisible(true);}},[searchAirport]);
  const [selectedAircraft,setSelectedAircraft]=useState<number|null>(null),[following,setFollowing]=useState(false),[showFlightPath,setShowFlightPath]=useState(true),[towPick,setTowPick]=useState<number|null>(null);

@@ -117,7 +117,7 @@ function App(){
  const checkpoint=s?.airlineProfile?.dispatch||null;
  const poeMode=!!s?.poeMode,poeRuntime=s?.poeOperations;
  const second=Math.floor(now/1000)*1000;
- const displayTime=checkpoint?Math.max(second,Math.min(now,checkpoint.cursor)):second;
+ const displayTime=checkpoint?Math.max(second,Math.min(second+999,checkpoint.cursor)):second;
  const fullForecast=["Flights","Operations","Fleet"].includes(tab);
  type Projection={profile:Profile;environment:number;minute:number;rows:any[]};
  const [nearProjection,setNearProjection]=useState<Projection|null>(null),[longProjection,setLongProjection]=useState<Projection|null>(null);
@@ -146,7 +146,7 @@ function App(){
  const cachedAssignments=useMemo(()=>rewound?EMPTY_FORECAST:savedAssignments(s?.airlineProfile,now),[s?.airlineProfile,minute,rewound]);
  const nearCurrent=nearProjection?.profile===s?.airlineProfile&&nearProjection?.environment===weatherRevision&&nearProjection?.minute===minute;
  const fullCurrent=longProjection?.profile===s?.airlineProfile&&longProjection?.environment===weatherRevision&&longProjection?.minute===minute;
- const preparation=nearCurrent?currentRows(nearProjection):cachedAssignments.filter(f=>f.departure<=now+30*60000);
+ const preparation=useMemo(()=>nearCurrent?currentRows(nearProjection):cachedAssignments.length?cachedAssignments.filter(f=>f.departure<=second+30*60000):EMPTY_FORECAST,[nearCurrent,nearProjection,cachedAssignments,second]);
  const forecast=fullForecast?(fullCurrent?currentRows(longProjection):cachedAssignments):EMPTY_FORECAST;
  const boardForecast=useMemo(()=>{if(!fullForecast)return EMPTY_FORECAST;const keys=new Set(forecast.map(f=>f.routeId+":"+f.scheduled));return [...forecast,...preparation.filter(f=>!keys.has(f.routeId+":"+f.scheduled))];},[fullForecast,forecast,preparation]);
  const dispatch=useMemo(()=>{if(!s?.airlineProfile)return null;if(poeMode&&poeRuntime)return poeOperationsView(poeRuntime,second);if(poeMode&&!checkpoint)return poeOperationsView(null,now);const view=dispatchView(s.airlineProfile,poeMode?checkpoint.cursor:displayTime,checkpoint,poeMode?[]:preparation,getAirline(s.airlineProfile.airlineIcao)?.iata||s.airlineProfile.airlineIcao);return {...view,groundTraffic:view.active&&!view.rewound&&!view.catchingUp?groundOccupancy(view.markers,flightEnvironment().ground,view.at):null};},[s?.airlineProfile,displayTime,checkpoint,preparation,weatherRevision,poeMode,poeRuntime,second]);

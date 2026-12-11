@@ -73,3 +73,19 @@ test("A320neo tractor retains visible front and fixed nose gear anchor at cardin
   }
  }
 });
+
+import {frameAircraft} from "../src/aircraftMotion.js";
+import {groundVehicleTextureSize} from "../src/groundVehicleMap.js";
+test("frame work scales with moving aircraft, not parked tug previews",()=>{
+ const clock={running:true,towRunning:true},fleet=Array.from({length:100},(_,i)=>({...base,id:i+1,phase:"Parked",parked:true,tugStandPreview:true}));
+ fleet[0]={...base,id:1,phase:"Under tow",towMotion:{}};fleet[1]={...base,id:2,motionFlight:{}};
+ assert.equal(frameAircraft(fleet,clock,false).length,100);assert.deepEqual(frameAircraft(fleet,clock,true).map(a=>a.id),[1,2]);
+ assert.equal(groundVehicleMarkers(frameAircraft(fleet,clock,true)).length,2);
+ assert.equal(groundVehicleMarkers(frameAircraft(fleet,clock,false)).length,100);
+ assert.equal(frameAircraft(fleet,{running:false,towRunning:false},true).length,0);
+});
+test("ground vehicle textures stay proportionate and small icons retain exact pixels",()=>{
+ assert.deepEqual(groundVehicleTextureSize(140,40),{rotate:true,width:40,height:140});
+ assert.deepEqual(groundVehicleTextureSize(2048,1024),{rotate:true,width:256,height:512});
+ assert.deepEqual(groundVehicleTextureSize(512,1024),{rotate:false,width:256,height:512});
+});
