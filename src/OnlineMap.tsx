@@ -83,9 +83,25 @@ export default function OnlineMap(props:Props){
     if(disposed)return;const started=performance.now();
     const z=m.getZoom(),wall=Date.now(),detail=kind==="vector"?Math.max(12,m.getLayer("aeroway-taxiway")?.minzoom??12):13,at=sampleMotion(latest.current.motionClock,wall),bounds=m.getBounds();
     const inView=(a:any)=>bounds.contains(kind==="vector"?[a.lng,a.lat]:[a.lat,a.lng]);
+    // At airport detail the physical symbol can span most of the viewport.
+    // Keep it while any part of its rotated image may still be visible,
+    // even when its centre has crossed a map edge during a pinch zoom.
+    const inAircraftView=(a:any)=>{
+     if(inView(a))return true;
+     if(z<14||!Number.isFinite(a.lat)||!Number.isFinite(a.lng))return false;
+     const mpp=metersPerPixel(a.lat,z,kind==="vector"?512:256);
+     const size=aircraftIconSize(a.icao,mpp,a.heading,{wingtip:a.wingtip,detailZoom:true,ground:a.parked||a.airborne===false,aglFt:a.aglFt});
+     const radius=size?Math.hypot(size.widthPx,size.heightPx)/2+2:24;
+     // Cheap latitude rejection before a map projection for offscreen aircraft.
+     const pad=(radius+2)*mpp/111195;
+     if(a.lat<bounds.getSouth()-pad||a.lat>bounds.getNorth()+pad)return false;
+     const p=kind==="vector"?m.project([a.lng,a.lat]):m.latLngToContainerPoint([a.lat,a.lng]);
+     const container=m.getContainer();
+     return p.x>=-radius&&p.x<=container.clientWidth+radius&&p.y>=-radius&&p.y<=container.clientHeight+radius;
+    };
     const sampled=new Map<number,any>();
     const sample=(a:any)=>{if(!sampled.has(a.id))sampled.set(a.id,animatedAircraftAt(a,at,latest.current.motionClock,wall));return sampled.get(a.id);};
-    const list=(latest.current.aircraft||[]).filter(a=>a.id===latest.current.followId||a.motionFlight||a.towMotion||inView(a)).map(sample).filter(a=>a.id===latest.current.followId||aircraftVisibleAtZoom(a,z,detail)&&inView(a)),keep=new Set(list.map(a=>a.id));
+    const list=(latest.current.aircraft||[]).filter(a=>a.id===latest.current.followId||a.motionFlight||a.towMotion||inAircraftView(a)).map(sample).filter(a=>a.id===latest.current.followId||aircraftVisibleAtZoom(a,z,detail)&&inAircraftView(a)),keep=new Set(list.map(a=>a.id));
     for(const [id,e] of entries)if(!keep.has(id)){e.marker.remove();entries.delete(id);}
     // Separate marker collection, same sampled clock and existing authoritative aircraft poses.
     const tugs=z>=(kind==="vector"?15:16)?groundVehicleMarkers((latest.current.groundAircraft||[]).filter(a=>a.motionFlight||a.towMotion||inView(a)).map(a=>({...sample(a),tugStandPreview:a.tugStandPreview}))).filter(inView):[];
