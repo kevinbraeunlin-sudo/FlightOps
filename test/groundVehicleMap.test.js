@@ -30,3 +30,17 @@ test("assigned POE tug uses its saved identity rather than the aircraft-derived 
  assert.equal(groundVehicleMarker({...a,phase:"Holding"}).id,a.assignedTug.id);
  assert.equal(groundVehicleMarker({...base,phase:"Taxi-out",assignedTug:a.assignedTug}),null);
 });
+
+test("stationary preview only for explicitly selected parked aircraft; no free driving",()=>{
+ const a={...base,phase:"Parked",parked:true,tugStandPreview:true};
+ const m=groundVehicleMarker(a);assert.ok(m);assert.equal(m.phase,"Stand preview");assert.equal(m.assigned,false);assert.equal(m.heading,0);
+ assert.equal(groundVehicleMarker({...a,tugStandPreview:false}),null);
+ assert.equal(groundVehicleMarker({...a,phase:"Turnaround"}),null);
+ assert.equal(groundVehicleMarker({...a,airborne:true}),null);
+});
+test("coupled tractor rotates relative to aircraft and keeps its rear hitch at the nose",()=>{
+ const a=groundVehicleMarker({...base,phase:"Under tow",towTugHeading:30});
+ const b=groundVehicleMarker({...base,phase:"Under tow",towTugHeading:330});
+ assert.equal(a.articulationDeg,30);assert.equal(b.articulationDeg,-30);assert.ok(a.lng>base.lng);assert.ok(b.lng<base.lng);
+ assert.equal(groundVehicleMarker({...base,towTugHeading:90}).articulationDeg,45);
+});

@@ -1,4 +1,5 @@
 import {towVehicle,updateTowService,applyTowGroundChoice,revalidateTowRoutes,activeGroundTows} from "./poeGroundTow.js";
+import {towTugHeading} from "./towTugPose.js";
 // POE-04: independent first-outbound live state. No legacy traffic reservations,
 // POE-05: live Tower owns authorized runway movements and initial climb.
 // POE-06: Departure owns the live post-handoff initial climb.
@@ -47,7 +48,9 @@ export function liveLabMarkers(s,scenario){
   if(!mapped.has(t.airportId)&&tower?.stage!=="Initial climb"&&g?.departure?.stage!=="Climb"&&!(g?.center&&g.center.stage!=="Complete")&&!approachActive(g?.approach)&&!landingActive(g?.landing)&&!landingOwnsRunway(g?.landing))return [];
   const tow=s.groundTows?.[t.id],pose=tow?.pose??(g?.pose||(stand?.position&&{...stand.position,heading:stand.heading,groundSpeedKt:0}));
   if(!pose||!Number.isFinite(pose.heading))return [];
-  const carrier=scenario.carriers[t.id];return [{id:t.id,airportId:t.airportId,modelId:t.modelId,carrier,number:r?carrier+r.number:carrier+" "+t.id,...pose,airborne:pose.airborne===true,parked:!tow&&!pose.airborne&&r?.actual.OUT==null&&t.phase!=="Landing"&&t.phase!=="Taxi-in",ghost:!!r?.ghost,phase:tow?.stage||g?.towerWait||g?.reason||r?.activationWait||g?.stage||t.phase,standLabel:r?.arrivalStand?.stand?.label??g?.taxiIn?.stand?.label??g?.stand?.label??stand?.label}];
+  const carrier=scenario.carriers[t.id],tugPath=tow?.plan.paths[tow.leg];
+  const tugHeading=tugPath?towTugHeading(tugPath,tow.s,t.modelId):null;
+  return [{id:t.id,airportId:t.airportId,modelId:t.modelId,carrier,...(tugHeading!=null?{towTugHeading:tugHeading}:{}),number:r?carrier+r.number:carrier+" "+t.id,...pose,airborne:pose.airborne===true,parked:!tow&&!pose.airborne&&r?.actual.OUT==null&&t.phase!=="Landing"&&t.phase!=="Taxi-in",ghost:!!r?.ghost,phase:tow?.stage||g?.towerWait||g?.reason||r?.activationWait||g?.stage||t.phase,standLabel:r?.arrivalStand?.stand?.label??g?.taxiIn?.stand?.label??g?.stand?.label??stand?.label}];
  });
 }
 export function liveLabReport(s,scenario){

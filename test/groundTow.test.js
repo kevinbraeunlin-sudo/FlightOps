@@ -57,7 +57,7 @@ test("authoritative POE tow reserves both stands, moves in shared loop, survives
  assert.equal(s.parkedStands[1].id,start.id);assert.throws(()=>requestPoeGroundTow(runtime,env,order));
  const ctx={profile:p,data,mappedAirports:[airport],groundByAirport:{1:data},dynamicActivation:true,environmentAt:()=>env};
  s=advanceLiveProgressiveDay(s,at+30000,ctx);assert.equal(s.groundTows[1].stage,"Coupling tug");assert.equal(s.groundTows[1].s,0);
- s=advanceLiveProgressiveDay(s,at+180000,ctx);assert.ok(s.groundTows[1]);assert.ok(distance(liveLabMarkers(s,scenario)[0],start.position)*1852>1);
+ s=advanceLiveProgressiveDay(s,at+180000,ctx);assert.ok(s.groundTows[1]);assert.ok(distance(liveLabMarkers(s,scenario)[0],start.position)*1852>1);assert.ok(Number.isFinite(liveLabMarkers(s,scenario)[0].towTugHeading));
  const restored=validateTowLifecycle(restoreLifecycle(JSON.parse(JSON.stringify(s))));
  const final=advanceLiveProgressiveDay(restored,at+900000,ctx);
  assert.equal(final.tails[0].phase,"Parked");assert.equal(final.parkedStands[1].id,end.id);assert.equal(towReservations(final).length,0);assert.equal(Object.keys(final.records).length,0);

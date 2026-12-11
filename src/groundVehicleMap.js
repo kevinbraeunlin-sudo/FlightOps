@@ -1,18 +1,18 @@
 import {getGroundVehicle,gameTugForAircraft} from "./groundVehicles.js";
 import {getAircraft} from "./aircraft.js";
 import {trimTransparentIcon} from "./aircraftIcons.js";
-const DEG=Math.PI/180,R=6378137;
+import {coupledTugPose} from "./towTugPose.js";
 const stages=new Set(["Pushback","Coupling tug","Under tow","Holding","Disconnecting tug"]);
 // The same provisional game classes are used by the dispatcher and legacy preview.
 export const displayTugForAircraft=gameTugForAircraft;
 // Schematic coupled pose on existing aircraft centerline; actual hitch/axle kinematics follow later.
 export function groundVehicleMarker(a){
- if(!a||a.airborne===true||!stages.has(a.phase)||a.phase==="Holding"&&!a.groundTowActive||!Number.isFinite(a.lat)||Math.abs(a.lat)>89||!Number.isFinite(a.lng)||!Number.isFinite(a.heading))return null;
+ const preview=!!a?.tugStandPreview&&a?.parked===true&&a.phase==="Parked";
+ if(!a||a.airborne===true||!preview&&!stages.has(a.phase)||a.phase==="Holding"&&!a.groundTowActive||!Number.isFinite(a.lat)||Math.abs(a.lat)>89||!Number.isFinite(a.lng)||!Number.isFinite(a.heading))return null;
  const model=getAircraft(a.modelId),vehicle=a.assignedTug?getGroundVehicle(a.assignedTug.vehicleId):displayTugForAircraft(model);
  if(!model||!Number.isFinite(model.lengthM)||!vehicle)return null;
- const heading=((a.heading%360)+360)%360,angle=heading*DEG,d=model.lengthM/2+vehicle.lengthM/2+1;
- const lat=a.lat+Math.cos(angle)*d/R/DEG,lng=((a.lng+Math.sin(angle)*d/R/DEG/Math.cos(a.lat*DEG)+540)%360)-180;
- return {id:a.assignedTug?.id??"tug:"+a.id,aircraftId:a.id,vehicleId:vehicle.id,lat,lng,heading,phase:a.phase,registration:a.registration??"",assigned:!!a.assignedTug,displayOnly:true};
+ const pose=coupledTugPose(a,model,vehicle);
+ return {id:a.assignedTug?.id??"tug:"+a.id,aircraftId:a.id,vehicleId:vehicle.id,...pose,phase:preview?"Stand preview":a.phase,registration:a.registration??"",assigned:!!a.assignedTug,displayOnly:true};
 }
 export function groundVehicleMarkers(aircraft){return (aircraft??[]).map(groundVehicleMarker).filter(Boolean);}
 export function groundVehicleIconSize(id,mpp,heading,{overview=false}={}){
