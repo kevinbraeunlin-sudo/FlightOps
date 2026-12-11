@@ -80,10 +80,10 @@ export default function OnlineMap(props:Props){
    const entries=new Map<number,any>(),tugEntries=new Map<string,any>(),urls=new Map<string,string>(),loading=new Set<string>();let iconGeneration=0,frame=0,lastFrame=-Infinity;const sampleMotion=createMotionSampler();
    function update(){
     if(disposed)return;
-    const z=m.getZoom(),wall=Date.now(),detail=kind==="vector"?Math.max(12,m.getLayer("aeroway-taxiway")?.minzoom??12):13,at=sampleMotion(latest.current.motionClock,wall),list=(latest.current.aircraft||[]).map(a=>animatedAircraftAt(a,at)).filter(a=>a.id===latest.current.followId||aircraftVisibleAtZoom(a,z,detail)),keep=new Set(list.map(a=>a.id));
+    const z=m.getZoom(),wall=Date.now(),detail=kind==="vector"?Math.max(12,m.getLayer("aeroway-taxiway")?.minzoom??12):13,at=sampleMotion(latest.current.motionClock,wall),list=(latest.current.aircraft||[]).map(a=>animatedAircraftAt(a,at,latest.current.motionClock,wall)).filter(a=>a.id===latest.current.followId||aircraftVisibleAtZoom(a,z,detail)),keep=new Set(list.map(a=>a.id));
     for(const [id,e] of entries)if(!keep.has(id)){e.marker.remove();entries.delete(id);}
     // Separate marker collection, same sampled clock and existing authoritative aircraft poses.
-    const bounds=m.getBounds(),tugs=z>=(kind==="vector"?15:16)?groundVehicleMarkers((latest.current.groundAircraft||[]).map(a=>animatedAircraftAt(a,at))).filter(t=>bounds.contains(kind==="vector"?[t.lng,t.lat]:[t.lat,t.lng])):[];
+    const bounds=m.getBounds(),tugs=z>=(kind==="vector"?15:16)?groundVehicleMarkers((latest.current.groundAircraft||[]).map(a=>animatedAircraftAt(a,at,latest.current.motionClock,wall))).filter(t=>bounds.contains(kind==="vector"?[t.lng,t.lat]:[t.lat,t.lng])):[];
     const tugKeep=new Set(tugs.map(t=>t.id));
     for(const [id,e] of tugEntries)if(!tugKeep.has(id)){e.marker.remove();tugEntries.delete(id);}
     for(const t of tugs){
@@ -118,7 +118,7 @@ export default function OnlineMap(props:Props){
    }
    function reload(){iconGeneration++;for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);urls.clear();loading.clear();update();}
    refreshAircraft.current=update;m.on("zoom",update);m.on("moveend",update);window.addEventListener("flightops-liveries",reload);update();
-   const animate=(t:number)=>{if(disposed)return;if(latest.current.animate&&latest.current.motionClock?.running&&(latest.current.aircraft?.length||latest.current.groundAircraft?.length)&&t-lastFrame>=30){lastFrame=t;update();}frame=requestAnimationFrame(animate);};frame=requestAnimationFrame(animate);
+   const animate=(t:number)=>{if(disposed)return;if(latest.current.animate&&(latest.current.motionClock?.running||latest.current.motionClock?.towRunning)&&(latest.current.aircraft?.length||latest.current.groundAircraft?.length)&&t-lastFrame>=30){lastFrame=t;update();}frame=requestAnimationFrame(animate);};frame=requestAnimationFrame(animate);
    aircraftCleanup=()=>{cancelAnimationFrame(frame);m.off("zoom",update);m.off("moveend",update);window.removeEventListener("flightops-liveries",reload);for(const e of entries.values())e.marker.remove();for(const e of tugEntries.values())e.marker.remove();for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);refreshAircraft.current=()=>{};};
   }
   function installCachedTaxi(m:any){

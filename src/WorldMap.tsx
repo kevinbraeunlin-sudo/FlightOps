@@ -12,6 +12,7 @@ import atlas from "world-atlas/countries-110m.json";
 import {DEFAULT_CAMERA,WORLD_W,WORLD_H,viewport,normalizeCamera,panCamera,zoomCamera,gesture,MAX_ZOOM,MIN_ZOOM} from "./mapCamera.js";
 import {startupMapView} from "./startupMap.js";
 import {animatedAircraft,animatedAircraftAt,createMotionSampler,aircraftVisibleAtZoom} from "./aircraftMotion.js";
+import {createTowMotionSampler} from "./towMapMotion.js";
 import {capacityLabel} from "./standCodes.js";
 import {aircraftLabel} from "./flightTelemetry.js";
 import {getAircraft} from "./aircraft.js";
@@ -53,15 +54,19 @@ function OfflineMap({camera,setCamera,controls,showAirports,selectedId,homebaseI
 function OfflineAircraft({aircraft,groundAircraft,motionClock,animate,c,v,onAircraft,followId}:{groundAircraft:any[];followId:number|null;onAircraft:(id:number)=>void;aircraft:any[];motionClock:any;animate:boolean;c:any;v:any}){
  const latest=useRef(motionClock);latest.current=motionClock;
  const [wall,setWall]=useState(Date.now);
- useEffect(()=>{if(!animate||(!aircraft.length&&!groundAircraft.length))return;let frame=0,last=-Infinity;const step=(t:number)=>{if(latest.current?.running&&t-last>=30){last=t;setWall(Date.now());}frame=requestAnimationFrame(step);};frame=requestAnimationFrame(step);return()=>cancelAnimationFrame(frame);},[animate,aircraft.length,groundAircraft.length]);
+ useEffect(()=>{if(!animate||(!aircraft.length&&!groundAircraft.length))return;let frame=0,last=-Infinity;const step=(t:number)=>{if((latest.current?.running||latest.current?.towRunning)&&t-last>=30){last=t;setWall(Date.now());}frame=requestAnimationFrame(step);};frame=requestAnimationFrame(step);return()=>cancelAnimationFrame(frame);},[animate,aircraft.length,groundAircraft.length]);
  const sampleMotion=useRef(createMotionSampler());
- const at=sampleMotion.current(motionClock,Math.max(wall,motionClock?.wall??0));
- const list=aircraft.map(a=>animatedAircraftAt(a,at)).filter(a=>a.id===followId||aircraftVisibleAtZoom(a,0));
- const tugs=c.zoom>=12?groundVehicleMarkers(groundAircraft.map(a=>animatedAircraftAt(a,at))):[];
+ const sampleWall=Math.max(wall,motionClock?.wall??0),at=sampleMotion.current(motionClock,sampleWall);
+ const list=aircraft.map(a=>animatedAircraftAt(a,at,motionClock,sampleWall)).filter(a=>a.id===followId||aircraftVisibleAtZoom(a,0));
+ const tugs=c.zoom>=12?groundVehicleMarkers(groundAircraft.map(a=>animatedAircraftAt(a,at,motionClock,sampleWall))):[];
  return <>{tugs.map(t=>{const x=((t.lng+180)/360*1000-(c.x-v.width/2))/v.width*100,y=((90-t.lat)/180*500-(c.y-v.height/2))/v.height*100;if(x<0||x>100||y<0||y>100)return null;return <div key={t.id} className="offline-ground-vehicle-marker" style={{left:x+"%",top:y+"%"}} title={"Schematic tug · "+t.registration}><GroundVehicleMapIcon vehicleId={t.vehicleId} mpp={40075016*v.scale/1000} heading={t.heading} overview/></div>;})}{list.map(a=>{const x=((a.lng+180)/360*1000-(c.x-v.width/2))/v.width*100,y=((90-a.lat)/180*500-(c.y-v.height/2))/v.height*100;if(x<0||x>100||y<0||y>100)return null;return <div className="dispatch-map-pin aircraft-selectable" role="button" tabIndex={0} onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();onAircraft(a.id);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();onAircraft(a.id);}}} key={a.id} style={{left:x+"%",top:y+"%"}} title={a.registration+" "+a.number}><AircraftMapIcon icao={a.icao} metersPerPixel={40075016*v.scale/1000} heading={a.heading} wingtip={a.wingtip} detailZoom aglFt={a.aglFt} ground={a.parked||a.airborne===false}/><span>{aircraftLabel(a,Math.log2(40075016/(256*(40075016*v.scale/1000))))}</span></div>;})}</>;
 }
 const Button=({icon,label,onClick,disabled=false}:{icon:string;label:string;onClick:()=>void;disabled?:boolean})=><button className="float-icon" disabled={disabled} onClick={onClick} aria-label={label} title={label}><span aria-hidden="true">{icon}</span><small>{label}</small></button>;
 export default function WorldMap({timeRate=1,timeBusy=false,changeRate,togglePause,onCreateRoute,camera,setCamera,onlineView,profile,name,now,paused,prefs,setPrefs,go,visible,jumpRequest,onStartupReady,searchAirport,onAirportDetails,aircraft=[],motionClock,standCatalogs={},cachedTaxiways,cachedRunways,gateState,tails=[],assignStand,towMode=false,choosingHub=false }:{towMode?:boolean;choosingHub?:boolean;timeRate?:number;timeBusy?:boolean;changeRate?:(r:number)=>void;togglePause?:()=>void;standCatalogs?:Record<number,any[]>;cachedTaxiways?:any;cachedRunways?:any;gateState?:any;tails?:any[];assignStand?:(airportId:number,aircraftId:number,standId:string)=>Promise<boolean>;aircraft?:any[];motionClock?:any;onCreateRoute:(a?:Airport)=>void;onAirportDetails:(a:Airport)=>void;searchAirport:Airport|null;onStartupReady:()=>void;visible:boolean;jumpRequest:OSMView|null;onlineView:React.MutableRefObject<OSMView>;camera:Camera;setCamera:React.Dispatch<React.SetStateAction<Camera>>;profile:Profile;name:string;now:number;paused:boolean;prefs:MapPrefs;setPrefs:React.Dispatch<React.SetStateAction<MapPrefs>>;go:(id:string)=>void}){
+ const towSampler=useRef(createTowMotionSampler());
+ // Shared by both icon layers and the following camera, including map switches.
+ motionClock={...motionClock,towSampler:towSampler.current};
+
  const [clockOpen,setClockOpen]=useState(false);
  const [standsVisible,setStandsVisible]=useState(true),[selectedStand,setSelectedStand]=useState<any>(null),[standAircraft,setStandAircraft]=useState(""),[standBusy,setStandBusy]=useState(false);
  const standMarkers=useMemo(()=>{const markers=new Map<string,any>();

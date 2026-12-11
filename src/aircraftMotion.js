@@ -13,7 +13,8 @@ export function motionTime(clock,wall){
  const at=clock.at+(clock.running?Math.max(0,Math.min(1500,wall-clock.wall))*(clock.rate??1):0);
  return Number.isFinite(clock.limit)?Math.min(at,clock.limit):at;
 }
-export function animatedAircraftAt(a,at){
+export function animatedAircraftAt(a,at,clock=null,wall=null){
+ if(a.towMotion&&clock?.towSampler)return clock.towSampler(a,clock,wall);
  const f=a.motionFlight;
  if(!f||at===null)return a;
  const t=Math.max(f.departure,Math.min(f.arrival,at));
@@ -22,7 +23,7 @@ export function animatedAircraftAt(a,at){
  return {...a,...p};
 }
 
-export function animatedAircraft(a,clock,wall){return animatedAircraftAt(a,motionTime(clock,wall));}
+export function animatedAircraft(a,clock,wall){return animatedAircraftAt(a,motionTime(clock,wall),clock,wall);}
 export function createMotionSampler(){
  let epoch=null,last=null;
  return (clock,wall)=>{
