@@ -1,6 +1,11 @@
 import {AIRCRAFT_PROFILES} from "./aircraftProfiles.js";
 import {BOEING_ICON_TYPES} from "./boeingProfiles.js";
-const types={BCS3:"a220-300",A318:"a318-100",A319:"a319-100",A320:"a320-200",A20N:"a320neo",A321:"a321-200",A21N:"a321neo",A332:"a330-200",A333:"a330-300",A338:"a330-800neo",A339:"a330-900neo",A359:"a350-900",A35K:"a350-1000",A388:"a380-800",...BOEING_ICON_TYPES};
+const types={BCS3:"a220-300",A318:"a318-100",A319:"a319-100",A320:"a320-200",A20N:"a320neo",A321:"a321-200",A21N:"a321neo",A332:"a330-200",A333:"a330-300",A338:"a330-800neo",A339:"a330-900neo",A359:"a350-900",A35K:"a350-1000",A388:"a380-800",CRJ2:"crj-200",CRJ7:"crj-700",CRJ9:"crj-900",CRJX:"crj-1000",...BOEING_ICON_TYPES};
+// Display-only reference dimensions: MHI CRJ family product page.
+// https://www.mhi.com/business/products-services/aviation/aircraft-aftermarket-service/crj
+// CRJ900 already has an operational profile; keep that same geometry.
+// No operational profile is implied by these display dimensions.
+const displayGeometry=Object.freeze({"crj-200":{lengthM:26.77,wingspanM:21.21},"crj-700":{lengthM:32.3,wingspanM:23.2},"crj-1000":{lengthM:39.1,wingspanM:26.2}});
 export const AIRCRAFT_ICON_PATHS=new Set(Object.keys(types).map(icao=>"aircraft-icons/"+icao+".png"));
 // Bundled assets are fallbacks; imported icons always take precedence.
 export function bundledAircraftIcon(path){return path==="aircraft-icons/A388.png"?"aircraft-icons/A388-v2.svg":null;}
@@ -20,7 +25,7 @@ export function airportDetailMagnification(mpp){
  return 1+0.5*Math.max(0,1-Math.abs(Math.log2(mpp/0.5))/2);
 }
 export function aircraftIconSize(icao,metersPerPixel,heading=0,{minLengthPx=24,wingtip,detailZoom=false,ground=false,aglFt}={}){
- const a=AIRCRAFT_PROFILES[types[icao]];if(!a||!Number.isFinite(metersPerPixel)||metersPerPixel<=0)return null;
+ const id=types[String(icao||"").toUpperCase()],a=AIRCRAFT_PROFILES[id]??displayGeometry[id];if(!a||!Number.isFinite(metersPerPixel)||metersPerPixel<=0)return null;
  const span=a.geometryNote&&wingtip==="sharklet"?35.8:a.wingspanM;
  // Ground symbols share a scale floor referenced to the A321, rather than a per-type length floor.
  // Ground aircraft must match airport geometry at detail zoom; magnification would create artificial wing overlaps.

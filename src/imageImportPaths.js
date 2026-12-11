@@ -5,9 +5,10 @@ export function resolveImportImagePath(name,kind="livery"){
  const clean=name.replaceAll("\\","/"),parts=clean.split("/");
  if(parts.some(p=>p===".."||p==="."||p==="__MACOSX")||clean.startsWith("/"))return null;
  if(kind==="aircraft"){
-  const file=parts.at(-1),m=file?.match(/^([A-Za-z0-9]{3,4})\.png$/i);
-  if(!m)return null;
-  const path="aircraft-icons/"+m[1].toUpperCase()+".png";
+  const file=parts.at(-1),m=file?.match(/^([A-Za-z0-9]{3,4})\.png$/i),crj=file?.match(/^CRJ[-_ ]?(200|700|900|1000)\.png$/i);
+  if(!m&&!crj)return null;
+  const icao=crj?({"200":"CRJ2","700":"CRJ7","900":"CRJ9","1000":"CRJX"})[crj[1]]:m[1].toUpperCase();
+  const path="aircraft-icons/"+icao+".png";
   return AIRCRAFT_ICON_PATHS.has(path)?path:null;
  }
  if(kind!=="livery")return null;

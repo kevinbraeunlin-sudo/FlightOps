@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {AIRCRAFT_ICON_PATHS,aircraftIconPath,aircraftIconSize,airportDetailMagnification,bundledAircraftIcon,resolveAircraftIcon} from "../src/aircraftIcons.js";
-test("14 Airbus and 31 distinct commercial Boeing icon paths",()=>{assert.equal(AIRCRAFT_ICON_PATHS.size,45);assert.equal(aircraftIconPath("A388"),"aircraft-icons/A388.png");assert.equal(aircraftIconPath("B738"),"aircraft-icons/B738.png");assert.equal(aircraftIconPath("B731"),"aircraft-icons/B731.png");});
+test("14 Airbus, 31 distinct commercial Boeing and four CRJ icon paths",()=>{assert.equal(AIRCRAFT_ICON_PATHS.size,49);assert.equal(aircraftIconPath("A388"),"aircraft-icons/A388.png");assert.equal(aircraftIconPath("B738"),"aircraft-icons/B738.png");assert.equal(aircraftIconPath("B731"),"aircraft-icons/B731.png");});
 test("physical airport scale, readable minimum and heading",()=>{const a=aircraftIconSize("A388",.5,450);assert.equal(a.heightPx,145.14);assert.ok(Math.abs(a.widthPx-159.5)<1e-8);assert.equal(a.rotationDeg,90);assert.equal(aircraftIconSize("A318",1000,-90).heightPx,24);assert.equal(aircraftIconSize("A318",1000,-90).rotationDeg,270);assert.equal(aircraftIconSize("A318",0),null);});
 
 test("airport detail zoom preserves overview and enlarges gate-level symbols",()=>{const options={detailZoom:true};for(const mpp of [1000,20,2,.125,.0625])assert.deepEqual(aircraftIconSize("A318",mpp,0,options),aircraftIconSize("A318",mpp));assert.equal(airportDetailMagnification(.5),1.5);assert.equal(airportDetailMagnification(1),1.25);assert.equal(airportDetailMagnification(.25),1.25);const a=aircraftIconSize("A318",.5,0,options),b=aircraftIconSize("A388",.5,0,options);assert.ok(Math.abs(a.heightPx/aircraftIconSize("A318",.5).heightPx-1.5)<1e-10);assert.ok(Math.abs(b.heightPx/a.heightPx-aircraftIconSize("A388",.5).heightPx/aircraftIconSize("A318",.5).heightPx)<1e-10);let previous=0;for(let i=0;i<100;i++){const mpp=2*2**(-i/16),length=aircraftIconSize("A318",mpp,0,options).heightPx;assert.ok(length>=previous);previous=length;}});
@@ -34,4 +34,26 @@ test("online and offline renderers forward height above ground",()=>{
  for(const name of ["OnlineMap.tsx","WorldMap.tsx","AircraftMapIcon.tsx"]){
   const code=readFileSync(new URL("../src/"+name,import.meta.url),"utf8");assert.match(code,/aglFt/);
  }
+});
+
+import {resolveImportImagePath} from "../src/imageImportPaths.js";
+import {performanceProfile} from "../src/flightPerformance.js";
+test("all four CRJ icons have canonical import paths, model aliases and physical display geometry",async()=>{
+ for(const [icao,model,length,span] of [["CRJ2","200",26.77,21.21],["CRJ7","700",32.3,23.2],["CRJ9","900",36.37,24.85],["CRJX","1000",39.1,26.2]]){
+  const path="aircraft-icons/"+icao+".png";
+  assert.equal(aircraftIconPath(icao),path);assert.ok(AIRCRAFT_ICON_PATHS.has(path));
+  for(const name of [icao+".png","aircraft-icons/"+icao.toLowerCase()+".PNG","CRJ-"+model+".png","CRJ"+model+".png","CRJ_"+model+".png"])assert.equal(resolveImportImagePath(name,"aircraft"),path);
+  for(const mpp of [.5,.125,12]){
+   const size=aircraftIconSize(icao,mpp,270,{ground:true,detailZoom:true});
+   const expected=length*Math.max(24/44.51,1/mpp);
+   assert.ok(Math.abs(size.heightPx-expected)<1e-8);
+   assert.ok(Math.abs(size.widthPx/size.heightPx-span/length)<1e-8);assert.equal(size.rotationDeg,270);
+  }
+  assert.equal(await resolveAircraftIcon(path,async key=>{assert.equal(key,path);return new Blob(["png"],{type:"image/png"});},"/FlightOps/",()=> "blob:crj"),"blob:crj");
+ }
+ assert.equal(resolveImportImagePath("../CRJ9.png","aircraft"),null);
+ assert.equal(resolveImportImagePath("CRJ-900.png","livery"),null);
+ assert.equal(resolveImportImagePath("CRJ-550.png","aircraft"),null);
+ for(const id of ["crj-200","crj-700","crj-1000"])assert.equal(performanceProfile(id),null);
+ assert.ok(performanceProfile("crj-900"));
 });
