@@ -4,6 +4,7 @@
 // protected at each simultaneous step; aircraft can follow as space opens.
 import {aircraftFootprint,footprintsOverlap} from "./aircraftFootprints.js";
 import {getAircraft} from "./aircraft.js";
+import {getGroundVehicle} from "./groundVehicles.js";
 import {taxiDynamics} from "./taxiDynamics.js";
 import {buildSmoothGroundPlan,groundPrimitivePosition} from "./smoothGroundMotion.js";
 import {physicalRunway} from "./runwayIdentity.js";
@@ -17,13 +18,21 @@ export function liveGroundPath(points,modelId,speedKt,reverse=false){
  const parts=[...new Set(plan.segments.map(s=>s.p))].map(p=>{const row={p,start:length,end:length+p.length};length=row.end;return row;});
  return {parts,length,reverse,modelId,kin:taxiDynamics(modelId,reverse?0:1)};
 }
+// Uncoupled GSE path: same swept-box controller, distinct model namespace and provisional kinetics.
+export function liveGsePath(points,vehicleId){
+ if(!getGroundVehicle(vehicleId))throw Error("Unknown ground vehicle");
+ const plan=buildSmoothGroundPlan(points,22.5,null,false,"forward",1,0);let length=0;
+ const parts=[...new Set(plan.segments.map(s=>s.p))].map(p=>{const row={p:{...p,cap:Math.min(p.cap,(p.control?6:12)*KT)},start:length,end:length+p.length};length=row.end;return row;});
+ return {parts,length,reverse:false,modelId:"gse:"+vehicleId,kin:{acceleration:.7,deceleration:1,straightKt:12}};
+}
 function rowAt(path,s){return path.parts.find(r=>s<r.end-EPS)||path.parts.at(-1);}
 export function livePose(path,s,speed=0){
  const row=rowAt(path,s),p=groundPrimitivePosition(row.p,Math.max(0,Math.min(row.p.length,s-row.start)));
  return {...p,heading:(p.heading+(path.reverse?180:0))%360,groundSpeedKt:speed/KT};
 }
 export function liveShape(p,modelId,origin){
- const m=getAircraft(modelId);return aircraftFootprint({...project(p,origin),heading:p.heading,lengthM:m?.lengthM,wingspanM:m?.wingspanM});
+ const g=typeof modelId==="string"&&modelId.startsWith("gse:")?getGroundVehicle(modelId.slice(4)):null;
+ const m=g?{lengthM:g.lengthM,wingspanM:g.widthM}:getAircraft(modelId);return aircraftFootprint({...project(p,origin),heading:p.heading,lengthM:m?.lengthM,wingspanM:m?.wingspanM});
 }
 // Cover a complete path interval. On a straight piece an oriented swept
 // rectangle is exact up to projection allowance. On rounded quadratic turns

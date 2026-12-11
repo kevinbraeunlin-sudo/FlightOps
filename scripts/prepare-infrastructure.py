@@ -11,7 +11,13 @@ CONFIG = {"EDDM": {"source":"https://download.geofabrik.de/europe/germany/bayern
  "EDDF":{"source":"https://download.geofabrik.de/europe/germany/hessen/hessen-latest.osm.pbf","bounds":[49.96,8.46,50.10,8.68]},
  "KJFK":{"source":"https://download.geofabrik.de/north-america/us/new-york/new-york-latest.osm.pbf","bounds":[40.56,-73.89,40.71,-73.68]},
  "MMMX":{"source":"https://download.geofabrik.de/north-america/mexico/mexico-latest.osm.pbf","bounds":[19.36,-99.15,19.51,-98.99]}}
-def convert(path):
+def gse_candidate(tags):
+    return tags.get("highway") == "service" or tags.get("aeroway") in ("service_road","vehicle_parking") or tags.get("parking") == "ground_support_equipment"
+
+def gse_selectors():
+    return ["w/highway=service","nw/aeroway=service_road,vehicle_parking","nw/parking=ground_support_equipment"]
+
+def convert(path, include_gse=False):
     nodes, elements, ways = {}, [], []
     for _, e in ET.iterparse(path, events=("end",)):
         if e.tag == "node":
@@ -19,12 +25,12 @@ def convert(path):
             p = {"lat":float(e.attrib["lat"]), "lon":float(e.attrib["lon"])}
             nodes[nid] = p
             tags = {t.attrib["k"]:t.attrib["v"] for t in e.findall("tag")}
-            if tags.get("aeroway") in TYPES:
+            if tags.get("aeroway") in TYPES or (include_gse and gse_candidate(tags)):
                 elements.append({"type":"node","id":nid,**p,"tags":tags})
             e.clear()
         elif e.tag == "way":
             tags = {t.attrib["k"]:t.attrib["v"] for t in e.findall("tag")}
-            if tags.get("aeroway") in TYPES:
+            if tags.get("aeroway") in TYPES or (include_gse and gse_candidate(tags)):
                 ways.append((int(e.attrib["id"]),[int(n.attrib["ref"]) for n in e.findall("nd")],tags))
             e.clear()
         elif e.tag == "relation":
@@ -39,6 +45,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("code",choices=CONFIG)
     parser.add_argument("--out",default="public/infrastructure")
+    parser.add_argument("--include-gse",action="store_true",help="Collect separate, unreviewed ground vehicle candidates")
     args=parser.parse_args()
     cfg=CONFIG[args.code]; out=Path(args.out); out.mkdir(parents=True,exist_ok=True)
     s,w,n,e=cfg["bounds"]
@@ -58,13 +65,17 @@ def main():
         subprocess.run(["osmium","extract","--strategy","complete_ways","--bbox",f"{w},{s},{e},{n}",str(src),"-o",str(clipped)],check=True)
         print("Regional clipping complete; filtering aeroway objects",flush=True)
         selectors=[f"{kind}/aeroway={','.join(sorted(TYPES))}" for kind in ("n","w")]
+        if args.include_gse: selectors += gse_selectors()
         subprocess.run(["osmium","tags-filter",str(clipped),*selectors,"-o",str(filtered)],check=True)
         print("Converting OSM objects and checking node references",flush=True)
-        elements=convert(filtered)
+        objects=convert(filtered,args.include_gse)
+        elements=[x for x in objects if x["tags"].get("aeroway") in TYPES]
         counts={k:sum(x["tags"]["aeroway"]==k for x in elements) for k in TYPES}
         if counts["runway"]<2 or counts["taxiway"]<10 or counts["parking_position"]+counts["gate"]<10:
             raise ValueError(f"Airport extract failed coverage sanity check: {counts}")
         pack={"schema":1,"code":args.code,"bounds":cfg["bounds"],"source":cfg["source"],"license":"ODbL-1.0","generatedAt":datetime.now(timezone.utc).isoformat(),"osm3s":{"timestamp_osm_base":timestamp or None},"elements":elements}
+        if args.include_gse:
+            pack["gseElements"]=[x for x in objects if gse_candidate(x["tags"])]
         payload=json.dumps(pack,separators=(",",":"),ensure_ascii=False).encode()
         if len(payload)>12*1024*1024: raise ValueError("Airport pack exceeds client limit")
         tmp=out/(args.code+".json.tmp"); tmp.write_bytes(payload); os.replace(tmp,out/(args.code+".json"))

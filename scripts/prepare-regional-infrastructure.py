@@ -30,6 +30,7 @@ def main():
     p.add_argument("--region",required=True);p.add_argument("--index",required=True);p.add_argument("--airports",required=True);p.add_argument("--out",required=True);p.add_argument("--existing",required=True);p.add_argument("--limit",type=int,default=200)
     p.add_argument("--airport",default="")
     p.add_argument("--repair",action="store_true")
+    p.add_argument("--include-gse",action="store_true",help="Collect unreviewed GSE candidates in separate data; opt-in only")
     p.add_argument("--source-cap-gib",type=int,choices=[2],default=2)
     p.add_argument("--scope",choices=["scheduled"],default="scheduled")
     args=p.parse_args()
@@ -80,8 +81,9 @@ def main():
         ts=subprocess.run(["osmium","fileinfo","-g","header.option.osmosis_replication_timestamp",str(src)],capture_output=True,text=True)
         stamp=ts.stdout.strip() if ts.returncode==0 else ""
         selectors=[f"{k}/aeroway={','.join(sorted(TYPES))}" for k in ("n","w")]
+        if args.include_gse: selectors += pilot.gse_selectors()
         subprocess.run(["osmium","tags-filter",str(src),*selectors,"-o",str(filtered)],check=True)
-        objects=pilot.convert(filtered)
+        objects=pilot.convert(filtered,args.include_gse)
     grid=defaultdict(list)
     for i,(_,b,_,_) in enumerate(chosen):
         for cell in cells(b):grid[cell].append(i)
@@ -97,7 +99,9 @@ def main():
     for (a,b,key,aid),items in zip(chosen,assigned):
         # Slight outward rounding prevents loss of precision in the client bounds comparison.
         s,w,n,e=b
-        pack={"schema":1,"code":key,"airportId":aid,"coverage":"regional-bbox","bounds":[s-1e-8,w-1e-8,n+1e-8,e+1e-8],"source":source,"license":"ODbL-1.0","generatedAt":datetime.now(timezone.utc).isoformat(),"osm3s":{"timestamp_osm_base":stamp or None},"elements":items}
+        pack={"schema":1,"code":key,"airportId":aid,"coverage":"regional-bbox","bounds":[s-1e-8,w-1e-8,n+1e-8,e+1e-8],"source":source,"license":"ODbL-1.0","generatedAt":datetime.now(timezone.utc).isoformat(),"osm3s":{"timestamp_osm_base":stamp or None},"elements":[x for x in items if x["tags"].get("aeroway") in TYPES]}
+        if args.include_gse:
+            pack["gseElements"]=[x for x in items if pilot.gse_candidate(x["tags"])]
         payload=json.dumps(pack,separators=(",",":"),ensure_ascii=False).encode()
         if len(payload)>12*1024*1024 or len(items)>18000:
             print("Deferred oversized",key,flush=True);continue
