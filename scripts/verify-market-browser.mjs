@@ -32,6 +32,17 @@ try{
   req.onupgradeneeded=()=>req.result.createObjectStore("saves");
   req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,tx=db.transaction("saves","readwrite");tx.objectStore("saves").put({schema:1,state,history:[]},"primary");tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);};
  }),seed);
+ // Store identical real padded PNGs under CRJ900 and unchanged Airbus
+ // keys. The application must crop only CRJ900, without rewriting storage.
+ await page.evaluate(async()=>{
+  const canvas=document.createElement("canvas");canvas.width=120;canvas.height=120;
+  const ctx=canvas.getContext("2d");ctx.fillStyle="#ffd400";ctx.fillRect(30,10,60,100);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+  await new Promise((resolve,reject)=>{const req=indexedDB.open("flightops-livery-images",1);
+   req.onupgradeneeded=()=>req.result.createObjectStore("images");req.onerror=()=>reject(req.error);
+   req.onsuccess=()=>{const db=req.result,tx=db.transaction("images","readwrite");for(const icao of ["CRJ9","A20N"])tx.objectStore("images").put(blob,"aircraft-icons/"+icao+".png");tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);};
+  });
+ });
  await page.goto("http://127.0.0.1:4173/");
  await page.locator(".startup-screen").waitFor({state:"detached"});
  const nav=page.locator(".compact-nav"),fleet=nav.getByRole("button",{name:"Fleet",exact:true});
@@ -39,6 +50,19 @@ try{
  await page.getByRole("button",{name:"Aircraft market",exact:true}).click();
  const list=page.locator(".market-list-view"),detail=page.locator(".market-detail-view"),wizard=page.locator(".order-wizard");
  const noOrder=async()=>{await wizard.waitFor({state:"detached"});await detail.waitFor({state:"detached"});};
+ for(const [model,icao,w,h] of [["crj-900","CRJ9",60,100],["a320neo","A20N",120,120]]){
+  await list.getByRole("searchbox",{name:"Search aircraft"}).fill(icao);
+  await list.locator('[data-model-id="'+model+'"]').click();
+  await detail.locator(".market-technical summary").click();
+  const icon=detail.locator('img[alt="'+icao+' map symbol"]');
+  await icon.waitFor();
+  await page.waitForFunction(({icao,w,h})=>{const img=document.querySelector('.market-technical img[alt="'+icao+' map symbol"]');return img?.complete&&img.naturalWidth===w&&img.naturalHeight===h;},{icao,w,h});
+  await detail.getByRole("button",{name:"← Aircraft market",exact:true}).click();
+  await noOrder();await list.waitFor();
+ }
+ const originalSize=await page.evaluate(()=>new Promise((resolve,reject)=>{const req=indexedDB.open("flightops-livery-images",1);req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,r=db.transaction("images").objectStore("images").get("aircraft-icons/CRJ9.png");r.onerror=()=>reject(r.error);r.onsuccess=async()=>{try{const bytes=await r.result.arrayBuffer(),v=new DataView(bytes);resolve([v.getUint32(16),v.getUint32(20)]);}catch(e){reject(e);}finally{db.close();}};};}));
+ assert.deepEqual(originalSize,[120,120]);
+ console.log("CRJ900 BROWSER ACCEPTANCE: transparent padding removed only for CRJ9; original stored PNG and A320neo unchanged.");
  const selectJumbo=async()=>{
   await list.waitFor();await page.getByRole("button",{name:/^Boeing\s/}).click();
   const family=list.locator("details.aircraft-family").filter({has:page.getByText("747 Family",{exact:true})});

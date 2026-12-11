@@ -9,11 +9,41 @@ const displayGeometry=Object.freeze({"crj-200":{lengthM:26.77,wingspanM:21.21},"
 export const AIRCRAFT_ICON_PATHS=new Set(Object.keys(types).map(icao=>"aircraft-icons/"+icao+".png"));
 // Bundled assets are fallbacks; imported icons always take precedence.
 export function bundledAircraftIcon(path){return path==="aircraft-icons/A388.png"?"aircraft-icons/A388-v2.svg":null;}
+// CRJ900's imported PNG has substantial transparent padding. Measure the
+// visible silhouette, not the canvas aspect ratio. Keep all other types on
+// the original rendering path and keep the original IndexedDB blob intact.
+export function opaqueIconBounds(rgba,width,height){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||rgba.length!==width*height*4)return null;
+ let left=width,top=height,right=-1,bottom=-1;
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(rgba[(y*width+x)*4+3]>0){
+  if(x<left)left=x;if(x>right)right=x;if(y<top)top=y;if(y>bottom)bottom=y;
+ }
+ return right<left?null:{x:left,y:top,width:right-left+1,height:bottom-top+1};
+}
+async function trimCrj900Icon(blob){
+ if(typeof document==="undefined"||typeof Image==="undefined")return blob;
+ const source=URL.createObjectURL(blob);
+ try{
+  const image=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=source;});
+  const w=image.naturalWidth,h=image.naturalHeight;
+  if(!w||!h||w*h>8*1024*1024)return blob;
+  const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext("2d",{willReadFrequently:true});if(!ctx)return blob;
+  ctx.drawImage(image,0,0);
+  const bounds=opaqueIconBounds(ctx.getImageData(0,0,w,h).data,w,h);
+  if(!bounds||bounds.width===w&&bounds.height===h)return blob;
+  const cropped=document.createElement("canvas");cropped.width=bounds.width;cropped.height=bounds.height;
+  const out=cropped.getContext("2d");if(!out)return blob;
+  out.drawImage(canvas,bounds.x,bounds.y,bounds.width,bounds.height,0,0,bounds.width,bounds.height);
+  return await new Promise(resolve=>cropped.toBlob(b=>resolve(b||blob),"image/png"));
+ }catch{return blob;}finally{URL.revokeObjectURL(source);}
+}
 // Keep a single source-selection policy across online, offline and preview renderers.
 export async function resolveAircraftIcon(path,readImage,baseUrl,createObjectURL=blob=>URL.createObjectURL(blob)){
  if(!path)return "";
  const blob=await Promise.resolve().then(()=>readImage(path)).catch(()=>null);
- return blob?createObjectURL(blob):baseUrl+(bundledAircraftIcon(path)||path);
+ if(!blob)return baseUrl+(bundledAircraftIcon(path)||path);
+ return createObjectURL(path==="aircraft-icons/CRJ9.png"?await trimCrj900Icon(blob):blob);
 }
 export function aircraftIconPath(icao){const p="aircraft-icons/"+String(icao||"").toUpperCase()+".png";return AIRCRAFT_ICON_PATHS.has(p)?p:null;}
 // metersPerPixel is supplied by the active map at the aircraft location.

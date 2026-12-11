@@ -57,3 +57,23 @@ test("all four CRJ icons have canonical import paths, model aliases and physical
  for(const id of ["crj-200","crj-700","crj-1000"])assert.equal(performanceProfile(id),null);
  assert.ok(performanceProfile("crj-900"));
 });
+
+import {opaqueIconBounds} from "../src/aircraftIcons.js";
+test("alpha bounds measure the visible CRJ900 silhouette rather than its transparent canvas",()=>{
+ const w=12,h=16,rgba=new Uint8ClampedArray(w*h*4);
+ for(let y=2;y<14;y++)for(let x=3;x<9;x++)rgba[(y*w+x)*4+3]=255;
+ rgba[(2*w+3)*4+3]=1; // preserve antialiased edge pixels
+ assert.deepEqual(opaqueIconBounds(rgba,w,h),{x:3,y:2,width:6,height:12});
+ assert.equal(opaqueIconBounds(new Uint8ClampedArray(w*h*4),w,h),null);
+ assert.equal(opaqueIconBounds(rgba,w+1,h),null);
+ const original=aircraftIconSize("CRJ9",.5,90,{ground:true});
+ assert.equal(original.heightPx,72.74);
+ assert.ok(Math.abs(original.widthPx-49.7)<1e-8);
+});
+test("non-CRJ900 imported assets keep the original blob and physical scaling",async()=>{
+ const blob=new Blob(["custom"],{type:"image/png"});
+ for(const icao of ["CRJ2","CRJ7","CRJX","A20N","A388","B738"]){
+  const path=aircraftIconPath(icao);
+  assert.equal(await resolveAircraftIcon(path,async()=>blob,"/",b=>{assert.equal(b,blob);return "blob:original";}),"blob:original");
+ }
+});
