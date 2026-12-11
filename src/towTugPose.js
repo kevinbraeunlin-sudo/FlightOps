@@ -7,13 +7,18 @@ import {offset,bearing,distance} from "./runwayPlanning.js";
 const norm=h=>(h%360+360)%360,delta=(a,b)=>(b-a+540)%360-180;
 const clamp=n=>Math.max(0,Math.min(1,n));
 export const TUG_SERVICE_WINDOW_MS=60000,TUG_DOCKING_MS=12000;
-// Provisional GAME anchor calibration. Aircraft icons are centred at the
-// fuselage midpoint. TLD cradle is toward the rear; not surveyed gear data.
-// Keep other aircraft/tug pairings at the previous schematic nose hitch.
+// A320-200/A320neo nose gear: 5.07 m behind nose, Airbus AC, May 2023,
+// section 2-2-0 p. 6. https://www.airbus.com/sites/default/files/2023-05/Airbus-techdata-AC-A320_0523.pdf
+// Other A320-family members retain the previous approximate anchor. The TLD
+// cradle-to-centre distance is a provisional visual calibration (not measured
+// equipment geometry). Locate the rear cradle close to the back of the icon,
+// rather than burying the entire tractor in the aircraft silhouette.
 export function tugCouplingGeometry(model,vehicle){
  const cradle=vehicle?.id==="tld_tpx_100_e"&&/^a(?:318|319|320|321)(?:-|neo)/.test(model?.id??"");
- const hitchM=model.lengthM/2+(cradle?-5.1:1);
- return {hitchM,cradleToCenterM:cradle?1.5:vehicle.lengthM/2,standOffM:model.lengthM/2+1+vehicle.lengthM/2+(cradle?0:3),cradle};
+ const noseGearM=["a320-200","a320neo"].includes(model.id)?5.07:5.1;
+ const hitchM=model.lengthM/2+(cradle?-noseGearM:1);
+ const cradleToCenterM=cradle?Math.max(0,vehicle.lengthM/2-.25):vehicle.lengthM/2;
+ return {hitchM,cradleToCenterM,standOffM:model.lengthM/2+1+vehicle.lengthM/2+(cradle?0:3),cradle};
 }
 // Existing persisted service deadlines are the clock, so pause/reload and
 // acceleration remain deterministic. No extra timers or save fields.

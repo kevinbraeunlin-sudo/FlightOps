@@ -29,3 +29,12 @@ test("service deadlines deterministically drive docking and withdrawal without e
  assert.equal(g.cradle,true);assert.ok(g.hitchM+g.cradleToCenterM<getAircraft("a320neo").lengthM/2);
  assert.equal(tugCouplingGeometry(getAircraft("a350-900"),getGroundVehicle("gs_td400")).cradle,false);
 });
+
+test("A320neo TLD coupling anchor retains exposed tractor front at real physical scale",()=>{
+ const model=getAircraft("a320neo"),vehicle=getGroundVehicle("tld_tpx_100_e"),g=tugCouplingGeometry(model,vehicle);
+ assert.ok(Math.abs(model.lengthM/2-g.hitchM-5.07)<1e-8);
+ assert.ok(g.cradleToCenterM<=vehicle.lengthM/2);
+ assert.ok(g.hitchM+g.cradleToCenterM+vehicle.lengthM/2-model.lengthM/2>=1);
+ assert.ok(g.hitchM+g.cradleToCenterM-vehicle.lengthM/2<model.lengthM/2);
+ assert.ok(g.standOffM>g.hitchM+g.cradleToCenterM);
+});

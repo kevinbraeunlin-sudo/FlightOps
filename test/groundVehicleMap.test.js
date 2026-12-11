@@ -45,7 +45,8 @@ test("coupled tractor rotates relative to aircraft and keeps its rear hitch at t
  assert.equal(groundVehicleMarker({...base,towTugHeading:90}).articulationDeg,45);
 });
 
-import {distance} from "../src/runwayPlanning.js";
+import {distance,offset} from "../src/runwayPlanning.js";
+import {getGroundVehicle} from "../src/groundVehicles.js";
 test("TLD nose-gear docking moves from stand-off under A320neo nose and withdraws after towing",()=>{
  const a={...base,parked:true,phase:"Parked",tugStandPreview:true};
  const stand=groundVehicleMarker(a),start=groundVehicleMarker({...base,phase:"Coupling tug",towEngagement:0}),middle=groundVehicleMarker({...base,phase:"Coupling tug",towEngagement:.5}),attached=groundVehicleMarker({...base,phase:"Coupling tug",towEngagement:1}),moving=groundVehicleMarker(base);
@@ -56,4 +57,19 @@ test("TLD nose-gear docking moves from stand-off under A320neo nose and withdraw
  assert.equal(groundVehicleMarker({...base,phase:"Disconnecting tug",towEngagement:0}).lat,start.lat);
  assert.equal(groundVehicleMarker({...base,phase:"Disconnecting tug",towEngagement:1}).lat,attached.lat);
  assert.equal(groundVehicleMarker({...base,phase:"Coupling tug",towEngagement:0,towTugHeading:40}).heading,base.heading);
+});
+
+test("A320neo tractor retains visible front and fixed nose gear anchor at cardinal headings",()=>{
+ const model=getAircraft("a320neo"),v=getGroundVehicle("tld_tpx_100_e"),m=(p,h,d)=>offset(p,h,d/1852);
+ for(const heading of [0,90,180,270]){
+  const a={...base,heading,phase:"Under tow",towEngagement:1};
+  const t=groundVehicleMarker(a),nose=m(a,heading,model.lengthM/2),tip=m(t,heading,v.lengthM/2);
+  assert.ok(Math.abs(distance(nose,tip)*1852-1.18)<.02);
+  const gear=m(a,heading,model.lengthM/2-5.07);
+  for(const angle of [-45,-20,0,20,45]){
+   const articulated=groundVehicleMarker({...a,towTugHeading:heading+angle});
+   const anchor=m(articulated,articulated.heading+180,v.lengthM/2-.25);
+   assert.ok(distance(anchor,gear)*1852<.02,"Cradle must stay at the gear through turns");
+  }
+ }
 });
