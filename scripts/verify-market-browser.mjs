@@ -80,9 +80,32 @@ try{
  // Finance must render even before POE has started.
  await nav.getByRole("button",{name:"More",exact:true}).click();
  await page.locator(".more-menu").getByRole("button",{name:/^Ground Movements/}).click();
- await page.getByRole("heading",{name:"Ground Movements",exact:true}).waitFor();
+ await page.locator(".ground-movements-page").getByRole("heading",{name:"Ground Movements",exact:true}).waitFor();
  await page.getByText("Ground towing requires active POE operations.",{exact:true}).waitFor();
  assert.equal(await page.getByRole("button",{name:"Request ground tow",exact:true}).count(),0);
+ const tugNames=["schopf_f59.png","tld_tpx_100_e.png","gs_td400.png","jbt_b1200.png"];
+ const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL5sAAAAASUVORK5CYII=","base64");
+ const locals=[],centrals=[];let offset=0;
+ for(const filename of tugNames){
+  const n=Buffer.from(filename),h=Buffer.alloc(30),c=Buffer.alloc(46);
+  h.writeUInt32LE(0x04034b50,0);h.writeUInt16LE(20,4);h.writeUInt32LE(png.length,18);h.writeUInt32LE(png.length,22);h.writeUInt16LE(n.length,26);
+  c.writeUInt32LE(0x02014b50,0);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);c.writeUInt32LE(png.length,20);c.writeUInt32LE(png.length,24);c.writeUInt16LE(n.length,28);c.writeUInt32LE(offset,42);
+  locals.push(h,n,png);centrals.push(c,n);offset+=h.length+n.length+png.length;
+ }
+ const directory=Buffer.concat(centrals),end=Buffer.alloc(22);
+ end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(tugNames.length,8);end.writeUInt16LE(tugNames.length,10);end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);
+ const assets=page.locator(".ground-vehicle-assets");
+ await assets.getByText("Ground Vehicles · 0/4 local icons",{exact:true}).click();
+ await assets.getByLabel("Import ground vehicle icons ZIP").setInputFiles({name:"tugs.zip",mimeType:"application/zip",buffer:Buffer.concat([...locals,directory,end])});
+ await assets.getByText("4 ground vehicle icons imported for offline use.",{exact:true}).waitFor();
+ await assets.getByText("Ground Vehicles · 4/4 local icons",{exact:true}).waitFor();
+ await nav.getByRole("button",{name:"More",exact:true}).click();
+ await page.locator(".more-menu").getByRole("button",{name:/^Ground Movements/}).click();
+ await assets.getByText("Ground Vehicles · 4/4 local icons",{exact:true}).click();
+ await assets.locator("img").nth(3).waitFor();
+ await page.waitForFunction(()=>{const images=[...document.querySelectorAll(".ground-vehicle-assets img")];return images.length===4&&images.every(img=>img.complete&&img.naturalWidth>0);});
+ assert.equal(await assets.locator("img").count(),4);
+ console.log("GROUND VEHICLE BROWSER ACCEPTANCE: four tug ZIP assets installed and retained after navigation.");
  await nav.getByRole("button",{name:"More",exact:true}).click();
  await page.locator(".more-menu").getByRole("button",{name:/^Finance/}).click();
  await page.getByRole("heading",{name:"Financial overview"}).waitFor();

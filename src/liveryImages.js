@@ -1,5 +1,6 @@
 import {IMAGE_PATHS} from "./liveryCatalog.js";
 import {AIRCRAFT_ICON_PATHS} from "./aircraftIcons.js";
+import {GROUND_VEHICLE_ICON_PATHS} from "./groundVehicles.js";
 import {resolveImportImagePath,imageEntryLimit} from "./imageImportPaths.js";
 const dbName="flightops-livery-images",store="images";
 function database(){return new Promise((resolve,reject)=>{const r=indexedDB.open(dbName,1);r.onupgradeneeded=()=>r.result.createObjectStore(store);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
@@ -8,9 +9,10 @@ export const readLiveryImage=path=>read(path);
 async function countPaths(paths){const db=await database();try{return await new Promise((resolve,reject)=>{const r=db.transaction(store).objectStore(store).getAllKeys();r.onsuccess=()=>resolve(r.result.filter(p=>paths.has(p)).length);r.onerror=()=>reject(r.error);});}finally{db.close();}}
 export const localLiveryCount=()=>countPaths(IMAGE_PATHS);
 export const localAircraftIconCount=()=>countPaths(AIRCRAFT_ICON_PATHS);
+export const localGroundVehicleIconCount=()=>countPaths(GROUND_VEHICLE_ICON_PATHS);
 // Pure ZIP decoding is separately testable without IndexedDB.
 export async function readImageZip(file,kind="livery"){
- if(!["aircraft","livery"].includes(kind))throw Error("Invalid image import type");
+ if(!["aircraft","livery","ground"].includes(kind))throw Error("Invalid image import type");
  const entryLimit=imageEntryLimit(kind);
  if(file.size>35*1024*1024||file.size<22)throw Error("Invalid ZIP size");const bytes=new Uint8Array(await file.arrayBuffer()),v=new DataView(bytes.buffer),u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true);
  let end=bytes.length-22;while(end>=Math.max(0,bytes.length-65557)&&u32(end)!==0x06054b50)end--;
@@ -31,7 +33,7 @@ export async function readImageZip(file,kind="livery"){
   if(!width||!height||width>4096||height>4096||width*height>8*1024*1024)throw Error("PNG dimensions outside supported range");
   out.set(path,new Blob([png],{type:"image/png"}));
  }
- if(!out.size)throw Error(kind==="aircraft"?"No recognized map icons. Use ICAO filenames such as B733.png.":"No recognized livery images. Use images/<type>/<livery>.png; map icons belong in the aircraft icon importer.");
+ if(!out.size)throw Error(kind==="ground"?"No recognized ground vehicle icons. Use registered tug PNG filenames such as schopf_f59.png.":kind==="aircraft"?"No recognized map icons. Use ICAO filenames such as B733.png.":"No recognized livery images. Use images/<type>/<livery>.png; map icons belong in the aircraft icon importer.");
  return out;
 }
 export async function importLiveryZip(file,kind="livery"){

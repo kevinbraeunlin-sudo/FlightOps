@@ -50,3 +50,27 @@ test("CRJ icon ZIPs import all four variants with canonical and model-name filen
   for(const image of decoded.values())assert.deepEqual(Buffer.from(await image.arrayBuffer()),PNG);
  }
 });
+
+import {GROUND_VEHICLES,GROUND_VEHICLE_ICON_PATHS,getGroundVehicle} from "../src/groundVehicles.js";
+import {resolveImportImagePath,imageEntryLimit} from "../src/imageImportPaths.js";
+test("ground tug icon ZIP supports four stable IDs in its own namespace",async()=>{
+ const names=["schopf_f59.png","tld_tpx_100_e.png","gs_td400.png","jbt_b1200.png"],expected=names.map(n=>"ground-vehicle-icons/"+n);
+ assert.deepEqual([...GROUND_VEHICLE_ICON_PATHS],expected);
+ assert.deepEqual(GROUND_VEHICLES.map(v=>v.classId),["light","medium","heavy","super_heavy"]);
+ for(const name of names)assert.equal(getGroundVehicle(name.slice(0,-4)).iconPath,"ground-vehicle-icons/"+name);
+ assert.equal(getGroundVehicle("unknown"),null);
+ for(const method of [0,8]){
+  const out=await readImageZip(zip([...names.map(n=>["package/"+n,PNG]),["A20N.png",PNG],["unknown.png",PNG]],method),"ground");
+  assert.deepEqual([...out.keys()],expected);
+  for(const blob of out.values())assert.deepEqual(Buffer.from(await blob.arrayBuffer()),PNG);
+ }
+ const groundOnly=zip(names.map(n=>[n,PNG]));
+ await assert.rejects(readImageZip(groundOnly,"aircraft"),/No recognized map icons/);
+ await assert.rejects(readImageZip(groundOnly,"livery"),/No recognized livery images/);
+ await assert.rejects(readImageZip(zip([["B738.png",PNG]]),"ground"),/No recognized ground vehicle/);
+ assert.equal(resolveImportImagePath("../schopf_f59.png","ground"),null);
+ assert.equal(resolveImportImagePath("__MACOSX/schopf_f59.png","ground"),null);
+ assert.equal(resolveImportImagePath("package/SCHOPF_F59.PNG","ground"),expected[0]);
+ assert.equal(imageEntryLimit("ground"),2*1024*1024);
+ await assert.rejects(readImageZip(zip([[names[0],Buffer.from("not PNG")]]),"ground"),/Invalid PNG data/);
+});
