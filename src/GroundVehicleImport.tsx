@@ -25,7 +25,7 @@ export default function GroundVehicleImport(){
  useEffect(()=>{let active=true;localGroundVehicleIconCount().then(n=>{if(active)setCount(n);}).catch(()=>{if(active)setMessage("Local image storage unavailable.");});return()=>{active=false;};},[]);
  return <section className="ground-vehicle-assets"><details>
   <summary>Ground Vehicles · {count===null?"—":count}/{GROUND_VEHICLE_ICON_PATHS.size} local icons</summary>
-  <p>Install pushback tug map symbols. Select a parked aircraft on the normal map to preview its tug. POE stand transfers spawn the assigned tug at the nose and display articulated turns. No independent approach or return.</p>
+  <p>Install pushback tug map symbols. Parked aircraft display stationary tug previews on the normal map. Stand transfers spawn a tug at the nose and display articulated turns. No independent approach or return.</p>
   <div className="livery-import"><label>Import ground vehicle icons ZIP<input aria-label="Import ground vehicle icons ZIP" type="file" accept=".zip,application/zip" disabled={busy} onChange={async e=>{
    const file=e.target.files?.[0];e.target.value="";if(!file)return;
    setBusy(true);setMessage("");

@@ -1,5 +1,6 @@
 // Legacy snapshot codec. Kept separate from operational decisions during POE migration.
 import {MIN,HISTORY,DELAY} from "./dispatchConstants.js";
+import {validateLegacyTows} from "./legacyGroundTow.js";
 import {EARLY_DEPARTURE_MS} from "./departurePunctuality.js";
 import {validateHomebase} from "./homebase.js";
 import {validateFlowPlans} from "./runwayFlowPlan.js";
@@ -32,6 +33,7 @@ export function validateDispatch(d,fleet){
  const tails=d.tails.map(t=>{if(!ids.has(t.id)||seen.has(t.id)||!time(t.readyAt))throw Error("Invalid dispatch tail");seen.add(t.id);const last=t.last==null?null:validateFlight(t.last,ids);if(last&&(last.aircraftId!==t.id||Math.min(last.scheduled,last.departure)>d.cursor||last.destination.id!==t.location?.id||t.readyAt<last.arrival||(last.taxiOutObservation?.takeoffAt??0)>d.cursor))throw Error("Invalid tail rotation");const service=t.service;if(service!=null&&(!last||service.mode!=="arrival"||!Number.isInteger(service.preparationMinutes)||service.preparationMinutes<0||service.preparationMinutes>720||!time(service.cleanupReadyAt)||service.cleanupReadyAt<last.arrival||service.cleanupReadyAt!==t.readyAt))throw Error("Invalid arrival service");return {id:t.id,location:airport(t.location),readyAt:t.readyAt,last,...(service?{service:{mode:"arrival",cleanupReadyAt:service.cleanupReadyAt,preparationMinutes:service.preparationMinutes}}:{})};});
  const flights=d.flights.map(x=>validateFlight(x,ids));if(flights.some(x=>Math.min(x.scheduled,x.departure)>d.cursor||(x.taxiOutObservation?.takeoffAt??0)>d.cursor)||new Set(flights.map(x=>x.routeId+":"+x.scheduled)).size!==flights.length)throw Error("Invalid dispatcher history");
  const result={startedAt:d.startedAt,cursor:d.cursor,tails,flights,...(d.gateState?{gateState:validateGateState(d.gateState,fleet)}:{}),...(d.flowPlans!=null?{flowPlans:validateFlowPlans(d.flowPlans)}:{})};
+ const groundTows=validateLegacyTows(d.groundTows,result,fleet);if(groundTows&&Object.keys(groundTows).length)result.groundTows=groundTows;
  if(d.assignmentPlan!=null){
   const plan=d.assignmentPlan;
   if(!time(plan.at)||plan.at>d.cursor||typeof plan.signature!=="string"||plan.signature.length>500000||!Array.isArray(plan.rows)||plan.rows.length>HISTORY)throw Error("Invalid assignment plan");

@@ -25,5 +25,18 @@ export async function resolveGroundVehicleIcon(id,readImage){
  const v=getGroundVehicle(id);if(!v)return "";
  const blob=await Promise.resolve().then(()=>readImage(v.iconPath)).catch(()=>null);
  if(!blob)return "";
- return URL.createObjectURL(await trimTransparentIcon(blob));
+ return URL.createObjectURL(await orientGroundVehicleIcon(await trimTransparentIcon(blob)));
+}
+
+// Most imported side-facing silhouettes have their longitudinal axis horizontal.
+// Rotate that axis to north before heading rotation; never stretch the bitmap.
+export async function orientGroundVehicleIcon(blob){
+ if(typeof document==="undefined"||typeof Image==="undefined")return blob;
+ const url=URL.createObjectURL(blob);
+ try{const img=await new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=reject;i.src=url;});
+  const w=img.naturalWidth,h=img.naturalHeight;if(!w||!h||w<=h||w*h>8*1024*1024)return blob;
+  const canvas=document.createElement("canvas");canvas.width=h;canvas.height=w;const ctx=canvas.getContext("2d");if(!ctx)return blob;
+  ctx.translate(0,w);ctx.rotate(-Math.PI/2);ctx.drawImage(img,0,0);
+  return await new Promise(resolve=>canvas.toBlob(b=>resolve(b||blob),"image/png"));
+ }catch{return blob;}finally{URL.revokeObjectURL(url);}
 }

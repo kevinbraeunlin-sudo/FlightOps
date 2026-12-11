@@ -7,7 +7,7 @@ import {LIVE_STEP_MS} from "./liveAircraftGround.js";
 import {canSelectPoe,startPoeOperations,advancePoeOperations} from "./poeOperations.js";
 import {startSavedAirlineTrial,advanceSavedAirlineTrial} from "./savedAirlineTrial.js";
 import {parkDeliveredOrder} from "./deliveryParking.js";
-import {assignParkedStand} from "./gatePlanning.js";
+import {requestLegacyGroundTow} from "./legacyGroundTow.js";
 import {startDispatch,advanceDispatch,dispatchView,canStartDispatch} from "./dispatcher.js";
 import {preset,configuration,getDifficulty} from "./gameConfig.js";
 import {getAirline,validateDraft,validateProfile} from "./airlines.js";
@@ -44,7 +44,7 @@ export function transition(s, action, now, environment=null) {
 
   // Planning-only configuration edits use the last valid dispatch checkpoint.
   // They never run ground simulation or rewrite already assigned flights as a side effect of saving.
-  const changes=["setDirectionFares","addTypeToRoutes","saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand","saveTaxiPreference","removeTaxiPreference","saveGateProfile","removeGateProfile","saveStandDeparture","setStandCode","saveAircraftGateRules"];
+  const changes=["setDirectionFares","addTypeToRoutes","saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand","requestGroundTow","saveTaxiPreference","removeTaxiPreference","saveGateProfile","removeGateProfile","saveStandDeparture","setStandCode","saveAircraftGateRules"];
   if(!s.poeMode&&s.airlineProfile?.dispatch&&changes.includes(action.type)){
    const d=s.airlineProfile.dispatch;
    if(t<d.cursor)throw Error("Return to the dispatcher time or reset the dispatcher before editing operations.");
@@ -95,8 +95,8 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     case "addTypeToRoutes": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(addTypeToRoutes(s.airlineProfile,action,t));detail=action.modelId+" · "+action.routeKeys.length+" routes";break;}
     case "removeSchedule": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(removeSchedule(s.airlineProfile,action));detail=String(action.id);break;}
     case "setOperationsMode": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(setOperationsMode(s.airlineProfile,action.operationsMode));detail=n.airlineProfile.operationsMode;break;}
-    case "requestGroundTow": {if(!s.poeOperations)throw Error("Ground towing requires active POE operations");n.poeOperations=requestPoeGroundTow(s.poeOperations,environment,action);detail=String(action.standId);break;}
-    case "assignParkedStand": {const p=s.airlineProfile;if(!p?.dispatch)throw Error("No dispatcher");const dispatch=assignParkedStand(p,p.dispatch,t,action.airportId,action.aircraftId,action.standId,environment?.stands?.[action.airportId]);n.airlineProfile=validateProfile({...p,dispatch});detail=String(action.standId);break;}
+    case "requestGroundTow": {if(s.poeOperations)n.poeOperations=requestPoeGroundTow(s.poeOperations,environment,action);else {const p=s.airlineProfile;if(!p?.dispatch||s.poeMode)throw Error("Start operations first");n.airlineProfile=validateProfile({...p,dispatch:requestLegacyGroundTow(p,p.dispatch,environment,action)});}detail=String(action.standId);break;}
+    case "assignParkedStand": {const p=s.airlineProfile;if(!p?.dispatch)throw Error("No dispatcher");n.airlineProfile=validateProfile({...p,dispatch:requestLegacyGroundTow(p,p.dispatch,environment,{...action,confirmed:true})});detail=String(action.standId);break;}
     case "saveGroundProfile": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(saveGroundProfile(s.airlineProfile,action.profile));detail=action.profile.modelId;break;}
     case "saveAircraftGateRules": case "setStandCode": case "saveStandDeparture": case "setStandPolicy": case "toggleStandExclusion": case "togglePreferredStand": case "saveTaxiPreference": case "removeTaxiPreference": case "saveGateProfile": case "removeGateProfile": case "saveOperatingRule": case "removeOperatingRule": case "saveOperatingConfiguration": case "removeOperatingConfiguration": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAirportPreference(s.airlineProfile,action));detail="Airport "+action.airportId;break;}
     case "importAirportLibrary": {
