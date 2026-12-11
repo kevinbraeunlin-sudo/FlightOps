@@ -177,8 +177,13 @@ export function selectPerformanceRunways(origin,destination,environment,profile=
  return {departureLocked:true,arrivalLocked:true,departure:select(origin,h,"departure"),arrival:select(destination,h,"arrival")};
 }
 const memo=new WeakMap();
-export function performancePosition(f,now){
+export function flightMotionPlan(f){
+ if(!f?.motionProfile)return null;
  let plan=memo.get(f);if(!plan){plan=planAtLevel(f.origin,f.destination,f.motionProfile.modelId,f.runwayPlan,f.motionProfile.cruiseFt,f.motionProfile.version,f.groundArrival);if(!plan)return null;memo.set(f,plan);}
+ return plan;
+}
+export function performancePosition(f,now){
+ const plan=flightMotionPlan(f);if(!plan)return null;
  const t=clamp((now-f.departure-(f.groundDeparture?.durationMs||0))/1000,0,plan.durationMs/1000),s=plan.segments.find(s=>t<s.end)||plan.segments.at(-1),u=clamp((t-s.start)/s.seconds,0,1),v=lerp(s.v0,s.v1,u);
  const frac=s.accel?(s.v0*u+(s.v1-s.v0)*u*u/2)/((s.v0+s.v1)/2):u;
  const pt=s.path?(s.path.rounded?airTrackPosition(s.path,lerp(s.d0,s.d1,frac)):atDistance(s.path,lerp(s.d0,s.d1,frac))):interpolate(s.a,s.b,frac);

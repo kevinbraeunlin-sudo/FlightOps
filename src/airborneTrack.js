@@ -84,11 +84,23 @@ export function roundedAirTrackV4(input,modelId){
   const entry=offset(b,back,cut),exit=offset(b,to,cut);
   push(entry);
   if(delta>=165){
-   const side=norm(from+(signed<0?-90:90)),mid=offset(offset(b,from,cut*.5),side,cut*1.25);
-   const h=cut*.9;
-   sample(entry,offset(entry,from,cut*1.4),offset(mid,norm(side+180),h),mid);
-   marks.push(total);
-   sample(mid,offset(mid,side,h),offset(exit,norm(to+180),cut*1.4),exit);
+   // Three tangent circular arcs, rather than a cusp-prone cubic.
+   const sign=signed<0?-1:1,r=Math.min(radius,cut*.65);
+   let heading=from,point=entry;
+   const samples=[entry],angles=[-sign*60,sign*(delta+120),-sign*60];
+   for(const a of angles){
+    const steps=Math.ceil(Math.abs(a)/1.5),step=a/steps;
+    for(let j=0;j<steps;j++){
+     point=offset(point,norm(heading+step/2),2*r*Math.sin(Math.abs(step)*Math.PI/360));
+     heading=norm(heading+step);samples.push(point);
+    }
+   }
+   const last=samples.at(-1),dLat=exit.lat-last.lat,dLng=turn(last.lng,exit.lng);
+   for(let j=1;j<samples.length;j++){
+    const u=j/(samples.length-1),k=u*u*(3-2*u),p=samples[j];
+    push(j===samples.length-1?exit:{lat:p.lat+dLat*k,lng:((p.lng+dLng*k+540)%360)-180});
+    if(j===Math.floor((samples.length-1)/2))marks.push(total);
+   }
   }else{
    const r=cut/Math.tan(angle/2),handle=4*r*Math.tan(angle/4)/3;
    sample(entry,offset(entry,from,handle),offset(exit,norm(to+180),handle),exit,96,true);

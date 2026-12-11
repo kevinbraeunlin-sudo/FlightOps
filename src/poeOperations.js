@@ -50,7 +50,12 @@ export function poeOperationsView(runtime,now){
  });
  const markers=liveLabMarkers(s,scenario).map(m=>{
   const a=fleet.get(m.id),t=tails.find(t=>t.id===m.id),r=t?.last,airport=t?.airport;
-  return {...m,registration:a?.registration,icao:getAircraft(a?.modelId)?.icao,wingtip:a?.options?.wingtip,number:r?scenario.profile.airlineIcao+r.number:a?.registration,route:r?(r.origin.iata||r.origin.ident)+"–"+(r.destination.iata||r.destination.ident):airport?.iata||airport?.ident,altitudeFt:m.altitudeFt??airport?.elevationFt??0,altitudeReference:m.altitudeReference??"MSL",aglFt:m.aglFt??(m.airborne?undefined:0)};
+  const g=r?.groundPreview,approach=g?.approach,progress=g?.center?.waypointProgress??g?.departure?.waypointProgress,flightIntent=[];
+  if(r&&m.airborne){
+   if(approach?.runway){const pts=approach.points;let at=m;for(const [phase,target] of [["Approach",approach.stage==="Entry"?pts?.start:null],["Downwind",["Entry","Downwind"].includes(approach.stage)?pts?.base:null],["Base",["Entry","Downwind","Base"].includes(approach.stage)?pts?.intercept:null],["Final",approach.runway.threshold]])if(target){flightIntent.push({phase,points:[at,target]});at=target;}}
+   else if(r.destination){flightIntent.push({phase:"En route",points:[m,...(progress?.legs??[]).slice(progress?.nextIndex??0).map(l=>l.point),r.destination]});}
+  }
+  return {...m,flightIntent,registration:a?.registration,icao:getAircraft(a?.modelId)?.icao,wingtip:a?.options?.wingtip,number:r?scenario.profile.airlineIcao+r.number:a?.registration,route:r?(r.origin.iata||r.origin.ident)+"–"+(r.destination.iata||r.destination.ident):airport?.iata||airport?.ident,altitudeFt:m.altitudeFt??airport?.elevationFt??0,altitudeReference:m.altitudeReference??"MSL",aglFt:m.aglFt??(m.airborne?undefined:0)};
  });
  return {active:true,poe:true,at,rewound:now<at,catchingUp:now-at>=60000,tails,flights:records,markers,gateState:{occupied,reservations},plannedUntil:scenario.to,operatingNetUsd:operatingNet(runtime),cancelledBookings:Object.values(runtime.bookingCancellations??{}).reduce((n,c)=>n+Object.values(c.classes).reduce((a,b)=>a+b,0),0)};
 }

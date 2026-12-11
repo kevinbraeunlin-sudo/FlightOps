@@ -267,3 +267,5 @@ nav.floating-dock button{flex:1;min-width:0;margin:0}
 .network-airport-actions{display:flex;gap:5px;flex-wrap:wrap}
 .network-airport-actions button{margin:0;min-height:44px;font-size:.78rem;padding:5px 9px}
 .fare-unavailable{font-size:.73rem;opacity:.85}
+
+.aircraft-follow-actions{display:flex;gap:6px;flex-wrap:wrap}.aircraft-follow-actions button{flex:1;min-height:36px;font-size:12px;padding:5px 8px}.flight-path-legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:10px;font-weight:600}.selected-flight-path{pointer-events:none}
