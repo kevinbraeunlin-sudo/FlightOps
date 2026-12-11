@@ -6,7 +6,7 @@ export const SETUP_TABS=Object.freeze([{id:"Airline",icon:"✈",label:"Airline"}
 const setupPages=SETUP_TABS.map(t=>t.id);
 export const MORE_GROUPS=Object.freeze([
  {title:"Airline",ids:["Overview","Finance","Airline","Homebase"]},
- {title:"Settings & operations",ids:["Settings","Ground operations"]},
+ {title:"Settings & operations",ids:["Settings","Ground operations","Ground Movements"]},
  {title:"Advanced & diagnostics",ids:["Airport data","Developer"],collapsed:true},
  {title:"Planned modules",ids:["Fly","Crew","Maintenance","Service","Statistics"],collapsed:true}
 ]);

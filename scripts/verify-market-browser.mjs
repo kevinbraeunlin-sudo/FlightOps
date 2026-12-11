@@ -79,6 +79,11 @@ try{
  await fleet.click();await page.getByRole("button",{name:"Aircraft market",exact:true}).click();await list.waitFor();await noOrder();
  // Finance must render even before POE has started.
  await nav.getByRole("button",{name:"More",exact:true}).click();
+ await page.locator(".more-menu").getByRole("button",{name:/^Ground Movements/}).click();
+ await page.getByRole("heading",{name:"Ground Movements",exact:true}).waitFor();
+ await page.getByText("Ground towing requires active POE operations.",{exact:true}).waitFor();
+ assert.equal(await page.getByRole("button",{name:"Request ground tow",exact:true}).count(),0);
+ await nav.getByRole("button",{name:"More",exact:true}).click();
  await page.locator(".more-menu").getByRole("button",{name:/^Finance/}).click();
  await page.getByRole("heading",{name:"Financial overview"}).waitFor();
  await page.getByText("No active POE operating ledger",{exact:false}).waitFor();
