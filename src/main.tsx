@@ -117,7 +117,7 @@ function App(){
  const checkpoint=s?.airlineProfile?.dispatch||null;
  const poeMode=!!s?.poeMode,poeRuntime=s?.poeOperations;
  const second=Math.floor(now/1000)*1000;
- const displayTime=checkpoint?Math.max(second,Math.min(second+999,checkpoint.cursor)):second;
+ const displayTime=checkpoint?Math.max(second,Math.min(now,checkpoint.cursor)):second;
  const fullForecast=["Flights","Operations","Fleet"].includes(tab);
  type Projection={profile:Profile;environment:number;minute:number;rows:any[]};
  const [nearProjection,setNearProjection]=useState<Projection|null>(null),[longProjection,setLongProjection]=useState<Projection|null>(null);
