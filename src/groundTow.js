@@ -4,10 +4,10 @@ import {getAircraft} from "./aircraft.js";
 import {standCapacitySuitable} from "./gatePlanning.js";
 import {aircraftStandAllowed} from "./airportPreferences.js";
 import {adjacentStandConflict} from "./standConflicts.js";
-import {munichD3Access,munichD5TowAccess} from "./standLeadIn.js";
+import {munichD3Access,munichD5TowAccess,isMunichD5TowStand} from "./standLeadIn.js";
 import {mappedPushback} from "./standDeparture.js";
 import {computeStandTransferRoutes} from "./taxiRouting.js";
-import {bearing,distance} from "./runwayPlanning.js";
+import {bearing,distance,interpolate} from "./runwayPlanning.js";
 import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from "./liveAircraftGround.js";
 export const TOW_VERSION=1,TOW_MAX_KT=15,TOW_PARKING_KT=5;
 const KT=.514444,metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((b-a+540)%360-180);
@@ -33,7 +33,45 @@ export function planTowRoute(data,modelId,source,target,origin){
  const original=planTowRouteCore(data,modelId,source,target,origin);
  if(original)return original;
  const a=munichD5TowAccess(data,source),b=munichD5TowAccess(data,target);
- return a!==source||b!==target?planTowRouteCore(data,modelId,a,b,origin):null;
+ const repaired=a!==source||b!==target?planTowRouteCore(data,modelId,a,b,origin):null;
+ return repaired??d5ReversePastTarget(data,modelId,a,b,origin);
+}
+// D5 is a dead-end apron lane; a southbound transfer may need to
+// reverse beyond the destination before driving forward into its spur.
+function d5ReversePastTarget(data,modelId,source,target,origin){
+ if(!isMunichD5TowStand(data,source)||!isMunichD5TowStand(data,target)||source.id===target.id)return null;
+ const model=getAircraft(modelId),a=access(data,source),b=access(data,target,true);
+ if(!a||!b||!model||!standCapacitySuitable(target,model,false))return null;
+ const trunk=data.features.find(f=>f.id==="way/43855473"&&f.kind==="taxiway"&&f.ref==="D5"&&!f.area);
+ if(!trunk?.nodeIds?.length)return null;
+ const ids=trunk.nodeIds,g=data.graph,from=ids.indexOf(a.node),to=ids.indexOf(b.node);
+ // The listed D5 way runs north to south. Verify every segment used.
+ if(from<0||to<=from)return null;
+ const barriers=runwayBarriers(data,origin);if(!barriers.length)return null;
+ const at=n=>coord(g.nodes[n]),runwayNodes=new Set(data.features.filter(f=>f.kind==="runway").flatMap(f=>f.nodeIds||[]));
+ const legal=(x,y)=>!runwayNodes.has(x)&&!runwayNodes.has(y)&&g.edges.some(e=>e.wayId===trunk.id&&["taxiway","taxilane"].includes(e.kind)&&["","no","0","false"].includes(String(e.oneway||"").toLowerCase())&&(e.from===x&&e.to===y||e.from===y&&e.to===x));
+ const prefix=[...a.path];
+ for(let k=from;k<to;k++){if(!legal(ids[k],ids[k+1]))return null;prefix.push(at(ids[k+1]));}
+ for(const alignment of [45,25,15]){
+  const branch=[at(ids[to])];let left=alignment;
+  for(let k=to;k<ids.length-1;k++){
+   if(!legal(ids[k],ids[k+1]))break;
+   const x=at(ids[k]),y=at(ids[k+1]),m=metres(x,y);
+   if(m<.05)break;
+   if(m<left){branch.push(y);left-=m;continue;}
+   branch.push(interpolate(x,y,left/m));
+   try{
+    const reverse=towPath([...prefix,...branch.slice(1)],modelId,true);
+    const forward=towPath([...branch].reverse().concat(b.path.slice(0,-1).reverse()),modelId);
+    if(!matchesPose(reverse,0,source)||!matchesPose(forward,forward.length,target))break;
+    const r=livePose(reverse,reverse.length),q=livePose(forward,0);
+    if(!near(r,q)||turn(r.heading,q.heading)>2)break;
+    const paths=[reverse,forward];if(paths.some(p=>liveRunwayLimit(p,barriers,origin,null).distance<p.length-1e-6))break;
+    return {version:TOW_VERSION,modelId,source,target,paths,distanceM:paths.reduce((sum,p)=>sum+p.length,0),maxSpeedKt:TOW_MAX_KT};
+   }catch{break;}
+  }
+ }
+ return null;
 }
 function planTowRouteCore(data,modelId,source,target,origin){
  if(!data?.graph?.nodes||!Array.isArray(data.features)||!validPoint(origin)||!source?.position||!target?.position||source.id===target.id)return null;

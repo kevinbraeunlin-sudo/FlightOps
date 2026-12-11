@@ -154,3 +154,13 @@ let d5Job=beginGroundTow({status:"Planned",plan:d5Tow,airportId:home.id,aircraft
 for(let i=0;i<1800&&d5Job.stage!=="Complete";i++)d5Job=advanceGroundTow(d5Job,stepLiveGround([d5Job.vehicle],home)[0]);
 assert.equal(d5Job.stage,"Complete");assert.ok(distance(d5Job.vehicle.pose,towTarget.position)*1852<.2);
 console.log("EDDM D5 owner regression: 233 -> 232, A320neo, mapped pushback and tow completed",Math.round(d5Tow.distanceM),"m");
+
+for(const [a,b] of [["232","233"],["233","234"],["231","232"]]){
+ const from=towStands.find(s=>s.label===a),to=towStands.find(s=>s.label===b),plan=planTowRoute(ground,"a320neo",from,to,home);
+ assert.ok(plan,"EDDM D5 reverse-past-target route "+a+" -> "+b);
+ assert.deepEqual(planTowRoute(ground,"a320neo",plan.source,plan.target,home)?.paths,plan.paths);
+ let job=beginGroundTow({status:"Planned",plan,airportId:home.id,aircraftId:1});
+ for(let i=0;i<1800&&job.stage!=="Complete";i++)job=advanceGroundTow(job,stepLiveGround([job.vehicle],home)[0]);
+ assert.equal(job.stage,"Complete");assert.ok(distance(job.vehicle.pose,to.position)*1852<.2);
+ console.log("EDDM D5 reverse-past-target acceptance",a,b,Math.round(plan.distanceM),"m");
+}

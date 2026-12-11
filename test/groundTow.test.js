@@ -76,7 +76,7 @@ test("legacy normal-map stand order uses actual shared tow, never instant assign
  assert.equal(d.groundTows,undefined);assert.equal(requested.groundTows[1].stage,"Coupling tug");
  assert.equal(requested.gateState.occupied[0].stand.id,start.id);assert.equal(legacyTowReservations(requested)[0].stand.id,end.id);
  assert.equal(needsDispatchSync({...p,dispatch:requested},at+1000),true);
- assert.throws(()=>requestLegacyGroundTow(p,requested,env,order),/quiet airport/);
+ assert.throws(()=>requestLegacyGroundTow(p,requested,env,order),/already assigned/);
  assert.throws(()=>requestLegacyGroundTow(p,{...d,flights:[{aircraftId:1,origin:airport,destination:airport,arrival:at+60000}]},env,order),/quiet airport/);
  const docking=advanceDispatch(p,requested,at+6000,env);assert.equal(docking.groundTows[1].stage,"Coupling tug");assert.equal(dispatchView({...p,dispatch:docking},docking.cursor,docking).markers[0].towEngagement,.5);
  const early=advanceDispatch(p,requested,at+30000,env);assert.equal(early.groundTows[1].stage,"Coupling tug");
@@ -88,4 +88,24 @@ test("legacy normal-map stand order uses actual shared tow, never instant assign
  assert.equal(final.groundTows,undefined);assert.equal(final.gateState.occupied[0].stand.id,end.id);assert.equal(final.flights.length,0);
  assert.equal(dispatchView({...p,dispatch:final},final.cursor,final).markers[0].phase,"Parked");
  assert.deepEqual(final,advanceDispatch(p,mid,at+900000,env));
+});
+
+test("legacy simultaneous A320neo and A380 stand transfers share a tick and retain independent reservations",()=>{
+ const at=Date.UTC(2026,11,11),airport={...origin,id:1,icao:"EDDM",ident:"EDDM",iata:"MUC",elevationFt:1487};
+ const shift=q=>p(q,0,1500),canonical=(s,code="C")=>({...s,standCode:code,remote:true,maxWingspanM:null,parkingVersion:2});
+ const start=canonical(source),end=canonical(target),start2=canonical({...source,id:"way/103",label:"103",nodeId:11,position:shift(source.position),accessPath:[shift(source.position),shift(j)]},"F"),end2=canonical({...target,id:"way/104",label:"104",nodeId:13,position:shift(target.position),accessPath:[shift(target.position),shift(right)]},"F");
+ const d2={...data,features:[...data.features,{id:start2.id,kind:"parking_position"},{id:end2.id,kind:"parking_position"}],graph:{nodes:{...data.graph.nodes,11:coords(shift(j)),12:coords(shift(left)),13:coords(shift(right))},edges:[...data.graph.edges,{from:11,to:12,kind:"taxiway",lengthM:120},{from:11,to:13,kind:"taxiway",lengthM:600}]}};
+ const p2={...profile,homebase:airport,fleet:[{id:1,registration:"D-TEST",modelId:"a320neo",acquiredAt:at,location:airport},{id:2,registration:"D-AIMA",modelId:"a380-800",acquiredAt:at,location:airport}],routes:[],airlineIcao:"DLH"};
+ const d={startedAt:at,cursor:at,tails:p2.fleet.map(a=>({id:a.id,location:airport,readyAt:at,last:null})),flights:[],gateState:{occupied:[{aircraftId:1,airportId:1,stand:start},{aircraftId:2,airportId:1,stand:start2}],reservations:[]}};
+ const env={ground:{1:d2},stands:{1:[start,end,start2,end2]}};
+ const one=requestLegacyGroundTow(p2,d,env,{aircraftId:1,airportId:1,standId:end.id,confirmed:true});
+ assert.equal(dispatchView({...p2,dispatch:one},at,one).tails.find(t=>t.id===2).towAvailable,true);
+ const two=requestLegacyGroundTow(p2,one,env,{aircraftId:2,airportId:1,standId:end2.id,confirmed:true});
+ assert.equal(legacyTowReservations(two).length,2);
+ const mid=advanceDispatch(p2,two,at+180000,env);assert.equal(Object.keys(mid.groundTows).length,2);
+ for(const id of [1,2])assert.ok(distance(mid.groundTows[id].pose,d.gateState.occupied[id-1].stand.position)*1852>1);
+ const restored=JSON.parse(JSON.stringify(mid));restored.groundTows=validateLegacyTows(restored.groundTows,restored,p2.fleet);
+ const final=advanceDispatch(p2,restored,at+1200000,env);
+ assert.equal(final.groundTows,undefined);assert.equal(final.gateState.occupied.find(o=>o.aircraftId===1).stand.id,end.id);assert.equal(final.gateState.occupied.find(o=>o.aircraftId===2).stand.id,end2.id);
+ assert.deepEqual(final,advanceDispatch(p2,mid,at+1200000,env));
 });

@@ -68,6 +68,7 @@ const munichD5TowRows=[
  {id:"way/509625812",label:"232",tip:4988211797,junction:3658983931,spur:"way/361423067"},
  {id:"way/509625813",label:"231",tip:4988220952,junction:3658983939,spur:"way/361423068"}
 ];
+export function isMunichD5TowStand(data,stand){return String(data?.icao||data?.code).toUpperCase()==="EDDM"&&munichD5TowRows.some(r=>r.id===stand?.id&&r.label===stand.label&&r.junction===stand.nodeId);}
 export function munichD5TowAccess(data,stand){
  if(String(data?.icao||data?.code).toUpperCase()!=="EDDM"||!stand?.position||!stand.accessPath?.length||stand.driveThrough)return stand;
  const r=munichD5TowRows.find(x=>x.id===stand.id&&x.label===stand.label);
