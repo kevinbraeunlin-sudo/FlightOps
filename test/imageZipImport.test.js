@@ -32,12 +32,21 @@ test("canonical Airbus and Boeing livery ZIP paths remain compatible",async()=>{
 import {BOEING_SCREENSHOT_LIVERY_NAMES} from "../src/boeingLiveryCatalog.js";
 import {AIRCRAFT_ICON_PATHS} from "../src/aircraftIcons.js";
 import {slug} from "../src/liveryCatalog.js";
-test("all 428 screenshot livery entries and every 45 canonical map icon paths decode",async()=>{
+test("all 428 screenshot livery entries and all 49 canonical map icon paths decode",async()=>{
  const paths=Object.entries(BOEING_SCREENSHOT_LIVERY_NAMES).flatMap(([key,names])=>names.split("|").map(name=>"images/"+key+"/"+slug(name)+".png")).sort();
  assert.equal(paths.length,428);assert.equal(new Set(paths).size,428);
  let hash=2166136261;for(const c of paths.join("\n"))hash=Math.imul(hash^c.charCodeAt(0),16777619)>>>0;
  assert.equal(hash,3854254431); // fingerprint of actual owner ZIP path manifest
  const previews=await readImageZip(zip(paths.map(p=>[p,PNG])),"livery");assert.deepEqual([...previews.keys()],paths);
- const icons=[...AIRCRAFT_ICON_PATHS];assert.equal(icons.length,45);
+ const icons=[...AIRCRAFT_ICON_PATHS];assert.equal(icons.length,49);
  const decoded=await readImageZip(zip(icons.map(p=>[p.split("/").at(-1),PNG])),"aircraft");assert.deepEqual([...decoded.keys()],icons);
+});
+
+test("CRJ icon ZIPs import all four variants with canonical and model-name filenames",async()=>{
+ const expected=["CRJ2","CRJ7","CRJ9","CRJX"].map(n=>"aircraft-icons/"+n+".png");
+ for(const names of [["CRJ2.png","CRJ7.png","CRJ9.png","CRJX.png"],["CRJ-200.png","CRJ_700.png","CRJ 900.png","CRJ1000.png"]]){
+  const decoded=await readImageZip(zip(names.map(n=>["CRJ/"+n,PNG])),"aircraft");
+  assert.deepEqual([...decoded.keys()],expected);
+  for(const image of decoded.values())assert.deepEqual(Buffer.from(await image.arrayBuffer()),PNG);
+ }
 });
