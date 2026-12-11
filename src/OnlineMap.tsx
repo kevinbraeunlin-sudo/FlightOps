@@ -94,7 +94,7 @@ export default function OnlineMap(props:Props){
       e={el,img,fallback,marker};tugEntries.set(t.id,e);
      }
      if(e.lat!==t.lat||e.lng!==t.lng){if(kind==="vector")e.marker.setLngLat([t.lng,t.lat]);else e.marker.setLatLng([t.lat,t.lng]);e.lat=t.lat;e.lng=t.lng;}
-     e.el.dataset.vehicleId=t.vehicleId;e.el.title=vehicle.name+" · "+t.registration+" · schematic "+t.phase;
+     e.el.dataset.vehicleId=t.vehicleId;e.el.title=vehicle.name+" · "+t.registration+" · "+(t.assigned?t.id+" · ":"")+"schematic "+t.phase;
      for(const el of [e.img,e.fallback]){el.style.width=size.widthPx+"px";el.style.height=size.heightPx+"px";el.style.transform="rotate("+size.rotationDeg+"deg)";}
      const key=vehicle.iconPath;
      if(!urls.has(key)&&!loading.has(key)){loading.add(key);const generation=iconGeneration;resolveGroundVehicleIcon(t.vehicleId,readLiveryImage).then(url=>{if(disposed||generation!==iconGeneration){if(url)URL.revokeObjectURL(url);return;}loading.delete(key);urls.set(key,url);update();}).catch(()=>{if(!disposed&&generation===iconGeneration){loading.delete(key);urls.set(key,"");}});}

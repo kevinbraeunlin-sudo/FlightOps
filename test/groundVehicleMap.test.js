@@ -23,3 +23,10 @@ test("four display classes, scale and heading normalization independent of dispa
  assert.equal(groundVehicleIconSize("unknown",1,0),null);
  assert.ok(groundVehicleIconSize("schopf_f59",1000,0,{overview:true}).heightPx>4);
 });
+
+test("assigned POE tug uses its saved identity rather than the aircraft-derived marker ID",()=>{
+ const a={...base,groundTowActive:true,assignedTug:{id:"GSE:1:tld_tpx_100_e",vehicleId:"tld_tpx_100_e"}};
+ assert.equal(groundVehicleMarker(a).id,a.assignedTug.id);assert.equal(groundVehicleMarker(a).assigned,true);
+ assert.equal(groundVehicleMarker({...a,phase:"Holding"}).id,a.assignedTug.id);
+ assert.equal(groundVehicleMarker({...base,phase:"Taxi-out",assignedTug:a.assignedTug}),null);
+});

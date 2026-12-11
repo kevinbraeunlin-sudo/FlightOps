@@ -4,6 +4,7 @@ import {prepareGroundTow,planTowRoute,TOW_VERSION,TOW_MAX_KT} from "./groundTow.
 import {livePose,liveRunwayIntrusion,runwayBarriers} from "./liveAircraftGround.js";
 import {validateStand} from "./gatePlanning.js";
 import {distance} from "./runwayPlanning.js";
+import {assignTug,releaseTug,validateTugPool} from "./tugDispatcher.js";
 const copy=x=>JSON.parse(JSON.stringify(x)),KT=.514444,EPS=1e-6;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export const TUG_COUPLING_MS=60000,TUG_UNCOUPLING_MS=60000;
@@ -30,9 +31,9 @@ export function requestPoeGroundTow(runtime,environment,action){
  if(preview.status!=="Planned")throw Error(preview.reason);
  const s=copy(old),tail=s.tails.find(x=>x.id===t.id),at=s.cursor;
  s.parkedStands??=copy(s.initialStands);
- const plan=preview.plan,pose=livePose(plan.paths[0],0);
+ const plan=preview.plan,pose=livePose(plan.paths[0],0),tug=assignTug(s,t.airportId,t.id,t.modelId,at);
  s.groundTows??={};
- s.groundTows[t.id]={version:TOW_VERSION,aircraftId:t.id,airportId:t.airportId,plan,leg:0,s:0,v:0,pose,stage:"Coupling tug",requestedAt:at,until:at+TUG_COUPLING_MS,blocker:null};
+ s.groundTows[t.id]={version:TOW_VERSION,aircraftId:t.id,airportId:t.airportId,tugId:tug.id,plan,leg:0,s:0,v:0,pose,stage:"Coupling tug",requestedAt:at,until:at+TUG_COUPLING_MS,blocker:null};
  tail.phase="Ground movement";tail.phaseAt=at;
  return {...runtime,lifecycle:s};
 }
@@ -52,7 +53,8 @@ export function updateTowService(s,airportId,at){
   // Historical arrival claims must not retain an occupied source after transfer.
   for(const r of Object.values(s.records))if(r.aircraftId===t.id&&r.arrivalStand?.status==="Occupied"&&r.arrivalStand.stand?.id===j.plan.source.id)r.arrivalStand={...r.arrivalStand,status:"Released",releasedAt:at};
   t.phase="Parked";t.phaseAt=at;t.onBlockAt=at;
-  s.groundTowHistory??=[];s.groundTowHistory.push({aircraftId:t.id,airportId:j.airportId,from:j.plan.source.label,to:j.plan.target.label,requestedAt:j.requestedAt,completedAt:at});
+  releaseTug(s,j,at);
+  s.groundTowHistory??=[];s.groundTowHistory.push({aircraftId:t.id,airportId:j.airportId,...(j.tugId?{tugId:j.tugId}:{}),from:j.plan.source.label,to:j.plan.target.label,requestedAt:j.requestedAt,completedAt:at});
   s.groundTowHistory=s.groundTowHistory.slice(-50);delete s.groundTows[t.id];
  }
 }
@@ -79,7 +81,7 @@ export function validateTowLifecycle(s){
   if(source?.id!==p.source.id||p.source.id===p.target.id||!source.position||distance(source.position,p.source.position)*1852>.1||!Number.isFinite(j.pose?.lat)||!Number.isFinite(j.pose?.lng)||!Number.isFinite(j.pose?.heading)||!Number.isFinite(j.pose?.groundSpeedKt))throw Error("Invalid saved tow pose");
  }
  if(s.groundTowHistory!=null&&(!Array.isArray(s.groundTowHistory)||s.groundTowHistory.length>50||s.groundTowHistory.some(h=>!Number.isSafeInteger(h.completedAt)||h.completedAt>s.cursor||h.completedAt<h.requestedAt)))throw Error("Invalid tow history");
- return s;
+ return validateTugPool(s);
 }
 export function revalidateTowRoutes(s,scopes){
  validateTowLifecycle(s);

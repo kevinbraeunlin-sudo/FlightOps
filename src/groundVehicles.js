@@ -7,3 +7,11 @@ export const GROUND_VEHICLES=Object.freeze([
 ].map(v=>Object.freeze({...v,kind:"pushback_tug",iconPath:"ground-vehicle-icons/"+v.id+".png"})));
 export const GROUND_VEHICLE_ICON_PATHS=new Set(GROUND_VEHICLES.map(v=>v.iconPath));
 export function getGroundVehicle(id){return GROUND_VEHICLES.find(v=>v.id===id)??null;}
+
+// Provisional game classes only. Not a real-world certified tow compatibility table.
+export function gameTugForAircraft(model){
+ if(!model||!Number.isFinite(model.lengthM)||model.lengthM<=0||!Number.isFinite(model.wingspanM)||model.wingspanM<=0)return null;
+ if(model.id==="a380-800"||String(model.id||"").startsWith("747-")||model.id==="747sp"||model.wingspanM>=65)return getGroundVehicle("jbt_b1200");
+ if(model.wingspanM>36||model.role==="wide"||model.role==="cargo")return getGroundVehicle("gs_td400");
+ return getGroundVehicle(model.role==="regional"&&model.wingspanM<=30?"schopf_f59":"tld_tpx_100_e");
+}

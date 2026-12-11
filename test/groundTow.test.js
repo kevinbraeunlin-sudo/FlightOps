@@ -52,7 +52,7 @@ test("authoritative POE tow reserves both stands, moves in shared loop, survives
  const env={ground:{1:data},stands:{1:[start,end]}};
  const order={aircraftId:1,airportId:1,standId:end.id,confirmed:true};
  const runtime=requestPoeGroundTow({scenario,lifecycle:l},env,order);
- let s=runtime.lifecycle;assert.equal(s.tails[0].phase,"Ground movement");assert.equal(towAvailable(s,s.tails[0]),false);assert.equal(projectedTrialTails(s).length,0);
+ let s=runtime.lifecycle;assert.equal(s.tails[0].phase,"Ground movement");assert.equal(s.groundTows[1].tugId,"GSE:1:tld_tpx_100_e");assert.equal(s.groundTugs[s.groundTows[1].tugId].assignedAircraftId,1);assert.equal(towAvailable(s,s.tails[0]),false);assert.equal(projectedTrialTails(s).length,0);
  assert.equal(towReservations(s)[0].stand.id,end.id);assert.equal(arrivalStandClaims(s,{id:2},1).reservations[0].stand.id,end.id);
  assert.equal(s.parkedStands[1].id,start.id);assert.throws(()=>requestPoeGroundTow(runtime,env,order));
  const ctx={profile:p,data,mappedAirports:[airport],groundByAirport:{1:data},dynamicActivation:true,environmentAt:()=>env};
@@ -61,6 +61,6 @@ test("authoritative POE tow reserves both stands, moves in shared loop, survives
  const restored=validateTowLifecycle(restoreLifecycle(JSON.parse(JSON.stringify(s))));
  const final=advanceLiveProgressiveDay(restored,at+900000,ctx);
  assert.equal(final.tails[0].phase,"Parked");assert.equal(final.parkedStands[1].id,end.id);assert.equal(towReservations(final).length,0);assert.equal(Object.keys(final.records).length,0);
- assert.equal(final.groundTowHistory.length,1);assert.equal(towAvailable(final,final.tails[0]),true);
+ assert.equal(final.groundTowHistory.length,1);assert.equal(final.groundTowHistory[0].tugId,"GSE:1:tld_tpx_100_e");assert.equal(final.groundTugs["GSE:1:tld_tpx_100_e"].assignedAircraftId,null);assert.ok(final.groundTugs["GSE:1:tld_tpx_100_e"].lastCompletedAt>at);assert.equal(towAvailable(final,final.tails[0]),true);
  assert.equal(l.parkedStands,undefined);assert.equal(l.tails[0].phase,"Parked");
 });
