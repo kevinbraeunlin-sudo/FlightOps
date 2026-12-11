@@ -2,17 +2,18 @@ import React,{useEffect,useState} from "react";
 import {version as appVersion} from "../package.json";
 import {GROUND_VEHICLES,GROUND_VEHICLE_ICON_PATHS} from "./groundVehicles.js";
 import {readLiveryImage,importLiveryZip,localGroundVehicleIconCount} from "./liveryImages.js";
+import {resolveGroundVehicleIcon} from "./groundVehicleMap.js";
 function VehiclePreview({vehicle,revision}:{vehicle:any;revision:number}){
  const [url,setUrl]=useState(""),[failed,setFailed]=useState(false),[loaded,setLoaded]=useState(false);
  useEffect(()=>{
   let active=true,object="";setUrl("");setFailed(false);setLoaded(false);
-  readLiveryImage(vehicle.iconPath).then(blob=>{
-   if(!active)return;
-   if(blob){object=URL.createObjectURL(blob);setUrl(object);}
+  resolveGroundVehicleIcon(vehicle.id,readLiveryImage).then(next=>{
+   if(!active){if(next)URL.revokeObjectURL(next);return;}
+   if(next){object=next;setUrl(object);}
    setLoaded(true);
   }).catch(()=>{if(active){setFailed(true);setLoaded(true);}});
   return()=>{active=false;if(object)URL.revokeObjectURL(object);};
- },[vehicle.iconPath,revision]);
+ },[vehicle.id,revision]);
  return <div className="compact-record" style={{display:"flex",alignItems:"center",gap:12}}>
   <span style={{width:56,height:56,display:"grid",placeItems:"center",flexShrink:0}}>
    {url&&!failed?<img src={url} alt={vehicle.name+" map symbol"} onError={()=>setFailed(true)} style={{width:56,height:56,objectFit:"contain"}}/>:<span aria-hidden="true">—</span>}

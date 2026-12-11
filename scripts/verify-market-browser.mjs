@@ -81,10 +81,17 @@ try{
  await nav.getByRole("button",{name:"More",exact:true}).click();
  await page.locator(".more-menu").getByRole("button",{name:/^Ground Movements/}).click();
  await page.locator(".ground-movements-page").getByRole("heading",{name:"Ground Movements",exact:true}).waitFor();
- await page.getByText("Ground towing requires active POE operations.",{exact:true}).waitFor();
+ await page.getByText(seed.airlineProfile.dispatch?"Stand transfers are available on the normal map.":"Start airline operations first.",{exact:true}).waitFor();
  assert.equal(await page.getByRole("button",{name:"Request ground tow",exact:true}).count(),0);
  const tugNames=["schopf_f59.png","tld_tpx_100_e.png","gs_td400.png","jbt_b1200.png"];
- const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL5sAAAAASUVORK5CYII=","base64");
+ // Asymmetric, landscape PNG: right-hand nose must end up at the top
+ // after transparent-padding crop and a quarter turn, without resampling.
+ const png=Buffer.from(await page.evaluate(()=>{
+  const c=document.createElement("canvas");c.width=140;c.height=100;
+  const x=c.getContext("2d");x.fillStyle="#ffd400";x.fillRect(20,30,100,40);
+  x.fillStyle="#ff0000";x.fillRect(110,30,10,40);
+  return c.toDataURL("image/png").split(",")[1];
+ }),"base64");
  const locals=[],centrals=[];let offset=0;
  for(const filename of tugNames){
   const n=Buffer.from(filename),h=Buffer.alloc(30),c=Buffer.alloc(46);
@@ -105,7 +112,17 @@ try{
  await assets.locator("img").nth(3).waitFor();
  await page.waitForFunction(()=>{const images=[...document.querySelectorAll(".ground-vehicle-assets img")];return images.length===4&&images.every(img=>img.complete&&img.naturalWidth>0);});
  assert.equal(await assets.locator("img").count(),4);
- console.log("GROUND VEHICLE BROWSER ACCEPTANCE: four tug ZIP assets installed and retained after navigation.");
+ const orientations=await assets.locator("img").evaluateAll(images=>images.map(img=>{
+  const c=document.createElement("canvas");c.width=img.naturalWidth;c.height=img.naturalHeight;
+  const x=c.getContext("2d");x.drawImage(img,0,0);
+  return {w:c.width,h:c.height,nose:[...x.getImageData(20,4,1,1).data],rear:[...x.getImageData(20,95,1,1).data],fit:getComputedStyle(img).objectFit};
+ }));
+ for(const o of orientations)assert.deepEqual(o,{w:40,h:100,nose:[255,0,0,255],rear:[255,212,0,255],fit:"contain"});
+ const storedTug=await page.evaluate(()=>new Promise((resolve,reject)=>{
+  const req=indexedDB.open("flightops-livery-images",1);req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,r=db.transaction("images").objectStore("images").get("ground-vehicle-icons/tld_tpx_100_e.png");r.onerror=()=>reject(r.error);r.onsuccess=async()=>{try{const v=new DataView(await r.result.arrayBuffer());resolve([v.getUint32(16),v.getUint32(20)]);}catch(e){reject(e);}finally{db.close();}};};
+ }));
+ assert.deepEqual(storedTug,[140,100]);
+ console.log("GROUND VEHICLE BROWSER ACCEPTANCE: four landscape tug PNGs normalized to nose-up, proportions preserved, originals unchanged and retained after navigation.");
  await nav.getByRole("button",{name:"Map",exact:true}).click();
  await page.getByRole("button",{name:"Layers",exact:true}).click();
  const groundLayer=page.getByRole("checkbox",{name:"Ground vehicles",exact:true});
