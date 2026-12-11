@@ -275,3 +275,31 @@ export function computeTaxiRouteFromArrivalRelease(data,request,releaseNodeId){
  if(data.features.some(f=>f.kind==="runway"&&!f.area&&f.nodeIds?.includes(releaseNodeId)))throw Error("Arrival release still on runway");
  return solveTaxiRoute(data,{...request,routeMode:"network",programmedSegment:null,operatingNetwork:null},false,null,releaseNodeId);
 }
+
+
+// Same directed taxiway adjacency as normal taxi routing; no runway traversal.
+// Bounded alternative search per first edge, retaining incoming edge in the
+// search state so a shorter but impossible reversal cannot suppress a route.
+export function computeStandTransferRoutes(data,start,target,canTurn=()=>true){
+ if(start===target)return [];
+ const adj=adjacency(data),blocked=new Set((data.features||[]).filter(f=>f.kind==="runway").flatMap(f=>f.nodeIds||[]));
+ if(blocked.has(start)||blocked.has(target))return [];
+ const results=[];
+ for(const first of (adj.get(start)||[]).filter(e=>!blocked.has(e.to)).sort((a,b)=>a.to-b.to)){
+  const heap=[],best=new Map(),initial={node:first.to,previous:start,cost:first.lengthM,edges:[first],nodes:[start,first.to]};
+  heapPush(heap,initial);best.set(start+":"+first.to,first.lengthM);
+  let visits=0;
+  while(heap.length&&++visits<=20000){
+   const cur=heapPop(heap),key=cur.previous+":"+cur.node;
+   if(cur.cost!==best.get(key))continue;
+   if(cur.node===target){if(canTurn(cur.previous,cur.node,null)){results.push({nodes:cur.nodes,edges:cur.edges,distanceM:cur.cost});break;}continue;}
+   for(const e of adj.get(cur.node)||[]){
+    if(blocked.has(e.to)||cur.nodes.includes(e.to)||!canTurn(cur.previous,cur.node,e.to))continue;
+    const cost=cur.cost+e.lengthM,k=cur.node+":"+e.to;
+    if(cost>50000||cost>=(best.get(k)??Infinity))continue;
+    best.set(k,cost);heapPush(heap,{node:e.to,previous:cur.node,cost,edges:[...cur.edges,e],nodes:[...cur.nodes,e.to]});
+   }
+  }
+ }
+ return results.sort((a,b)=>a.distanceM-b.distanceM||a.nodes[1]-b.nodes[1]);
+}

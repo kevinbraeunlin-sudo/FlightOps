@@ -1,0 +1,97 @@
+// Ground Movements phase 1: isolated, read-only route preparation and shared
+// ground-controller adapter. No dispatcher or persistent state mutation.
+import {getAircraft} from "./aircraft.js";
+import {standCapacitySuitable} from "./gatePlanning.js";
+import {aircraftStandAllowed} from "./airportPreferences.js";
+import {adjacentStandConflict} from "./standConflicts.js";
+import {munichD3Access} from "./standLeadIn.js";
+import {mappedPushback} from "./standDeparture.js";
+import {computeStandTransferRoutes} from "./taxiRouting.js";
+import {bearing,distance} from "./runwayPlanning.js";
+import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from "./liveAircraftGround.js";
+export const TOW_VERSION=1,TOW_MAX_KT=15,TOW_PARKING_KT=5;
+const KT=.514444,metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((b-a+540)%360-180);
+const validPoint=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
+const near=(a,b)=>validPoint(a)&&validPoint(b)&&metres(a,b)<.2;
+const coord=n=>n&&({lat:n.lat,lng:n.lon});
+function access(data,s,arrival=false){
+ const path=arrival&&s.driveThrough?s.arrivalAccessPath:s.accessPath,node=arrival&&s.driveThrough?s.arrivalNodeId:s.nodeId;
+ if(!data.features.some(f=>f.id===s.id&&f.kind==="parking_position")||!Array.isArray(path)||path.length<2||!near(path[0],s.position)||!near(path.at(-1),coord(data.graph.nodes[node])))return null;
+ return {path,node};
+}
+function towPath(points,modelId,reverse=false){
+ const path=liveGroundPath(points,modelId,22.5,reverse),cap=reverse?4:TOW_MAX_KT;
+ // New paths only: leave every existing taxi primitive and calibration intact.
+ return {...path,kin:{...path.kin,straightKt:cap},parts:path.parts.map((r,i)=>({...r,p:{...r.p,cap:Math.min(r.p.cap,cap*KT,(!reverse&&r.p.control?10:cap)*KT,(!reverse&&i===path.parts.length-1?TOW_PARKING_KT:cap)*KT)}}))};
+}
+function matchesPose(path,at,stand){
+ const p=livePose(path,at);return near(p,stand.position)&&turn(p.heading,stand.heading)<2;
+}
+export function planTowRoute(data,modelId,source,target,origin){
+ if(!data?.graph?.nodes||!Array.isArray(data.features)||!validPoint(origin)||!source?.position||!target?.position||source.id===target.id)return null;
+ const model=getAircraft(modelId);
+ if(!Number.isFinite(model?.lengthM)||!Number.isFinite(model?.wingspanM)||!standCapacitySuitable(target,model,false))return null;
+ source=munichD3Access(data,source);target=munichD3Access(data,target);
+ const a=access(data,source),b=access(data,target,true);
+ if(!a||!b||a.node===b.node)return null;
+ const nodes=data.graph.nodes,at=n=>coord(nodes[n]),barriers=runwayBarriers(data,origin);
+ // Without mapped runway protection do not authorize a path.
+ if(!barriers.length)return null;
+ const canTurn=(prev,cur,next)=>turn(bearing(at(prev),at(cur)),bearing(at(cur),next==null?b.path.at(-2):at(next)))<=135;
+ const options=computeStandTransferRoutes(data,a.node,b.node,canTurn);
+ const plans=[];
+ for(const route of options){
+  try{
+   const aligned=turn(source.heading,bearing(a.path[0],a.path[1]))<2;
+   let reverse=null,forward;
+   if(aligned&&!source.requiresPushback){
+    forward=[...a.path,...route.nodes.slice(1).map(at)];
+   }else{
+    // Do not guess a 180° pivot or reverse over a one-way segment.
+    const push=mappedPushback(data,source,route.nodes,null,{directions:[]},modelId);
+    if(!push)continue;
+    reverse=towPath(push.reverse,modelId,true);forward=push.forward;
+   }
+   forward=towPath([...forward,...b.path.slice(0,-1).reverse()],modelId);
+   if(!matchesPose(reverse||forward,0,source)||!matchesPose(forward,forward.length,target))continue;
+   if(reverse){const end=livePose(reverse,reverse.length),start=livePose(forward,0);if(!near(end,start)||turn(end.heading,start.heading)>2)continue;}
+   const paths=reverse?[reverse,forward]:[forward];
+   if(paths.some(p=>liveRunwayLimit(p,barriers,origin,null).distance<p.length-1e-6))continue;
+   plans.push({version:TOW_VERSION,modelId,source,target,paths,distanceM:paths.reduce((sum,p)=>sum+p.length,0),maxSpeedKt:TOW_MAX_KT});
+  }catch{/* Reject unsupported geometry; never teleport or invent a link. */}
+ }
+ return plans.sort((a,b)=>a.distanceM-b.distanceM)[0]??null;
+}
+// Caller supplies authoritative current fleet, occupancy and stand catalogue.
+// A successful preview is not a reservation or clearance.
+export function prepareGroundTow({data,airportId,profile,aircraftId,targetStandId,stands,gateState,origin}){
+ const fail=reason=>({status:"Unavailable",reason});
+ const aircraft=profile?.fleet?.find(a=>a.id===aircraftId),model=getAircraft(aircraft?.modelId);
+ const source=gateState?.occupied?.find(o=>o.airportId===airportId&&o.aircraftId===aircraftId)?.stand;
+ const target=stands?.find(s=>s.id===targetStandId);
+ if(!aircraft||!source)return fail("Aircraft is not parked at this airport");
+ if(!target||target.id===source.id||!aircraftStandAllowed(profile,airportId,aircraft.modelId,target.id)||!standCapacitySuitable(target,model,false))return fail("Destination stand is incompatible");
+ const modelFor=o=>getAircraft(profile.fleet.find(a=>a.id===o.aircraftId)?.modelId);
+ const entries=[...(gateState.occupied||[]),...(gateState.reservations||[])];
+ if(adjacentStandConflict(target,model,entries,airportId,modelFor,o=>o.aircraftId===aircraftId&&o.stand.id===source.id))return fail("Destination stand is occupied, reserved or conflicts with adjacent aircraft");
+ const plan=planTowRoute(data,aircraft.modelId,source,target,origin);
+ if(!plan)return fail("No verified runway-free towing path");
+ return {status:"Planned",airportId,aircraftId,plan,reservationIntent:{airportId,aircraftId,stand:target}};
+}
+// A future lifecycle owner must reserve the destination and exclude the tail
+// from dispatch first. Insert this vehicle into the SAME stepLiveGround
+// call as other ground traffic, not a second independent movement engine.
+export function beginGroundTow(preview,priority=0){
+ if(preview?.status!=="Planned"||preview.plan?.version!==TOW_VERSION)throw Error("Invalid tow preview");
+ const {plan,aircraftId,airportId}=preview,path=plan.paths[0];
+ return {version:TOW_VERSION,airportId,aircraftId,plan,leg:0,stage:path.reverse?"Pushback":"Under tow",vehicle:{id:aircraftId,modelId:plan.modelId,path,s:0,v:0,end:path.length,pose:livePose(path,0),priority}};
+}
+export function advanceGroundTow(tow,result){
+ if(tow.stage==="Complete")return tow;
+ if(!result||result.id!==tow.aircraftId||result.path!==tow.vehicle.path||result.s<tow.vehicle.s||result.s>result.end+1e-6||result.v<0||result.v>TOW_MAX_KT*KT+1e-6)throw Error("Invalid shared ground-controller result");
+ if(!result.complete)return {...tow,vehicle:result,stage:result.blocker!=null&&result.v<.01?"Holding":result.path.reverse?"Pushback":"Under tow"};
+ if(result.v>1e-6||Math.abs(result.s-result.end)>1e-6)throw Error("Tow leg has not stopped");
+ const leg=tow.leg+1,path=tow.plan.paths[leg];
+ if(!path)return {...tow,vehicle:result,stage:"Complete"};
+ return {...tow,leg,stage:"Under tow",vehicle:{id:result.id,modelId:result.modelId,path,s:0,v:0,end:path.length,pose:livePose(path,0),priority:result.priority}};
+}
