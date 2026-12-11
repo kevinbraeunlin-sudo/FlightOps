@@ -85,7 +85,9 @@ export function advanceLegacyTows(profile,jobs,gateState,tails,environment,at){
      }
     }else{
      const v=movers.find(x=>x.id===j.aircraftId),result=choices.find(x=>x.id===j.aircraftId);
-     next={...moveResult(j,v,result),stepAt:tick};
+     const hold=result.blocker!=null&&result.v<.01&&!result.complete;
+     const blockingTail=hold?profile.fleet.find(a=>a.id===result.blocker):null;
+     next={...moveResult(j,v,result),stepAt:tick,towHoldReason:hold?(result.reason??"Ground clearance"):null,towBlockerRegistration:hold?(blockingTail?.registration??String(result.blocker)):null};
      if(next.stage==="Complete"){next.stage="Disconnecting tug";next.until=tick+60000;}
     }
     jobs[j.aircraftId]=next;
@@ -94,7 +96,7 @@ export function advanceLegacyTows(profile,jobs,gateState,tails,environment,at){
  }
  return state;
 }
-export function legacyTowMarker(j){return {...j.pose,phase:j.stage,parked:false,airborne:false,groundTowActive:true,towMotion:towMotionSnapshot(j,j.stepAt),towEngagement:towEngagement(j,j.stepAt),towTugHeading:towTugHeading(j.plan.paths[j.leg],j.s,j.plan.modelId)};}
+export function legacyTowMarker(j){return {...j.pose,phase:j.stage,parked:false,airborne:false,groundTowActive:true,towHoldReason:j.stage==="Holding"?j.towHoldReason??null:null,towBlockerRegistration:j.stage==="Holding"?j.towBlockerRegistration??null:null,towMotion:towMotionSnapshot(j,j.stepAt),towEngagement:towEngagement(j,j.stepAt),towTugHeading:towTugHeading(j.plan.paths[j.leg],j.s,j.plan.modelId)};}
 export function validateLegacyTows(raw,d,fleet){
  if(raw==null)return undefined;
  if(typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).length>fleet.length)throw Error("Invalid legacy tow state");
