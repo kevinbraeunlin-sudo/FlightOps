@@ -7,3 +7,10 @@ test("takeoff starts at airport elevation and climb gains altitude",()=>{const a
 test("en route groundspeed matches distance traveled per second",()=>{const now=phaseTimes(f).climbEnd+60000,a=plannedPosition(f,now),b=plannedPosition(f,now+1000);assert.ok(Math.abs(distance(a,b)*3600-a.groundSpeedKt)<.01);});
 
 test("parked label shows only registration, stand and active service countdown",()=>{const a={parked:true,registration:"D-UIAA",standLabel:"A1",phase:"Turnaround",turnaround:{label:"01:02:40"},groundSpeedKt:0};assert.equal(aircraftLabel(a,11.99),"");assert.equal(aircraftLabel(a,12),"D-UIAA · A1\n01:02:40");assert.equal(aircraftLabel({...a,phase:"Arrival service",turnaround:{label:"09:30"}},16),"D-UIAA · A1\n09:30");assert.equal(aircraftLabel({...a,phase:"Parked",turnaround:null},16),"D-UIAA · A1");});
+
+test("legacy tow holding label identifies its actual blocker and clears after release",()=>{
+ const a={number:"D-AIXA",route:"Tow 214 → 250",phase:"Holding",groundSpeedKt:0,groundTowActive:true,towBlockerRegistration:"D-AINA",towHoldReason:"aircraft protection area"};
+ assert.match(aircraftLabel(a,16),/Blocked by D-AINA\naircraft protection area/);
+ assert.doesNotMatch(aircraftLabel({...a,phase:"Under tow"},16),/Blocked by/);
+ assert.doesNotMatch(aircraftLabel({...a,groundTowActive:false},16),/Blocked by/);
+});
