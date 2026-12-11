@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {beginDepartureTug,finishDepartureTugPush,departureTugWaiting,departureTugMarker,validDepartureTug} from "../src/departureTugService.js";
+import {buildStandDeparturePlan,standDeparturePosition} from "../src/standDeparture.js";
+import {offset,distance} from "../src/runwayPlanning.js";
+const a={lat:48.35,lng:11.78},b=offset(a,180,60/1852),c=offset(a,0,100/1852),reverse=[a,b],forward=[b,c],modelId="a320neo";
+test("new legacy pushback holds at both ends and preserves old plan timing",()=>{
+ const departure={mode:"pushback",side:"straight",reverse};
+ const old=buildStandDeparturePlan(forward,22.5,modelId,departure),plan=buildStandDeparturePlan(forward,22.5,modelId,{...departure,tugServiceVersion:1});
+ assert.equal(plan.durationMs,old.durationMs+120000);
+ const start=standDeparturePosition(plan,0),dock=standDeparturePosition(plan,6000);
+ assert.equal(start.phase,"Coupling tug");assert.equal(dock.towEngagement,.5);assert.equal(dock.groundSpeedKt,0);assert.ok(distance(start,a)*1852<.01);
+ assert.equal(standDeparturePosition(plan,60000).phase,"Pushback");
+ const end=standDeparturePosition(plan,plan.reverse.durationMs-6000);
+ assert.equal(end.phase,"Disconnecting tug");assert.equal(end.towEngagement,.5);assert.equal(end.groundSpeedKt,0);assert.ok(distance(end,b)*1852<.01);
+ assert.equal(standDeparturePosition(plan,plan.reverse.durationMs).phase,"Taxi-out");
+ assert.equal(standDeparturePosition(old,0).phase,"Pushback");
+ assert.equal(buildStandDeparturePlan(forward,22.5,modelId,{mode:"rollout"}).durationMs,old.forward.durationMs);
+});
+test("POE departure service freezes motion during coupling and disconnection and exposes same marker geometry",()=>{
+ const g={stage:"Pushback",mode:"pushback",reverse,speedKt:22.5,motion:{s:0,v:0,end:60,complete:false}},t={id:1,airportId:1,modelId};
+ beginDepartureTug(g,1000);assert.ok(departureTugWaiting(g));assert.ok(validDepartureTug(g,7000));
+ assert.equal(departureTugMarker(g,t,7000,1000).towEngagement,.5);
+ g.tugService.stage="Pushback";delete g.tugService.until;assert.equal(departureTugWaiting(g),false);
+ assert.equal(departureTugMarker(g,t,61000,1000).towEngagement,1);
+ g.motion={s:60,v:0,end:60,complete:true};finishDepartureTugPush(g,100000);assert.ok(departureTugWaiting(g));assert.ok(validDepartureTug(g,154000));
+ assert.equal(departureTugMarker(g,t,154000,1000).towEngagement,.5);
+ assert.equal(departureTugMarker(g,t,160000,1000).towEngagement,0);
+ g.stage="Taxi route ready";assert.equal(departureTugWaiting(g),false);assert.equal(departureTugMarker(g,t,160000,1000),null);
+});

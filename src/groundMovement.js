@@ -144,7 +144,7 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
     version=GROUND_VERSION;departure={mode:"rollout"};
    }else if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2)continue;version=GROUND_VERSION;const configured=standDeparturePreference(profile,airportId,stand.id),config=stand.requiresPushback?{...configured,mode:"pushback"}:stand.driveThrough?{mode:"rollout",directions:[]}:configured;
     if(config.mode==="rollout"){points.unshift(...stand.accessPath.slice(0,-1));if(turn(stand.heading,bearing(points[0],points[1]))>5)continue;departure={mode:"rollout"};}
-    else{const push=mappedPushback(data,stand,path.nodes,runway.ident,config,modelId);if(!push)continue;departure={mode:"pushback",side:push.side,reverse:push.reverse};points.splice(0,points.length,...push.forward);}
+    else{const push=mappedPushback(data,stand,path.nodes,runway.ident,config,modelId);if(!push)continue;departure={mode:"pushback",side:push.side,reverse:push.reverse,tugServiceVersion:1};points.splice(0,points.length,...push.forward);}
    }
    const approachHeading=bearing(points.at(-2),c.entry),runwayHeading=bearing(c.entry,runway.opposite),entryAngle=turn(approachHeading,runwayHeading);
    // No reverse-direction or near U-turn entries. Continue forward on selected runway centerline.
@@ -196,11 +196,12 @@ export function validateGroundDeparture(raw,flight){
  const base=buildGroundPlan(raw.points,raw.speedKt,raw.version,raw.modelId,raw.departure,dynamicsVersion);
  if(hold&&hold.plannedMs!==base.durationMs)throw Error("Invalid runway hold baseline");
  const plan=hold?buildGroundPlan(raw.points,raw.speedKt,raw.version,raw.modelId,raw.departure,dynamicsVersion,hold):base;
+ if(raw.version===4&&raw.departure.tugServiceVersion!=null&&(raw.departure.mode!=="pushback"||raw.departure.tugServiceVersion!==1))throw Error("Invalid tug service version");
  if(raw.version===4){const start=raw.departure.mode==="pushback"?raw.departure.reverse[0]:raw.points[0];if(!flight.gates.departure.position||metres(start,flight.gates.departure.position)>.1)throw Error("Departure stand origin mismatch");}
  const controlled=raw.trafficControl==null?null:taxiControlTiming(plan,raw.version,raw.trafficControl.scale);
  if(controlled&&(raw.trafficControl.version!==1||raw.trafficControl.plannedMs!==controlled.plannedMs||raw.trafficControl.pushMs!==controlled.pushMs))throw Error("Invalid saved traffic control");
  if(raw.durationMs!==(controlled?.durationMs??plan.durationMs)||metres(raw.points.at(-1),flight.runwayPlan.departure.threshold)>.1||flight.gates?.departure?.id!==raw.standId)throw Error("Ground path endpoint, stand or duration mismatch");
- return {version:raw.version,...(dynamicsVersion?{dynamicsVersion}:{}),...(raw.version>=3?{modelId:raw.modelId}:{}),...(raw.version===4?{departure:raw.departure.mode==="rollout"?{mode:"rollout"}:{mode:"pushback",side:raw.departure.side,reverse:raw.departure.reverse.map(p=>({lat:p.lat,lng:p.lng}))}}:{}),...validateTaxiRouteInfo(raw.taxiRoute),standId:raw.standId,points:raw.points.map(p=>({lat:p.lat,lng:p.lng})),speedKt:raw.speedKt,durationMs:controlled?.durationMs??plan.durationMs,...(hold?{runwayHold:hold}:{}),...(controlled?{trafficControl:{version:1,scale:controlled.scale,plannedMs:controlled.plannedMs,pushMs:controlled.pushMs}}:{})};
+ return {version:raw.version,...(dynamicsVersion?{dynamicsVersion}:{}),...(raw.version>=3?{modelId:raw.modelId}:{}),...(raw.version===4?{departure:raw.departure.mode==="rollout"?{mode:"rollout"}:{mode:"pushback",side:raw.departure.side,reverse:raw.departure.reverse.map(p=>({lat:p.lat,lng:p.lng})),...(raw.departure.tugServiceVersion===1?{tugServiceVersion:1}:{})}}:{}),...validateTaxiRouteInfo(raw.taxiRoute),standId:raw.standId,points:raw.points.map(p=>({lat:p.lat,lng:p.lng})),speedKt:raw.speedKt,durationMs:controlled?.durationMs??plan.durationMs,...(hold?{runwayHold:hold}:{}),...(controlled?{trafficControl:{version:1,scale:controlled.scale,plannedMs:controlled.plannedMs,pushMs:controlled.pushMs}}:{})};
 }
 const memo=new WeakMap();
 export function groundDeparturePosition(f,now){

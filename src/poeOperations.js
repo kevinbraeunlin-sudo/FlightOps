@@ -39,7 +39,7 @@ export function poeOperationsView(runtime,now){
  const airports=new Map(scenario.mappedAirports.map(a=>[a.id,a])),fleet=new Map(p.fleet.map(a=>[a.id,a])),routes=new Map(p.routes.map(r=>[r.id,r]));
  const records=Object.values(s.records).map(r=>{
   const route=r.historicalRoute??routes.get(r.routeId),t=s.tails.find(t=>t.id===r.aircraftId&&t.flightKey===flightKey(r)),g=r.groundPreview;
-  const phase=r.actual.IN!=null?"Arrived":r.aircraftId==null?"No aircraft":r.status==="blocked"||g?.stage==="Blocked"?"Ground issue":r.actual.OUT!=null?t?.phase??"Active":t?.phase==="Parked"?"Planned":t?.phase??"Planned";
+  const phase=r.actual.IN!=null?"Arrived":r.aircraftId==null?"No aircraft":r.status==="blocked"||g?.stage==="Blocked"?"Ground issue":g?.tugService?.stage==="Coupling tug"||g?.tugService?.stage==="Disconnecting tug"?g.tugService.stage:r.actual.OUT!=null?t?.phase??"Active":t?.phase==="Parked"?"Planned":t?.phase??"Planned";
   return {...r,passengers:bookingTotals(r.booking),origin:route?.origin,destination:route?.destination,status:phase,phase,reason:r.activationWait??g?.reason??r.reason??null,registration:fleet.get(r.aircraftId)?.registration??null,modelId:fleet.get(r.aircraftId)?.modelId??null,departure:r.actual.OUT??null,arrival:r.actual.IN??null,scheduledArrival:r.estimatedArrival??null,gate:r.arrivalStand?.stand?.label??r.departureStand?.label??null};
  });
  const byKey=new Map(records.map(r=>[flightKey(r),r])),occupied=[],reservations=towReservations(s);
@@ -48,7 +48,7 @@ export function poeOperationsView(runtime,now){
   if(stand&&t.airportId!=null)occupied.push({aircraftId:t.id,airportId:t.airportId,stand});
   if(r?.arrivalStand?.status==="Reserved")reservations.push({aircraftId:t.id,airportId:r.destinationId,stand:r.arrivalStand.stand,routeId:r.routeId,scheduled:r.scheduled});
   const tow=s.groundTows?.[t.id];
-  return {...t,aircraft:a,airport:airports.get(t.airportId)??null,stand,towAvailable:towAvailable(s,t),tow: tow?{stage:tow.stage,from:tow.plan.source.label,to:tow.plan.target.label}:null,status:tow?.stage??t.phase,serviceLabel:tow?.stage??t.phase,last:r??null};
+  return {...t,aircraft:a,airport:airports.get(t.airportId)??null,stand,towAvailable:towAvailable(s,t),tow: tow?{stage:tow.stage,from:tow.plan.source.label,to:tow.plan.target.label}:null,status:tow?.stage??(r?.groundPreview?.tugService?.stage||t.phase),serviceLabel:tow?.stage??(r?.groundPreview?.tugService?.stage||t.phase),last:r??null};
  });
  const markers=liveLabMarkers(s,scenario).map(m=>{
   const a=fleet.get(m.id),t=tails.find(t=>t.id===m.id),r=t?.last,airport=t?.airport;

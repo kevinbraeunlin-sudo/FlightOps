@@ -3,6 +3,9 @@ import {getAircraft} from "./aircraft.js";
 import {isMunichD3Stand} from "./standLeadIn.js";
 import {bearing,distance,interpolate} from "./runwayPlanning.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
+import {TUG_SERVICE_WINDOW_MS,towEngagement,tugCouplingGeometry} from "./towTugPose.js";
+import {gameTugForAircraft} from "./groundVehicles.js";
+import {offset} from "./runwayPlanning.js";
 const metres=(a,b)=>distance(a,b)*1852,delta=(a,b)=>(b-a+540)%360-180,turn=(a,b)=>Math.abs(delta(a,b)),coord=n=>({lat:n.lat,lng:n.lon});
 export function pushbackSide(nose,heading){const d=delta(nose,heading);return Math.abs(d)<15||Math.abs(d)>165?"straight":d<0?"left":"right";}
 // Additional straight alignment after a mapped junction, NOT total pushback
@@ -67,13 +70,33 @@ export function buildStandDeparturePlan(points,speedKt,modelId,departure,dynamic
  const forward=buildSmoothGroundPlan(points,speedKt,modelId,false,"forward",1,dynamicsVersion,hold);
  if(departure.mode==="rollout")return {forward,reverse:null,durationMs:forward.durationMs};
  if(!["left","right","straight"].includes(departure.side)||!Array.isArray(departure.reverse))throw Error("Invalid pushback snapshot");
- const reverse=buildSmoothGroundPlan(departure.reverse,speedKt,modelId,false,"reverse");
+ const rawReverse=buildSmoothGroundPlan(departure.reverse,speedKt,modelId,false,"reverse");
+ const reverse=departure.tugServiceVersion===1?withTugServiceStops(rawReverse):rawReverse;
  const end=smoothGroundPosition(reverse,reverse.durationMs+1),start=smoothGroundPosition(forward,0);
  if(metres(end,start)>.1||turn(end.heading,start.heading)>2)throw Error("Pushback / taxi heading mismatch");
  if(reverse.durationMs+forward.durationMs>45*60000)throw Error("Departure ground time too long");
- return {forward,reverse,durationMs:reverse.durationMs+forward.durationMs};
+ return {forward,reverse,modelId,durationMs:reverse.durationMs+forward.durationMs};
+}
+function withTugServiceStops(plan){
+ const seconds=TUG_SERVICE_WINDOW_MS/1000,first=plan.segments[0],last=plan.segments.at(-1),end=last.end+seconds;
+ const hold=(s,d,start)=>({...s,from:d,to:d,v0:0,v1:0,start,end:start+seconds,seconds,pivot:false});
+ return {...plan,tugService:true,durationMs:plan.durationMs+2*TUG_SERVICE_WINDOW_MS,segments:[hold(first,first.from,0),...plan.segments.map(s=>({...s,start:s.start+seconds,end:s.end+seconds})),hold(last,last.to,end)]};
 }
 export function standDeparturePosition(plan,ms){
- if(plan.reverse&&ms<plan.reverse.durationMs)return smoothGroundPosition(plan.reverse,ms);
+ if(plan.reverse&&ms<plan.reverse.durationMs){
+  const p=smoothGroundPosition(plan.reverse,ms);
+  if(!plan.reverse.tugService)return p;
+  const duration=plan.reverse.durationMs,stage=ms<TUG_SERVICE_WINDOW_MS?"Coupling tug":ms>=duration-TUG_SERVICE_WINDOW_MS?"Disconnecting tug":"Pushback";
+  const until=stage==="Coupling tug"?TUG_SERVICE_WINDOW_MS:duration;
+  const model=getAircraft(plan.modelId),vehicle=gameTugForAircraft(model);
+  let towTugHeading=p.heading;
+  if(stage==="Pushback"&&model&&vehicle){
+   const anchor=tugCouplingGeometry(model,vehicle).hitchM/1852;
+   const a=smoothGroundPosition(plan.reverse,Math.max(TUG_SERVICE_WINDOW_MS,ms-250)),b=smoothGroundPosition(plan.reverse,Math.min(duration-TUG_SERVICE_WINDOW_MS,ms+250));
+   const x=offset(a,a.heading,anchor),y=offset(b,b.heading,anchor);
+   if(metres(x,y)>.01)towTugHeading=(p.heading+Math.max(-45,Math.min(45,delta(p.heading,bearing(x,y)+180)))+360)%360;
+  }
+  return {...p,phase:stage,towEngagement:towEngagement({stage,until},ms),towTugHeading};
+ }
  return smoothGroundPosition(plan.forward,ms-(plan.reverse?.durationMs||0));
 }
