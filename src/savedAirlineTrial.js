@@ -1,4 +1,5 @@
 import {validateTowLifecycle} from "./poeGroundTow.js";
+import {validDepartureTug} from "./departureTugService.js";
 import {validateSchedule} from "./schedule.js";
 // Saved, explicitly isolated airline trial. Never substitutes for production dispatch.
 // A trial uses a frozen copy of an airline's original fleet and timetable.
@@ -49,6 +50,7 @@ export function restoreSavedAirlineTrial(raw,validateProfile){
   if(r.ghost||!route||r.scheduled<s.from||r.scheduled>=s.to||r.originId!==route.origin.id||r.destinationId!==route.destination.id||r.number!==route.flightNumber||r.aircraftId!=null&&!route.modelIds.includes(fleet.get(r.aircraftId)?.modelId))fail();
   if(g?.pose&&(!Number.isFinite(g.pose.lat)||Math.abs(g.pose.lat)>90||!Number.isFinite(g.pose.lng)||Math.abs(g.pose.lng)>180||!Number.isFinite(g.pose.heading)))fail();
   if(g?.motion&&(!Number.isFinite(g.motion.s)||g.motion.s<0||!Number.isFinite(g.motion.v)||g.motion.v<0||!Number.isFinite(g.motion.end)||g.motion.s>g.motion.end+1e-5))fail();
+  if(!validDepartureTug(g,l.cursor))fail();
  }
  return {version:raw.version,trial:true,scenario:{...copy(s),profile:p},lifecycle:l,environmentSignature:copy(raw.environmentSignature),weather:copy(raw.weather)};
 }
