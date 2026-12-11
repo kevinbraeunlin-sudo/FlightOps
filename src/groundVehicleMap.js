@@ -5,7 +5,7 @@ import {coupledTugPose} from "./towTugPose.js";
 const stages=new Set(["Pushback","Coupling tug","Under tow","Holding","Disconnecting tug"]);
 // The same provisional game classes are used by the dispatcher and legacy preview.
 export const displayTugForAircraft=gameTugForAircraft;
-// Schematic coupled pose on existing aircraft centerline; actual hitch/axle kinematics follow later.
+// Stand preview, timed docking and articulated coupled pose; not an independent tug route.
 export function groundVehicleMarker(a){
  const preview=!!a?.tugStandPreview&&a?.parked===true&&a.phase==="Parked";
  if(!a||a.airborne===true||!preview&&!stages.has(a.phase)||a.phase==="Holding"&&!a.groundTowActive||!Number.isFinite(a.lat)||Math.abs(a.lat)>89||!Number.isFinite(a.lng)||!Number.isFinite(a.heading))return null;

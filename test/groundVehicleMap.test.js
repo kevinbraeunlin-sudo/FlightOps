@@ -44,3 +44,16 @@ test("coupled tractor rotates relative to aircraft and keeps its rear hitch at t
  assert.equal(a.articulationDeg,30);assert.equal(b.articulationDeg,-30);assert.ok(a.lng>base.lng);assert.ok(b.lng<base.lng);
  assert.equal(groundVehicleMarker({...base,towTugHeading:90}).articulationDeg,45);
 });
+
+import {distance} from "../src/runwayPlanning.js";
+test("TLD nose-gear docking moves from stand-off under A320neo nose and withdraws after towing",()=>{
+ const a={...base,parked:true,phase:"Parked",tugStandPreview:true};
+ const stand=groundVehicleMarker(a),start=groundVehicleMarker({...base,phase:"Coupling tug",towEngagement:0}),middle=groundVehicleMarker({...base,phase:"Coupling tug",towEngagement:.5}),attached=groundVehicleMarker({...base,phase:"Coupling tug",towEngagement:1}),moving=groundVehicleMarker(base);
+ assert.equal(stand.lat,start.lat);assert.equal(start.lng,attached.lng);assert.ok(start.lat>middle.lat&&middle.lat>attached.lat);assert.equal(attached.lat,moving.lat);
+ const model=getAircraft("a320neo");
+ assert.ok(distance(base,attached)*1852<model.lengthM/2);
+ assert.ok(distance(base,start)*1852>model.lengthM/2);
+ assert.equal(groundVehicleMarker({...base,phase:"Disconnecting tug",towEngagement:0}).lat,start.lat);
+ assert.equal(groundVehicleMarker({...base,phase:"Disconnecting tug",towEngagement:1}).lat,attached.lat);
+ assert.equal(groundVehicleMarker({...base,phase:"Coupling tug",towEngagement:0,towTugHeading:40}).heading,base.heading);
+});

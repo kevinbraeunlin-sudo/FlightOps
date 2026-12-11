@@ -56,7 +56,7 @@ test("authoritative POE tow reserves both stands, moves in shared loop, survives
  assert.equal(towReservations(s)[0].stand.id,end.id);assert.equal(arrivalStandClaims(s,{id:2},1).reservations[0].stand.id,end.id);
  assert.equal(s.parkedStands[1].id,start.id);assert.throws(()=>requestPoeGroundTow(runtime,env,order));
  const ctx={profile:p,data,mappedAirports:[airport],groundByAirport:{1:data},dynamicActivation:true,environmentAt:()=>env};
- s=advanceLiveProgressiveDay(s,at+30000,ctx);assert.equal(s.groundTows[1].stage,"Coupling tug");assert.equal(s.groundTows[1].s,0);
+ s=advanceLiveProgressiveDay(s,at+30000,ctx);assert.equal(s.groundTows[1].stage,"Coupling tug");assert.equal(s.groundTows[1].s,0);assert.equal(liveLabMarkers(s,scenario)[0].towEngagement,1);
  s=advanceLiveProgressiveDay(s,at+180000,ctx);assert.ok(s.groundTows[1]);assert.ok(distance(liveLabMarkers(s,scenario)[0],start.position)*1852>1);assert.ok(Number.isFinite(liveLabMarkers(s,scenario)[0].towTugHeading));
  const restored=validateTowLifecycle(restoreLifecycle(JSON.parse(JSON.stringify(s))));
  const final=advanceLiveProgressiveDay(restored,at+900000,ctx);
@@ -78,6 +78,7 @@ test("legacy normal-map stand order uses actual shared tow, never instant assign
  assert.equal(needsDispatchSync({...p,dispatch:requested},at+1000),true);
  assert.throws(()=>requestLegacyGroundTow(p,requested,env,order),/quiet airport/);
  assert.throws(()=>requestLegacyGroundTow(p,{...d,flights:[{aircraftId:1,origin:airport,destination:airport,arrival:at+60000}]},env,order),/quiet airport/);
+ const docking=advanceDispatch(p,requested,at+6000,env);assert.equal(docking.groundTows[1].stage,"Coupling tug");assert.equal(dispatchView({...p,dispatch:docking},docking.cursor,docking).markers[0].towEngagement,.5);
  const early=advanceDispatch(p,requested,at+30000,env);assert.equal(early.groundTows[1].stage,"Coupling tug");
  const mid=advanceDispatch(p,early,at+180000,env);assert.ok(mid.groundTows[1]);assert.equal(mid.gateState.occupied[0].stand.id,start.id);
  const marker=dispatchView({...p,dispatch:mid},mid.cursor,mid).markers[0];

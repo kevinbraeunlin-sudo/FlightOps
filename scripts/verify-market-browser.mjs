@@ -122,7 +122,14 @@ try{
   const req=indexedDB.open("flightops-livery-images",1);req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,r=db.transaction("images").objectStore("images").get("ground-vehicle-icons/tld_tpx_100_e.png");r.onerror=()=>reject(r.error);r.onsuccess=async()=>{try{const v=new DataView(await r.result.arrayBuffer());resolve([v.getUint32(16),v.getUint32(20)]);}catch(e){reject(e);}finally{db.close();}};};
  }));
  assert.deepEqual(storedTug,[140,100]);
- console.log("GROUND VEHICLE BROWSER ACCEPTANCE: four landscape tug PNGs normalized to nose-up, proportions preserved, originals unchanged and retained after navigation.");
+ const layers=await page.evaluate(()=>{
+ const a=document.createElement("div"),g=document.createElement("div"),oa=document.createElement("div"),og=document.createElement("div");
+ a.className="maplibregl-marker dispatch-marker-inner";g.className="maplibregl-marker ground-vehicle-marker";oa.className="dispatch-map-pin";og.className="offline-ground-vehicle-marker";
+ document.body.append(a,g,oa,og);
+ const z=[a,g,oa,og].map(e=>Number(getComputedStyle(e).zIndex));for(const e of [a,g,oa,og])e.remove();return z;
+ });
+ assert.ok(layers[0]>layers[1]&&layers[2]>layers[3],"Aircraft must visually cover tug in vector and offline maps");
+ console.log("GROUND VEHICLE BROWSER ACCEPTANCE: four landscape tug PNGs normalized to nose-up, proportions preserved, originals unchanged and retained after navigation; aircraft layer above tug.");
  await nav.getByRole("button",{name:"Map",exact:true}).click();
  await page.getByRole("button",{name:"Layers",exact:true}).click();
  const groundLayer=page.getByRole("checkbox",{name:"Ground vehicles",exact:true});

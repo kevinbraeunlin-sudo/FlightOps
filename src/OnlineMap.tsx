@@ -75,6 +75,8 @@ export default function OnlineMap(props:Props){
   }
   let aircraftCleanup=()=>{};
   function installAircraft(m:any,lib:any,kind:"vector"|"raster"){
+   // Separate Leaflet pane avoids latitude-dependent z-index inversions.
+   if(kind==="raster"){const pane=m.getPane("groundVehicles")||m.createPane("groundVehicles");pane.style.zIndex="590";pane.style.pointerEvents="none";}
    const entries=new Map<number,any>(),tugEntries=new Map<string,any>(),urls=new Map<string,string>(),loading=new Set<string>();let iconGeneration=0,frame=0,lastFrame=-Infinity;const sampleMotion=createMotionSampler();
    function update(){
     if(disposed)return;
@@ -90,11 +92,11 @@ export default function OnlineMap(props:Props){
      if(!e){const el=document.createElement("div"),img=document.createElement("img"),fallback=document.createElement("span");
       el.className="ground-vehicle-marker";el.dataset.vehicleId=t.vehicleId;img.className="ground-vehicle-symbol";img.alt="";img.style.display="none";fallback.className="ground-vehicle-fallback";el.append(img,fallback);
       img.onload=()=>{img.style.display="block";fallback.style.display="none";};img.onerror=()=>{img.style.display="none";fallback.style.display="block";};
-      const marker=kind==="vector"?new lib.Marker({element:el,anchor:"center"}).setLngLat([t.lng,t.lat]).addTo(m):lib.marker([t.lat,t.lng],{icon:lib.divIcon({className:"ground-vehicle-leaflet-pin",html:el,iconSize:[0,0],iconAnchor:[0,0]}),interactive:false,keyboard:false,zIndexOffset:190}).addTo(m);
+      const marker=kind==="vector"?new lib.Marker({element:el,anchor:"center"}).setLngLat([t.lng,t.lat]).addTo(m):lib.marker([t.lat,t.lng],{icon:lib.divIcon({className:"ground-vehicle-leaflet-pin",html:el,iconSize:[0,0],iconAnchor:[0,0]}),pane:"groundVehicles",interactive:false,keyboard:false,zIndexOffset:0}).addTo(m);
       e={el,img,fallback,marker};tugEntries.set(t.id,e);
      }
      if(e.lat!==t.lat||e.lng!==t.lng){if(kind==="vector")e.marker.setLngLat([t.lng,t.lat]);else e.marker.setLatLng([t.lat,t.lng]);e.lat=t.lat;e.lng=t.lng;}
-     e.el.dataset.vehicleId=t.vehicleId;e.el.dataset.aircraftId=String(t.aircraftId);e.el.dataset.phase=t.phase;e.el.title=vehicle.name+" · "+t.registration+" · "+(t.assigned?t.id+" · ":"")+t.phase;
+     e.el.dataset.vehicleId=t.vehicleId;e.el.dataset.aircraftId=String(t.aircraftId);e.el.dataset.phase=t.phase;e.el.dataset.couplingProgress=String(t.couplingProgress);e.el.title=vehicle.name+" · "+t.registration+" · "+(t.assigned?t.id+" · ":"")+t.phase;
      for(const el of [e.img,e.fallback]){el.style.width=size.widthPx+"px";el.style.height=size.heightPx+"px";el.style.transform="rotate("+size.rotationDeg+"deg)";}
      const key=vehicle.iconPath;
      if(!urls.has(key)&&!loading.has(key)){loading.add(key);const generation=iconGeneration;resolveGroundVehicleIcon(t.vehicleId,readLiveryImage).then(url=>{if(disposed||generation!==iconGeneration){if(url)URL.revokeObjectURL(url);return;}loading.delete(key);urls.set(key,url);update();}).catch(()=>{if(!disposed&&generation===iconGeneration){loading.delete(key);urls.set(key,"");}});}

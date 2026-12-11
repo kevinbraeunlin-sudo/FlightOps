@@ -14,3 +14,18 @@ test("nose trajectory articulates in the correct direction in right and left for
   const d=delta(livePose(reverse,at).heading,towTugHeading(reverse,at,"a320neo"));assert.ok(Number.isFinite(d)&&Math.abs(d)<=45);
  }
 });
+
+import {towEngagement,tugCouplingGeometry,TUG_DOCKING_MS,TUG_SERVICE_WINDOW_MS} from "../src/towTugPose.js";
+import {getAircraft} from "../src/aircraft.js";
+import {getGroundVehicle} from "../src/groundVehicles.js";
+test("service deadlines deterministically drive docking and withdrawal without extra timers",()=>{
+ const at=Date.UTC(2026,11,11),until=at+TUG_SERVICE_WINDOW_MS,j={stage:"Coupling tug",until};
+ for(const [t,progress] of [[at-1,0],[at,0],[at+TUG_DOCKING_MS/2,.5],[at+TUG_DOCKING_MS,1],[until,1]])assert.equal(towEngagement(j,t),progress);
+ assert.equal(towEngagement(JSON.parse(JSON.stringify(j)),at+6000),.5);
+ const d={stage:"Disconnecting tug",until};
+ assert.equal(towEngagement(d,at),1);assert.equal(towEngagement(d,until-6000),.5);assert.equal(towEngagement(d,until),0);
+ assert.equal(towEngagement({stage:"Under tow"},at),1);
+ const g=tugCouplingGeometry(getAircraft("a320neo"),getGroundVehicle("tld_tpx_100_e"));
+ assert.equal(g.cradle,true);assert.ok(g.hitchM+g.cradleToCenterM<getAircraft("a320neo").lengthM/2);
+ assert.equal(tugCouplingGeometry(getAircraft("a350-900"),getGroundVehicle("gs_td400")).cradle,false);
+});

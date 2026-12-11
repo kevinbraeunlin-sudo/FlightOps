@@ -4,7 +4,7 @@
 import {prepareGroundTow,planTowRoute,beginGroundTow,advanceGroundTow} from "./groundTow.js";
 import {livePose,stepLiveGround} from "./liveAircraftGround.js";
 import {validateStand} from "./gatePlanning.js";
-import {towTugHeading} from "./towTugPose.js";
+import {towTugHeading,towEngagement} from "./towTugPose.js";
 const copy=x=>JSON.parse(JSON.stringify(x)),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export const legacyTowJobs=d=>Object.values(d?.groundTows??{});
 export const legacyTowAirportLocked=(jobs,id)=>Object.values(jobs??{}).some(j=>j.airportId===id);
@@ -64,7 +64,7 @@ export function advanceLegacyTows(profile,jobs,gateState,tails,environment,at){
  }
  return state;
 }
-export function legacyTowMarker(j){return {...j.pose,phase:j.stage,parked:false,airborne:false,groundTowActive:true,towTugHeading:towTugHeading(j.plan.paths[j.leg],j.s,j.plan.modelId)};}
+export function legacyTowMarker(j){return {...j.pose,phase:j.stage,parked:false,airborne:false,groundTowActive:true,towEngagement:towEngagement(j,j.stepAt),towTugHeading:towTugHeading(j.plan.paths[j.leg],j.s,j.plan.modelId)};}
 export function validateLegacyTows(raw,d,fleet){
  if(raw==null)return undefined;
  if(typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).length>fleet.length)throw Error("Invalid legacy tow state");
