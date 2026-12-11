@@ -70,11 +70,13 @@ export default function WorldMap({timeRate=1,timeBusy=false,changeRate,togglePau
 
  const [clockOpen,setClockOpen]=useState(false);
  const [standsVisible,setStandsVisible]=useState(true),[selectedStand,setSelectedStand]=useState<any>(null),[standAircraft,setStandAircraft]=useState(""),[standBusy,setStandBusy]=useState(false);
+ // Checkpoints replace profile/claim object identities even when no gate changes.
+ const standClaimKey=JSON.stringify(gateState??null),fleetModelKey=JSON.stringify(profile.fleet.map(a=>[a.id,a.modelId]));
  const standMarkers=useMemo(()=>{const markers=new Map<string,any>();
  for(const [airportId,list] of Object.entries(standCatalogs))for(const s of list)if(s.position||s.mapPosition)markers.set(airportId+":"+s.id,{...s,airportId:Number(airportId),occupied:null,reserved:null});
  for(const [kind,list] of [["reserved",gateState?.reservations||[]],["occupied",gateState?.occupied||[]]] as const)for(const o of list){const k=o.airportId+":"+o.stand.id,old=markers.get(k);if(old||o.stand.position)markers.set(k,{...old,...o.stand,...(old?{label:old.label,standCode:old.standCode,capacitySource:old.capacitySource,capacityReference:old.capacityReference,maxWingspanM:old.maxWingspanM}:{}),airportId:o.airportId,occupied:null,reserved:null,...(old?{occupied:old.occupied,reserved:old.reserved}:{}),[kind]:o.aircraftId});}
  const entries=[...(gateState?.occupied||[]),...(gateState?.reservations||[])],modelFor=(o:any)=>getAircraft(profile.fleet.find(a=>a.id===o.aircraftId)?.modelId);
- return [...markers.values()].map(s=>{const own=entries.find(o=>o.airportId===s.airportId&&o.stand.id===s.id),model=own?modelFor(own):getAircraft("a320-200"),hit=adjacentStandConflict(s,model,entries,s.airportId,modelFor,o=>o.stand.id===s.id);return {...s,adjacentConflict:hit?{label:hit.stand.label,aircraftId:hit.aircraftId}:null};});},[standCatalogs,gateState,profile.fleet]);
+ return [...markers.values()].map(s=>{const own=entries.find(o=>o.airportId===s.airportId&&o.stand.id===s.id),model=own?modelFor(own):getAircraft("a320-200"),hit=adjacentStandConflict(s,model,entries,s.airportId,modelFor,o=>o.stand.id===s.id);return {...s,adjacentConflict:hit?{label:hit.stand.label,aircraftId:hit.aircraftId}:null};});},[standCatalogs,standClaimKey,fleetModelKey]);
  const chosenStand=selectedStand&&standMarkers.find(s=>s.airportId===selectedStand.airportId&&s.id===selectedStand.id),availableAircraft=tails.filter(t=>t.status==="Parked"&&(!towMode||t.towAvailable)&&t.airport?.id===chosenStand?.airportId&&t.aircraft);
  const [routesVisible,setRoutesVisible]=useState(true),[aircraftVisible,setAircraftVisible]=useState(true),[groundVehiclesVisible,setGroundVehiclesVisible]=useState(true);
  const routeData=useMemo(()=>routesVisible?networkGeoJSON(profile):{type:"FeatureCollection",features:[]},[profile.routes,routesVisible]);

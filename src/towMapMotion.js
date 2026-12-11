@@ -36,7 +36,10 @@ export function createTowMotionSampler(){
    if(end<start.distance-1e-5){rows.set(a.id,{to:a,from:point(a),wall,duration:1});return a;}
    // At high sim rates checkpoint deltas can span several seconds. Blend
    // over the corresponding wall interval, with a bounded visual lag.
-   const duration=clamp((m.at-old.at)/Math.max(.01,clock.rate||1),100,1000);
+   // Match observed checkpoint arrival cadence as well as game-clock time.
+   // Slow devices interpolate the larger confirmed delta over the real interval
+   // instead of sprinting then waiting; never extrapolate past confirmed pose.
+   const duration=clamp(Math.max((m.at-old.at)/Math.max(.01,clock.rate||1),wall-r.wall),100,5000);
    r={to:a,from:start,wall,duration};rows.set(a.id,r);
   }
   const p=sample(r,wall);

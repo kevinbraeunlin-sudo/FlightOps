@@ -2,7 +2,7 @@
 import {getAircraft} from "./aircraft.js";
 import {isMunichD3Stand} from "./standLeadIn.js";
 import {bearing,distance,interpolate} from "./runwayPlanning.js";
-import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
+import {buildSmoothGroundPlan,smoothGroundPosition,groundPrimitivePosition} from "./smoothGroundMotion.js";
 import {TUG_SERVICE_WINDOW_MS,towEngagement,tugCouplingGeometry} from "./towTugPose.js";
 import {gameTugForAircraft} from "./groundVehicles.js";
 import {offset} from "./runwayPlanning.js";
@@ -43,7 +43,7 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
    if(m>=left){branch.push(interpolate(a,b,left/m));const result={reverse:[...reversePrefix,...branch.slice(1)],forward:[...branch.slice(1).reverse(),...forwardNodes.map(id=>coord(nodes[id]))],side:pushbackSide(nose,out)};
     // Reject this candidate before returning, allowing the other mapped
     // branch to be tried. Do not mask an invalid physical transition.
-    try{if(modelId)buildStandDeparturePlan(result.forward,22.5,modelId,{mode:"pushback",side:result.side,reverse:result.reverse});else buildSmoothGroundPlan(result.reverse,22.5,null,false,"reverse");return result;}catch{break;}}
+    try{if(config.towGeometry){const r=buildSmoothGroundPlan(result.reverse,22.5,modelId,false,"reverse",1,1,null,true).parts.at(-1),f=buildSmoothGroundPlan(result.forward,22.5,modelId,false,"forward",1,1,null,true).parts[0],end=groundPrimitivePosition(r,r.length),start=groundPrimitivePosition(f,0);if(metres(end,start)>.1||turn(end.heading+180,start.heading)>2)throw Error("Pushback / tow heading mismatch");}else if(modelId)buildStandDeparturePlan(result.forward,22.5,modelId,{mode:"pushback",side:result.side,reverse:result.reverse});else buildSmoothGroundPlan(result.reverse,22.5,null,false,"reverse");return result;}catch{break;}}
    branch.push(b);left-=m;
    const h=bearing(a,b),next=(adj.get(current)||[]).filter(k=>!seen.has(k)&&!forbidden.has(k)&&!runwayNodes.has(k)).map(k=>({k,error:turn(h,bearing(b,coord(nodes[k])))})).filter(x=>x.error<=25).sort((a,b)=>a.error-b.error||a.k-b.k)[0];
    if(!next)break;previous=current;current=next.k;
@@ -54,14 +54,14 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
  // Only a dead-end stand may require an extended mapped tug reposition.
  // Check each junction in order; no inferred link, runway, or one-way reverse.
  const extended=(adj.get(origin)||[]).length===1;
- for(;index<routeNodes.length-1&&index<=64;index++){
+ for(;index<routeNodes.length-1&&(config.towGeometry||index<=64);index++){
   for(const alignmentM of alignmentTargets){const result=findAt(index,alignmentM);
   if(result)return result;}
   if(!extended)break;
   const n=routeNodes[index],next=routeNodes[index+1];if(!(adj.get(n)||[]).includes(next)||runwayNodes.has(n)||runwayNodes.has(next))break;
   const from=coord(nodes[n]),to=coord(nodes[next]),last=reversePrefix.length-1;
   if(turn(bearing(reversePrefix[last-1],reversePrefix[last]),bearing(from,to))>100)break;
-  spurM+=metres(from,to);if(spurM>650)break;reversePrefix.push(to);
+  spurM+=metres(from,to);if(!config.towGeometry&&spurM>650)break;reversePrefix.push(to);
  }
  return null;
 }

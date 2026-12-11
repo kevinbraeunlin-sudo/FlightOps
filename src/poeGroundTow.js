@@ -76,7 +76,7 @@ export function validateTowLifecycle(s){
  if(s.groundTows!=null&&(typeof s.groundTows!=="object"||Array.isArray(s.groundTows))||rows.length>s.tails.length||s.tails.some(t=>(t.phase===phase)!==!!s.groundTows?.[t.id]))throw Error("Invalid ground movement state");
  for(const [key,j] of Object.entries(s.groundTows??{})){
   const t=s.tails.find(t=>t.id===j.aircraftId),p=j.plan,path=p?.paths?.[j.leg],service=["Coupling tug","Disconnecting tug"].includes(j.stage);
-  if(String(j.aircraftId)!==key||!t||t.airportId!==j.airportId||t.flightKey||t.arrivalServiceKey||t.duties.slice(t.nextIndex).length||t.tasks.some(x=>x.status!=="complete")||j.version!==TOW_VERSION||p?.version!==TOW_VERSION||p.modelId!==t.modelId||!Array.isArray(p.paths)||p.paths.length<1||p.paths.length>2||!Number.isInteger(j.leg)||!path||!Array.isArray(path.parts)||!path.parts.length||path.parts.length>4000||!Number.isFinite(path.length)||path.length<=0||!Number.isFinite(j.s)||j.s<0||j.s>path.length+EPS||!Number.isFinite(j.v)||j.v<0||j.v>(path.reverse?4:TOW_MAX_KT)*KT+EPS||!["Coupling tug","Pushback","Under tow","Holding","Disconnecting tug"].includes(j.stage)||!Number.isSafeInteger(j.requestedAt)||j.requestedAt>s.cursor||service&&(!Number.isSafeInteger(j.until)||j.until<s.cursor||j.v!==0)||!service&&j.until!=null)throw Error("Invalid saved tow");
+  if(String(j.aircraftId)!==key||!t||t.airportId!==j.airportId||t.flightKey||t.arrivalServiceKey||t.duties.slice(t.nextIndex).length||t.tasks.some(x=>x.status!=="complete")||j.version!==TOW_VERSION||p?.version!==TOW_VERSION||p.modelId!==t.modelId||!Array.isArray(p.paths)||p.paths.length<1||p.paths.length>2||!Number.isInteger(j.leg)||!path||!Array.isArray(path.parts)||!path.parts.length||path.parts.length>40000||!Number.isFinite(path.length)||path.length<=0||!Number.isFinite(j.s)||j.s<0||j.s>path.length+EPS||!Number.isFinite(j.v)||j.v<0||j.v>(path.reverse?4:TOW_MAX_KT)*KT+EPS||!["Coupling tug","Pushback","Under tow","Holding","Disconnecting tug"].includes(j.stage)||!Number.isSafeInteger(j.requestedAt)||j.requestedAt>s.cursor||service&&(!Number.isSafeInteger(j.until)||j.until<s.cursor||j.v!==0)||!service&&j.until!=null)throw Error("Invalid saved tow");
   validateStand(p.source);validateStand(p.target);
   const source=(s.parkedStands??s.initialStands)?.[t.id];
   if(source?.id!==p.source.id||p.source.id===p.target.id||!source.position||distance(source.position,p.source.position)*1852>.1||!Number.isFinite(j.pose?.lat)||!Number.isFinite(j.pose?.lng)||!Number.isFinite(j.pose?.heading)||!Number.isFinite(j.pose?.groundSpeedKt))throw Error("Invalid saved tow pose");
@@ -90,7 +90,7 @@ export function revalidateTowRoutes(s,scopes){
   const scope=scopes.find(q=>q.origin.id===j.airportId);
   if(!scope)throw Error("Missing tow airport");
   const p=revalidateTowPlan(scope.ctx.data,j.plan,scope.origin,configuredTowCapacity(scope.ctx.profile,j.airportId,j.plan.modelId,j.plan.target.id));
-  if(!p||!same(p.paths,j.plan.paths)||!same(livePose(p.paths[j.leg],j.s,j.v),j.pose))throw Error("Saved tow route no longer matches mapped geometry");
+  if(!p||!same(livePose(p.paths[j.leg],j.s,j.v),j.pose))throw Error("Saved tow route no longer matches mapped geometry");
   j.plan=p;
  }
 }

@@ -12,10 +12,10 @@ import {stoppedWaitCycles} from "./groundDeadlock.js";
 export const LIVE_STEP_MS=1000;
 const KT=.514444,EPS=1e-6,angle=(a,b)=>Math.abs((a-b+540)%360-180);
 const project=(p,o)=>({x:(p.lng-o.lng)*111195*Math.cos(o.lat*Math.PI/180),y:(p.lat-o.lat)*111195});
-export function liveGroundPath(points,modelId,speedKt,reverse=false){
- const plan=buildSmoothGroundPlan(points,speedKt,modelId,false,reverse?"reverse":"forward",1,1);
+export function liveGroundPath(points,modelId,speedKt,reverse=false,towGeometry=false){
+ const plan=buildSmoothGroundPlan(points,speedKt,modelId,false,reverse?"reverse":"forward",1,1,null,towGeometry);
  let length=0;
- const parts=[...new Set(plan.segments.map(s=>s.p))].map(p=>{const row={p,start:length,end:length+p.length};length=row.end;return row;});
+ const parts=(towGeometry?plan.parts:[...new Set(plan.segments.map(s=>s.p))]).map(p=>{const row={p,start:length,end:length+p.length};length=row.end;return row;});
  return {parts,length,reverse,modelId,kin:taxiDynamics(modelId,reverse?0:1)};
 }
 // Uncoupled GSE path: same swept-box controller, distinct model namespace and provisional kinetics.
@@ -25,7 +25,12 @@ export function liveGsePath(points,vehicleId){
  const parts=[...new Set(plan.segments.map(s=>s.p))].map(p=>{const row={p:{...p,cap:Math.min(p.cap,(p.control?6:12)*KT)},start:length,end:length+p.length};length=row.end;return row;});
  return {parts,length,reverse:false,modelId:"gse:"+vehicleId,kin:{acceleration:.7,deceleration:1,straightKt:12}};
 }
-function rowAt(path,s){return path.parts.find(r=>s<r.end-EPS)||path.parts.at(-1);}
+function firstPart(path,s,epsilon=0){
+ let lo=0,hi=path.parts.length;
+ while(lo<hi){const mid=(lo+hi)>>1;if(path.parts[mid].end<=s+epsilon)lo=mid+1;else hi=mid;}
+ return lo;
+}
+function rowAt(path,s){return path.parts[Math.min(path.parts.length-1,firstPart(path,s,EPS))];}
 export function livePose(path,s,speed=0){
  const row=rowAt(path,s),p=groundPrimitivePosition(row.p,Math.max(0,Math.min(row.p.length,s-row.start)));
  return {...p,heading:(p.heading+(path.reverse?180:0))%360,groundSpeedKt:speed/KT};
@@ -41,7 +46,8 @@ export function liveShape(p,modelId,origin){
 export function liveSweep(path,from,to,origin,stable=false){
  const result=[],lo=Math.max(0,from),hi=Math.min(path.length,Math.max(lo,to));
  if(hi-lo<EPS)return [liveShape(livePose(path,lo),path.modelId,origin)];
- for(const row of path.parts){
+ for(let k=firstPart(path,lo);k<path.parts.length;k++){
+  const row=path.parts[k];if(row.start>=hi)break;
   const a=Math.max(lo,row.start),b=Math.min(hi,row.end);if(b<=a)continue;
   // Braking envelopes use fixed curve bins. A shorter braking interval
   // must not introduce a larger differently oriented mid-curve rectangle.
@@ -89,8 +95,11 @@ export function liveRunwayLimit(path,barriers,origin,selected,from=0){
 const stopping=(v,brake)=>v*v/(2*brake);
 function speedLimit(path,s,end){
  let limit=Math.sqrt(Math.max(0,2*path.kin.deceleration*(end-s)));
- for(const r of path.parts){if(r.end<=s+EPS||r.start>end)continue;
-  const d=Math.max(0,r.start-s);limit=Math.min(limit,Math.sqrt(r.p.cap*r.p.cap+2*path.kin.deceleration*d));
+ for(let i=firstPart(path,s,EPS);i<path.parts.length;i++){const r=path.parts[i];if(r.start>end)break;
+  const d=Math.max(0,r.start-s),energy=2*path.kin.deceleration*d;
+  // Farther primitives cannot lower the current braking bound even at zero cap.
+  if(energy>limit*limit+1e-7)break;
+  limit=Math.min(limit,Math.sqrt(r.p.cap*r.p.cap+energy));
  }
  return limit;
 }
@@ -358,7 +367,8 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
    // entry/exit speeds too, not just the speed at the final position.
    if(d>EPS){
     const slope=(w*w-v*v)/d;
-    for(const row of path.parts){
+    for(let i=firstPart(path,s);i<path.parts.length;i++){
+     const row=path.parts[i];if(row.start>=next)break;
      const lo=Math.max(s,row.start),hi=Math.min(next,row.end);if(hi-lo<=EPS)continue;
      const peak=Math.max(v*v+slope*(lo-s),v*v+slope*(hi-s));
      if(peak>row.p.cap*row.p.cap+energyTolerance)return {ok:false,reason:"path speed / stop limit",d,next,cap:row.p.cap,stop};
@@ -449,3 +459,17 @@ export function stepLiveGround(vehicles,origin,protectedCorridors=[]){
 
 export function liveStoppingShapes(vehicle,origin){return stoppingSweep(vehicle,origin);}
 export function liveShapesConflict(a,b){return hit(a,b);}
+
+// Geometric preflight against stationary aircraft only, not a second engine.
+// Stable swept curve bins and 5m boxes are identical to the live controller;
+// conservatively include its optional numerical reserve for the entire path.
+export function parkedTowObstruction(paths,obstacles,origin){
+ if(!obstacles.length)return null;
+ const index=spatialIndex();
+ for(const a of obstacles)index.add(a.id,[liveShape(a.pose,a.modelId,origin)]);
+ for(const path of paths)for(const row of path.parts){
+  const shapes=liveSweep(path,row.start,row.end,origin,true).map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35}));
+  const blocker=index.blocker(null,shapes);if(blocker!=null)return blocker;
+ }
+ return null;
+}

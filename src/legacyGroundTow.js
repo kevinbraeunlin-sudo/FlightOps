@@ -2,7 +2,7 @@
 // primitives; no instant stand assignment. Until legacy traffic can yield in
 // the same controller, permit only an idle airport and hold new dispatch there.
 import {prepareGroundTow,revalidateTowPlan,beginGroundTow,advanceGroundTow,configuredTowCapacity} from "./groundTow.js";
-import {livePose,stepLiveGround} from "./liveAircraftGround.js";
+import {livePose,stepLiveGround,parkedTowObstruction} from "./liveAircraftGround.js";
 import {validateStand} from "./gatePlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {gameTugForAircraft} from "./groundVehicles.js";
@@ -23,16 +23,12 @@ function moveResult(j,v,result){
  return {...rest,s:out.s,v:out.v,pose:out.pose};
 }
 function checkParkedRoute(plan,aircraftId,airportId,at,obstacles,origin,profile,state){
- let tow=beginGroundTow({status:"Planned",plan,aircraftId,airportId},at),stuck=0;
- for(let i=0;i<3600&&tow.stage!=="Complete";i++){
-  const prev=tow,result=stepLiveGround([tow.vehicle,...obstacles],origin).find(x=>x.id===aircraftId);
-  tow=advanceGroundTow(tow,result);stuck=tow.leg===prev.leg&&Math.abs(tow.vehicle.s-prev.vehicle.s)<1e-5?stuck+1:0;
-  if(stuck>5){
-   const b=profile.fleet.find(a=>a.id===result.blocker),stand=state.occupied.find(o=>o.aircraftId===result.blocker)?.stand;
-   return b?"parked "+(b.registration??b.id)+(stand?" at stand "+stand.label:"")+" (aircraft clearance)":"no safe progress on mapped path";
-  }
- }
- return tow.stage==="Complete"?null:"supported towing time limit exceeded";
+ // Stationary obstacles do not require thousands of simulated seconds.
+ // Test the same swept aircraft protection envelopes along the whole route.
+ const blocker=parkedTowObstruction(plan.paths,obstacles,origin);
+ if(blocker==null)return null;
+ const b=profile.fleet.find(a=>a.id===blocker),stand=state.occupied.find(o=>o.aircraftId===blocker)?.stand;
+ return "parked "+(b?.registration??blocker)+(stand?" at stand "+stand.label:"")+" (aircraft clearance)";
 }
 export function requestLegacyGroundTow(profile,d,environment,action){
  const {airportId,aircraftId,standId}=action,tail=d.tails.find(t=>t.id===aircraftId),a=profile.fleet.find(a=>a.id===aircraftId),at=d.cursor,origin=tail?.location,data=environment?.ground?.[airportId];
@@ -61,7 +57,9 @@ export function advanceLegacyTows(profile,jobs,gateState,tails,environment,at){
   const initial=group(),origin=tails.get(initial[0].aircraftId)?.location,data=environment?.ground?.[airportId];
   if(!data||!origin)continue;
   // Freeze the complete airport group if any geometry is unavailable/stale.
-  if(initial.some(j=>{const p=revalidateTowPlan(data,j.plan,origin,configuredTowCapacity(profile,j.airportId,j.plan.modelId,j.plan.target.id));return !p||!same(p.paths,j.plan.paths);}))continue;
+  const checked=initial.map(j=>revalidateTowPlan(data,j.plan,origin,configuredTowCapacity(profile,j.airportId,j.plan.modelId,j.plan.target.id)));
+  if(checked.some(p=>!p))continue;
+  for(let i=0;i<initial.length;i++)jobs[initial[i].aircraftId]={...initial[i],plan:checked[i]};
   let steps=0;
   while(group().length&&steps++<7200){
    const rows=group(),tick=Math.min(...rows.map(j=>j.stepAt))+1000;
@@ -103,7 +101,7 @@ export function validateLegacyTows(raw,d,fleet){
  const out={},classes=new Set(),targets=new Set();
  for(const [key,j] of Object.entries(raw)){
   const a=fleet.find(a=>a.id===j?.aircraftId),t=d.tails.find(t=>t.id===j?.aircraftId),p=j?.plan,path=p?.paths?.[j?.leg],service=["Coupling tug","Disconnecting tug"].includes(j?.stage);
-  if(!a||!t||String(j.aircraftId)!==key||t.location.id!==j.airportId||classes.has(j.airportId+":"+tugClass(p?.modelId))||j.version!==1||p?.version!==1||p.modelId!==a.modelId||!Array.isArray(p.paths)||p.paths.length<1||p.paths.length>2||!path?.parts?.length||path.parts.length>4000||!Number.isFinite(path.length)||!Number.isFinite(j.s)||j.s<0||j.s>path.length+1e-6||!Number.isFinite(j.v)||j.v<0||j.v>(path.reverse?4:15)*.514444+1e-6||!["Coupling tug","Pushback","Under tow","Holding","Disconnecting tug"].includes(j.stage)||!Number.isSafeInteger(j.requestedAt)||!Number.isSafeInteger(j.stepAt)||j.requestedAt>j.stepAt||j.stepAt>d.cursor||service&&(!Number.isSafeInteger(j.until)||j.until<j.stepAt||j.v!==0)||!service&&j.until!=null)throw Error("Invalid saved legacy tow");
+  if(!a||!t||String(j.aircraftId)!==key||t.location.id!==j.airportId||classes.has(j.airportId+":"+tugClass(p?.modelId))||j.version!==1||p?.version!==1||p.modelId!==a.modelId||!Array.isArray(p.paths)||p.paths.length<1||p.paths.length>2||!path?.parts?.length||path.parts.length>40000||!Number.isFinite(path.length)||!Number.isFinite(j.s)||j.s<0||j.s>path.length+1e-6||!Number.isFinite(j.v)||j.v<0||j.v>(path.reverse?4:15)*.514444+1e-6||!["Coupling tug","Pushback","Under tow","Holding","Disconnecting tug"].includes(j.stage)||!Number.isSafeInteger(j.requestedAt)||!Number.isSafeInteger(j.stepAt)||j.requestedAt>j.stepAt||j.stepAt>d.cursor||service&&(!Number.isSafeInteger(j.until)||j.until<j.stepAt||j.v!==0)||!service&&j.until!=null)throw Error("Invalid saved legacy tow");
   const source=validateStand(p.source),target=validateStand(p.target);
   if(source.id===target.id||!d.gateState?.occupied.some(o=>o.aircraftId===a.id&&o.airportId===j.airportId&&o.stand.id===source.id)||!same(livePose(path,j.s,j.v),j.pose))throw Error("Invalid saved legacy tow pose");
   const slot=j.airportId+":"+tugClass(p.modelId),dest=j.airportId+":"+target.id;

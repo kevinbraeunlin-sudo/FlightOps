@@ -23,14 +23,14 @@ export function groundPrimitivePosition(p,m){
  const h=u<1e-6?p.h0:u>1-1e-6?p.h1:heading(curvePoint(p.a,p.control,p.b,Math.max(0,u-.0001)),curvePoint(p.a,p.control,p.b,Math.min(1,u+.0001)));
  return {...pos,heading:h};
 }
-export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,departureMode=null,arrivalVersion=1,dynamicsVersion=0,hold=null){
+export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,departureMode=null,arrivalVersion=1,dynamicsVersion=0,hold=null,liveOnly=false){
  // Explicit tug pushback retains its existing calibration.
  const dynamics=taxiDynamics(modelId,departureMode==="reverse"?0:dynamicsVersion),ACC=dynamics.acceleration,DEC=dynamics.deceleration;
  if(modelId!==null&&!groundSpeedProfile(modelId))throw Error("Unknown ground speed profile");
- if(!Array.isArray(points)||points.length<(departureMode?2:3)||points.length>2001||points.some(p=>!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)||Math.abs(p.lat)>90||Math.abs(p.lng)>180)||!Number.isFinite(speedKt)||speedKt<20||speedKt>25)throw Error("Invalid smooth ground path");
+ if(!Array.isArray(points)||points.length<(departureMode?2:3)||points.length>(liveOnly?20001:2001)||points.some(p=>!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)||Math.abs(p.lat)>90||Math.abs(p.lng)>180)||!Number.isFinite(speedKt)||speedKt<20||speedKt>25)throw Error("Invalid smooth ground path");
  const straightKt=Math.min(speedKt,dynamics.straightKt);
  const lens=points.slice(1).map((b,i)=>metres(points[i],b));
- if(lens.some(m=>m<.05||m>10000)||lens.reduce((a,b)=>a+b,0)>50000||lens[0]<1)throw Error("Invalid ground geometry");
+ if(lens.some(m=>m<.05||!Number.isFinite(m)||!liveOnly&&m>10000)||!liveOnly&&lens.reduce((a,b)=>a+b,0)>50000||lens[0]<1)throw Error("Invalid ground geometry");
  const parts=[];let cursor=points[0];
  const add=(a,b,phase,cap,c=null)=>{if(metres(a,b)>.015)parts.push(primitive(a,b,phase,departureMode==="reverse"?Math.min(4,cap):cap,c));};
  // Approximate tug movement remains on the first mapped edge. Explicit group-specific pushback follows later.
@@ -51,6 +51,9 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
  add(cursor,points.at(-1),reverse?"Pushback":arrival?"Taxi-in":"Line-up",arrival?5:8);
  // Index the unsplit primitives so prospective hold selection uses the actual delayed timeline.
  parts.forEach((p,i)=>{p.sourcePartIndex=i;});
+ // Live towing consumes geometry and enforces speed/stops incrementally;
+ // it does not need or obey the scheduled taxi timeline duration limit.
+ if(liveOnly){if(!parts.length)throw Error("Empty ground geometry");return {parts};}
  const stops=new Map();
  if(hold){
   if(arrival||departureMode!=="forward")throw Error("Invalid ground hold mode");

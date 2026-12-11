@@ -288,15 +288,15 @@ export function computeStandTransferRoutes(data,start,target,canTurn=()=>true){
  for(const first of (adj.get(start)||[]).filter(e=>!blocked.has(e.to)).sort((a,b)=>a.to-b.to)){
   const heap=[],best=new Map(),initial={node:first.to,previous:start,cost:first.lengthM,edges:[first],nodes:[start,first.to]};
   heapPush(heap,initial);best.set(start+":"+first.to,first.lengthM);
-  let visits=0;
-  while(heap.length&&++visits<=20000){
+  // Positive-cost directed edge states give a finite graph search; no distance cutoff.
+  while(heap.length){
    const cur=heapPop(heap),key=cur.previous+":"+cur.node;
    if(cur.cost!==best.get(key))continue;
    if(cur.node===target){if(canTurn(cur.previous,cur.node,null)){results.push({nodes:cur.nodes,edges:cur.edges,distanceM:cur.cost});break;}continue;}
    for(const e of adj.get(cur.node)||[]){
     if(blocked.has(e.to)||cur.nodes.includes(e.to)||!canTurn(cur.previous,cur.node,e.to))continue;
     const cost=cur.cost+e.lengthM,k=cur.node+":"+e.to;
-    if(cost>50000||cost>=(best.get(k)??Infinity))continue;
+    if(!Number.isFinite(cost)||cost>=(best.get(k)??Infinity))continue;
     best.set(k,cost);heapPush(heap,{node:e.to,previous:cur.node,cost,edges:[...cur.edges,e],nodes:[...cur.nodes,e.to]});
    }
   }

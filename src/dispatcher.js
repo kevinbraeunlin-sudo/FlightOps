@@ -64,7 +64,8 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  // Recover older last-flight tails without altering immutable flight records or active departures.
  for(const t of tails.values())if(t.last&&t.last.arrival<=d.cursor&&!t.service&&byId.has(t.id))setArrivalService(profile,t,byId.get(t.id),Math.round((t.readyAt-t.last.arrival)/MIN));
  let flights=[...d.flights],gateState=d.gateState,gateCursor=d.cursor;
- const groundTows=JSON.parse(JSON.stringify(d.groundTows??{}));
+ // Job updates replace records; shared verified route geometry is immutable.
+ const groundTows={...(d.groundTows??{})};
  const syncTows=at=>{if(Object.keys(groundTows).length)gateState=advanceLegacyTows(profile,groundTows,gateState,tails,environment,at);};
  const runwayTraffic=environment?.runwayOccupancy===true?createRunwayPlanner(environment.ground||{}):null;
  const afc=!!environment?.munichLab&&environment?.footprintReservations===true;
@@ -338,7 +339,8 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   if(plans.length||d.flowPlans!=null)result.flowPlans=plans;
  }
  if(d.assignmentPlan)result.assignmentPlan={...d.assignmentPlan,rows:savedAssignments({...profile,dispatch:{...d,flights:updated}},until)};
- if(environment?.persistAssignments&&!skipGates){
+ // Optional long-range planning must not replay all active tows at each checkpoint.
+ if(environment?.persistAssignments&&!skipGates&&!Object.keys(groundTows).length&&profile.routes?.some(r=>r.enabled)){
   const signature=currentAssignmentSignature;
   if(!result.assignmentPlan||result.assignmentPlan.signature!==signature||JSON.stringify(result.flowPlans)!==JSON.stringify(d.flowPlans)||until-result.assignmentPlan.at>=30*MIN){
    const projection=advanceDispatch(profile,result,until+24*60*MIN,environment,true);
@@ -384,7 +386,7 @@ export function dispatchView(profile,now,computed=null,prepared=[],flightPrefix=
 }
 // Near-term preparation is a read-only forecast; actual dispatch rechecks all constraints.
 export function dispatchPreparationForecast(profile,checkpoint,now,environment=null){
- if(!checkpoint||now<profile.dispatch?.cursor||checkpoint.cursor<Math.floor(now/MIN)*MIN)return [];
+ if(!checkpoint||Object.keys(checkpoint.groundTows??{}).length||now<profile.dispatch?.cursor||checkpoint.cursor<Math.floor(now/MIN)*MIN)return [];
  const end=now+DEPARTURE_PREPARATION_MS;
  if(!departuresBetween(profile.routes,checkpoint.cursor,end+EARLY_DEPARTURE_MS).length&&!checkpoint.flights.some(f=>(aircraftWait(f)||taxiWait(f))&&f.scheduled+DELAY>checkpoint.cursor))return [];
  const projection=advanceDispatch(profile,checkpoint,end,environment,true);
@@ -392,7 +394,7 @@ export function dispatchPreparationForecast(profile,checkpoint,now,environment=n
 }
 // Forecast is read-only and never reserves aircraft or modifies the saved checkpoint.
 export function dispatchForecast(profile,checkpoint,now,hours=24,environment=null){
- if(!checkpoint||now<profile.dispatch.cursor||checkpoint.cursor<Math.floor(now/MIN)*MIN)return [];
+ if(!checkpoint||Object.keys(checkpoint.groundTows??{}).length||now<profile.dispatch.cursor||checkpoint.cursor<Math.floor(now/MIN)*MIN)return [];
  const end=advanceDispatch(profile,checkpoint,now+Math.max(1,Math.min(26,hours))*60*MIN,environment,true);
  const unresolved=new Set(checkpoint.flights.filter(f=>aircraftWait(f)||taxiWait(f)).map(flightKey));
  return end.flights.filter(x=>x.scheduled>now&&(x.aircraftId===null||x.departure>now)||x.aircraftId!==null&&x.departure>now&&unresolved.has(flightKey(x)));

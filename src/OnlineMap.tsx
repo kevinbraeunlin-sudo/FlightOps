@@ -80,10 +80,14 @@ export default function OnlineMap(props:Props){
    const entries=new Map<number,any>(),tugEntries=new Map<string,any>(),urls=new Map<string,string>(),loading=new Set<string>();let iconGeneration=0,frame=0,lastFrame=-Infinity;const sampleMotion=createMotionSampler();
    function update(){
     if(disposed)return;
-    const z=m.getZoom(),wall=Date.now(),detail=kind==="vector"?Math.max(12,m.getLayer("aeroway-taxiway")?.minzoom??12):13,at=sampleMotion(latest.current.motionClock,wall),list=(latest.current.aircraft||[]).map(a=>animatedAircraftAt(a,at,latest.current.motionClock,wall)).filter(a=>a.id===latest.current.followId||aircraftVisibleAtZoom(a,z,detail)),keep=new Set(list.map(a=>a.id));
+    const z=m.getZoom(),wall=Date.now(),detail=kind==="vector"?Math.max(12,m.getLayer("aeroway-taxiway")?.minzoom??12):13,at=sampleMotion(latest.current.motionClock,wall),bounds=m.getBounds();
+    const inView=(a:any)=>bounds.contains(kind==="vector"?[a.lng,a.lat]:[a.lat,a.lng]);
+    const sampled=new Map<number,any>();
+    const sample=(a:any)=>{if(!sampled.has(a.id))sampled.set(a.id,animatedAircraftAt(a,at,latest.current.motionClock,wall));return sampled.get(a.id);};
+    const list=(latest.current.aircraft||[]).filter(a=>a.id===latest.current.followId||a.motionFlight||a.towMotion||inView(a)).map(sample).filter(a=>a.id===latest.current.followId||aircraftVisibleAtZoom(a,z,detail)&&inView(a)),keep=new Set(list.map(a=>a.id));
     for(const [id,e] of entries)if(!keep.has(id)){e.marker.remove();entries.delete(id);}
     // Separate marker collection, same sampled clock and existing authoritative aircraft poses.
-    const bounds=m.getBounds(),tugs=z>=(kind==="vector"?15:16)?groundVehicleMarkers((latest.current.groundAircraft||[]).map(a=>animatedAircraftAt(a,at,latest.current.motionClock,wall))).filter(t=>bounds.contains(kind==="vector"?[t.lng,t.lat]:[t.lat,t.lng])):[];
+    const tugs=z>=(kind==="vector"?15:16)?groundVehicleMarkers((latest.current.groundAircraft||[]).filter(a=>a.motionFlight||a.towMotion||inView(a)).map(a=>({...sample(a),tugStandPreview:a.tugStandPreview}))).filter(inView):[];
     const tugKeep=new Set(tugs.map(t=>t.id));
     for(const [id,e] of tugEntries)if(!tugKeep.has(id)){e.marker.remove();tugEntries.delete(id);}
     for(const t of tugs){
@@ -96,11 +100,12 @@ export default function OnlineMap(props:Props){
       e={el,img,fallback,marker};tugEntries.set(t.id,e);
      }
      if(e.lat!==t.lat||e.lng!==t.lng){if(kind==="vector")e.marker.setLngLat([t.lng,t.lat]);else e.marker.setLatLng([t.lat,t.lng]);e.lat=t.lat;e.lng=t.lng;}
-     e.el.dataset.vehicleId=t.vehicleId;e.el.dataset.aircraftId=String(t.aircraftId);e.el.dataset.phase=t.phase;e.el.dataset.couplingProgress=String(t.couplingProgress);e.el.title=vehicle.name+" · "+t.registration+" · "+(t.assigned?t.id+" · ":"")+t.phase;
-     for(const el of [e.img,e.fallback]){el.style.width=size.widthPx+"px";el.style.height=size.heightPx+"px";el.style.transform="rotate("+size.rotationDeg+"deg)";}
+     const visualKey=[t.vehicleId,t.aircraftId,t.phase,t.couplingProgress,t.registration,t.assigned,size.widthPx,size.heightPx,size.rotationDeg].join("|");
+     if(e.visualKey!==visualKey){e.visualKey=visualKey;e.el.dataset.vehicleId=t.vehicleId;e.el.dataset.aircraftId=String(t.aircraftId);e.el.dataset.phase=t.phase;e.el.dataset.couplingProgress=String(t.couplingProgress);e.el.title=vehicle.name+" · "+t.registration+" · "+(t.assigned?t.id+" · ":"")+t.phase;
+     for(const el of [e.img,e.fallback]){el.style.width=size.widthPx+"px";el.style.height=size.heightPx+"px";el.style.transform="rotate("+size.rotationDeg+"deg)";}}
      const key=vehicle.iconPath;
      if(!urls.has(key)&&!loading.has(key)){loading.add(key);const generation=iconGeneration;resolveGroundVehicleIcon(t.vehicleId,readLiveryImage).then(url=>{if(disposed||generation!==iconGeneration){if(url)URL.revokeObjectURL(url);return;}loading.delete(key);urls.set(key,url);update();}).catch(()=>{if(!disposed&&generation===iconGeneration){loading.delete(key);urls.set(key,"");}});}
-     const url=urls.get(key);if(url&&e.img.getAttribute("src")!==url)e.img.src=url;else if(!url){e.img.removeAttribute("src");e.img.style.display="none";e.fallback.style.display="block";}
+     const url=urls.get(key);if(url&&e.img.getAttribute("src")!==url)e.img.src=url;else if(!url&&e.img.hasAttribute("src")){e.img.removeAttribute("src");e.img.style.display="none";e.fallback.style.display="block";}
     }
     for(const a of list){
      let e=entries.get(a.id);
@@ -110,8 +115,8 @@ export default function OnlineMap(props:Props){
      }
      if(e.lat!==a.lat||e.lng!==a.lng){if(kind==="vector")e.marker.setLngLat([a.lng,a.lat]);else e.marker.setLatLng([a.lat,a.lng]);e.lat=a.lat;e.lng=a.lng;}
      const ground=a.parked||a.airborne===false,path=aircraftIconPath(a.icao),size=aircraftIconSize(a.icao,metersPerPixel(a.lat,z,kind==="vector"?512:256),a.heading,{wingtip:a.wingtip,detailZoom:true,ground,aglFt:a.aglFt});
-     const label=aircraftLabel(a,z);if(e.label.textContent!==label)e.label.textContent=label;e.el.title=a.registration+" · "+a.number;e.fallback.style.transform="rotate("+(a.heading-90)+"deg)";e.fallback.style.fontSize=ground&&size?size.heightPx+"px":"";
-     if(size){e.img.style.width=size.widthPx+"px";e.img.style.height=size.heightPx+"px";e.img.style.transform="rotate("+size.rotationDeg+"deg)";}
+     const label=aircraftLabel(a,z),visualKey=[label,a.registration,a.number,a.heading,ground,size?.widthPx,size?.heightPx,size?.rotationDeg].join("|");if(e.visualKey!==visualKey){e.visualKey=visualKey;if(e.label.textContent!==label)e.label.textContent=label;e.el.title=a.registration+" · "+a.number;e.fallback.style.transform="rotate("+(a.heading-90)+"deg)";e.fallback.style.fontSize=ground&&size?size.heightPx+"px":"";
+     if(size){e.img.style.width=size.widthPx+"px";e.img.style.height=size.heightPx+"px";e.img.style.transform="rotate("+size.rotationDeg+"deg)";}}
      if(path&&!urls.has(path)&&!loading.has(path)){loading.add(path);const generation=iconGeneration;resolveAircraftIcon(path,readLiveryImage,import.meta.env.BASE_URL).then(url=>{if(disposed||generation!==iconGeneration){if(url.startsWith("blob:"))URL.revokeObjectURL(url);return;}loading.delete(path);urls.set(path,url);update();});}
      if(path&&urls.has(path)&&e.img.getAttribute("src")!==urls.get(path))e.img.src=urls.get(path)!;
     }

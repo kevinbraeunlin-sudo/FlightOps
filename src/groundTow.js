@@ -19,7 +19,7 @@ function access(data,s,arrival=false){
  return {path,node};
 }
 function towPath(points,modelId,reverse=false){
- const path=liveGroundPath(points,modelId,22.5,reverse),cap=reverse?4:TOW_MAX_KT;
+ const path=liveGroundPath(points,modelId,22.5,reverse,true),cap=reverse?4:TOW_MAX_KT;
  // New paths only: leave every existing taxi primitive and calibration intact.
  return {...path,kin:{...path.kin,straightKt:cap},parts:path.parts.map((r,i)=>({...r,p:{...r.p,cap:Math.min(r.p.cap,cap*KT,(!reverse&&r.p.control?10:cap)*KT,(!reverse&&i===path.parts.length-1?TOW_PARKING_KT:cap)*KT)}}))};
 }
@@ -52,9 +52,20 @@ export function planTowRoutes(data,modelId,source,target,origin,allowUnknown=fal
  }
  return out;
 }
+// Ground packages are immutable snapshots in the simulation worker. Reuse
+// verified plans only for the same package object AND exact saved content.
+// A new package, changed authorization, origin or path must be revalidated.
+const verifiedTowPlans=new WeakMap();
 export function revalidateTowPlan(data,plan,origin,allowUnknown=false){
- const key=JSON.stringify(plan.paths);
- return planTowRoutes(data,plan.modelId,plan.source,plan.target,origin,allowUnknown).find(p=>JSON.stringify(p.paths)===key)??null;
+ if(!data?.graph||!plan||!validPoint(origin))return null;
+ let cache=verifiedTowPlans.get(data);
+ if(!cache){cache=new Map();verifiedTowPlans.set(data,cache);}
+ const key=JSON.stringify([plan.modelId,plan.source,plan.target,origin.lat,origin.lng,allowUnknown,plan.paths]);
+ if(cache.has(key))return cache.get(key);
+ const geometry=JSON.stringify(plan.paths);
+ const result=planTowRoutes(data,plan.modelId,plan.source,plan.target,origin,allowUnknown).find(p=>JSON.stringify(p.paths)===geometry)??null;
+ if(cache.size>=32)cache.delete(cache.keys().next().value);
+ cache.set(key,result);return result;
 }
 // D5 is a dead-end apron lane; a southbound transfer may need to
 // reverse beyond the destination before driving forward into its spur.
@@ -114,7 +125,7 @@ function planTowRouteCore(data,modelId,source,target,origin,allowUnknown){
     forward=[...a.path,...route.nodes.slice(1).map(at)];
    }else{
     // Do not guess a 180° pivot or reverse over a one-way segment.
-    const push=mappedPushback(data,source,route.nodes,null,{directions:[]},modelId);
+    const push=mappedPushback(data,source,route.nodes,null,{directions:[],towGeometry:true},modelId);
     if(!push)continue;
     reverse=towPath(push.reverse,modelId,true);forward=push.forward;
    }

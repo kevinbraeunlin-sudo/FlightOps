@@ -124,7 +124,7 @@ function App(){
  // its result hostage. Both are invalidated on state/environment changes.
  useEffect(()=>{
   const p=s?.airlineProfile,d=p?.dispatch;
-  if(poeMode||!p||!d||rewound||d.cursor<minute||!localFlightEnvironmentReady(p))return;
+  if(poeMode||!p||!d||Object.keys(d.groundTows??{}).length||!p.routes?.some(r=>r.enabled)||rewound||d.cursor<minute||!localFlightEnvironmentReady(p))return;
   let live=true;
   requestSimulation({type:"forecast",profile:p,now,full:false},flightEnvironment(wall,p),{key:"forecast-near",priority:30}).then(result=>{
    if(live&&latestState.current?.airlineProfile===p){setNearProjection({profile:p,environment:weatherRevision,minute,rows:result.preparation});setSimulationInfo(simulationDiagnostics());}
@@ -133,7 +133,7 @@ function App(){
  },[s?.airlineProfile,minute,weatherRevision,rewound]);
  useEffect(()=>{
   const p=s?.airlineProfile,d=p?.dispatch;
-  if(poeMode||!fullForecast||!p||!d||rewound||d.cursor<minute||!localFlightEnvironmentReady(p))return;
+  if(poeMode||!fullForecast||!p||!d||Object.keys(d.groundTows??{}).length||!p.routes?.some(r=>r.enabled)||rewound||d.cursor<minute||!localFlightEnvironmentReady(p))return;
   let live=true;
   requestSimulation({type:"forecast",profile:p,now,full:true,includePreparation:false},flightEnvironment(wall,p),{key:"forecast-full",priority:10}).then(result=>{
    if(live&&latestState.current?.airlineProfile===p){setLongProjection({profile:p,environment:weatherRevision,minute,rows:result.forecast});setSimulationInfo(simulationDiagnostics());}
@@ -164,7 +164,7 @@ function App(){
    await ensureLocalFlightEnvironment(poe?{...p,runtimeAirports:poe.scenario.mappedAirports}:p,setWeatherRevision);
    if(pending.current||latestState.current!==current)return;
    const replayWall=Date.now(),environment=flightEnvironment(replayWall,p),dataRevision=dispatchDataRevision();
-   const next=await requestSimulation({type:"action",state:current,action:{type:"syncDispatcher"},wall:replayWall},environment,{key:"automatic-sync",priority:80,interruptForecast:replayPriority(poe?.lifecycle.cursor??d?.cursor,gameTime(current,replayWall))});
+   const next=await requestSimulation({type:"action",state:current,action:{type:"syncDispatcher"},wall:replayWall},environment,{key:"automatic-sync",priority:80,interruptForecast:!!Object.keys(d?.groundTows??{}).length||!!Object.keys(poe?.lifecycle.groundTows??{}).length||replayPriority(poe?.lifecycle.cursor??d?.cursor,gameTime(current,replayWall))});
    if(pending.current||latestState.current!==current||dispatchDataRevision()!==dataRevision)return;
    pending.current=true;let release:()=>void=()=>{};
    syncInFlight.current=new Promise<void>(resolve=>{release=resolve;});

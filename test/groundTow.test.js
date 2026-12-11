@@ -158,3 +158,22 @@ test("route acceptance reports rejected candidates rather than calling a gate in
  assert.equal(result.status,"Unavailable");assert.match(result.reason,/parked D-TEST at stand 103/);assert.match(result.reason,/candidate paths checked/);
  assert.equal(prepareGroundTow({...req,checkRoute:()=>null}).status,"Planned");
 });
+
+// No distance/time cutoff for live towing. This intentionally oversized
+// synthetic apron is a regression for former 50km/45min/3600s limits.
+test("long mapped tow is accepted without running an hour-long preflight",()=>{
+ const at=Date.UTC(2026,11,11),airport={...origin,id:1,icao:"EDDM",ident:"EDDM",iata:"MUC",elevationFt:1487};
+ const n={...data.graph.nodes},edges=[data.graph.edges[0]];let prev=1;
+ for(let k=1;k<=12;k++){const id=100+k;n[id]=coords(p(j,90,k*5000));edges.push({from:prev,to:id,kind:"taxiway",lengthM:5000});prev=id;}
+ const endPoint=p({lat:n[prev].lat,lng:n[prev].lon},0,80),end={...target,position:endPoint,accessPath:[endPoint,{lat:n[prev].lat,lng:n[prev].lon}],nodeId:prev,parkingVersion:2,remote:true,maxWingspanM:null};
+ const start={...source,parkingVersion:2,remote:true,maxWingspanM:null},g={...data,graph:{nodes:n,edges}};
+ const p2={...profile,homebase:airport,fleet:[{id:1,registration:"D-TEST",modelId:"a320neo",acquiredAt:at,location:airport}],routes:[],airlineIcao:"DLH"};
+ const d={startedAt:at,cursor:at,tails:[{id:1,location:airport,readyAt:at,last:null}],flights:[],gateState:{occupied:[{aircraftId:1,airportId:1,stand:start}],reservations:[]}};
+ const env={ground:{1:g},stands:{1:[start,end]}};
+ const order=requestLegacyGroundTow(p2,d,env,{aircraftId:1,airportId:1,standId:end.id,confirmed:true});
+ const plan=order.groundTows[1].plan;assert.ok(plan.distanceM>50000);
+ const a=revalidateTowPlan(g,plan,airport),b=revalidateTowPlan(g,JSON.parse(JSON.stringify(plan)),airport);assert.ok(a);assert.equal(a,b);
+ const changed=JSON.parse(JSON.stringify(plan));changed.paths[0].parts[0].p.cap+=1;
+ assert.equal(revalidateTowPlan(g,changed,airport),null);
+ assert.equal(revalidateTowPlan({...g,graph:{...g.graph,edges:[]}},plan,airport),null);
+});
