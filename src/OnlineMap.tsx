@@ -12,7 +12,7 @@ import "leaflet/dist/leaflet.css";
 import {MAP_STYLES,RASTER_TILES,normalizeOSMView,DEFAULT_OSM_VIEW,airportPaint,metricAirportRunwayPaint,simplifyAirportPavement,applyAirportLayers,mapIsUsable,standMapLabel} from "./osmMap.js";
 export type OSMView={lng:number;lat:number;zoom:number};
 export type MapPrefs={mode:"vector"|"raster"|"offline";style:"dark"|"light";runways:boolean;taxiways:boolean};
-export type Controls={zoom:(n:number)=>void;reset:()=>void;jump?:(v:OSMView)=>void;center?:(p:{lat:number;lng:number})=>void};
+export type Controls={zoom:(n:number)=>void;reset:()=>void;jump?:(v:OSMView)=>void;center?:(p:{lat:number;lng:number},offsetY?:number)=>void};
 type Props={onManualMove?:()=>void;followId?:number|null;flightPath?:any;onAircraft?:(id:number)=>void;taxiRoute?:any;cachedTaxiways?:any;cachedRunways?:any;stands?:any[];onStand?:(s:any)=>void;aircraft?:any[];motionClock?:any;animate?:boolean;routeData:any;view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;homebaseId:number|null;onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
 export default function OnlineMap(props:Props){
  const {view,prefs,controls}=props,host=useRef<HTMLDivElement>(null),latest=useRef(props),vector=useRef<any>(null);
@@ -150,7 +150,7 @@ export default function OnlineMap(props:Props){
     m.on("moveend",()=>{const c=m.getCenter();if(Math.abs(c.lat-runwayLat)>.05){runwayLat=c.lat;try{metricAirportRunwayPaint(m,runwayLat);}catch(e){console.warn("Runway scale",e);}}save(c.lng,c.lat,m.getZoom());});
     m.on("error",(e:any)=>{console.warn("Vector map error",e.error);if(ready)latest.current.onWarning("Some vector map details could not load.");});
     m.on("webglcontextlost",()=>fail("WebGL context lost"));
-    controls.current={zoom:n=>n>0?m.zoomIn():m.zoomOut(),reset:()=>m.jumpTo({center:[DEFAULT_OSM_VIEW.lng,DEFAULT_OSM_VIEW.lat],zoom:DEFAULT_OSM_VIEW.zoom}),jump:v=>m.jumpTo({center:[v.lng,v.lat],zoom:v.zoom}),center:p=>m.setCenter([p.lng,p.lat])};
+    controls.current={zoom:n=>n>0?m.zoomIn():m.zoomOut(),reset:()=>m.jumpTo({center:[DEFAULT_OSM_VIEW.lng,DEFAULT_OSM_VIEW.lat],zoom:DEFAULT_OSM_VIEW.zoom}),jump:v=>m.jumpTo({center:[v.lng,v.lat],zoom:v.zoom}),center:(p,offsetY=0)=>{const q=m.project([p.lng,p.lat]);m.setCenter(m.unproject([q.x,q.y+offsetY]));}};
     const resize=()=>{if(!disposed){m.resize();check();}};if(typeof ResizeObserver!=="undefined"){ro=new ResizeObserver(resize);ro.observe(host.current);}window.addEventListener("resize",resize);cleanup=()=>window.removeEventListener("resize",resize);requestAnimationFrame(resize);
    }else{
     const mod=await import("leaflet"),L=mod.default||mod;
@@ -162,7 +162,7 @@ export default function OnlineMap(props:Props){
     const layer=L.tileLayer(RASTER_TILES,{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',referrerPolicy:"strict-origin-when-cross-origin",keepBuffer:0,updateWhenIdle:true});
     layer.on("tileload",(e:any)=>{if(e.tile?.naturalWidth>0)loadedTiles++;});layer.on("load",()=>{if(loadedTiles>0)markReady();});layer.on("tileerror",()=>{if(ready)latest.current.onWarning("Some raster tiles could not load.");});layer.addTo(m);installRoutes(m,L,"raster");installTaxi(m,L,"raster");installMarkers(m,L,"raster");installStands(m,L,"raster");installAircraft(m,L,"raster");
     m.on("dragstart",()=>latest.current.onManualMove?.());m.on("moveend zoomend",()=>{const c=m.getCenter();save(c.lng,c.lat,m.getZoom());});
-    controls.current={zoom:n=>m.setZoom(m.getZoom()+n),reset:()=>m.setView([DEFAULT_OSM_VIEW.lat,DEFAULT_OSM_VIEW.lng],0),jump:v=>m.setView([v.lat,v.lng],Math.min(19,Math.round(v.zoom)),{animate:false}),center:p=>m.panTo([p.lat,p.lng],{animate:false})};
+    controls.current={zoom:n=>m.setZoom(m.getZoom()+n),reset:()=>m.setView([DEFAULT_OSM_VIEW.lat,DEFAULT_OSM_VIEW.lng],0),jump:v=>m.setView([v.lat,v.lng],Math.min(19,Math.round(v.zoom)),{animate:false}),center:(p,offsetY=0)=>{const q=m.latLngToContainerPoint([p.lat,p.lng]);m.panTo(m.containerPointToLatLng([q.x,q.y+offsetY]),{animate:false});}};
     const resize=()=>{if(!disposed)m.invalidateSize({pan:false});};if(typeof ResizeObserver!=="undefined"){ro=new ResizeObserver(resize);ro.observe(host.current);}window.addEventListener("resize",resize);cleanup=()=>window.removeEventListener("resize",resize);requestAnimationFrame(resize);
    }
   }catch(e){console.warn("Map startup failed",e);fail(prefs.mode==="vector"?"Vector map / WebGL unavailable":"Raster map unavailable");}})();

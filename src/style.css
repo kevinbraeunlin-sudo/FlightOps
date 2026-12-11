@@ -269,3 +269,6 @@ nav.floating-dock button{flex:1;min-width:0;margin:0}
 .fare-unavailable{font-size:.73rem;opacity:.85}
 
 .aircraft-follow-actions{display:flex;gap:6px;flex-wrap:wrap}.aircraft-follow-actions button{flex:1;min-height:36px;font-size:12px;padding:5px 8px}.flight-path-legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:10px;font-weight:600}.selected-flight-path{pointer-events:none}
+
+/* Keep the selected aircraft visible above its information panel. */
+.full-map .taxi-aircraft-popup{width:min(310px,calc(100% - 88px));gap:4px;padding:9px 10px;max-height:34%;background:#142236fa}.full-map .taxi-aircraft-popup .airport-popup-top{margin:0}.full-map .taxi-aircraft-popup .airport-popup-top button{min-height:32px;min-width:32px;padding:4px}.full-map .taxi-aircraft-popup .aircraft-follow-actions button{min-height:36px;padding:4px 6px;font-size:12px}.full-map .taxi-aircraft-popup .flight-path-legend{gap:2px 8px;line-height:1.2}.full-map .taxi-aircraft-popup>small{line-height:1.25}@media(max-height:500px){.full-map .taxi-aircraft-popup{max-height:32%;bottom:calc(65px + env(safe-area-inset-bottom))}}
