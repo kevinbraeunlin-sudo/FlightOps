@@ -59,3 +59,46 @@ export function airTrackPosition(track,nm){
  const a=nodes[lo],b=nodes[hi],u=clamp((d-a.nm)/(b.nm-a.nm),0,1);
  return {...interpolate(a,b,u),heading:norm(track.headings[lo]+turn(track.headings[lo],track.headings[hi])*u)};
 }
+
+// Version 4: larger circular-arc approximations with tangent-matched cubic
+// controls. Keep the v3 implementation untouched for saved flight replay.
+// A reciprocal route uses a two-piece teardrop with a common midpoint tangent.
+export function roundedAirTrackV4(input,modelId){
+ const nodes=[],marks=[],headings=[];let total=0;
+ const push=p=>{
+  const last=nodes.at(-1),d=last?distance(last,p):0;
+  if(last&&d<1e-8)return;
+  total+=d;nodes.push({...p,nm:total});
+ };
+ const cubic=(a,b,c,d,t)=>mix(mix(mix(a,b,t),mix(b,c,t),t),mix(mix(b,c,t),mix(c,d,t),t),t);
+ const sample=(a,b,c,d,count=96,markHalf=false)=>{
+  for(let j=1;j<=count;j++){push(cubic(a,b,c,d,j/count));if(markHalf&&j===count/2)marks.push(total);}
+ };
+ const wide=/^a(33|35|38)|^7(47|67|77|87)/.test(modelId),radius=wide?3.2:2.2;
+ push(input[0]);marks.push(0);
+ for(let i=1;i<input.length-1;i++){
+  const a=input[i-1],b=input[i],c=input[i+1],back=bearing(b,a),from=norm(back+180),to=bearing(b,c),signed=turn(from,to),delta=Math.abs(signed),angle=delta*Math.PI/180;
+  const cap=Math.min(4.5,distance(a,b)*.45,distance(b,c)*.45);
+  const cut=Math.min(cap,radius*Math.tan(angle/2));
+  if(delta<2||cut<.005){push(b);marks.push(total);continue;}
+  const entry=offset(b,back,cut),exit=offset(b,to,cut);
+  push(entry);
+  if(delta>=165){
+   const side=norm(from+(signed<0?-90:90)),mid=offset(offset(b,from,cut*.5),side,cut*1.25);
+   const h=cut*.9;
+   sample(entry,offset(entry,from,cut*1.4),offset(mid,norm(side+180),h),mid);
+   marks.push(total);
+   sample(mid,offset(mid,side,h),offset(exit,norm(to+180),cut*1.4),exit);
+  }else{
+   const r=cut/Math.tan(angle/2),handle=4*r*Math.tan(angle/4)/3;
+   sample(entry,offset(entry,from,handle),offset(exit,norm(to+180),handle),exit,96,true);
+  }
+ }
+ push(input.at(-1));marks.push(total);
+ for(let i=0;i<nodes.length;i++){
+  const prev=i?bearing(nodes[i-1],nodes[i]):bearing(nodes[i],nodes[i+1]);
+  const next=i<nodes.length-1?bearing(nodes[i],nodes[i+1]):prev;
+  headings.push(norm(prev+turn(prev,next)/2));
+ }
+ return {rounded:true,nodes,headings,marks,total};
+}

@@ -1,6 +1,6 @@
 // POE-06 Departure III: deterministic motion, route-directed turns and bounded ATC commands.
 // Provisional direct-to navigation, not published SID, separation or arrival clearance.
-import {performanceProfile,targetTas,tasToCas,casToTas} from "./flightPerformance.js";
+import {performanceProfile,departureClimbTas,tasToCas,casToTas} from "./flightPerformance.js";
 import {offset,bearing,distance} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {initWaypointProgress,nextWaypoint,advanceWaypointProgress,WAYPOINT_CAPTURE_NM} from "./flightPlanVariants.js";
@@ -51,7 +51,8 @@ export function stepDeparture(departure,pose,modelId,at,command=null){
  const error=departureHeadingError(pose.heading,targetHeading),turn=departureTurnProfile(modelId);
  if(!turn)throw Error("Missing Departure turn profile");
  const turning=canTurn&&Math.abs(error)>5;
- let desired=targetTas(p,"Climb",altitudeFt,departure.fieldFt);
+ const initialIas=tasToCas(departure.initialPose.groundSpeedKt,departure.initialPose.altitudeFt);
+ let desired=departureClimbTas(p,altitudeFt,departure.fieldFt,initialIas);
  if(turning)desired=Math.min(desired,casToTas(turn.turnIasKt,altitudeFt));
  if(Number.isFinite(command?.speedIasKt))desired=Math.min(desired,casToTas(command.speedIasKt,altitudeFt));
  const speed=pose.groundSpeedKt+limit(desired-pose.groundSpeedKt,ACCEL_KT_S*dt);

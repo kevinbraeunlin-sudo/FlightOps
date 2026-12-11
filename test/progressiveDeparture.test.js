@@ -80,3 +80,17 @@ test("route-guided turn survives JSON replay with identical heading, pose and te
  assert.deepEqual(run(replay.departure,replay.pose,600000),run(d,start,600000));
  assert.throws(()=>beginDeparture(start,"a320neo",0,{lat:99,lng:0}));
 });
+
+import {tasToCas} from "../src/flightPerformance.js";
+test("POE Departure holds handoff IAS until 1500ft AGL, then increases it smoothly",()=>{
+ let p=pose,d=beginDeparture(p,"a320neo",0);
+ const initial=tasToCas(p.groundSpeedKt,p.altitudeFt);let accelerated=false;
+ for(let at=1000;at<150000;at+=1000){
+  const prev=p;({departure:d,pose:p}=stepDeparture(d,p,"a320neo",at));
+  if(p.aglFt<=1500)assert.ok(Math.abs(p.iasKt-initial)<1e-6);
+  if(p.aglFt>1600&&p.iasKt>initial+1)accelerated=true;
+  assert.ok(Math.abs(p.groundSpeedKt-prev.groundSpeedKt)<=1.5+1e-8);
+  if(d.stage==="Complete")break;
+ }
+ assert.ok(accelerated);
+});

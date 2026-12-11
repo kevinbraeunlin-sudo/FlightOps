@@ -1,12 +1,13 @@
 // Versioned, provisional simulation parameters. Not real-world flight planning data.
 // IAS is approximated by CAS; ISA atmosphere, no upper winds in version 1.
 import {landingBrakePlan} from "./landingBrake.js";
-import {roundedAirTrack,airTrackPosition} from "./airborneTrack.js";
+import {roundedAirTrack,roundedAirTrackV4,airTrackPosition} from "./airborneTrack.js";
 import {AIRCRAFT_PROFILES} from "./aircraftProfiles.js";
 import {distance,bearing,interpolate,offset,departureMotion,approachPoints,airportRunwayCandidates} from "./runwayPlanning.js";
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*t;
 const FT=.3048,KT=.514444,SEA=340.294;
-export const PERFORMANCE_VERSION=3;
+export const PERFORMANCE_VERSION=4;
+export const ACCELERATION_HEIGHT_AGL_FT=1500;
 export function performanceProfile(id){
  const a=AIRCRAFT_PROFILES[id];if(!a)return null;
  const wide=/^a(33|35|38)|^7(47|67|77|87)/.test(id),heavy=id==="a380-800"||id.startsWith("747");
@@ -31,6 +32,13 @@ export function targetTas(p,phase,alt,field=0){
  const cas=alt<=10000?low:lerp(250,high,clamp((alt-10000)/2000,0,1));
  return Math.min(casToTas(cas,alt),p.cruiseMach*isa(alt).soundKt);
 }
+// Initial IAS is derived from the simulated rotation/handoff speed, not a
+// certified V2 calculation. GS/TAS can increase even at constant IAS.
+export function departureClimbTas(p,alt,field,initialIas){
+ const progress=clamp((alt-field-ACCELERATION_HEIGHT_AGL_FT)/3000,0,1);
+ const cleanIas=alt<=10000?250:lerp(250,p.climbIAS,clamp((alt-10000)/2000,0,1));
+ return Math.min(casToTas(lerp(initialIas,cleanIas,progress),alt),p.cruiseMach*isa(alt).soundKt);
+}
 const elevation=a=>Number.isFinite(a.elevationFt)?a.elevationFt:0;
 const keyPoint=a=>[a.lat,a.lng,a.elevationFt??null];
 function track(points){
@@ -39,12 +47,17 @@ function track(points){
  return {legs,total};
 }
 function atDistance(t,nm){const s=clamp(nm,0,t.total),l=t.legs.find(x=>s<x.end-1e-9)||t.legs.at(-1);if(!l)return null;const p=interpolate(l.a,l.b,(s-l.start)/l.nm);return {...p,heading:distance(p,l.b)>1e-6?bearing(p,l.b):bearing(l.a,l.b)};}
-function vertical(p,a,b,phase,field,approach=false,continuous=false,startSpeed=null,endSpeed=null){
- const pieces=[];const count=Math.ceil(Math.abs(b-a)/500);let nm=0,seconds=0;
- for(let i=0;i<count;i++){const h0=lerp(a,b,i/count),h1=lerp(a,b,(i+1)/count),h=(h0+h1)/2,v=approach?casToTas(lerp(230,tasToCas(targetTas(p,phase,h,field),h),clamp((h-b)/2000,0,1)),h):targetTas(p,phase,h,field);
+function vertical(p,a,b,phase,field,approach=false,continuous=false,startSpeed=null,endSpeed=null,initialClimbIas=null){
+ const pieces=[];let count=Math.ceil(Math.abs(b-a)/500),nm=0,seconds=0;
+ const levels=Array.from({length:count+1},(_,i)=>count?lerp(a,b,i/count):a);
+ if(initialClimbIas!=null&&phase==="Climb"){
+  for(const h of [field+ACCELERATION_HEIGHT_AGL_FT,field+ACCELERATION_HEIGHT_AGL_FT+3000,10000,12000])if(h>a&&h<b&&!levels.some(x=>Math.abs(x-h)<1e-8))levels.push(h);
+  levels.sort((a,b)=>a-b);count=levels.length-1;
+ }
+ for(let i=0;i<count;i++){const h0=levels[i],h1=levels[i+1],h=(h0+h1)/2,v=approach?casToTas(lerp(230,tasToCas(targetTas(p,phase,h,field),h),clamp((h-b)/2000,0,1)),h):targetTas(p,phase,h,field);
  const rate=phase==="Climb"?p.climbFpm*lerp(1,.48,clamp(h/40000,0,1)):Math.min(2400,v*6076.12*Math.tan(3*Math.PI/180)/60);
  const dt=Math.abs(h1-h0)/rate*60;
- const target=h=>approach?casToTas(lerp(230,tasToCas(targetTas(p,phase,h,field),h),clamp((h-b)/2000,0,1)),h):targetTas(p,phase,h,field);
+ const target=h=>initialClimbIas!=null&&phase==="Climb"?departureClimbTas(p,h,field,initialClimbIas):approach?casToTas(lerp(230,tasToCas(targetTas(p,phase,h,field),h),clamp((h-b)/2000,0,1)),h):targetTas(p,phase,h,field);
  // v3 uses continuous endpoint speeds. Preserve historical v1/v2 timings.
  const v0=continuous?(i===0&&startSpeed!=null?startSpeed:target(h0)):v,v1=continuous?(i===count-1&&endSpeed!=null?endSpeed:target(h1)):v,gs=continuous?(v0+v1)/2:v,d=gs*dt/3600;
  pieces.push({phase,h0,h1,seconds:dt,nm:d,gs,...(continuous?{v0,v1,accel:true}:{})});nm+=d;seconds+=dt;}
@@ -61,14 +74,22 @@ function geometry(origin,destination,runwayPlan){
  return {dep,arr,dm,ap,path,startAlt:elevation(origin),endAlt:elevation(destination),reference:Number.isFinite(origin.elevationFt)&&Number.isFinite(destination.elevationFt)?"MSL":"REL"};
 }
 function build(p,g,cruiseFt,minimumCruise=120,version=PERFORMANCE_VERSION,groundArrival=null){
- const {path,dep,arr,dm,ap,startAlt,endAlt}=g,approachAlt=endAlt+(arr?4200:0);
+ const {dep,arr,dm,ap,startAlt,endAlt}=g,approachAlt=endAlt+(arr?4200:0);
+ let path=g.path;
  if(cruiseFt<Math.max(startAlt,approachAlt)||cruiseFt>p.ceilingFt||path.total<=0)return null;
- const continuous=version>=3,cruiseSpeed=targetTas(p,"Cruise",cruiseFt,startAlt);
- // v3 rounds the entire airborne route, leaving takeoff/landing geometry alone.
- // The final 10/8/3 NM fixes remain on their original straight final.
- const rounded=continuous?roundedAirTrack([path.legs[0].a,...path.legs.map(l=>l.b),...(ap?[ap.base,ap.final,offset(ap.threshold,arr.heading+180,10),offset(ap.threshold,arr.heading+180,8),offset(ap.threshold,arr.heading+180,3),ap.threshold]:[])]):null;
+ const continuous=version>=3,modern=version>=4,cruiseSpeed=targetTas(p,"Cruise",cruiseFt,startAlt),initialIas=modern?(dm?tasToCas(dm.targetKt,startAlt):145):null;
+ const up=vertical(p,startAlt,cruiseFt,"Climb",startAlt,false,continuous,dm?.targetKt??null,cruiseSpeed,initialIas);
+ // v4 starts its first turn only after runway clearance and the initial
+ // climb; use a larger tangent-connected fillet instead of the short v3 bend.
+ if(modern&&dm){
+  const initialNm=up.pieces.filter(s=>s.h1<=startAlt+ACCELERATION_HEIGHT_AGL_FT+1e-7).reduce((sum,s)=>sum+s.nm,0);
+  const clearance=Math.max(distance(dm.rotation,dep.opposite)+.5,initialNm);
+  const vertex=offset(dm.rotation,dep.heading,clearance+4.5);
+  path=track([dm.rotation,vertex,ap?ap.start:g.path.legs.at(-1).b]);
+ }
+ const points=[path.legs[0].a,...path.legs.map(l=>l.b),...(ap?[ap.base,ap.final,offset(ap.threshold,arr.heading+180,10),offset(ap.threshold,arr.heading+180,8),offset(ap.threshold,arr.heading+180,3),ap.threshold]:[])];
+ const rounded=continuous?(modern?roundedAirTrackV4(points,p.id):roundedAirTrack(points)):null;
  const coreEnd=rounded?rounded.marks[path.legs.length]:path.total;
- const up=vertical(p,startAlt,cruiseFt,"Climb",startAlt,false,continuous,dm?.targetKt??null,cruiseSpeed);
  const down=vertical(p,cruiseFt,approachAlt,"Descent",endAlt,version>=2&&!!arr,continuous,cruiseSpeed,arr?casToTas(230,approachAlt):null);
  const remaining=coreEnd-up.nm-down.nm,cruiseSeconds=remaining/cruiseSpeed*3600;
  if(remaining<0||cruiseSeconds<minimumCruise)return null;
@@ -165,7 +186,7 @@ export function performancePosition(f,now){
  return {...pt,heading:pt.heading??bearing(s.a,s.b),phase:s.phase,...(s.stage?{approachStage:s.stage}:{}),runway:s.runway??null,groundSpeedKt:v,indicatedSpeedKt:tasToCas(v,alt),altitudeFt:Math.round(alt),aglFt:Math.max(0,alt-field),altitudeReference:plan.reference,altitudeEstimated:true,airborne:s.phase!=="Takeoff"&&s.phase!=="Landing"};
 }
 export function validateMotionProfile(raw,flight){
- if(![1,2,PERFORMANCE_VERSION].includes(raw.version)||!performanceProfile(raw.modelId)||!Number.isInteger(raw.cruiseFt))throw Error("Invalid performance flight profile");
+ if(![1,2,3,PERFORMANCE_VERSION].includes(raw.version)||!performanceProfile(raw.modelId)||!Number.isInteger(raw.cruiseFt))throw Error("Invalid performance flight profile");
  const plan=planAtLevel(flight.origin,flight.destination,raw.modelId,flight.runwayPlan,raw.cruiseFt,raw.version,flight.groundArrival);
  if(!plan||Math.abs(plan.durationMs-(flight.arrival-flight.departure-(flight.groundDeparture?.durationMs||0)-(flight.groundArrival?.durationMs||0)))>1)throw Error("Invalid performance flight duration");
  return {version:raw.version,modelId:raw.modelId,cruiseFt:raw.cruiseFt};

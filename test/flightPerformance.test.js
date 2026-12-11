@@ -35,7 +35,8 @@ test("v3 continuous climb and airborne turns on the main-map dispatcher",()=>{
  const row=x=>({le:"09",he:"27",lePoint:x,hePoint:offset(x,90,2),lengthFt:12152,surface:"CON"});
  const rp=selectPerformanceRunways(a,v,{runways:{1:[row(a)],3:[row(v)]}});
  for(const modelId of ["a321-200","crj-900","a350-900"]){
-  const p=cruisePredictions(a,v,modelId,rp)[0];assert.ok(p);
+  const best=cruisePredictions(a,v,modelId,rp)[0];assert.ok(best);
+  const p=planAtLevel(a,v,modelId,rp,best.cruiseFt,3);assert.ok(p);
   const f={origin:a,destination:v,departure:now,arrival:now+p.durationMs,runwayPlan:rp,motionProfile:{version:3,modelId,cruiseFt:p.cruiseFt}};
   assert.deepEqual(validateMotionProfile(f.motionProfile,f),f.motionProfile);
   for(let i=1;i<p.segments.length;i++){
@@ -56,5 +57,56 @@ test("v3 continuous climb and airborne turns on the main-map dispatcher",()=>{
    const old=planAtLevel(a,v,modelId,rp,p.cruiseFt,version),oldFlight={...f,arrival:now+old.durationMs,motionProfile:{...f.motionProfile,version}};
    assert.deepEqual(validateMotionProfile(oldFlight.motionProfile,oldFlight),oldFlight.motionProfile);
   }
+ }
+});
+
+import {animatedAircraftAt} from "../src/aircraftMotion.js";
+import {roundedAirTrackV4,airTrackPosition} from "../src/airborneTrack.js";
+test("v4 initial climb holds IAS until 1500ft AGL and map samples a visible physical turn",()=>{
+ const origin={...a,elevationFt:1487},dest={...b,lat:48.69,lng:9.22};
+ // Force an eastbound departure to a southwest destination.
+ const dep={ident:"08R",heading:80,threshold:origin,opposite:offset(origin,80,2)};
+ const arr={ident:"25",heading:250,threshold:dest,opposite:offset(dest,250,1.8)};
+ const rp={departure:dep,arrival:arr,departureLocked:true,arrivalLocked:true};
+ for(const modelId of ["a321-200","crj-900","a350-900"]){
+  const p=cruisePredictions(origin,dest,modelId,rp)[0];assert.ok(p,modelId);
+  const flight={origin,destination:dest,departure:now,arrival:now+p.durationMs,runwayPlan:rp,motionProfile:{version:4,modelId,cruiseFt:p.cruiseFt}};
+  assert.deepEqual(validateMotionProfile(flight.motionProfile,flight),flight.motionProfile);
+  const climb=p.segments.filter(s=>s.phase==="Climb"),initial=climb[0],ias=tasToCas(initial.v0,initial.h0);
+  const end=climb.find(s=>Math.abs(s.h1-origin.elevationFt-1500)<1e-7);assert.ok(end);
+  for(const s of climb.filter(s=>s.h1<=origin.elevationFt+1500+1e-7)){
+   assert.ok(Math.abs(tasToCas(s.v0,s.h0)-ias)<1e-6);
+   assert.ok(Math.abs(tasToCas(s.v1,s.h1)-ias)<1e-6);
+   const sample=animatedAircraftAt({motionFlight:flight},now+(s.start+s.seconds*.5)*1000);
+   assert.ok(Math.abs(sample.indicatedSpeedKt-ias)<.03);
+  }
+  assert.ok(climb.some(s=>s.h0>=origin.elevationFt+1500&&tasToCas(s.v1,s.h1)>ias+10));
+  let prev=null,turnSeconds=0,headingTotal=0;
+  for(let t=Math.ceil(initial.start);t<Math.min(p.durationMs/1000,initial.start+500);t++){
+   const x=animatedAircraftAt({motionFlight:flight},now+t*1000);
+   if(prev&&prev.phase==="Climb"&&x.phase==="Climb"){
+    const d=Math.abs(((x.heading-prev.heading+540)%360)-180);
+    assert.ok(d<12,"instant heading step "+d+" "+modelId);
+    if(d>.15){turnSeconds++;headingTotal+=d;assert.ok(distance(prev,x)>.001);}
+   }
+   prev=x;
+  }
+  assert.ok(turnSeconds>=12,"visible turn duration "+turnSeconds+" "+modelId);
+  assert.ok(headingTotal>35,"actual heading change "+headingTotal);
+  const old=planAtLevel(origin,dest,modelId,rp,p.cruiseFt,3);
+  if(old){const legacy={...flight,arrival:now+old.durationMs,motionProfile:{...flight.motionProfile,version:3}};assert.deepEqual(validateMotionProfile(legacy.motionProfile,legacy),legacy.motionProfile);}
+ }
+});
+test("v4 reciprocal and ordinary airborne curves have continuous sampled headings",()=>{
+ const start={lat:48.35,lng:11.78},vertex=offset(start,90,8);
+ for(const direction of [0,270,265]){
+  const end=offset(vertex,direction,25),track=roundedAirTrackV4([start,vertex,end],"a320neo");
+  assert.ok(track.marks[1]>0&&track.marks[1]<track.total);
+  let prev=airTrackPosition(track,0),change=0;
+  for(let nm=.015;nm<track.total;nm+=.015){
+   const p=airTrackPosition(track,nm),d=Math.abs(((p.heading-prev.heading+540)%360)-180);
+   assert.ok(d<20,"discontinuous reciprocal heading "+d);change+=d;prev=p;
+  }
+  assert.ok(change>45);
  }
 });
