@@ -2,6 +2,8 @@ import {taxiOverlay} from "./groundTraffic.js";
 import React,{useEffect,useRef} from "react";
 import {aircraftIconPath,aircraftIconSize,resolveAircraftIcon} from "./aircraftIcons.js";
 import {readLiveryImage} from "./liveryImages.js";
+import {groundVehicleMarkers,groundVehicleIconSize,resolveGroundVehicleIcon} from "./groundVehicleMap.js";
+import {getGroundVehicle} from "./groundVehicles.js";
 import {animatedAircraftAt,createMotionSampler,aircraftVisibleAtZoom} from "./aircraftMotion.js";
 import {aircraftLabel} from "./flightTelemetry.js";
 import {metersPerPixel} from "./runwayMapGeometry.js";
@@ -13,7 +15,7 @@ import {MAP_STYLES,RASTER_TILES,normalizeOSMView,DEFAULT_OSM_VIEW,airportPaint,m
 export type OSMView={lng:number;lat:number;zoom:number};
 export type MapPrefs={mode:"vector"|"raster"|"offline";style:"dark"|"light";runways:boolean;taxiways:boolean};
 export type Controls={zoom:(n:number)=>void;reset:()=>void;jump?:(v:OSMView)=>void;center?:(p:{lat:number;lng:number},offsetY?:number)=>void};
-type Props={onManualMove?:()=>void;followId?:number|null;flightPath?:any;onAircraft?:(id:number)=>void;taxiRoute?:any;cachedTaxiways?:any;cachedRunways?:any;stands?:any[];onStand?:(s:any)=>void;aircraft?:any[];motionClock?:any;animate?:boolean;routeData:any;view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;homebaseId:number|null;onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
+type Props={onManualMove?:()=>void;followId?:number|null;flightPath?:any;onAircraft?:(id:number)=>void;taxiRoute?:any;cachedTaxiways?:any;cachedRunways?:any;stands?:any[];onStand?:(s:any)=>void;aircraft?:any[];groundAircraft?:any[];motionClock?:any;animate?:boolean;routeData:any;view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;homebaseId:number|null;onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
 export default function OnlineMap(props:Props){
  const {view,prefs,controls}=props,host=useRef<HTMLDivElement>(null),latest=useRef(props),vector=useRef<any>(null);
  latest.current=props;
@@ -26,7 +28,7 @@ export default function OnlineMap(props:Props){
  const refreshStands=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshStands.current();},[props.stands]);
  const refreshAircraft=useRef<()=>void>(()=>{});
- useEffect(()=>{refreshAircraft.current();},[props.aircraft,props.motionClock?.at,props.motionClock?.running,props.motionClock?.epoch]);
+ useEffect(()=>{refreshAircraft.current();},[props.aircraft,props.groundAircraft,props.motionClock?.at,props.motionClock?.running,props.motionClock?.epoch]);
  const refreshMarkers=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshMarkers.current();},[props.airportsVisible,props.selectedId,props.homebaseId]);
  useEffect(()=>{if(vector.current){try{applyAirportLayers(vector.current,prefs);}catch(e){console.warn("Airport layers",e);}}},[prefs.runways,prefs.taxiways]);
@@ -73,11 +75,31 @@ export default function OnlineMap(props:Props){
   }
   let aircraftCleanup=()=>{};
   function installAircraft(m:any,lib:any,kind:"vector"|"raster"){
-   const entries=new Map<number,any>(),urls=new Map<string,string>(),loading=new Set<string>();let iconGeneration=0,frame=0,lastFrame=-Infinity;const sampleMotion=createMotionSampler();
+   const entries=new Map<number,any>(),tugEntries=new Map<string,any>(),urls=new Map<string,string>(),loading=new Set<string>();let iconGeneration=0,frame=0,lastFrame=-Infinity;const sampleMotion=createMotionSampler();
    function update(){
     if(disposed)return;
     const z=m.getZoom(),wall=Date.now(),detail=kind==="vector"?Math.max(12,m.getLayer("aeroway-taxiway")?.minzoom??12):13,at=sampleMotion(latest.current.motionClock,wall),list=(latest.current.aircraft||[]).map(a=>animatedAircraftAt(a,at)).filter(a=>a.id===latest.current.followId||aircraftVisibleAtZoom(a,z,detail)),keep=new Set(list.map(a=>a.id));
     for(const [id,e] of entries)if(!keep.has(id)){e.marker.remove();entries.delete(id);}
+    // Separate marker collection, same sampled clock and existing authoritative aircraft poses.
+    const bounds=m.getBounds(),tugs=z>=(kind==="vector"?15:16)?groundVehicleMarkers((latest.current.groundAircraft||[]).map(a=>animatedAircraftAt(a,at))).filter(t=>bounds.contains(kind==="vector"?[t.lng,t.lat]:[t.lat,t.lng])):[];
+    const tugKeep=new Set(tugs.map(t=>t.id));
+    for(const [id,e] of tugEntries)if(!tugKeep.has(id)){e.marker.remove();tugEntries.delete(id);}
+    for(const t of tugs){
+     const size=groundVehicleIconSize(t.vehicleId,metersPerPixel(t.lat,z,kind==="vector"?512:256),t.heading),vehicle=getGroundVehicle(t.vehicleId);if(!size||!vehicle)continue;
+     let e=tugEntries.get(t.id);
+     if(!e){const el=document.createElement("div"),img=document.createElement("img"),fallback=document.createElement("span");
+      el.className="ground-vehicle-marker";el.dataset.vehicleId=t.vehicleId;img.className="ground-vehicle-symbol";img.alt="";img.style.display="none";fallback.className="ground-vehicle-fallback";el.append(img,fallback);
+      img.onload=()=>{img.style.display="block";fallback.style.display="none";};img.onerror=()=>{img.style.display="none";fallback.style.display="block";};
+      const marker=kind==="vector"?new lib.Marker({element:el,anchor:"center"}).setLngLat([t.lng,t.lat]).addTo(m):lib.marker([t.lat,t.lng],{icon:lib.divIcon({className:"ground-vehicle-leaflet-pin",html:el,iconSize:[0,0],iconAnchor:[0,0]}),interactive:false,keyboard:false,zIndexOffset:190}).addTo(m);
+      e={el,img,fallback,marker};tugEntries.set(t.id,e);
+     }
+     if(e.lat!==t.lat||e.lng!==t.lng){if(kind==="vector")e.marker.setLngLat([t.lng,t.lat]);else e.marker.setLatLng([t.lat,t.lng]);e.lat=t.lat;e.lng=t.lng;}
+     e.el.dataset.vehicleId=t.vehicleId;e.el.title=vehicle.name+" · "+t.registration+" · schematic "+t.phase;
+     for(const el of [e.img,e.fallback]){el.style.width=size.widthPx+"px";el.style.height=size.heightPx+"px";el.style.transform="rotate("+size.rotationDeg+"deg)";}
+     const key=vehicle.iconPath;
+     if(!urls.has(key)&&!loading.has(key)){loading.add(key);const generation=iconGeneration;resolveGroundVehicleIcon(t.vehicleId,readLiveryImage).then(url=>{if(disposed||generation!==iconGeneration){if(url)URL.revokeObjectURL(url);return;}loading.delete(key);urls.set(key,url);update();}).catch(()=>{if(!disposed&&generation===iconGeneration){loading.delete(key);urls.set(key,"");}});}
+     const url=urls.get(key);if(url&&e.img.getAttribute("src")!==url)e.img.src=url;else if(!url){e.img.removeAttribute("src");e.img.style.display="none";e.fallback.style.display="block";}
+    }
     for(const a of list){
      let e=entries.get(a.id);
      if(!e){const el=document.createElement("div"),img=document.createElement("img"),fallback=document.createElement("b"),label=document.createElement("span");el.className="dispatch-marker-inner aircraft-selectable";el.tabIndex=0;el.setAttribute("role","button");el.setAttribute("aria-label",a.registration);el.addEventListener("pointerdown",ev=>ev.stopPropagation());el.addEventListener("click",ev=>{ev.stopPropagation();latest.current.onAircraft?.(a.id);});el.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();ev.stopPropagation();latest.current.onAircraft?.(a.id);}});img.alt="";img.style.display="none";fallback.textContent="✈";fallback.className="dispatch-fallback";el.append(img,fallback,label);img.onerror=()=>{img.style.display="none";fallback.style.display="block";};img.onload=()=>{img.style.display="block";fallback.style.display="none";};
@@ -93,9 +115,9 @@ export default function OnlineMap(props:Props){
     }
    }
    function reload(){iconGeneration++;for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);urls.clear();loading.clear();update();}
-   refreshAircraft.current=update;m.on("zoom",update);window.addEventListener("flightops-liveries",reload);update();
-   const animate=(t:number)=>{if(disposed)return;if(latest.current.animate&&latest.current.motionClock?.running&&latest.current.aircraft?.length&&t-lastFrame>=30){lastFrame=t;update();}frame=requestAnimationFrame(animate);};frame=requestAnimationFrame(animate);
-   aircraftCleanup=()=>{cancelAnimationFrame(frame);m.off("zoom",update);window.removeEventListener("flightops-liveries",reload);for(const e of entries.values())e.marker.remove();for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);refreshAircraft.current=()=>{};};
+   refreshAircraft.current=update;m.on("zoom",update);m.on("moveend",update);window.addEventListener("flightops-liveries",reload);update();
+   const animate=(t:number)=>{if(disposed)return;if(latest.current.animate&&latest.current.motionClock?.running&&(latest.current.aircraft?.length||latest.current.groundAircraft?.length)&&t-lastFrame>=30){lastFrame=t;update();}frame=requestAnimationFrame(animate);};frame=requestAnimationFrame(animate);
+   aircraftCleanup=()=>{cancelAnimationFrame(frame);m.off("zoom",update);m.off("moveend",update);window.removeEventListener("flightops-liveries",reload);for(const e of entries.values())e.marker.remove();for(const e of tugEntries.values())e.marker.remove();for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);refreshAircraft.current=()=>{};};
   }
   function installCachedTaxi(m:any){
    const id="flightops-cached-taxiway",rw="flightops-cached-runway";

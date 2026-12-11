@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {getAircraft} from "../src/aircraft.js";
+import {displayTugForAircraft,groundVehicleMarker,groundVehicleMarkers,groundVehicleIconSize} from "../src/groundVehicleMap.js";
+const base={id:1,modelId:"a320neo",registration:"D-TEST",lat:48.35,lng:11.78,heading:0,phase:"Pushback",airborne:false};
+test("ground tug marker uses actual pushback or tow pose, excludes parked, airborne and generic holds",()=>{
+ const a=groundVehicleMarker(base);
+ assert.equal(a.vehicleId,"tld_tpx_100_e");assert.equal(a.id,"tug:1");assert.ok(a.lat>base.lat);assert.equal(a.lng.toFixed(7),base.lng.toFixed(7));
+ const b=groundVehicleMarker({...base,heading:90,lat:48.36});
+ assert.equal(b.id,a.id);assert.ok(b.lng>base.lng);assert.equal(b.lat.toFixed(7),"48.3600000");
+ for(const phase of ["Parked","Taxi-out","Taxi-in","Holding","Turnaround","Takeoff"])assert.equal(groundVehicleMarker({...base,phase}),null);
+ for(const phase of ["Coupling tug","Under tow","Holding","Disconnecting tug"])assert.ok(groundVehicleMarker({...base,phase,groundTowActive:true}));
+ assert.equal(groundVehicleMarker({...base,airborne:true}),null);
+ assert.equal(groundVehicleMarker({...base,modelId:"unknown"}),null);
+ assert.equal(groundVehicleMarker({...base,heading:NaN}),null);
+ assert.equal(groundVehicleMarkers([base,{...base,id:2,phase:"Taxi-out"}]).length,1);
+});
+test("four display classes, scale and heading normalization independent of dispatch",()=>{
+ for(const [id,tug] of [["crj-900","schopf_f59"],["a320neo","tld_tpx_100_e"],["a350-900","gs_td400"],["a380-800","jbt_b1200"]])assert.equal(displayTugForAircraft(getAircraft(id))?.id,tug);
+ const a=groundVehicleIconSize("schopf_f59",.5,-90),b=groundVehicleIconSize("schopf_f59",.25,270);
+ assert.deepEqual(a,{widthPx:3.6,heightPx:7.9,rotationDeg:270});
+ assert.equal(b.heightPx,a.heightPx*2);
+ assert.equal(groundVehicleIconSize("unknown",1,0),null);
+ assert.ok(groundVehicleIconSize("schopf_f59",1000,0,{overview:true}).heightPx>4);
+});

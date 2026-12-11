@@ -106,6 +106,15 @@ try{
  await page.waitForFunction(()=>{const images=[...document.querySelectorAll(".ground-vehicle-assets img")];return images.length===4&&images.every(img=>img.complete&&img.naturalWidth>0);});
  assert.equal(await assets.locator("img").count(),4);
  console.log("GROUND VEHICLE BROWSER ACCEPTANCE: four tug ZIP assets installed and retained after navigation.");
+ await nav.getByRole("button",{name:"Map",exact:true}).click();
+ await page.getByRole("button",{name:"Layers",exact:true}).click();
+ const groundLayer=page.getByRole("checkbox",{name:"Ground vehicles",exact:true});
+ assert.equal(await groundLayer.isChecked(),true);
+ await groundLayer.uncheck();assert.equal(await groundLayer.isChecked(),false);
+ await groundLayer.check();assert.equal(await groundLayer.isChecked(),true);
+ await page.getByRole("button",{name:"Close layers",exact:true}).click();
+ await page.locator(".floating-dock").getByRole("button",{name:"More",exact:true}).click();
+ await page.locator(".more-menu").getByRole("button",{name:/^Ground Movements/}).click();
  await nav.getByRole("button",{name:"More",exact:true}).click();
  await page.locator(".more-menu").getByRole("button",{name:/^Finance/}).click();
  await page.getByRole("heading",{name:"Financial overview"}).waitFor();

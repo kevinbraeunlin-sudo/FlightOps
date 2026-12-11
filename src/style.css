@@ -275,3 +275,12 @@ nav.floating-dock button{flex:1;min-width:0;margin:0}
 
 /* Ground Movements: compact, responsive operations board. */
 .ground-movements-page{display:grid;gap:10px}.ground-movements-page section{margin:0}.ground-movements-page h2,.ground-movements-page h3{margin:0 0 6px}.tow-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.tow-summary>div{display:grid;gap:3px;min-width:0}.tow-summary strong{font-size:1.35rem}.tow-summary small{font-size:.72rem}.tow-card{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid #8794ab40}.tow-card:last-child{border-bottom:0}.tow-card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.tow-card-top>div{display:grid;gap:2px;min-width:0}.tow-card-top>strong{font-size:.8rem;text-align:right}.tow-card progress{width:100%;height:8px;accent-color:#66d5b3}.tow-card .tow-details{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 12px;font-size:.75rem}.tow-card button,.ground-movements-page select,.ground-movements-page .primary{min-height:44px}.tow-history{display:grid;gap:4px;padding:8px 0;border-bottom:1px solid #8794ab40}.tow-history:last-child{border:0}.tow-history small{font-size:.75rem}.tow-new label{display:grid;gap:4px}.tow-new .primary{width:100%}.tow-new select{width:100%;max-width:100%}.tow-new small{display:block;line-height:1.4}.tow-filter{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tow-filter select{flex:1;min-width:140px}
+
+/* Ground vehicles: separate non-interactive symbols, rotation applied to the image, never the map anchor. */
+.ground-vehicle-marker{display:grid;place-items:center;pointer-events:none!important;line-height:0}
+.ground-vehicle-marker>*{grid-area:1/1}
+.ground-vehicle-symbol,.ground-vehicle-fallback{display:block;max-width:none;max-height:none;object-fit:fill;box-sizing:border-box;pointer-events:none}
+.ground-vehicle-fallback{background:#ffd400;border:1px solid #141414;border-radius:1px}
+.maplibregl-marker.ground-vehicle-marker{z-index:6}
+.ground-vehicle-leaflet-pin{pointer-events:none!important;background:transparent;border:0}
+.ground-vehicle-leaflet-pin .ground-vehicle-marker,.offline-ground-vehicle-marker{position:absolute;transform:translate(-50%,-50%);pointer-events:none;z-index:6}

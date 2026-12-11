@@ -20,7 +20,7 @@ export function opaqueIconBounds(rgba,width,height){
  }
  return right<left?null:{x:left,y:top,width:right-left+1,height:bottom-top+1};
 }
-async function trimCrj900Icon(blob){
+export async function trimTransparentIcon(blob){
  if(typeof document==="undefined"||typeof Image==="undefined")return blob;
  const source=URL.createObjectURL(blob);
  try{
@@ -43,7 +43,7 @@ export async function resolveAircraftIcon(path,readImage,baseUrl,createObjectURL
  if(!path)return "";
  const blob=await Promise.resolve().then(()=>readImage(path)).catch(()=>null);
  if(!blob)return baseUrl+(bundledAircraftIcon(path)||path);
- return createObjectURL(path==="aircraft-icons/CRJ9.png"?await trimCrj900Icon(blob):blob);
+ return createObjectURL(path==="aircraft-icons/CRJ9.png"?await trimTransparentIcon(blob):blob);
 }
 export function aircraftIconPath(icao){const p="aircraft-icons/"+String(icao||"").toUpperCase()+".png";return AIRCRAFT_ICON_PATHS.has(p)?p:null;}
 // metersPerPixel is supplied by the active map at the aircraft location.
