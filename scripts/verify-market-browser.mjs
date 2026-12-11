@@ -1,6 +1,6 @@
 // Real browser regression for the published React application, not an engine mock.
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {readFileSync,readdirSync} from "node:fs";
 import {chromium} from "playwright";
 import {preview} from "vite";
 import {createState,transition} from "../src/clockCore.js";
@@ -32,6 +32,17 @@ try{
   req.onupgradeneeded=()=>req.result.createObjectStore("saves");
   req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,tx=db.transaction("saves","readwrite");tx.objectStore("saves").put({schema:1,state,history:[]},"primary");tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);};
  }),seed);
+ // Actual compiled storage worker, isolated fixture and revision lease.
+ const asset=readdirSync("dist/assets").find(n=>/^checkpointStorageWorker-.*\.js$/.test(n));assert.ok(asset);
+ const next=validateState({...seed,revision:seed.revision+1});
+ const committed=await page.evaluate(async({asset,state,revision})=>new Promise((resolve,reject)=>{
+  const w=new Worker("/assets/"+asset,{type:"module"}),timer=setTimeout(()=>{w.terminate();reject(Error("Checkpoint worker test timeout"));},20000);let first;
+  w.onerror=e=>{clearTimeout(timer);w.terminate();reject(Error(e.message));};
+  w.onmessage=({data:m})=>{if(m.ready)w.postMessage({type:"commit",id:1,state,revision});else if(m.id===1){first=m;w.postMessage({type:"commit",id:2,state,revision});}else if(m.id===2){clearTimeout(timer);w.terminate();resolve({first,stale:m});}};
+ }),{asset,state:next,revision:seed.revision});
+ assert.equal(committed.first.ok,true,committed.first.error);assert.deepEqual(committed.first.state,next);assert.equal(committed.stale.ok,false);assert.match(committed.stale.error,/Save changed/);
+ await page.evaluate(state=>new Promise((resolve,reject)=>{const r=indexedDB.open("flightops-local",1);r.onsuccess=()=>{const db=r.result,tx=db.transaction("saves","readwrite"),store=tx.objectStore("saves"),get=store.get("primary");get.onsuccess=()=>{if(get.result.state.revision!==state.revision+1){tx.abort();return;}store.put({schema:1,state,history:[]},"primary");};tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(Error("Worker commit not durable"));};};r.onerror=()=>reject(r.error);}),seed);
+ console.log("CHECKPOINT STORAGE WORKER: durable commit, stale revision rejection");
  // Store identical real padded PNGs under CRJ900 and unchanged Airbus
  // keys. The application must crop only CRJ900, without rewriting storage.
  await page.evaluate(async()=>{

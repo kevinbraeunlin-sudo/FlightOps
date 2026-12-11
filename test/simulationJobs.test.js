@@ -122,3 +122,11 @@ test("overdue sync defers only the optional assignment forecast, normal sync res
  assert.ok(normal.airlineProfile.dispatch.assignmentPlan);
  assert.deepEqual(normal.airlineProfile.dispatch.flights,replay.airlineProfile.dispatch.flights);
 });
+
+import {recordPerformance,performanceDiagnostics,automaticCheckpointDue} from "../src/performanceDiagnostics.js";
+import {hasAnimatedMotion} from "../src/aircraftMotion.js";
+test("automatic checkpoint cadence uses wall time, parked fleets need no frame update",()=>{
+ assert.equal(automaticCheckpointDue(10000,10999),false);assert.equal(automaticCheckpointDue(10000,11000),true);
+ const clock={running:true,towRunning:true};assert.equal(hasAnimatedMotion([{parked:true}],clock),false);assert.equal(hasAnimatedMotion([{towMotion:{}}],clock),true);assert.equal(hasAnimatedMotion([{motionFlight:{}}],clock),true);
+});
+test("performance timing ring is bounded and reports recent percentiles",()=>{for(let i=0;i<200;i++)recordPerformance("test-only",i);recordPerformance("test-only",NaN);assert.deepEqual(performanceDiagnostics()["test-only"],{samples:120,last:199,p95:193,max:199});});
