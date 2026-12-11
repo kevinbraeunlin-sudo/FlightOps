@@ -119,3 +119,16 @@ for(const r of southRows){
  assert.ok(incoming.length,"No arrival route at "+r.label);
  for(const x of out){assert.equal(x.plan.ground.departure.mode,"pushback");assert.ok(distance(x.plan.ground.departure.reverse[0],stand.position)*1852<.1);}
 }
+
+import {getAircraft} from "../src/aircraft.js";
+import {standCapacitySuitable} from "../src/gatePlanning.js";
+for(const label of ["234","263"]){
+ const stand=standCatalog(ground,"EDDM").find(s=>s.label===label);
+ assert.ok(stand?.position&&standCapacitySuitable(stand,getAircraft("crj-900"),true),"CRJ900 compatible mapped stand "+label);
+ const dep=rankedRunways(runways,null,90,{airport:home,operation:"departure",modelId:"crj-900"}),arr=rankedRunways(runways,null,90,{airport:home,operation:"arrival",modelId:"crj-900"});
+ const out=dep.filter(end=>!!planGroundDeparture(ground,{airportPreferences:[]},home.id,"crj-900",stand,end,null,null,null,null,1,false)).map(e=>e.ident);
+ const incoming=arr.filter(end=>!!planGroundArrival(ground,{airportPreferences:[]},home.id,"crj-900",stand,end,home.elevationFt,null,null,null,1,false)).map(e=>e.ident);
+ console.log("CRJ900 EDDM stand acceptance:",JSON.stringify({label,departure:out,arrival:incoming}));
+ assert.ok(out.some(e=>e.startsWith("08"))&&out.some(e=>e.startsWith("26")),"CRJ900 needs departures in both Munich flows at "+label);
+ assert.ok(incoming.some(e=>e.startsWith("08"))&&incoming.some(e=>e.startsWith("26")),"CRJ900 needs arrivals in both Munich flows at "+label);
+}

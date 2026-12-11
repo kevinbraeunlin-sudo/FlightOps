@@ -528,3 +528,35 @@ assert.ok(workspaceTabs("Routes").some(t=>t.id==="Network"));
 assert.equal(airportReturnPage("Fleet",{founded:true}),"Fleet");
 managementRestore(management.poeOperations.lifecycle.cursor);managementRestores++;
 console.log("PHASE8 MANAGEMENT ACCEPTANCE",JSON.stringify({passed:true,scope:"2 simulated days, mixed cabin, finite cash, published EDDM/EDDS geometry; engine/action/presentation data, not DOM",completed:managedRows.length,expected:expectedManagement.length,registration:regs[0],capacity:configuredQuote.seats,cabin:configuredCabin,initialCapital:capital,investment:configuredQuote.total,upgradeCost:cabinView.cost,lowFare:low,highFare:high,lowWeeklyRequests:previewLow.requested.economy,highWeeklyRequests:previewHigh.requested.economy,transported:managedRows.reduce((n,r)=>n+Object.values(r.booking.transported).reduce((a,b)=>a+b,0),0),net:managementNet,cash:management.airlineProfile.balance,steps:managementSteps,restores:managementRestores,flights:managedRows.map(r=>({number:r.number,scheduled:r.scheduled,actual:r.actual,fares:r.fares,transported:r.booking.transported,net:r.settlement.net}))}));
+
+ // CRJ900 must be operational, not merely purchasable. Isolated real-map
+ // MUC–STR return rotation in the authoritative engine, using reported 234.
+import {standCatalog as regionalStandCatalog} from "../src/gatePlanning.js";
+const crjStand=regionalStandCatalog(packages[munich.id].ground,"EDDM").find(s=>s.label==="234");
+assert.ok(crjStand?.position);
+const crjEnv={...actualEnv,stands:{...actualEnv.stands,[munich.id]:[crjStand]}};
+let crj=createState(DAY_START);
+const crjAct=(action,at=DAY_START)=>{crj=validateState(runSimulationJob({type:"action",state:crj,action,wall:at},crjEnv));};
+for(const action of [{type:"selectAirline",airlineIcao:"DLH"},{type:"selectDifficulty",difficulty:"sandbox"}])crjAct(action);
+crjAct({type:"configureGame",settings:crj.airlineDraft.settings,reputation:crj.airlineDraft.reputation});
+crjAct({type:"selectDraftHomebase",homebase:{...munich,zone:"Europe/Berlin"}});
+crjAct({type:"foundAirline"});
+crjAct({type:"selectPoeEngine",enabled:true,confirmed:true});
+crjAct({type:"purchaseAircraft",modelId:"crj-900",registration:"D-CRJA",liveryId:null,deliveryStandIds:[crjStand.id]});
+const crjTail=crj.airlineProfile.fleet[0];
+assert.equal(crj.airlineProfile.dispatch.gateState.occupied[0].stand.id,crjStand.id);
+crjAct({type:"saveSchedule",route:{...normalRoute(legs[0]),modelIds:["crj-900"],flightNumber:"8300"},returnRoute:{...normalRoute(legs[1]),modelIds:["crj-900"],flightNumber:"8301"}});
+// Also reproduce the owner's legacy prediction using the same initial save.
+import {advanceDispatch as regionalAdvanceDispatch} from "../src/dispatcher.js";
+const legacyCrj=regionalAdvanceDispatch(crj.airlineProfile,crj.airlineProfile.dispatch,DAY_START+90*MIN,{...crjEnv,speedBasedDefault:true,taxiDynamicsVersion:1});
+assert.ok(legacyCrj.flights.some(f=>f.aircraftId===crjTail.id&&f.origin.id===munich.id&&f.groundDeparture&&f.motionProfile?.modelId==="crj-900"),"CRJ900 legacy dispatcher must assign and plan a mapped flight from 234");
+crjAct({type:"startPoeOperations",confirmed:true});
+for(let minute=60;minute<=360;minute+=60){
+ crjAct({type:"syncDispatcher"},DAY_START+minute*MIN);
+ if(minute===120)crj=readExport(JSON.parse(JSON.stringify(makeExport(crj,DAY_START+minute*MIN))),DAY_START+minute*MIN,crj.revision);
+}
+const crjFlights=Object.values(crj.poeOperations.lifecycle.records);
+console.log("CRJ900 REAL ROTATION",JSON.stringify(crjFlights.map(r=>({number:r.number,aircraftId:r.aircraftId,status:r.status,actual:r.actual,reason:r.reason??null}))));
+assert.equal(crjFlights.length,2);
+assert.ok(crjFlights.every(r=>r.aircraftId===crjTail.id&&r.actual.IN!=null&&r.settlement),"CRJ900 must complete and settle both mapped flights");
+assert.equal(poeOperationsView(crj.poeOperations,DAY_START+360*MIN).tails[0].airport.id,munich.id);

@@ -3,6 +3,7 @@
 // Do not change v1 values; add another version for later calibrated profiles.
 import {AIRBUS_PROFILES} from "./airbusProfiles.js";
 import {BOEING_PROFILES} from "./boeingProfiles.js";
+import {REGIONAL_PROFILES} from "./regionalProfiles.js";
 const taxiRows=Object.freeze({
  "a318-100":[.55,.80,25],"a319-100":[.52,.76,25],"a220-300":[.53,.76,25],
  "a320-200":[.48,.70,25],"a320neo":[.48,.70,25],
@@ -11,7 +12,7 @@ const taxiRows=Object.freeze({
  "a330-800neo":[.37,.56,22],"a330-900neo":[.35,.54,22],
  "a350-900":[.35,.53,22],"a350-1000":[.32,.50,21],
  "a380-800":[.28,.45,20],
- ...Object.fromEntries(Object.entries(BOEING_PROFILES).map(([id,p])=>[id,[p.acceleration,p.deceleration,p.straightKt]]))
+ ...Object.fromEntries(Object.entries({...BOEING_PROFILES,...REGIONAL_PROFILES}).map(([id,p])=>[id,[p.acceleration,p.deceleration,p.straightKt]]))
 });
 export const TAXI_DYNAMICS_VERSION=1;
 export function taxiDynamics(modelId,version=0){

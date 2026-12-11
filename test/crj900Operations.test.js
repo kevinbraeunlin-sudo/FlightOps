@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {getAircraft} from "../src/aircraft.js";
+import {performanceProfile,cruisePredictions} from "../src/flightPerformance.js";
+import {groundSpeedProfile,groundCurveSpeed} from "../src/groundSpeedProfiles.js";
+import {taxiDynamics} from "../src/taxiDynamics.js";
+import {buildSmoothGroundPlan} from "../src/smoothGroundMotion.js";
+import {standCapacitySuitable} from "../src/gatePlanning.js";
+import {offset} from "../src/runwayPlanning.js";
+test("CRJ900 catalogue is connected to actual operational profiles",()=>{
+ const a=getAircraft("crj-900");
+ assert.equal(a.maxPassengers,90);assert.equal(a.wingspanM,24.85);assert.equal(a.lengthM,36.37);
+ assert.ok(standCapacitySuitable({standCode:"C"},a));assert.equal(standCapacitySuitable({standCode:"B"},a),false);
+ assert.equal(groundSpeedProfile(a.id).turn90Kt,13);assert.equal(groundCurveSpeed(a.id,90,18),13);
+ assert.ok(taxiDynamics(a.id,1).acceleration>0);assert.equal(performanceProfile(a.id).approachIAS,135);
+ const origin={lat:48.35,lng:11.78,elevationFt:1487},b=offset(origin,90,.08),c=offset(b,180,.07);
+ const p=buildSmoothGroundPlan([origin,b,c],22.5,a.id,false,"forward",1,1);
+ assert.ok(p.durationMs>0);assert.equal(p.segments[0].v0,0);assert.equal(p.segments.at(-1).v1,0);
+ assert.ok(cruisePredictions(origin,{lat:48.69,lng:9.22,elevationFt:1276},a.id).length>0);
+ assert.equal(performanceProfile("crj-700"),null);
+});

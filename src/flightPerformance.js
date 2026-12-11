@@ -9,7 +9,7 @@ export const PERFORMANCE_VERSION=2;
 export function performanceProfile(id){
  const a=AIRCRAFT_PROFILES[id];if(!a)return null;
  const wide=/^a(33|35|38)|^7(47|67|77|87)/.test(id),heavy=id==="a380-800"||id.startsWith("747");
- return {id,cruiseMach:a.cruiseMach,ceilingFt:a.ceilingFt,climbIAS:wide?300:290,descentIAS:280,climbFpm:heavy?1400:wide?1700:2200,approachIAS:heavy?150:145};
+ return {id,cruiseMach:a.cruiseMach,ceilingFt:a.ceilingFt,climbIAS:a.climbIAS??(wide?300:290),descentIAS:a.descentIAS??280,climbFpm:a.climbFpm??(heavy?1400:wide?1700:2200),approachIAS:a.approachIAS??(heavy?150:145)};
 }
 export function isa(altFt){
  const h=clamp(altFt*FT,-600,16000),temp=Math.max(216.65,288.15-.0065*h);
