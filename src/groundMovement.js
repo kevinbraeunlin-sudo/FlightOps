@@ -4,7 +4,7 @@ import {appendHold,normalizeHold} from "./groundHolds.js";
 import {dynamicTaxiAlternative} from "./dynamicTaxiRouting.js";
 import {validateTaxiDynamicsVersion} from "./taxiDynamics.js";
 import {taxiControlTiming,controlledTaxiTime} from "./taxiOutTiming.js";
-import {standRoutingSource} from "./standLeadIn.js";
+import {standRoutingSource,munichD3Access} from "./standLeadIn.js";
 import {taxiRouteInfo,validateTaxiRouteInfo,trafficAlternative,selectDepartureVariant} from "./groundTraffic.js";
 // Version 1 simulation-only outbound path. No guessed links or real-world clearance.
 import {mappedPushback,buildStandDeparturePlan,standDeparturePosition,compactPushbackEligible} from "./standDeparture.js";
@@ -56,6 +56,9 @@ export function buildGroundPlan(points,speedKt,version=1,modelId=null,departure=
 const departureCache=createGroundPlanCache();
 export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride=null,routeId=null,traffic=null,start=null,dynamicsVersion=0,dynamicRouting=false){
  if(!data||!stand||!runway)return null;
+ // A previously parked aircraft can still hold the old spur-tip snapshot.
+ // Resolve only the access path; do not move or rotate its parking pose.
+ stand=munichD3Access(data,stand);
  const base=departureCache.get(data,[airportId,modelId,stand,runway,requestOverride,routeId,dynamicsVersion,airportPreference(profile,airportId)],()=>solveGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,[],dynamicsVersion));
  if(requestOverride)return base;
  let chosen=selectDepartureVariant(base,traffic,start,[airportId,modelId,stand.id,routeId,start].join(":"));

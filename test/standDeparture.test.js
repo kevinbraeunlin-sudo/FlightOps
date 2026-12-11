@@ -31,3 +31,14 @@ test("EDDF Code C prefers 15m mapped alignment; 10m when short branch requires i
  assert.ok(distance(end,small.reverse.at(-1))*1852<.1);assert.ok(end.groundSpeedKt<.02);
  assert.equal(mappedPushback({...d,graph:{...d.graph,edges:[{from:1,to:2,kind:"taxiway",oneway:"yes"},{from:1,to:3,kind:"taxiway"}]}},stand,[1,3],"26L",config,"a320neo"),null);
 });
+
+test("EDDM south-apron access extends exact mapped spur without moving the parked aircraft",async()=>{
+ const {munichD3Access}=await import("../src/standLeadIn.js");
+ const tip={lat:48.3504613,lng:11.7985294},junction={lat:48.3508054,lng:11.7984663},stop={lat:48.349905,lng:11.7986314};
+ const stand={id:"way/499954317",label:"263",nodeId:4911285985,position:stop,heading:173,accessPath:[stop,tip]};
+ const d={icao:"EDDM",features:[{id:stand.id,ref:"263",kind:"parking_position",nodeIds:[4911285988,4911285985]}],graph:{nodes:{4911285985:coords(tip),4911285984:coords(junction)},edges:[{from:4911285984,to:4911285985,kind:"taxiway",wayId:"way/499954320"},{from:4911285984,to:7,kind:"taxiway",ref:"D3",wayId:"way/498355458"},{from:8,to:4911285984,kind:"taxiway",ref:"D3",wayId:"way/498355458"}]}};
+ const resolved=munichD3Access(d,stand);assert.equal(resolved.nodeId,4911285984);assert.deepEqual(resolved.accessPath,[stop,tip,junction]);assert.equal(resolved.position,stand.position);assert.equal(resolved.heading,stand.heading);assert.equal(munichD3Access(d,resolved),resolved);
+ assert.equal(munichD3Access({...d,icao:"EDDF"},stand),stand);
+ assert.equal(munichD3Access({...d,graph:{...d.graph,edges:d.graph.edges.map((e,i)=>i===0?{...e,oneway:"yes"}:e)}},stand),stand);
+ assert.equal(munichD3Access(d,{...stand,label:"264"}).nodeId,stand.nodeId);
+});

@@ -1,5 +1,5 @@
 import {eddfPushbackV} from "./eddfFinalStands.js";
-import {parkingSpurIndex,mappedParkingSpur} from "./standLeadIn.js";
+import {parkingSpurIndex,mappedParkingSpur,munichD3Access} from "./standLeadIn.js";
 import {compareStandLottery,linkedDepartureStands} from "./standAssignment.js";
 import {standCapacity,CODE_LIMITS,aircraftCode,applyStandCodeOverrides} from "./standCodes.js";
 import {sceneryStandCapacity} from "./standReference.js";
@@ -76,8 +76,8 @@ export function standCatalog(data,airportCode=data?.code||data?.icao,profile=nul
  const ref=f.ref?.trim()||f.name?.trim()||named?.ref?.trim()||named?.name?.trim()||"";
  const label=(ref||f.id).slice(0,160);
  const stand={id:f.id,label,remote:f.remote===true||named?.remote===true,...standCapacity(airportCode,ref,f.maxWingspanM??named?.maxWingspanM,capacities.get(f.id)||capacities.get(named?.id)||sceneryStandCapacity(airportCode,ref?{...f,ref}:f)),...geometry};
- const old=byLabel.get(label),score=s=>Number(!!s.position)*2+Number(s.terminalNear);
- if(!old||score(stand)>score(old))byLabel.set(label,stand);
+ const resolved=munichD3Access(data,stand,airportCode),old=byLabel.get(label),score=s=>Number(!!s.position)*2+Number(s.terminalNear);
+ if(!old||score(resolved)>score(old))byLabel.set(label,resolved);
  }return applyStandCodeOverrides([...byLabel.values()],profile,data?.airportId);
 }
 export function validateStand(s){

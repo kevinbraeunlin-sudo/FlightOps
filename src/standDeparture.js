@@ -1,5 +1,6 @@
 // Versioned stand departure, simulation only. Reverse movement follows mapped two-way taxi edges.
 import {getAircraft} from "./aircraft.js";
+import {isMunichD3Stand} from "./standLeadIn.js";
 import {bearing,distance,interpolate} from "./runwayPlanning.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 const metres=(a,b)=>distance(a,b)*1852,delta=(a,b)=>(b-a+540)%360-180,turn=(a,b)=>Math.abs(delta(a,b)),coord=n=>({lat:n.lat,lng:n.lon});
@@ -21,7 +22,10 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
  // Prefer a short aligned pushback; a mapped dead-end can require a longer tug reposition.
  // Never infer a missing link, use runway nodes, or reverse along one-way taxi edges.
  const reversePrefix=[...stand.accessPath];let index=0,spurM=0;
- const alignmentTargets=compactPushbackEligible(data,modelId)?[15,10,45]:[45];
+ const m=getAircraft(modelId),d3Compact=isMunichD3Stand(data,stand)&&Number.isFinite(m?.wingspanM)&&m.wingspanM<36&&Number.isFinite(m.lengthM)&&m.lengthM>0;
+ // Preserve the usual 45m alignment first. On this reviewed apron only,
+ // a Code C model may use a shorter mapped branch if the longer one fails.
+ const alignmentTargets=compactPushbackEligible(data,modelId)?[15,10,45]:d3Compact?[45,25,15]:[45];
  function findAt(index,alignmentM){
  const join=routeNodes[index],forward=routeNodes[index+1],j=coord(nodes[join]),out=bearing(j,coord(nodes[forward]));
  if(required&&pushbackSide(nose,out)!==required)return null;
@@ -33,7 +37,10 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
    if(seen.has(current)||forbidden.has(current)||runwayNodes.has(current))break;
    seen.add(current);const a=coord(nodes[previous]),b=coord(nodes[current]),m=metres(a,b);
    if(m<.05)break;
-   if(m>=left){branch.push(interpolate(a,b,left/m));return {reverse:[...reversePrefix,...branch.slice(1)],forward:[...branch.slice(1).reverse(),...forwardNodes.map(id=>coord(nodes[id]))],side:pushbackSide(nose,out)};}
+   if(m>=left){branch.push(interpolate(a,b,left/m));const result={reverse:[...reversePrefix,...branch.slice(1)],forward:[...branch.slice(1).reverse(),...forwardNodes.map(id=>coord(nodes[id]))],side:pushbackSide(nose,out)};
+    // Reject this candidate before returning, allowing the other mapped
+    // branch to be tried. Do not mask an invalid physical transition.
+    try{if(modelId)buildStandDeparturePlan(result.forward,22.5,modelId,{mode:"pushback",side:result.side,reverse:result.reverse});else buildSmoothGroundPlan(result.reverse,22.5,null,false,"reverse");return result;}catch{break;}}
    branch.push(b);left-=m;
    const h=bearing(a,b),next=(adj.get(current)||[]).filter(k=>!seen.has(k)&&!forbidden.has(k)&&!runwayNodes.has(k)).map(k=>({k,error:turn(h,bearing(b,coord(nodes[k])))})).filter(x=>x.error<=25).sort((a,b)=>a.error-b.error||a.k-b.k)[0];
    if(!next)break;previous=current;current=next.k;
@@ -46,7 +53,7 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
  const extended=(adj.get(origin)||[]).length===1;
  for(;index<routeNodes.length-1&&index<=64;index++){
   for(const alignmentM of alignmentTargets){const result=findAt(index,alignmentM);
-  if(result){try{if(modelId)buildStandDeparturePlan(result.forward,22.5,modelId,{mode:"pushback",side:result.side,reverse:result.reverse});else buildSmoothGroundPlan(result.reverse,22.5,null,false,"reverse");return result;}catch{}}}
+  if(result)return result;}
   if(!extended)break;
   const n=routeNodes[index],next=routeNodes[index+1];if(!(adj.get(n)||[]).includes(next)||runwayNodes.has(n)||runwayNodes.has(next))break;
   const from=coord(nodes[n]),to=coord(nodes[next]),last=reversePrefix.length-1;

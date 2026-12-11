@@ -92,3 +92,30 @@ console.log("POE real EDDM parallel departure selection:",JSON.stringify(paralle
 assert.ok(parallelSelection.length>=2,"Expected at least two verified routes on practical report stands");
 assert.ok(parallelSelection.every(x=>["08L","08R"].includes(x.runway)),"No wrong-flow departure allowed");
 assert.ok(parallelSelection.some(x=>x.runway==="08L")&&parallelSelection.some(x=>x.runway==="08R"),"Real EDDM departure selection must exercise both parallel runways");
+
+
+// Reproduce reported south-apron stand 263 and all adjacent D3 stands.
+// The test uses the real pack and both east/west operating directions,
+// without the owner's private local wind, gate or taxi preference settings.
+import {standCatalog,validateStand} from "../src/gatePlanning.js";
+import {rankedRunways,distance} from "../src/runwayPlanning.js";
+import {planGroundDeparture} from "../src/groundMovement.js";
+import {planGroundArrival} from "../src/groundArrival.js";
+import {munichD3Access} from "../src/standLeadIn.js";
+const southRows=[{"id":"way/499954315","label":"261","tip":4911285980,"junction":4911285982,"spur":"way/499954318"},{"id":"way/499954316","label":"262","tip":4911285981,"junction":4911285983,"spur":"way/499954319"},{"id":"way/499954317","label":"263","tip":4911285985,"junction":4911285984,"spur":"way/499954320"},{"id":"way/498297012","label":"341","tip":4897483392,"junction":4985391297,"spur":"way/367805466"},{"id":"way/498297013","label":"342","tip":4897483391,"junction":4985391298,"spur":"way/367805467"},{"id":"way/498297014","label":"343","tip":4897483390,"junction":4985391299,"spur":"way/367805468"},{"id":"way/498297015","label":"344","tip":4897483389,"junction":4985391300,"spur":"way/367805469"},{"id":"way/498297016","label":"345","tip":4897483388,"junction":4985391301,"spur":"way/367805470"},{"id":"way/498297017","label":"346","tip":4897483387,"junction":4898021405,"spur":"way/367805472"},{"id":"way/498297018","label":"347","tip":4897483386,"junction":4898021406,"spur":"way/367805473"},{"id":"way/498355467","label":"348","tip":4897483393,"junction":4897483399,"spur":"way/498297019"},{"id":"way/498297021","label":"349","tip":4897483397,"junction":4897483395,"spur":"way/498355463"}];
+const southStands=standCatalog(ground,"EDDM"),southProfile={airportPreferences:[]};
+for(const r of southRows){
+ const stand=southStands.find(s=>s.id===r.id);
+ assert.ok(stand?.position&&stand.nodeId===r.junction,"Missing D3 lead-in "+r.label);
+ assert.deepEqual(validateStand(stand).position,stand.position);
+ const old={...stand,nodeId:r.tip,accessPath:stand.accessPath.slice(0,-1)};
+ assert.deepEqual(munichD3Access(ground,old),stand);
+ const departures=rankedRunways(runways,null,90,{airport:home,operation:"departure",modelId:"a320neo"});
+ const arrivals=rankedRunways(runways,null,90,{airport:home,operation:"arrival",modelId:"a320neo"});
+ const out=departures.map(end=>({end:end.ident,plan:planGroundDeparture(ground,southProfile,home.id,"a320neo",old,end,null,null,null,null,1,false)})).filter(x=>x.plan);
+ const incoming=arrivals.filter(end=>!!planGroundArrival(ground,southProfile,home.id,"a320neo",stand,end,home.elevationFt,null,null,null,1,false)).map(end=>end.ident);
+ console.log("EDDM D3 stand acceptance:",JSON.stringify({label:r.label,departure:out.map(x=>x.end),arrival:incoming,mode:"mapped pushback"}));
+ assert.ok(out.length,"No departure route at "+r.label);
+ assert.ok(incoming.length,"No arrival route at "+r.label);
+ for(const x of out){assert.equal(x.plan.ground.departure.mode,"pushback");assert.ok(distance(x.plan.ground.departure.reverse[0],stand.position)*1852<.1);}
+}
