@@ -19,7 +19,7 @@ test("app environment defaults older Airbus routes to performance, preserves exp
 });
 
 test("v2 approach decelerates through downwind, base and simulated ILS with continuous kinematics",()=>{
- const row=x=>({le:"09",he:"27",lePoint:x,hePoint:offset(x,90,2),lengthFt:12152,surface:"CON"}),rp=selectPerformanceRunways(a,v,{runways:{1:[row(a)],3:[row(v)]}}),p=cruisePredictions(a,v,"a321-200",rp)[0],f={origin:a,destination:v,departure:now,arrival:now+p.durationMs,runwayPlan:rp,motionProfile:{version:PERFORMANCE_VERSION,modelId:"a321-200",cruiseFt:p.cruiseFt}};
+ const row=x=>({le:"09",he:"27",lePoint:x,hePoint:offset(x,90,2),lengthFt:12152,surface:"CON"}),rp=selectPerformanceRunways(a,v,{runways:{1:[row(a)],3:[row(v)]}}),p=planAtLevel(a,v,"a321-200",rp,cruisePredictions(a,v,"a321-200",rp)[0].cruiseFt,2),f={origin:a,destination:v,departure:now,arrival:now+p.durationMs,runwayPlan:rp,motionProfile:{version:2,modelId:"a321-200",cruiseFt:p.cruiseFt}};
  const dw=p.segments.filter(s=>s.phase==="Downwind"),base=p.segments.filter(s=>s.phase==="Base"),final=p.segments.filter(s=>s.phase==="Final"),land=p.segments.find(s=>s.phase==="Landing");
  const close=(x,y)=>assert.ok(Math.abs(x-y)<.00001,`${x} != ${y}`);
  close(tasToCas(dw[0].v0,dw[0].h0),230);close(tasToCas(dw.at(-1).v1,dw.at(-1).h1),220);
@@ -29,4 +29,32 @@ test("v2 approach decelerates through downwind, base and simulated ILS with cont
  for(const [i,s] of [...dw,...base,...final].entries()){close(distance(s.a,s.b)*3600/s.seconds,(s.v0+s.v1)/2);const pos=performancePosition(f,now+(s.start+s.seconds*.5)*1000),next=performancePosition(f,now+(s.start+s.seconds*.5)*1000+100);assert.ok(Math.abs(distance(pos,next)*36000-pos.groundSpeedKt)<.1);if(i>0){const prev=[...dw,...base,...final][i-1];close(prev.v1,s.v0);close(distance(prev.b,s.a),0);}}
  close(final.at(-1).v1,land.v0);assert.deepEqual(validateMotionProfile(f.motionProfile,f),f.motionProfile);
  const legacy=planAtLevel(a,v,"a321-200",rp,p.cruiseFt,1),old={...f,arrival:now+legacy.durationMs,motionProfile:{...f.motionProfile,version:1}};assert.deepEqual(validateMotionProfile(old.motionProfile,old),old.motionProfile);assert.equal(legacy.segments.filter(s=>s.phase==="Final").length,1);assert.ok(performancePosition(old,now+legacy.segments.find(s=>s.phase==="Final").start*1000+100).groundSpeedKt>0);
+});
+
+test("v3 continuous climb and airborne turns on the main-map dispatcher",()=>{
+ const row=x=>({le:"09",he:"27",lePoint:x,hePoint:offset(x,90,2),lengthFt:12152,surface:"CON"});
+ const rp=selectPerformanceRunways(a,v,{runways:{1:[row(a)],3:[row(v)]}});
+ for(const modelId of ["a321-200","crj-900","a350-900"]){
+  const p=cruisePredictions(a,v,modelId,rp)[0];assert.ok(p);
+  const f={origin:a,destination:v,departure:now,arrival:now+p.durationMs,runwayPlan:rp,motionProfile:{version:3,modelId,cruiseFt:p.cruiseFt}};
+  assert.deepEqual(validateMotionProfile(f.motionProfile,f),f.motionProfile);
+  for(let i=1;i<p.segments.length;i++){
+   const prev=p.segments[i-1],s=p.segments[i];
+   assert.ok(Math.abs(prev.v1-s.v0)<1e-7,"speed discontinuity "+prev.phase+"/"+s.phase+" "+modelId);
+   if(s.phase==="Climb"){
+    const left=positionOnFlight(f,now+s.start*1000-1),right=positionOnFlight(f,now+s.start*1000+1);
+    assert.ok(Math.abs(left.groundSpeedKt-right.groundSpeedKt)<.02);
+   }
+  }
+  const climb=p.segments.filter(s=>s.phase==="Climb");assert.ok(climb.some(s=>s.v1>s.v0+1));
+  const track=climb[0].path;assert.ok(track.rounded&&track.nodes.length>20);
+  let turning=0;
+  for(let i=1;i<track.headings.length;i++){const d=Math.abs(((track.headings[i]-track.headings[i-1]+540)%360)-180);assert.ok(d<25,"heading jump "+d);if(d>.1)turning++;}
+  assert.ok(turning>10);
+  const final=p.segments.find(s=>s.stage==="Stabilized final");assert.ok(Math.abs(distance(final.a,rp.arrival.threshold)-3)<.001);
+  for(const version of [1,2]){
+   const old=planAtLevel(a,v,modelId,rp,p.cruiseFt,version),oldFlight={...f,arrival:now+old.durationMs,motionProfile:{...f.motionProfile,version}};
+   assert.deepEqual(validateMotionProfile(oldFlight.motionProfile,oldFlight),oldFlight.motionProfile);
+  }
+ }
 });
