@@ -9,6 +9,7 @@ on:
     paths:
       - '.github/workflows/overnight-reference.yml'
       - 'scripts/run-overnight-test.mjs'
+      - 'scripts/verify-legacy-rotation.mjs'
 permissions:
   contents: read
 concurrency:
@@ -58,3 +59,32 @@ jobs:
           path: reference-results/
           if-no-files-found: warn
           retention-days: 14
+
+  legacy-rotation:
+    name: Legacy full rotation · ${{ matrix.model }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [a320neo, crj-900]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          mkdir -p rotation-results
+          npm install --no-audit --no-fund
+          npm run data:airports
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/packs/EDDM.json' -o /tmp/rotation-muc.json
+          curl --fail --location --retry 3 --max-time 120 'https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/packs/OA-2222.json' -o /tmp/rotation-str.json
+      - name: Verify ordinary airline actions and two-day rotations
+        run: node scripts/verify-legacy-rotation.mjs /tmp/rotation-muc.json /tmp/rotation-str.json rotation-results "${{ matrix.model }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: legacy-rotation-${{ matrix.model }}-${{ github.run_id }}
+          path: rotation-results/
+          retention-days: 14
+          if-no-files-found: warn

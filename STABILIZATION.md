@@ -1,0 +1,16 @@
+# FlightOps stabilization — baseline v0.0.6c.78
+
+Feature freeze requested by owner. No new aircraft, AI airlines, or major gameplay expansion until core acceptance evidence exists. Fix reproducible defects; retain save compatibility and clearance rules. A passing build is not equivalent to a passing operation.
+
+Acceptance scope:
+- Found airline, acquire aircraft, compatible stand assignment, cabin and livery, schedule and return duty.
+- Boarding, pushback, tug attachment/detachment, taxi, hold, runway occupancy, departure, climb, cruise, approach, landing, taxi-in, arrival stand, turnaround and subsequent duty.
+- Both legacy and POE engines separately; do not silently migrate owner save. Test mapped departure AND destination, same tail, actual or planned event semantics identified, no fabricated events.
+- Parallel moving and parked traffic, local conflicts, stalled aircraft, stand reservations and runway flow changes; recovery without bypassing separation.
+- Save/reload mid-flight and mid-tow, midnight/next day, pause, real time and acceleration; repeat replay, stale revision, worker error/recovery.
+- Background: airport extraction and package quality, cache refresh, forecast vs committed state, worker/storage queues, offline fallback, update integrity.
+- Mobile: vector/raster/offline zoom, edge-visible aircraft and tugs, follow camera, imports, missing assets and performance. Chromium is not iPhone Safari acceptance.
+- Diagnostic recorder: persistent event reports, gaps, no false proof of continuous observation; exact timing aggregates.
+- Gate criteria: all required planned duties in controlled acceptance fixtures arrive with intended tail, both ground routes mapped, correct final stand and chronology; zero observed incompatible duplicate stand claims, invalid poses, or runway incursions. No unexplained exceptions. Stress and deliberate rejection scenarios reported separately, with evidence. Actual device and representative multi-airport workload acceptance required before expanding scope.
+
+Evidence at baseline: Pages run 49034456665 success (unit tests, build, mobile-sized Chromium, real-map smoke and existing POE multi-day management/CRJ acceptance). Reference run 49005941903 success for 15-minute samples only. New independent legacy test exercises two simulated days and saves with A320neo and CRJ900 against both real mapped airports. Full-day stress, additional fleet types, actual owner data, tug/flight concurrency and device acceptance remain open. No promise of perfect or bug-free software.
