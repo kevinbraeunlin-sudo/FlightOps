@@ -145,10 +145,10 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
 function initialStandOrientation(profile,airportId,stand){if(!stand?.requiresPushback&&stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
 // Shared initial parking allocation. No flight prediction or movement authority.
 // Preserve existing preference, lottery, orientation and adjacency checks.
-export function allocateInitialStand(profile,aircraft,at,standsByAirport,occupied,reservations=[]){
+export function allocateInitialStand(profile,aircraft,at,standsByAirport,occupied,reservations=[],standEligible=null){
  if(aircraft.acquiredAt>at||occupied.some(o=>o.aircraftId===aircraft.id))return null;
  const airportId=aircraft.location.id;
- const stand=selectStand(profile,airportId,aircraft.id,at,standsByAirport[airportId],occupied,reservations,[],null,at);
+ const stand=selectStand(profile,airportId,aircraft.id,at,standEligible?(standsByAirport[airportId]||[]).filter(s=>standEligible(airportId,initialStandOrientation(profile,airportId,s),aircraft.modelId,aircraft.id)):standsByAirport[airportId],occupied,reservations,[],null,at);
  return stand?{aircraftId:aircraft.id,airportId,stand:validateStand(initialStandOrientation(profile,airportId,stand))}:null;
 }
 export function initialStandOccupancy(profile,at,standsByAirport){
@@ -160,7 +160,7 @@ export function initialStandOccupancy(profile,at,standsByAirport){
  }
  return occupied;
 }
-export function advanceGates(profile,previous,flights,until,standsByAirport,projected=[]){
+export function advanceGates(profile,previous,flights,until,standsByAirport,projected=[],standEligible=null){
  const tailsById=new Map((previous.tails||[]).map(t=>[t.id,t]));
  const mappedArrivals=new Set(flights.filter(f=>f.groundArrival&&!f.groundArrival.blocked).map(key));
  const currentStand=x=>(standsByAirport[x.airportId]||[]).find(s=>s.id===x.stand.id);
@@ -175,10 +175,10 @@ export function advanceGates(profile,previous,flights,until,standsByAirport,proj
  const release=(id)=>{const i=occupied.findIndex(o=>o.aircraftId===id);return i<0?null:occupied.splice(i,1)[0];};
  const drop=f=>{const i=reservations.findIndex(r=>key(r)===key(f));if(i>=0)reservations.splice(i,1);};
  const reserve=(f,at,actual=false)=>{
-  const airportId=f.destination.id,eta=f.arrival,old=reservations.find(r=>key(r)===key(f)),stands=standsByAirport[airportId]||[];
+  const airportId=f.destination.id,eta=f.arrival,old=reservations.find(r=>key(r)===key(f)),modelId=profile.fleet.find(a=>a.id===f.aircraftId)?.modelId,stands=(standsByAirport[airportId]||[]).filter(s=>!standEligible||standEligible(airportId,s,modelId,f.aircraftId));
   if(f.groundArrival){drop(f);if(f.groundArrival.blocked){f.gates.arrival=null;f.gates.status="unavailable";return;}const saved=f.groundArrival.stand;f.gates.arrival=saved;f.gates.status=actual?"occupied":"reserved";if(actual){release(f.aircraftId);occupied.push({aircraftId:f.aircraftId,airportId,stand:saved});}else reservations.push({aircraftId:f.aircraftId,airportId,stand:saved,routeId:f.routeId,scheduled:f.scheduled,eta});return;}
   // Keep the reservation unless its forecast release is no longer credible.
-  const allowed=old&&selectStand(profile,airportId,f.aircraftId,actual?at:eta,[old.stand],occupied,reservations,actual?[]:departures,key(f),at,f.routeId);
+  const allowed=old&&(!standEligible||standEligible(airportId,old.stand,modelId,f.aircraftId))&&selectStand(profile,airportId,f.aircraftId,actual?at:eta,[old.stand],occupied,reservations,actual?[]:departures,key(f),at,f.routeId);
   const stand=allowed||selectStand(profile,airportId,f.aircraftId,actual?at:eta,stands,occupied,reservations,actual?[]:departures,key(f),at,f.routeId);
   drop(f);
   if(!stand){f.gates.arrival=null;f.gates.status="unavailable";return;}
@@ -190,7 +190,7 @@ export function advanceGates(profile,previous,flights,until,standsByAirport,proj
   if(occupied.some(o=>o.aircraftId===a.id))return;
   const last=(recordsByTail.get(a.id)||[]).find(f=>f.departure<=at);
   if(last){if(last.arrival>at||last.groundArrival?.blocked)return;if(last.gates.status==="released")return;if(last.gates.status==="occupied"&&last.gates.arrival){const stand=last.gates.arrival;if(!occupied.some(o=>o.airportId===last.destination.id&&o.stand.id===stand.id)&&!reservations.some(r=>r.airportId===last.destination.id&&r.stand.id===stand.id))occupied.push({aircraftId:a.id,airportId:last.destination.id,stand});return;}reserve(last,at,true);return;}
-  const entry=allocateInitialStand(profile,a,at,standsByAirport,occupied,reservations);
+  const entry=allocateInitialStand(profile,a,at,standsByAirport,occupied,reservations,standEligible);
   if(entry)occupied.push(entry);
  };
  const from=previous.cursor,events=[];
