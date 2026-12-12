@@ -84,7 +84,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   return true;
  };
  const groundEnabled=!!environment?.stands&&Object.keys(environment?.ground||{}).length>0;
- const syncGroundGates=at=>{const g=advanceGates(profile,{...d,cursor:gateCursor,gateState,tails:[...tails.values()]},flights,at,environment.stands,[],(airportId,stand,modelId,aircraftId)=>{if(!legacyTowAirportLocked(groundTows,airportId))return true;const airport=Object.values(groundTows).find(j=>j.airportId===airportId);const origin=tails.get(airport.aircraftId)?.location;return !!origin&&!legacyTowStandConflict(groundTows,origin,stand,modelId,aircraftId);});gateCursor=at;gateState=g.gateState;flights=flights.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);for(const t of tails.values())if(t.last)t.last=g.byKey.get(t.last.routeId+":"+t.last.scheduled)||t.last;};
+ const syncGroundGates=at=>{const g=advanceGates(profile,{...d,cursor:gateCursor,gateState,tails:[...tails.values()]},flights,at,environment.stands,[],Object.keys(groundTows).length?(airportId,stand,modelId,aircraftId)=>{const job=Object.values(groundTows).find(j=>j.airportId===airportId);if(!job)return true;const origin=tails.get(job.aircraftId)?.location;return !!origin&&!legacyTowStandConflict(groundTows,origin,stand,modelId,aircraftId);}:null);gateCursor=at;gateState=g.gateState;flights=flights.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);for(const t of tails.values())if(t.last)t.last=g.byKey.get(t.last.routeId+":"+t.last.scheduled)||t.last;};
  // Keep unassigned flights pending until the existing dispatch deadline.
  // Aircraft recovery is event-driven. Taxi retries are replayed in chronological
  // order within the same 45-minute window, using the loaded environment snapshot.
