@@ -80,6 +80,8 @@ test("all 81 supplied regional livery paths and four Dash 8 map icons import",as
  const paths=Object.entries(REGIONAL_LIVERY_NAMES).flatMap(([icao,names])=>names.split("|").map(n=>"images/"+icao+"/"+slug(n)+".png"));
  assert.equal(paths.length,81);
  assert.equal(new Set(paths).size,81);
+ let hash=2166136261;for(const c of [...paths].sort().join("\n"))hash=Math.imul(hash^c.charCodeAt(0),16777619)>>>0;
+ assert.equal(hash,597190814); // exact path fingerprint of the two supplied ZIPs
  assert.deepEqual([...((await readImageZip(zip(paths.map(p=>[p,PNG])),"livery")).keys())],paths);
  const icons=["DH8A","DH8B","DH8C","DH8D"].map(icao=>icao+".png");
  assert.deepEqual([...((await readImageZip(zip(icons.map(n=>[n,PNG])),"aircraft")).keys())],icons.map(n=>"aircraft-icons/"+n));
