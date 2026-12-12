@@ -480,3 +480,10 @@ export function parkedTowObstruction(paths,obstacles,origin){
  }
  return null;
 }
+
+ // Static spatial reservation for the compatibility dispatcher. The caller
+ // retains this index for an immutable route; no per-second full-route scan.
+export function createGroundShapeIndex(shapes){
+ const index=spatialIndex();index.add("reserved",shapes);
+ return {conflicts:other=>index.blocker(null,other)!=null};
+}
