@@ -1,10 +1,29 @@
 import React,{useEffect,useState} from "react";
 import {importLiveryZip,readLiveryImage,localLiveryCount} from "./liveryImages.js";
-export function LiveryPreview({livery,small=false}:{livery:any;small?:boolean}){
- const path=livery?.image,[url,setUrl]=useState(""),[failed,setFailed]=useState(false);
- useEffect(()=>{let active=true,object="",generation=0;const load=()=>{const token=++generation;setFailed(false);setUrl("");if(object){URL.revokeObjectURL(object);object="";}if(path)readLiveryImage(path).catch(()=>null).then(blob=>{if(!active||token!==generation)return;if(blob){object=URL.createObjectURL(blob);setUrl(object);}else setUrl(import.meta.env.BASE_URL+"liveries/"+path);});};load();window.addEventListener("flightops-liveries",load);return()=>{active=false;window.removeEventListener("flightops-liveries",load);if(object)URL.revokeObjectURL(object);};},[path]);
- if(!path||failed)return small?<span className="record-icon" aria-hidden="true">✈</span>:<div className="livery-placeholder">Preview not installed{livery?.name?" · "+livery.name:""}</div>;
- return url?<img className={small?"livery-thumb":"livery-preview"} src={url} alt={livery.name} loading="lazy" onError={()=>setFailed(true)}/>:null;
+import {liveryPreviewCandidates} from "./liveryPreviewCandidates.js";
+export function LiveryPreview({livery,model,small=false}:{livery:any;model?:any;small?:boolean}){
+ const candidates=liveryPreviewCandidates(model,livery);
+ return <PreviewImage key={JSON.stringify(candidates.map(l=>l.image))} candidates={candidates} small={small} name={livery?.name}/>;
+}
+function PreviewImage({candidates,small,name}:{candidates:any[];small:boolean;name?:string}){
+ const [index,setIndex]=useState(0),[revision,setRevision]=useState(0),[source,setSource]=useState<{path:string;url:string;local:boolean;revision:number}|null>(null);
+ const candidate=candidates[index],path=candidate?.image;
+ useEffect(()=>{const reload=()=>{setIndex(0);setRevision(n=>n+1);setSource(null);};window.addEventListener("flightops-liveries",reload);return()=>window.removeEventListener("flightops-liveries",reload);},[]);
+ useEffect(()=>{
+  let active=true,object="";setSource(null);
+  if(path)readLiveryImage(path).catch(()=>null).then(blob=>{
+   if(!active)return;
+   if(blob)object=URL.createObjectURL(blob);
+   setSource({path,url:object||import.meta.env.BASE_URL+"liveries/"+path,local:!!object,revision});
+  });
+  return()=>{active=false;if(object)URL.revokeObjectURL(object);};
+ },[path,revision]);
+ if(!path)return small?<span className="record-icon" aria-hidden="true">✈</span>:<div className="livery-placeholder">Preview not installed{name?" · "+name:""}</div>;
+ if(!source||source.path!==path||source.revision!==revision)return null;
+ return <img key={source.url} className={small?"livery-thumb":"livery-preview"} src={source.url} alt={candidate.name} loading="lazy" onError={()=>{
+  if(source.local)setSource({...source,local:false,url:import.meta.env.BASE_URL+"liveries/"+path});
+  else{setSource(null);setIndex(i=>i+1);}
+ }}/>;
 }
 export function LiveryImport(){const [count,setCount]=useState(0),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  useEffect(()=>{localLiveryCount().then(setCount).catch(()=>{});},[]);
