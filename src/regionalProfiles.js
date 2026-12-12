@@ -19,6 +19,7 @@ export const REGIONAL_PROFILES=Object.freeze({
   ["dash-8-q400",32.83,28.42,89,1100,.57,25000,30481,210,220,1800,120,12]
  ].map(([id,lengthM,wingspanM,maxPassengers,rangeNm,cruiseMach,ceilingFt,mtowKg,climbIAS,descentIAS,climbFpm,approachIAS,turn90Kt])=>[id,Object.freeze({
   lengthM,wingspanM,maxPassengers,rangeNm,cruiseMach,ceilingFt,mtowKg,
+  ...(id==="dash-8-q400"?{}:{passengerSource:"Historical reference / game cabin baseline"}),
   geometrySource:"BAE Systems heritage: https://www.baesystems.com/heritage/page/de-havilland-canada-dhc-8-dash-8",
   performanceSource:"Representative game calibration; not approved aircraft performance",
   turn90Kt,acceleration:.45,deceleration:.7,straightKt:20,climbIAS,descentIAS,climbFpm,approachIAS
