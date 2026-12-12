@@ -142,13 +142,14 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
  const available=s=>!adjacentStandConflict(s,model,reservations,airportId,modelFor,r=>key(r)===flightKey)&&!adjacentStandConflict(s,model,occupied,airportId,modelFor,o=>o.aircraftId===aircraftId||departures.some(f=>f.aircraftId===o.aircraftId&&f.origin.id===airportId&&f.departure>=now&&f.departure+BUFFER<=eta));
  return (stands||[]).filter(s=>standTypeCompatibility(profile,airportId,aircraft.modelId,s,allowUnknown).ok&&(s.parkingVersion!==2||!!s.position)&&available(s)).sort((a,b)=>Number(preferred.has(b.id))-Number(preferred.has(a.id))||Number(following.has(b.id))-Number(following.has(a.id))||Number(flowPreferred.has(b.id))-Number(flowPreferred.has(a.id))||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||compareStandLottery(a,b,seed))[0]||null;
 }
-function initialStandOrientation(profile,airportId,stand){if(!stand?.requiresPushback&&stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
+export function initialStandOrientation(profile,airportId,stand){if(!stand?.requiresPushback&&stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
 // Shared initial parking allocation. No flight prediction or movement authority.
 // Preserve existing preference, lottery, orientation and adjacency checks.
 export function allocateInitialStand(profile,aircraft,at,standsByAirport,occupied,reservations=[],standEligible=null){
  if(aircraft.acquiredAt>at||occupied.some(o=>o.aircraftId===aircraft.id))return null;
  const airportId=aircraft.location.id;
- const stand=selectStand(profile,airportId,aircraft.id,at,standEligible?(standsByAirport[airportId]||[]).filter(s=>standEligible(airportId,initialStandOrientation(profile,airportId,s),aircraft.modelId,aircraft.id)):standsByAirport[airportId],occupied,reservations,[],null,at);
+ const oriented=(standsByAirport[airportId]||[]).map(s=>initialStandOrientation(profile,airportId,s));
+ const stand=selectStand(profile,airportId,aircraft.id,at,standEligible?oriented.filter(s=>standEligible(airportId,s,aircraft.modelId,aircraft.id)):oriented,occupied,reservations,[],null,at);
  return stand?{aircraftId:aircraft.id,airportId,stand:validateStand(initialStandOrientation(profile,airportId,stand))}:null;
 }
 export function initialStandOccupancy(profile,at,standsByAirport){
@@ -221,7 +222,7 @@ export function advanceGates(profile,previous,flights,until,standsByAirport,proj
 export function assignParkedStand(profile,dispatch,at,airportId,aircraftId,standId,stands){
  const a=profile.fleet.find(x=>x.id===aircraftId),tail=dispatch?.tails.find(x=>x.id===aircraftId),last=tail?.last;
  if(!a||!tail||a.acquiredAt>at||tail.location.id!==airportId||tail.readyAt>at||last&&(last.arrival>at||last.groundArrival?.blocked))throw Error("Aircraft must be parked and available at this airport");
- const stand=stands?.find(s=>s.id===standId);
+ const stand=initialStandOrientation(profile,airportId,stands?.find(s=>s.id===standId));
  if(!stand||!aircraftStandAllowed(profile,airportId,a.modelId,standId)||!stand.position||stand.parkingVersion!==2||!suitable(stand,getAircraft(a.modelId),true))throw Error("Stand has no verified mapped lead-in or is incompatible");
  const state=dispatch.gateState||{occupied:[],reservations:[]};
  const model=getAircraft(a.modelId),modelFor=o=>getAircraft(profile.fleet.find(x=>x.id===o.aircraftId)?.modelId);

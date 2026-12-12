@@ -1,18 +1,19 @@
 import {compareStandLottery} from "./standAssignment.js";
 import {getAircraft} from "./aircraft.js";
 import {adjacentStandConflict,standsConflict} from "./standConflicts.js";
-import {suitable,assignParkedStand} from "./gatePlanning.js";
+import {suitable,assignParkedStand,initialStandOrientation} from "./gatePlanning.js";
 import {startDispatch} from "./dispatcher.js";
 import {rankedRunways,bearing} from "./runwayPlanning.js";
 import {planGroundDeparture} from "./groundMovement.js";
 import {isPreferredStand,airportPreference,standDeparturePreference,aircraftStandAllowed} from "./airportPreferences.js";
 export function deliveryStandState(stand,model,gateState,airportId,allowUnknown=false,fleet=[],selectedStands=[],profile=null){
- if(!stand.position||!stand.accessPath?.length||stand.parkingVersion!==2)return "unverified";
+ if(!stand?.position||!(stand.accessPath?.length>=2)||stand.parkingVersion!==2)return "unverified";
+ stand=initialStandOrientation(profile,airportId,stand);
  if(gateState?.occupied?.some(o=>o.airportId===airportId&&o.stand.id===stand.id))return "occupied";
  if(gateState?.reservations?.some(o=>o.airportId===airportId&&o.stand.id===stand.id))return "reserved";
  if(!aircraftStandAllowed(profile,airportId,model?.id,stand.id)||!suitable(stand,model,allowUnknown))return "incompatible";
  const modelFor=o=>getAircraft(fleet.find(a=>a.id===o.aircraftId)?.modelId);
- if(adjacentStandConflict(stand,model,gateState?.occupied,airportId,modelFor)||adjacentStandConflict(stand,model,gateState?.reservations,airportId,modelFor)||selectedStands.some(s=>standsConflict(stand,model,s,model)))return "blocked";
+ if(adjacentStandConflict(stand,model,gateState?.occupied,airportId,modelFor)||adjacentStandConflict(stand,model,gateState?.reservations,airportId,modelFor)||selectedStands.some(s=>standsConflict(stand,model,initialStandOrientation(profile,airportId,s),model)))return "blocked";
  return "free";
 }
 // Called after the order is priced, within the same save transaction. Failure commits neither money nor aircraft.
@@ -37,7 +38,7 @@ export function deliveryCandidates(profile,model,stands,selected=[]){
 }
 export function deliveryDepartureReady(data,profile,modelId,stand,runways){
  const airport=profile.homebase;
- const oriented=standDeparturePreference(profile,airport.id,stand.id).mode==="rollout"?{...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])}:stand;
+ const oriented=initialStandOrientation(profile,airport.id,stand);
  const candidates=rankedRunways(runways,null,0,{airport,operation:"departure",modelId});
  return candidates.some(runway=>!!planGroundDeparture(data,profile,airport.id,modelId,oriented,runway));
 }

@@ -17,7 +17,10 @@ export default function DeliveryStandPicker({profile,modelId,quantity,registrati
  useEffect(()=>{if(selected.length!==quantity)onChange(resizeDeliverySelection(selected,quantity));if(index>=quantity)setIndex(0);},[quantity,selected.length,index]);
  const stands=useMemo(()=>data?standCatalog(data,airport.icao||airport.ident,profile):[],[data,airport.id,profile.airportPreferences]),state=(s:any,slot=index,selection=selected)=>deliveryStandState(s,model,profile.dispatch?.gateState,airport.id,true,profile.fleet,stands.filter(x=>selection.some((id,i)=>i!==slot&&id===x.id)),profile);
  // Recommend route-ready stands automatically; do not overwrite a manual selection.
- const selectionKey=selected.join("|");
+ const selectionKey=selected.join("|"),claimKey=JSON.stringify(profile.dispatch?.gateState??null),fleetKey=JSON.stringify(profile.fleet.map(a=>[a.id,a.modelId]));
+ // A checkpoint can reserve a stand while the order wizard is open. Drop
+ // invalidated choices before submitting; the save transaction rechecks too.
+ useEffect(()=>{if(!data||loading||busy||selected.length!==quantity)return;const next=selected.slice();for(let i=0;i<next.length;i++){if(!next[i])continue;const s=stands.find(x=>x.id===next[i]);if(!s||state(s,i,next)!=="free"||next.indexOf(next[i])!==i)next[i]="";}if(next.some((id,i)=>id!==selected[i])){onChange(next);setAutoStatus("A selected stand is no longer available. Rechecking delivery positions…");}},[data,loading,busy,selectionKey,quantity,modelId,claimKey,fleetKey,profile.airportPreferences]);
  useEffect(()=>{
   if(!data||loading||busy||!model||selected.length!==quantity||selected.every(Boolean)){setAutoBusy(false);return;}
   let alive=true;setAutoBusy(true);setAutoStatus("Checking delivery stands and taxi routes…");
@@ -38,7 +41,7 @@ export default function DeliveryStandPicker({profile,modelId,quantity,registrati
    if(assigned)onChange(next);
   }catch{if(alive)setAutoStatus("Automatic stand search unavailable. Manual selection is still possible.");}finally{if(alive)setAutoBusy(false);}})();
   return()=>{alive=false;};
- },[data,airport.id,modelId,quantity,selectionKey,loading,busy,autoRequest,profile.airportPreferences]);
+ },[data,airport.id,modelId,quantity,selectionKey,loading,busy,autoRequest,claimKey,fleetKey,profile.airportPreferences]);
  const shapes=useMemo(()=>data?(data.features||[]).filter(f=>["runway","taxiway","taxilane","terminal","apron"].includes(f.kind)).map(f=>({...f,pts:f.geometry.map(p=>projectedPoint(p,airport))})):[],[data,airport.id]);
  const pts=useMemo(()=>stands.filter(s=>s.position||s.mapPosition).map(s=>{const p=s.position||s.mapPosition;return {...s,xy:projectedPoint({lat:p.lat,lon:p.lng},airport)};}),[stands,airport.id]);
  const bounds=useMemo(()=>{const p=pts.map(s=>s.xy);if(!p.length)return {x:0,y:0,w:2000,h:1200};const xs=p.map(p=>p[0]),ys=p.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys);return {x,y,w:Math.max(300,Math.max(...xs)-x+140),h:Math.max(300,Math.max(...ys)-y+140)};},[pts]);
