@@ -1,0 +1,60 @@
+name: FlightOps Independent Reference Test
+on:
+  workflow_dispatch:
+  schedule:
+    # 13 December 2026, 06:17 CET. GitHub may delay scheduled starts.
+    - cron: '17 5 13 12 *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/overnight-reference.yml'
+      - 'scripts/run-overnight-test.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: flightops-reference-${{ github.event_name }}
+  cancel-in-progress: false
+jobs:
+  reference:
+    name: ${{ matrix.airport }} reference day
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - airport: EDDM
+            pack: EDDM.json
+          - airport: EDDS
+            pack: OA-2222.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare report directory
+        run: mkdir -p reference-results
+      - name: Prepare airport data
+        run: |
+          npm install --no-audit --no-fund
+          npm run data:airports
+          curl --fail --location --retry 3 --connect-timeout 15 --max-time 120 'https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/packs/${{ matrix.pack }}' -o /tmp/reference-airport.json
+      - name: Run independent simulation
+        env:
+          EVENT: ${{ github.event_name }}
+          AIRPORT: ${{ matrix.airport }}
+        run: |
+          if [ "$EVENT" = schedule ] && [ "$(date -u +%Y)" != 2026 ]; then
+            echo "One-time 2026 test only"; exit 0
+          fi
+          minutes=1440
+          if [ "$EVENT" = push ]; then minutes=15; fi
+          timeout 70m node scripts/run-overnight-test.mjs "$AIRPORT" /tmp/reference-airport.json reference-results "$minutes"
+      - name: Upload diagnostics even if simulation fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reference-${{ matrix.airport }}-${{ github.run_id }}
+          path: reference-results/
+          if-no-files-found: warn
+          retention-days: 14

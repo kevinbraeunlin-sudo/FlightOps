@@ -17,7 +17,7 @@ export function useTestRecorder(state:any,view:any,gameAt:number,wall:number,err
   if(report.current?.active)void keepAwake();
   return()=>{document.removeEventListener("visibilitychange",flush);window.removeEventListener("pagehide",flush);window.removeEventListener("error",onError);window.removeEventListener("unhandledrejection",onReject);};
  },[]);
- const sample=(atWall:number)=>observeTestRecording(report.current,view,{wall:atWall,cursor,gameAt,profileKey,performance:performanceDiagnostics(),visible:document.visibilityState==="visible",error,paused:!!state?.paused});
+ const sample=(atWall:number)=>{const r=report.current;if(!r?.active)return false;if(r.profileKey===profileKey&&r.lastWall!==null&&atWall-r.lastWall<15000&&Math.abs(cursor-r.lastCursor)<60000&&error===r.observedError)return false;return observeTestRecording(r,view,{wall:atWall,cursor,gameAt,profileKey,performance:performanceDiagnostics(),visible:document.visibilityState==="visible",error,paused:!!state?.paused});};
  useEffect(()=>{if(!state||!report.current?.active)return;const changed=sample(wall);if(changed&&(!report.current.active||wall-lastSave.current>=30000))persist();},[state,view,gameAt,wall,error]);
  return {report:report.current,storageError,ready:!!profile&&!!view?.active&&Number.isFinite(cursor),
  start:()=>{if(report.current&&!confirm("Replace the previous local test report? Export it first if needed."))return;report.current=newTestRecording({wall:Date.now(),gameAt:cursor,profileKey,version,engine:state.poeMode?"POE":"legacy",fleet:profile.fleet,routes:profile.routes});sample(Date.now());persist();void keepAwake();redraw(v=>v+1);},
