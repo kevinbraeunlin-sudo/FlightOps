@@ -10,6 +10,7 @@ from shapely.geometry import shape, box
 from shapely.prepared import prep
 from importlib.machinery import SourceFileLoader
 pilot=SourceFileLoader("flightops_pilot",str(Path(__file__).with_name("prepare-infrastructure.py"))).load_module()
+policy=SourceFileLoader("flightops_source_policy",str(Path(__file__).with_name("regional-source-policy.py"))).load_module()
 TYPES=pilot.TYPES
 def bounds(lat,lon,kind):
     r={"large_airport":6000,"medium_airport":4000,"small_airport":2000}[kind]
@@ -71,13 +72,22 @@ def main():
     if not chosen:return
     # Guard large source files before attempting the regional import.
     probe=subprocess.run(["curl","--fail","--silent","--show-error","--location","--head","--max-time","30",source],check=True,capture_output=True,text=True)
-    lengths=re.findall(r"^content-length:\s*(\d+)",probe.stdout,re.I|re.M)
+    size=policy.final_content_length(probe.stdout)
     cap=args.source_cap_gib*1024**3
-    if lengths and int(lengths[-1])>cap: raise ValueError("Region exceeds configured source limit")
-    if shutil.disk_usage(tempfile.gettempdir()).free < (int(lengths[-1]) if lengths else cap)+2*1024**3:raise ValueError("Insufficient free space for bounded extraction")
+    if policy.exceeds_cap(size,cap):
+        print(f"Deferred {args.region}: source {size} bytes exceeds configured {cap} byte limit",flush=True)
+        raise SystemExit(policy.SOURCE_TOO_LARGE)
+    if shutil.disk_usage(tempfile.gettempdir()).free < (size if size is not None else cap)+2*1024**3:raise ValueError("Insufficient free space for bounded extraction")
     with tempfile.TemporaryDirectory() as d:
         src=Path(d)/"region.osm.pbf";filtered=Path(d)/"aeroways.osm"
-        subprocess.run(["curl","--fail","--location","--show-error","--progress-bar","--connect-timeout","30","--max-time","3600","--max-filesize",str(cap),"--speed-limit","1024","--speed-time","120","--output",str(src),source],check=True)
+        download=subprocess.run(["curl","--fail","--location","--show-error","--progress-bar","--connect-timeout","30","--max-time","3600","--max-filesize",str(cap),"--speed-limit","1024","--speed-time","120","--output",str(src),source])
+        if policy.download_status(download.returncode)==policy.SOURCE_TOO_LARGE and download.returncode==policy.CURL_MAX_FILESIZE:
+            print(f"Deferred {args.region}: download exceeded configured {cap} byte limit",flush=True)
+            raise SystemExit(policy.SOURCE_TOO_LARGE)
+        download.check_returncode()
+        if policy.exceeds_cap(src.stat().st_size,cap):
+            print(f"Deferred {args.region}: downloaded file exceeds configured {cap} byte limit",flush=True)
+            raise SystemExit(policy.SOURCE_TOO_LARGE)
         ts=subprocess.run(["osmium","fileinfo","-g","header.option.osmosis_replication_timestamp",str(src)],capture_output=True,text=True)
         stamp=ts.stdout.strip() if ts.returncode==0 else ""
         selectors=[f"{k}/aeroway={','.join(sorted(TYPES))}" for k in ("n","w")]
