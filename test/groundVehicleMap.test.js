@@ -1,8 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {getAircraft} from "../src/aircraft.js";
-import {displayTugForAircraft,groundVehicleMarker,groundVehicleMarkers,groundVehicleIconSize} from "../src/groundVehicleMap.js";
+import {displayTugForAircraft,groundVehicleMarker,groundVehicleMarkers,groundVehicleIconSize,groundVehicleReachM,markerIntersectsViewport} from "../src/groundVehicleMap.js";
 const base={id:1,modelId:"a320neo",registration:"D-TEST",lat:48.35,lng:11.78,heading:0,phase:"Pushback",airborne:false};
+test("high zoom viewport retains tractor even with aircraft and tug centres outside",()=>{
+ const a={...base,modelId:"a350-900",phase:"Parked",parked:true,tugStandPreview:true};
+ const tug=groundVehicleMarker(a),v=getGroundVehicle(tug.vehicleId),mpp=.1,offsetM=distance(a,tug)*1852;
+ const radius=Math.hypot(v.lengthM,v.widthM)/2/mpp,reach=groundVehicleReachM(a);
+ assert.ok(reach>=offsetM+radius*mpp);
+ const tugX=-radius/2,aircraftX=tugX-offsetM/mpp;
+ assert.ok(aircraftX<0&&tugX<0);
+ assert.ok(markerIntersectsViewport(aircraftX,200,390,700,reach/mpp));
+ assert.ok(markerIntersectsViewport(tugX,200,390,700,radius));
+ assert.equal(markerIntersectsViewport(-radius-1,200,390,700,radius),false);
+ assert.ok(markerIntersectsViewport(195,700+radius/2,390,700,radius));
+});
 test("ground tug marker uses actual pushback or tow pose, excludes parked, airborne and generic holds",()=>{
  const a=groundVehicleMarker(base);
  assert.equal(a.vehicleId,"tld_tpx_100_e");assert.equal(a.id,"tug:1");assert.ok(a.lat>base.lat);assert.equal(a.lng.toFixed(7),base.lng.toFixed(7));

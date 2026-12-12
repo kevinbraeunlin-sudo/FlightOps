@@ -14,6 +14,17 @@ export function groundVehicleMarker(a){
  const pose=coupledTugPose(a,model,vehicle);
  return {id:a.assignedTug?.id??"tug:"+a.id,aircraftId:a.id,vehicleId:vehicle.id,...pose,phase:preview?"Stand preview":a.phase,registration:a.registration??"",assigned:!!a.assignedTug,displayOnly:true};
 }
+// A conservative parent-centred radius covers every articulated/docking pose
+// plus the entire rotated tractor silhouette. Used only for viewport culling.
+export function groundVehicleReachM(a){
+ const model=getAircraft(a.modelId),v=a.assignedTug?getGroundVehicle(a.assignedTug.vehicleId):displayTugForAircraft(model);
+ if(!Number.isFinite(model?.lengthM)||!v)return 0;
+ return model.lengthM/2+4+v.lengthM+Math.hypot(v.lengthM,v.widthM)/2+1;
+}
+// Conservative rotated-icon intersection. Centre need not lie on screen.
+export function markerIntersectsViewport(x,y,width,height,radius){
+ return [x,y,width,height,radius].every(Number.isFinite)&&radius>=0&&x>=-radius&&x<=width+radius&&y>=-radius&&y<=height+radius;
+}
 export function groundVehicleMarkers(aircraft){return (aircraft??[]).map(groundVehicleMarker).filter(Boolean);}
 export function groundVehicleIconSize(id,mpp,heading,{overview=false}={}){
  const v=getGroundVehicle(id);if(!v||!Number.isFinite(mpp)||mpp<=0||!Number.isFinite(heading))return null;

@@ -2,7 +2,7 @@ import {taxiOverlay} from "./groundTraffic.js";
 import React,{useEffect,useRef} from "react";
 import {aircraftIconPath,aircraftIconSize,resolveAircraftIcon} from "./aircraftIcons.js";
 import {readLiveryImage} from "./liveryImages.js";
-import {groundVehicleMarkers,groundVehicleIconSize,resolveGroundVehicleIcon} from "./groundVehicleMap.js";
+import {groundVehicleMarkers,groundVehicleIconSize,resolveGroundVehicleIcon,groundVehicleReachM,markerIntersectsViewport} from "./groundVehicleMap.js";
 import {getGroundVehicle} from "./groundVehicles.js";
 import {animatedAircraftAt,createMotionSampler,aircraftVisibleAtZoom,hasAnimatedMotion} from "./aircraftMotion.js";
 import {recordPerformance} from "./performanceDiagnostics.js";
@@ -99,12 +99,21 @@ export default function OnlineMap(props:Props){
      const container=m.getContainer();
      return p.x>=-radius&&p.x<=container.clientWidth+radius&&p.y>=-radius&&p.y<=container.clientHeight+radius;
     };
+    const inPaddedView=(a:any,radiusM:number)=>{
+     if(inView(a))return true;
+     if(!Number.isFinite(a.lat)||!Number.isFinite(a.lng)||!Number.isFinite(radiusM)||radiusM<=0)return false;
+     const mpp=metersPerPixel(a.lat,z,kind==="vector"?512:256),radius=radiusM/mpp+2;
+     const pad=(radius+2)*mpp/111195;
+     if(a.lat<bounds.getSouth()-pad||a.lat>bounds.getNorth()+pad)return false;
+     const p=kind==="vector"?m.project([a.lng,a.lat]):m.latLngToContainerPoint([a.lat,a.lng]),container=m.getContainer();
+     return markerIntersectsViewport(p.x,p.y,container.clientWidth,container.clientHeight,radius);
+    };
     const sampled=new Map<number,any>();
     const sample=(a:any)=>{if(!sampled.has(a.id))sampled.set(a.id,animatedAircraftAt(a,at,latest.current.motionClock,wall));return sampled.get(a.id);};
     const list=(latest.current.aircraft||[]).filter(a=>a.id===latest.current.followId||a.motionFlight||a.towMotion||inAircraftView(a)).map(sample).filter(a=>a.id===latest.current.followId||aircraftVisibleAtZoom(a,z,detail)&&inAircraftView(a)),keep=new Set(list.map(a=>a.id));
     for(const [id,e] of entries)if(!keep.has(id)){e.marker.remove();entries.delete(id);}
     // Separate marker collection, same sampled clock and existing authoritative aircraft poses.
-    const tugs=z>=(kind==="vector"?15:16)?groundVehicleMarkers((latest.current.groundAircraft||[]).filter(a=>a.motionFlight||a.towMotion||inView(a)).map(a=>({...sample(a),tugStandPreview:a.tugStandPreview}))).filter(inView):[];
+    const tugs=z>=(kind==="vector"?15:16)?groundVehicleMarkers((latest.current.groundAircraft||[]).filter(a=>a.motionFlight||a.towMotion||inPaddedView(a,groundVehicleReachM(a))).map(a=>({...sample(a),tugStandPreview:a.tugStandPreview}))).filter(t=>{const v=getGroundVehicle(t.vehicleId);return !!v&&inPaddedView(t,Math.hypot(v.lengthM,v.widthM)/2);}):[];
     const tugKeep=new Set(tugs.map(t=>t.id));
     for(const [id,e] of tugEntries)if(!tugKeep.has(id)){e.marker.remove();tugEntries.delete(id);}
     for(const t of tugs){
