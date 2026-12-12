@@ -17,5 +17,5 @@ test("CRJ900 catalogue is connected to actual operational profiles",()=>{
  const p=buildSmoothGroundPlan([origin,b,c],22.5,a.id,false,"forward",1,1);
  assert.ok(p.durationMs>0);assert.equal(p.segments[0].v0,0);assert.equal(p.segments.at(-1).v1,0);
  assert.ok(cruisePredictions(origin,{lat:48.69,lng:9.22,elevationFt:1276},a.id).length>0);
- assert.equal(performanceProfile("crj-700"),null);
+ assert.ok(performanceProfile("crj-700"));
 });
