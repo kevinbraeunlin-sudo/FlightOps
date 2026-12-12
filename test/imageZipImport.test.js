@@ -74,3 +74,13 @@ test("ground tug icon ZIP supports four stable IDs in its own namespace",async()
  assert.equal(imageEntryLimit("ground"),2*1024*1024);
  await assert.rejects(readImageZip(zip([[names[0],Buffer.from("not PNG")]]),"ground"),/Invalid PNG data/);
 });
+
+import {REGIONAL_LIVERY_NAMES} from "../src/regionalLiveryCatalog.js";
+test("all 81 supplied regional livery paths and four Dash 8 map icons import",async()=>{
+ const paths=Object.entries(REGIONAL_LIVERY_NAMES).flatMap(([icao,names])=>names.split("|").map(n=>"images/"+icao+"/"+slug(n)+".png"));
+ assert.equal(paths.length,81);
+ assert.equal(new Set(paths).size,81);
+ assert.deepEqual([...((await readImageZip(zip(paths.map(p=>[p,PNG])),"livery")).keys())],paths);
+ const icons=["DH8A","DH8B","DH8C","DH8D"].map(icao=>icao+".png");
+ assert.deepEqual([...((await readImageZip(zip(icons.map(n=>[n,PNG])),"aircraft")).keys())],icons.map(n=>"aircraft-icons/"+n));
+});
