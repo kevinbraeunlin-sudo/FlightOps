@@ -1,11 +1,13 @@
 import {AIRCRAFT_PROFILES} from "./aircraftProfiles.js";
 import {BOEING_ICON_TYPES} from "./boeingProfiles.js";
-const types={BCS3:"a220-300",A318:"a318-100",A319:"a319-100",A320:"a320-200",A20N:"a320neo",A321:"a321-200",A21N:"a321neo",A332:"a330-200",A333:"a330-300",A338:"a330-800neo",A339:"a330-900neo",A359:"a350-900",A35K:"a350-1000",A388:"a380-800",CRJ2:"crj-200",CRJ7:"crj-700",CRJ9:"crj-900",CRJX:"crj-1000",...BOEING_ICON_TYPES};
+const types={BCS3:"a220-300",A318:"a318-100",A319:"a319-100",A320:"a320-200",A20N:"a320neo",A321:"a321-200",A21N:"a321neo",A332:"a330-200",A333:"a330-300",A338:"a330-800neo",A339:"a330-900neo",A359:"a350-900",A35K:"a350-1000",A388:"a380-800",CRJ2:"crj-200",CRJ7:"crj-700",CRJ9:"crj-900",CRJX:"crj-1000",DH8A:"dash-8-100",DH8B:"dash-8-200",DH8C:"dash-8-300",DH8D:"dash-8-q400",...BOEING_ICON_TYPES};
 // Display-only reference dimensions: MHI CRJ family product page.
 // https://www.mhi.com/business/products-services/aviation/aircraft-aftermarket-service/crj
 // CRJ900 already has an operational profile; keep that same geometry.
 // No operational profile is implied by these display dimensions.
-const displayGeometry=Object.freeze({"crj-200":{lengthM:26.77,wingspanM:21.21},"crj-700":{lengthM:32.3,wingspanM:23.2},"crj-1000":{lengthM:39.1,wingspanM:26.2}});
+const displayGeometry=Object.freeze({"crj-200":{lengthM:26.77,wingspanM:21.21},"crj-700":{lengthM:32.3,wingspanM:23.2},"crj-1000":{lengthM:39.1,wingspanM:26.2},
+ // Dash 8 reference geometry, display only; DH8A/B share silhouette.
+ "dash-8-100":{lengthM:22.25,wingspanM:25.89},"dash-8-200":{lengthM:22.25,wingspanM:25.89},"dash-8-300":{lengthM:25.68,wingspanM:27.43},"dash-8-q400":{lengthM:32.83,wingspanM:28.42}});
 export const AIRCRAFT_ICON_PATHS=new Set(Object.keys(types).map(icao=>"aircraft-icons/"+icao+".png"));
 // Bundled assets are fallbacks; imported icons always take precedence.
 export function bundledAircraftIcon(path){return path==="aircraft-icons/A388.png"?"aircraft-icons/A388-v2.svg":null;}
@@ -43,7 +45,7 @@ export async function resolveAircraftIcon(path,readImage,baseUrl,createObjectURL
  if(!path)return "";
  const blob=await Promise.resolve().then(()=>readImage(path)).catch(()=>null);
  if(!blob)return baseUrl+(bundledAircraftIcon(path)||path);
- return createObjectURL(path==="aircraft-icons/CRJ9.png"?await trimTransparentIcon(blob):blob);
+ return createObjectURL(/^(?:aircraft-icons\/)(?:CRJ9|DH8[ABCD])\.png$/.test(path)?await trimTransparentIcon(blob):blob);
 }
 export function aircraftIconPath(icao){const p="aircraft-icons/"+String(icao||"").toUpperCase()+".png";return AIRCRAFT_ICON_PATHS.has(p)?p:null;}
 // metersPerPixel is supplied by the active map at the aircraft location.
