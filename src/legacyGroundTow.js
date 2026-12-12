@@ -38,6 +38,7 @@ export function requestLegacyGroundTow(profile,d,environment,action){
  if(profile.fleet.some(x=>x.location?.id===airportId&&x.acquiredAt>at))throw Error("Wait for pending aircraft deliveries at this airport before requesting a legacy tow.");
  if(d.groundTows?.[aircraftId]||!legacyTugAvailable(d.groundTows,airportId,a.modelId))throw Error("No available tug of the required game class; aircraft or tug already assigned.");
  const committed=committedTraffic(d);
+ if(committed.some(f=>f.aircraftId===aircraftId&&f.arrival>at))throw Error("Ground tow waits for a quiet airport on this route: aircraft has a committed flight");
  const state=d.gateState??{occupied:[],reservations:[]},source=state.occupied.find(o=>o.aircraftId===aircraftId&&o.airportId===airportId)?.stand,target=environment?.stands?.[airportId]?.find(s=>s.id===standId);
  if(source?.parkingVersion!==2||!source.accessPath?.length)throw Error("Source stand "+(source?.label??"unknown")+" lacks a verified mapped lead-in.");
  if(target?.parkingVersion!==2||!target.accessPath?.length)throw Error("Destination stand "+(target?.label??standId)+" lacks a verified mapped lead-in.");
