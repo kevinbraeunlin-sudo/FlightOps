@@ -175,8 +175,9 @@ export function advanceGates(profile,previous,flights,until,standsByAirport,proj
  const release=(id)=>{const i=occupied.findIndex(o=>o.aircraftId===id);return i<0?null:occupied.splice(i,1)[0];};
  const drop=f=>{const i=reservations.findIndex(r=>key(r)===key(f));if(i>=0)reservations.splice(i,1);};
  const reserve=(f,at,actual=false)=>{
-  const airportId=f.destination.id,eta=f.arrival,old=reservations.find(r=>key(r)===key(f)),modelId=profile.fleet.find(a=>a.id===f.aircraftId)?.modelId,stands=(standsByAirport[airportId]||[]).filter(s=>!standEligible||standEligible(airportId,s,modelId,f.aircraftId));
+  const airportId=f.destination.id,eta=f.arrival,old=reservations.find(r=>key(r)===key(f));
   if(f.groundArrival){drop(f);if(f.groundArrival.blocked){f.gates.arrival=null;f.gates.status="unavailable";return;}const saved=f.groundArrival.stand;f.gates.arrival=saved;f.gates.status=actual?"occupied":"reserved";if(actual){release(f.aircraftId);occupied.push({aircraftId:f.aircraftId,airportId,stand:saved});}else reservations.push({aircraftId:f.aircraftId,airportId,stand:saved,routeId:f.routeId,scheduled:f.scheduled,eta});return;}
+  const modelId=profile.fleet.find(a=>a.id===f.aircraftId)?.modelId,catalog=standsByAirport[airportId]||[],stands=standEligible?catalog.filter(s=>standEligible(airportId,s,modelId,f.aircraftId)):catalog;
   // Keep the reservation unless its forecast release is no longer credible.
   const allowed=old&&(!standEligible||standEligible(airportId,old.stand,modelId,f.aircraftId))&&selectStand(profile,airportId,f.aircraftId,actual?at:eta,[old.stand],occupied,reservations,actual?[]:departures,key(f),at,f.routeId);
   const stand=allowed||selectStand(profile,airportId,f.aircraftId,actual?at:eta,stands,occupied,reservations,actual?[]:departures,key(f),at,f.routeId);
