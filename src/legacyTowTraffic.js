@@ -1,0 +1,72 @@
+// Spatial coexistence for the legacy fixed-trajectory dispatcher.
+// A tow has uncertain completion time: reserve its full mapped path, not an
+// invented ETA. Only geometrically independent, mapped flights may coexist.
+import {groundFootprintWindows} from "./footprintReservations.js";
+import {liveSweep,liveShape,createGroundShapeIndex} from "./liveAircraftGround.js";
+import {getAircraft} from "./aircraft.js";
+import {aircraftFootprint} from "./aircraftFootprints.js";
+const cache=new WeakMap();
+const finitePoint=p=>Number.isFinite(p?.lat)&&Number.isFinite(p?.lng);
+const project=(p,o)=>({x:(p.lng-o.lng)*111195*Math.cos(o.lat*Math.PI/180),y:(p.lat-o.lat)*111195});
+function corridor(plan,origin){
+ if(!plan?.paths?.length||!finitePoint(origin))return null;
+ const key=origin.lat+":"+origin.lng,old=cache.get(plan);if(old?.key===key)return old.index;
+ try{
+  const shapes=plan.paths.flatMap(path=>liveSweep(path,0,path.length,origin,true));
+  // Additional longitudinal reach for attached tug; keep broad envelopes.
+  for(const s of shapes)s.halfLength+=8;
+  const index=createGroundShapeIndex(shapes);cache.set(plan,{key,index});return index;
+ }catch{return null;}
+}
+function flightShapes(g,runway,origin,arrival){
+ if(!g||g.blocked||!runway||!finitePoint(runway.threshold)||!finitePoint(runway.opposite))return null;
+ const rows=groundFootprintWindows(g,origin,arrival),m=getAircraft(g.modelId);
+ if(!rows?.length||!m)return null;
+ const shapes=rows.map(({shape:r})=>({...r,halfLength:r.halfLength+8}));
+ // Protect the complete runway strip swept by the aircraft as well as taxi.
+ const a=project(runway.threshold,origin),b=project(runway.opposite,origin),dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+ if(len<1)return null;
+ const r=aircraftFootprint({x:(a.x+b.x)/2,y:(a.y+b.y)/2,heading:Math.atan2(dx,dy)*180/Math.PI,lengthM:m.lengthM,wingspanM:m.wingspanM});
+ r.halfLength+=len/2+8; r.halfWidth+=2;shapes.push(r);
+ if(arrival&&g.stand?.position)shapes.push(liveShape({...g.stand.position,heading:g.stand.heading},g.modelId,origin));
+ return shapes;
+}
+// Null means clear. Unknown geometry is a conflict, never an implicit clearance.
+export function towPlanFlightConflict(plan,g,runway,origin,arrival=false){
+ const index=corridor(plan,origin);
+ if(!index)return "unverified tow geometry";
+ try{const shapes=flightShapes(g,runway,origin,arrival);return !shapes?"unverified flight ground route":index.conflicts(shapes)?"overlapping ground protection corridor":null;}
+ catch{return "unverified flight ground route";}
+}
+export function legacyTowFlightConflict(jobs,airport,g,runway,arrival=false){
+ for(const j of Object.values(jobs??{})){
+  if(j.airportId!==airport.id)continue;
+  const reason=towPlanFlightConflict(j.plan,g,runway,airport,arrival);
+  if(reason)return {aircraftId:j.aircraftId,reason};
+ }
+ return null;
+}
+export function committedTowConflict(plan,flights,airport,at,aircraftId){
+ for(const f of flights){
+  if(f.aircraftId==null||f.aircraftId===aircraftId||f.arrival<=at)continue;
+  // A mapped departure ceases to be a ground conflict after its taxi and
+  // conservative takeoff allowance. Unknown departures remain protected.
+  if(f.origin?.id===airport.id&&(!f.groundDeparture||at<f.departure+f.groundDeparture.durationMs+120000)){
+   const reason=towPlanFlightConflict(plan,f.groundDeparture,f.runwayPlan?.departure,airport,false);
+   if(reason)return reason;
+  }
+  if(f.destination?.id===airport.id){
+   const reason=towPlanFlightConflict(plan,f.groundArrival,f.runwayPlan?.arrival,airport,true);
+   if(reason)return reason;
+  }
+ }
+ return null;
+}
+export function legacyTowStandConflict(jobs,airport,stand,modelId,aircraftId){
+ if(!finitePoint(stand?.position))return true;
+ for(const j of Object.values(jobs??{})){
+  if(j.airportId!==airport.id||j.aircraftId===aircraftId)continue;
+  try{const index=corridor(j.plan,airport);if(!index||index.conflicts([liveShape({...stand.position,heading:stand.heading},modelId,airport)]))return true;}catch{return true;}
+ }
+ return false;
+}
