@@ -138,7 +138,8 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  if(early&&![...tails.values()].some(earlyAllowed))continue;
  syncTows(attempt);
  if(groundEnabled)syncGroundGates(Math.max(gateCursor,attempt-1));
- if(legacyTowAirportLocked(groundTows,r.origin.id)||legacyTowAirportLocked(groundTows,r.destination.id)){if(!early)recordTaxiWait(r,scheduled,attempt,"Taxi-out blocked: ground tow in progress at airport");continue;}
+ const towLockOrigin=legacyTowAirportLocked(groundTows,r.origin.id),towLockDestination=legacyTowAirportLocked(groundTows,r.destination.id);
+ if(towLockOrigin||towLockDestination){const airport=towLockOrigin?r.origin:r.destination;if(!early)recordTaxiWait(r,scheduled,attempt,"Taxi-out blocked: ground tow in progress at "+(airport.icao||airport.iata||airport.ident||airport.id)+(towLockOrigin?" (departure airport)":" (arrival airport; legacy ground separation)"));continue;}
  const distance=distanceNm(r.origin,r.destination);
  const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&(!environment?.munichLab||environment.munichLab.assignments[r.id]===a.id)&&a.acquiredAt<=attempt&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distance<=m.rangeNm);});
  const linked=r.predecessorId??r.returnOfId??null;
