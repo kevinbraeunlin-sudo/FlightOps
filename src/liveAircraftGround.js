@@ -71,6 +71,13 @@ export function liveSweep(path,from,to,origin,stable=false){
 const radius=r=>Math.hypot(r.halfLength,r.halfWidth);
 const intersects=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2<=(radius(a)+radius(b))**2&&footprintsOverlap(a,b);
 const hit=(a,b)=>a.some(x=>b.some(y=>intersects(x,y)));
+// Game-only apron towing clearance: 5m combined between rectangular
+// envelopes of the tow and a verified stationary parked aircraft.
+// All moving traffic, runway protection and unclassified obstacles retain
+// their original 5m per side. Swept travel/rotation pads remain intact.
+export const TOW_PARKED_CLEARANCE_M=5;
+const towParkedShape=r=>({...r,halfLength:r.halfLength-(5-TOW_PARKED_CLEARANCE_M/2),halfWidth:r.halfWidth-(5-TOW_PARKED_CLEARANCE_M/2)});
+const towParkedIntersects=(a,b)=>intersects(towParkedShape(a),towParkedShape(b));
 export function liveRunwayIntrusion(pose,modelId,origin,barriers){return barriers.filter(r=>intersects(liveShape(pose,modelId,origin),r.shape)).map(r=>r.key??"unidentified");}
 export function runwayBarriers(data,origin){
  return (data.features||[]).filter(f=>f.kind==="runway"&&!f.area&&f.geometry?.length>=2).flatMap(f=>{
@@ -112,8 +119,8 @@ function stoppingSweep(v,origin){
 function spatialIndex(){
  const cells=new Map(),cell=100;
  const keys=r=>{const d=radius(r),out=[];for(let x=Math.floor((r.x-d)/cell);x<=Math.floor((r.x+d)/cell);x++)for(let y=Math.floor((r.y-d)/cell);y<=Math.floor((r.y+d)/cell);y++)out.push(x+":"+y);return out;};
- return {add(id,shapes,admittedIds=[]){for(const r of shapes)for(const k of keys(r)){if(!cells.has(k))cells.set(k,[]);cells.get(k).push({id,r,admittedIds});}},
-  blocker(id,shapes,ignore=null){for(const r of shapes){const seen=new Set();for(const k of keys(r))for(const x of cells.get(k)||[]){if(x.id===id||x.admittedIds.includes(id)||ignore?.(x.id)||seen.has(x.r))continue;seen.add(x.r);if(intersects(r,x.r))return x.id;}}return null;}};
+ return {add(id,shapes,admittedIds=[],parked=false){for(const r of shapes)for(const k of keys(r)){if(!cells.has(k))cells.set(k,[]);cells.get(k).push({id,r,admittedIds,parked});}},
+  blocker(id,shapes,ignore=null,towParked=false){for(const r of shapes){const seen=new Set();for(const k of keys(r))for(const x of cells.get(k)||[]){if(x.id===id||x.admittedIds.includes(id)||ignore?.(x.id)||seen.has(x.r))continue;seen.add(x.r);if(towParked&&x.parked?towParkedIntersects(r,x.r):intersects(r,x.r))return x.id;}}return null;}};
 }
 // Predictive coordination for verified straight crossing corridors.
 // Existing swept-envelope checks remain the final physical authority.
@@ -345,7 +352,7 @@ function alignedTrailing(a,b,origin){
 function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
  const index=spatialIndex(),priority=[],result=[],byId=new Map(vehicles.map(v=>[v.id,v]));
  const {holds,coordinated}=crossingLimits(vehicles,origin,recovery);
- for(const a of vehicles)index.add(a.id,stoppingSweep(a,origin));
+ for(const a of vehicles)index.add(a.id,stoppingSweep(a,origin),[],a.parked===true&&!a.path);
  // Only the specifically admitted departure can share a future airborne
  // final reservation. Actual aircraft stopping envelopes above have no exemption.
  for(const c of protectedCorridors)index.add(c.id,c.shapes,c.admittedIds??[]);
@@ -377,17 +384,17 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
    if(crossing&&stop>crossing.holdAt+EPS)return {ok:false,reason:crossing.kind==="curve/merge"?"Yield at curve / merge":"Yield at crossing",blocker:crossing.otherId,d,next};
    const shapes=liveSweep(path,s,Math.min(end,stop),origin,true);
    // Hard swept boxes always include their 5m margins, even behind.
-   let blocker=index.blocker(a.id,shapes);
+   let blocker=index.blocker(a.id,shapes,null,a.towParkedClearance===true);
    // Preserve the existing numerical reserve for all potential conflicts
    // except the optional rearward margin of a clearly aligned follower.
    // Their mandatory actual stopping envelopes were checked above.
    if(reserve&&blocker==null){
     const padded=shapes.map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35}));
-    blocker=index.blocker(a.id,padded,id=>alignedTrailing(a,byId.get(id),origin));
+    blocker=index.blocker(a.id,padded,id=>alignedTrailing(a,byId.get(id),origin),a.towParkedClearance===true);
    }
    if(reserve&&blocker==null&&d>EPS){
     const future=liveSweep(path,Math.min(end,stop),Math.min(end,stop+GROUND_FOLLOW_GAP_M),origin,true);
-    blocker=index.blocker(a.id,future,id=>!alignedAhead(a,byId.get(id),origin,Math.min(end,stop+GROUND_FOLLOW_GAP_M)));
+    blocker=index.blocker(a.id,future,id=>!alignedAhead(a,byId.get(id),origin,Math.min(end,stop+GROUND_FOLLOW_GAP_M)),a.towParkedClearance===true);
    }
    if(reserve&&blocker==null)for(const p of priority){if(p.id!==a.id&&!coordinated.has(pairId(a.id,p.id))&&angle(a.pose.heading,p.heading)>40&&angle(a.pose.heading,p.heading)<140&&hit(shapes,p.shapes)){blocker=p.id;break;}}
    return {ok:blocker==null,blocker,shapes,d,next,reason:blocker==null?null:"aircraft protection area"};
@@ -397,7 +404,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
    // crawl inside this step, rather than snapping to the end of the path.
    const rest=Math.max(0,remaining-stopping(v,brake)),peak=Math.sqrt(2*rest/(1/acc+1/brake));
    const duration=v/brake+peak/acc+peak/brake,shapes=liveSweep(path,s,end,origin,true);
-   if(duration<=1&&index.blocker(a.id,shapes)==null){index.add(a.id,shapes);result.push({...a,crossingYields,s:end,v:0,pose:livePose(path,end,0),movedM:Math.max(0,remaining),complete:true,reason:null,blocker:null});continue;}
+   if(duration<=1&&index.blocker(a.id,shapes,null,a.towParkedClearance===true)==null){index.add(a.id,shapes);result.push({...a,crossingYields,s:end,v:0,pose:livePose(path,end,0),movedM:Math.max(0,remaining),complete:true,reason:null,blocker:null});continue;}
   }
   let w=max,c=check(w);
   if(!c.ok){
@@ -413,7 +420,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
   index.add(a.id,c.shapes);
   // Fallback for non-coordinated geometry only. Do not claim a lead corridor if
   // any other current stopping envelope already occupies it; no junction ID.
-  if(c.d>.01&&w>.1){const ahead=liveSweep(path,s,Math.min(end,c.next+stopping(w,brake)+35),origin,true);if(index.blocker(a.id,ahead)==null)priority.push({id:a.id,heading:a.pose.heading,shapes:ahead});}
+  if(c.d>.01&&w>.1){const ahead=liveSweep(path,s,Math.min(end,c.next+stopping(w,brake)+35),origin,true);if(index.blocker(a.id,ahead,null,a.towParkedClearance===true)==null)priority.push({id:a.id,heading:a.pose.heading,shapes:ahead});}
   const complete=end-c.next<=EPS&&w<=EPS;
   result.push({...a,crossingYields,s:c.next,v:w,pose:livePose(path,c.next,w),movedM:c.d,complete,reason:complete?null:c.reason,blocker:complete?null:c.blocker});
  }
@@ -461,15 +468,15 @@ export function liveStoppingShapes(vehicle,origin){return stoppingSweep(vehicle,
 export function liveShapesConflict(a,b){return hit(a,b);}
 
 // Geometric preflight against stationary aircraft only, not a second engine.
-// Stable swept curve bins and 5m boxes are identical to the live controller;
+// Stable swept curve bins and combined apron towing clearance match the legacy live controller;
 // conservatively include its optional numerical reserve for the entire path.
 export function parkedTowObstruction(paths,obstacles,origin){
  if(!obstacles.length)return null;
  const index=spatialIndex();
- for(const a of obstacles)index.add(a.id,[liveShape(a.pose,a.modelId,origin)]);
+ for(const a of obstacles)index.add(a.id,[liveShape(a.pose,a.modelId,origin)],[],true);
  for(const path of paths)for(const row of path.parts){
   const shapes=liveSweep(path,row.start,row.end,origin,true).map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35}));
-  const blocker=index.blocker(null,shapes);if(blocker!=null)return blocker;
+  const blocker=index.blocker(null,shapes,null,true);if(blocker!=null)return blocker;
  }
  return null;
 }
