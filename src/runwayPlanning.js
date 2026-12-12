@@ -72,13 +72,13 @@ export function validateRunwayChoice(r){
 export function validateRunwayPlan(p){if(!p||typeof p.departureLocked!=="boolean"||typeof p.arrivalLocked!=="boolean"||!p.departureLocked&&p.departure||!p.arrivalLocked&&p.arrival)throw Error("Invalid runway plan");return {departureLocked:p.departureLocked,arrivalLocked:p.arrivalLocked,departure:validateRunwayChoice(p.departure),arrival:validateRunwayChoice(p.arrival)};}
 // Provisional simulator kinematics, not aircraft performance data. Fixed timing is
 // independent of scheduled block time. No taxi model or weight-dependent V-speeds yet.
-export function departureMotion(runway){
- const length=distance(runway.threshold,runway.opposite),targetKt=145,nominalSeconds=35;
+export function departureMotion(runway,profile=null){
+ const length=distance(runway.threshold,runway.opposite),targetKt=profile?.rotationKt??145,nominalSeconds=profile?.takeoffSeconds??35;
  const seconds=Math.min(nominalSeconds, length*.9*7200/targetKt);
  const rotationDistance=targetKt*seconds/7200;
  const rotation=offset(runway.threshold,runway.heading,rotationDistance);
  const exit=offset(runway.opposite,runway.heading,5);
- const climbSeconds=distance(rotation,exit)*3600/((targetKt+250)/2);
+ const climbSeconds=distance(rotation,exit)*3600/((targetKt+(profile?.climbIAS??250))/2);
  return {seconds,rotationDistance,rotation,exit,climbSeconds,targetKt};
 }
 export function phaseTimes(f){

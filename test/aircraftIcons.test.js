@@ -54,7 +54,7 @@ test("all four CRJ icons have canonical import paths, model aliases and physical
  assert.equal(resolveImportImagePath("../CRJ9.png","aircraft"),null);
  assert.equal(resolveImportImagePath("CRJ-900.png","livery"),null);
  assert.equal(resolveImportImagePath("CRJ-550.png","aircraft"),null);
- for(const id of ["crj-200","crj-700","crj-1000"])assert.equal(performanceProfile(id),null);
+ for(const id of ["crj-200","crj-700","crj-1000"])assert.ok(performanceProfile(id));
  assert.ok(performanceProfile("crj-900"));
 });
 

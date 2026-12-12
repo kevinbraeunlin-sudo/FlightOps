@@ -3,8 +3,15 @@
 // Taxi/flight dynamics are provisional simulator calibration, not measured
 // limits. Do not invent a weight sheet or a substitute aircraft icon.
 export const REGIONAL_PROFILES=Object.freeze({
+ // Manufacturer geometry and maximum takeoff weights (MHI CRJ family).
+ // IF seat limits and published simulation ranges; all motion values are game calibration.
+ ...Object.fromEntries([
+  ["crj-200",26.77,21.21,24041,51,1700,.74,12,260,250,1800,130],
+  ["crj-700",32.3,23.2,34019,67,1379,.78,13,275,265,2300,132],
+  ["crj-1000",39.1,26.2,41640,104,1622,.78,12,280,270,2050,140]
+ ].map(([id,lengthM,wingspanM,mtowKg,maxPassengers,rangeNm,cruiseMach,turn90Kt,climbIAS,descentIAS,climbFpm,approachIAS])=>[id,Object.freeze({lengthM,wingspanM,mtowKg,maxPassengers,rangeNm,cruiseMach,ceilingFt:41000,turn90Kt,acceleration:.52,deceleration:.76,straightKt:25,climbIAS,descentIAS,climbFpm,approachIAS,geometrySource:"https://www.mhi.com/business/products-services/aviation/aircraft-aftermarket-service/crj",performanceSource:"Infinite Flight fleet reference; provisional game dynamics"})])),
  "crj-900":Object.freeze({
-  lengthM:36.37,wingspanM:24.85,rangeNm:1553,cruiseMach:.78,ceilingFt:41000,maxPassengers:90,
+  lengthM:36.37,wingspanM:24.85,rangeNm:1553,cruiseMach:.78,ceilingFt:41000,maxPassengers:90,mtowKg:38330,
   geometrySource:"Lufthansa CRJ900 aircraft reference: https://www.lufthansa.com/am/en/cr9",
   performanceSource:"Existing Infinite Flight catalogue; provisional regional-jet game dynamics",
   turn90Kt:13,acceleration:.52,deceleration:.76,straightKt:25,
@@ -22,6 +29,7 @@ export const REGIONAL_PROFILES=Object.freeze({
   ...(id==="dash-8-q400"?{}:{passengerSource:"Historical reference / game cabin baseline"}),
   geometrySource:"BAE Systems heritage: https://www.baesystems.com/heritage/page/de-havilland-canada-dhc-8-dash-8",
   performanceSource:"Representative game calibration; not approved aircraft performance",
-  turn90Kt,acceleration:.45,deceleration:.7,straightKt:20,climbIAS,descentIAS,climbFpm,approachIAS
+  turn90Kt,acceleration:.45,deceleration:.7,straightKt:20,climbIAS,descentIAS,climbFpm,approachIAS,
+  turboprop:true,rotationKt:({"dash-8-100":105,"dash-8-200":110,"dash-8-300":115,"dash-8-q400":125})[id],takeoffSeconds:({"dash-8-100":24,"dash-8-200":23,"dash-8-300":27,"dash-8-q400":30})[id],cruiseTasKt:({"dash-8-100":250,"dash-8-200":270,"dash-8-300":275,"dash-8-q400":350})[id],downwindIAS:({"dash-8-100":170,"dash-8-200":180,"dash-8-300":180,"dash-8-q400":200})[id],baseIAS:({"dash-8-100":145,"dash-8-200":150,"dash-8-300":155,"dash-8-q400":175})[id],interceptIAS:({"dash-8-100":125,"dash-8-200":130,"dash-8-300":135,"dash-8-q400":155})[id]
  })]))
 });
