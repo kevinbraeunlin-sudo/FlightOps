@@ -121,3 +121,18 @@ test("a future final reservation exempts only its explicitly admitted departure,
  const actual={id:99,modelId:"a320neo",pose:{...a.pose}};
  assert.equal(stepLiveGround([a,actual],o,[corridor]).find(x=>x.id===1).movedM,0);
 });
+
+import {parkedTowObstruction,TOW_PARKED_CLEARANCE_M} from "../src/liveAircraftGround.js";
+test("legacy towing beside parked aircraft uses one 5m combined clearance, not 10m",()=>{
+ const a=moving(1),tow={...a,towParkedClearance:true};
+ const b={id:2,modelId:"a320neo",parked:true,pose:{...offset(a.pose,0,43/1852),heading:a.pose.heading}};
+ const next=(x,y)=>stepLiveGround([x,y],o).find(z=>z.id===1);
+ assert.equal(TOW_PARKED_CLEARANCE_M,5);
+ assert.equal(next(a,b).movedM,0);
+ assert.ok(next(tow,b).movedM>0);
+ assert.equal(next(tow,{...b,parked:false}).movedM,0);
+ assert.equal(parkedTowObstruction([a.path],[b],o),null);
+ const close={...b,pose:{...offset(a.pose,0,39/1852),heading:a.pose.heading}};
+ assert.equal(next(tow,close).movedM,0);
+ assert.equal(parkedTowObstruction([a.path],[close],o),2);
+});
