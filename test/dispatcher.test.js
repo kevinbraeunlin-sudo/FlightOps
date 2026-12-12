@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {savedAssignments,assignmentSignature} from "../src/dispatchAssignments.js";
 import {startDispatch,advanceDispatch,dispatchView,dispatchForecast,dispatchPreparationForecast,validateDispatch,positionOnFlight,departuresBetween,metersPerPixel,flightStatus} from "../src/dispatcher.js";
 const time=Date.UTC(2026,11,7,6),min=60000;
 const airport=(id,lng)=>({id,ident:"A"+id,name:"Airport "+id,icao:"",iata:"",lat:48,lng,zone:"UTC"});
@@ -129,6 +130,39 @@ test("saved future tail assignments survive reload and guide actual dispatch wit
  assert.ok(end.assignmentPlan.rows.every(f=>f.scheduled>end.cursor));
 });
 
+test("operational edits invalidate persisted forecasts and departure prep without rewriting committed flights",()=>{
+ const p={...profile,routes:[route(1,a,b,"07:00"),route(2,b,a,"10:00")]},env={persistAssignments:true};
+ const start=advanceDispatch(p,startDispatch(p,time),time,env);
+ assert.ok(savedAssignments({...p,dispatch:start},time).length);
+ const frozen=JSON.stringify(start);
+ const edits=[
+  {...p,routes:[{...p.routes[0],rotationTurnaroundMinutes:80},p.routes[1]]},
+  {...p,routes:[{...p.routes[0],timeBasis:"utc"},p.routes[1]]},
+  {...p,routes:[{...p.routes[0],departureStandIds:["way/1"]},p.routes[1]]},
+  {...p,airportPreferences:[{airportId:1,stands:[],taxiRoutes:[],excluded:["way/1"]}]},
+  {...p,groundProfiles:[{modelId:"a318-100",turnaround:80}]}
+ ];
+ for(const changed of edits){
+  assert.notEqual(assignmentSignature(changed),start.assignmentPlan.signature);
+  assert.deepEqual(savedAssignments({...changed,dispatch:start},time),[]);
+ }
+ const fares={...p,routes:[{...p.routes[0],fares:{economy:120}},p.routes[1]]};
+ assert.equal(assignmentSignature(fares),assignmentSignature(p));
+ assert.equal(JSON.stringify(start),frozen);
+ const underway=advanceDispatch(p,start,time+70*min,env),old=JSON.stringify(underway.flights[0]);
+ const changed={...p,routes:[p.routes[0],{...p.routes[1],departure:"11:00"}]};
+ const refreshed=advanceDispatch(changed,underway,underway.cursor,env);
+ assert.equal(JSON.stringify(refreshed.flights[0]),old);
+ assert.equal(refreshed.assignmentPlan.signature,assignmentSignature(changed));
+ assert.ok(refreshed.assignmentPlan.rows.every(f=>f.scheduled>refreshed.cursor));
+});
+test("stale saved forecasts cannot display a busy tail or a towing tail",()=>{
+ const p={...profile,routes:[route(1,a,b,"07:00")]},d=advanceDispatch(p,startDispatch(p,time),time,{persistAssignments:true});
+ assert.equal(savedAssignments({...p,dispatch:d},time).length,1);
+ const busy={...d,tails:d.tails.map(t=>({...t,readyAt:time+90*min}))};
+ assert.deepEqual(savedAssignments({...p,dispatch:busy},time),[]);
+ assert.deepEqual(savedAssignments({...p,dispatch:{...d,groundTows:{1:{}}}},time),[]);
+});
 test("late minute checkpoint holds at the end of the last processed minute rather than jumping back to its cursor",()=>{
  const p={...profile,dispatch:startDispatch(profile,time)},cursor=time+90*min,checkpoint=advanceDispatch(p,p.dispatch,cursor);
  const before=dispatchView(p,cursor+min-1,checkpoint),during=dispatchView(p,cursor+min+200,checkpoint);

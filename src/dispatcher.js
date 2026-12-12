@@ -25,7 +25,7 @@ import {turnaroundCountdown,departureCountdown,DEPARTURE_PREPARATION_MS} from ".
 import {turnaroundPrediction,arrivalServiceTiming} from "./groundTiming.js";
 import {MIN,DAY,MAX_DAYS,HISTORY,DELAY,flightKey} from "./dispatchConstants.js";
 import {departuresBetween} from "./scheduledFlights.js";
-import {savedAssignments,assignmentSignature} from "./dispatchAssignments.js";
+import {savedAssignments,assignmentSignature,MAX_ASSIGNMENT_SIGNATURE} from "./dispatchAssignments.js";
 export {departuresBetween} from "./scheduledFlights.js";
 export {startDispatch,validateDispatch} from "./dispatchSnapshot.js";
 export {savedAssignments} from "./dispatchAssignments.js";
@@ -59,7 +59,8 @@ export {remainingDepartureCoverage} from "./fleetCoverage.js";
 export function advanceDispatch(profile,d,target,environment=null,skipGates=false){
  if(!d||target<d.cursor)return d;
  const until=Math.min(Math.floor(target),d.cursor+MAX_DAYS*DAY),fleet=profile.fleet||[],byId=new Map(fleet.map(a=>[a.id,a]));
- const currentAssignmentSignature=assignmentSignature(profile);
+ const currentAssignmentSignature=assignmentSignature(profile),validAssignmentPlan=d.assignmentPlan?.signature===currentAssignmentSignature&&!Object.keys(d.groundTows??{}).length?d.assignmentPlan:null;
+ const assignmentByKey=new Map((validAssignmentPlan?.rows||[]).map(f=>[flightKey(f),f]));
  const tails=new Map(d.tails.map(t=>[t.id,{...t}]));
  for(const a of fleet)if(!tails.has(a.id))tails.set(a.id,{id:a.id,location:a.location,readyAt:Math.max(a.acquiredAt,d.cursor+1),last:null});
  // Recover older last-flight tails without altering immutable flight records or active departures.
@@ -134,7 +135,8 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
 
  const early=attempt<scheduled;
  if(!retryKey&&committedKeys.has(r.id+":"+scheduled))continue;
- const previousAssignment=(d.assignmentPlan?.signature===currentAssignmentSignature?d.assignmentPlan.rows||[]:[]).find(f=>f.routeId===r.id&&f.scheduled===scheduled&&f.number===r.flightNumber&&f.origin.id===r.origin.id&&f.destination.id===r.destination.id)?.aircraftId;
+ const saved=assignmentByKey.get(r.id+":"+scheduled);
+ const previousAssignment=saved&&saved.number===r.flightNumber&&saved.origin.id===r.origin.id&&saved.destination.id===r.destination.id?saved.aircraftId:null;
  const earlyAllowed=t=>t.location.id===r.origin.id&&r.modelIds.includes(byId.get(t.id)?.modelId)&&(previousAssignment==null||previousAssignment===t.id)&&earlyTurnaroundEligible(t,scheduled,attempt,r.configuredAt);
  if(early&&![...tails.values()].some(earlyAllowed))continue;
  syncTows(attempt);
@@ -347,9 +349,16 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   }
   if(plans.length||d.flowPlans!=null)result.flowPlans=plans;
  }
- if(d.assignmentPlan)result.assignmentPlan={...d.assignmentPlan,rows:savedAssignments({...profile,dispatch:{...d,flights:updated}},until)};
+ // Discard advisory plans when actual execution diverges. Do not retain a
+ // prediction that was computed before a delayed/cancelled or swapped tail.
+ const diverged=!!validAssignmentPlan&&updated.some(f=>{
+  if(Math.min(f.scheduled,f.departure)<=d.cursor)return false;
+  const planned=assignmentByKey.get(flightKey(f));
+  return !!planned&&(f.aircraftId!==planned.aircraftId||f.departure!==planned.departure||f.arrival!==planned.arrival);
+ });
+ if(validAssignmentPlan&&!diverged&&!Object.keys(groundTows).length)result.assignmentPlan={...validAssignmentPlan,rows:savedAssignments({...profile,dispatch:{...result,assignmentPlan:validAssignmentPlan}},until,currentAssignmentSignature)};
  // Optional long-range planning must not replay all active tows at each checkpoint.
- if(environment?.persistAssignments&&!skipGates&&!Object.keys(groundTows).length&&profile.routes?.some(r=>r.enabled)){
+ if(environment?.persistAssignments&&!skipGates&&!Object.keys(groundTows).length&&currentAssignmentSignature.length<=MAX_ASSIGNMENT_SIGNATURE&&profile.routes?.some(r=>r.enabled)){
   const signature=currentAssignmentSignature;
   if(!result.assignmentPlan||result.assignmentPlan.signature!==signature||JSON.stringify(result.flowPlans)!==JSON.stringify(d.flowPlans)||until-result.assignmentPlan.at>=30*MIN){
    const projection=advanceDispatch(profile,result,until+24*60*MIN,environment,true);

@@ -18,3 +18,7 @@ Evidence at baseline: Pages run 49034456665 success (unit tests, build, mobile-s
 ## Phase 1 — Purchase and delivery
 - Run 49035247250: A320neo and CRJ900 two-day legacy rotations passed all assertions on published Munich/Stuttgart data. Short reference samples also passed; not full-day stress acceptance.
 - v79: apply final rollout orientation before initial delivery collision checks, shared between picker and transaction. Recheck selected stands when current occupancy/reservations change. Atomic finite-budget batch purchase, rejection and backup regression coverage. Keep existing stand capacity policy and POE separation rules. CI and mobile acceptance pending.
+
+## Phase 2 — Scheduling and dispatch
+- Phase 1 v79 Pages run 49035776945 completed successfully. Device acceptance remains open.
+- v80: invalidate saved advisory assignments when operational timing, gate policy or schedule configuration changes. Do not show a stale forecast for a busy or towing tail. Invalidate/recalculate when a newly committed predicted flight diverges; preserve actual flight records. Index dated forecast rows once per checkpoint. Bound persisted signature size to existing save codec limit. Added regression tests for invalidation, no mutation and actual history preservation. Existing late inbound, deadline, same-minute parallel flights and preparation tests retained. No change to 5-minute early departure, 45-minute retry or 30-minute preparation policies. Final CI and actual owner acceptance pending.
