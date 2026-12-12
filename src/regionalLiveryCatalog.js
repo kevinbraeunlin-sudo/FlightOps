@@ -1,0 +1,13 @@
+// Exact filenames from the user-supplied regional screenshot ZIPs.
+// Brand affiliations for express/regional liveries refer to the displayed
+// marketing airline; do not infer a specific operating carrier from paint.
+export const REGIONAL_LIVERY_NAMES=Object.freeze({
+ CRJ2:"Air Canada Express|American Eagle|Aruba Airlines|Belavia|Delta Air Lines|Generic|Infinite Flight - 2018|J-Air|Kendell Airlines|MexicanaLink|Northwest Airlines|SA Express|United Express - Old|UTair Aviation",
+ CRJ7:"Adria Airways|Alaska Airlines|American Eagle|British Airways|Delta Air Lines|Frontier|Generic|HOP|Infinite Flight - 2018|Nordica|SA Express|Shandong Airlines|United Express",
+ CRJ9:"Air Canada Express|AirOne|American Eagle|Bombardier|China Express Airlines|Delta Air Lines|Eurowings|Generic|Iraqi Airways|Lufthansa CityLine|Lufthansa CityLine - 2018|Northwest Airlines|Scandinavian Airlines|Tunisair Express",
+ CRJX:"Air France - Brit Air|Arik Air|Binter Canarias|Bombardier|Garuda Indonesia|Garuda Indonesia - SkyTeam|Generic|HOP|Iberia - New Air Nostrum|Iberia - Retro Air Nostrum|MyAir",
+ DH8D:"Air Baltic|Air Berlin|Air Canada Express|ANA|Austrian Airlines|Bombardier|Congo Airways|Croatia Airlines|Ethiopian Airlines|Flybe|Generic|Horizon Air|Icelandair|Infinite Flight - 2015|Island Air|Lufthansa Regional|Luxair|Malev|PAL Express|Porter Airlines|QantasLink|SA Express|Securite Civile|SpiceJet|Tassili Algeria|United Express|WestJet Encore|Wideroe|Yakutia Airlines"
+});
+export const REGIONAL_LIVERY_CODES=Object.freeze({
+ "Air Canada Express":"ACA","American Eagle":"AAL","Aruba Airlines":"ARU","Belavia":"BRU","Delta Air Lines":"DAL","J-Air":"JLJ","Kendell Airlines":"KDA","MexicanaLink":"MXI","Northwest Airlines":"NWA","SA Express":"EXY","United Express":"UAL","UTair Aviation":"UTA","Adria Airways":"ADR","Alaska Airlines":"ASA","British Airways":"BAW","Frontier":"FFT","HOP":"HOP","Nordica":"NDA","Shandong Airlines":"CDG","AirOne":"ADH","China Express Airlines":"HXA","Eurowings":"EWG","Iraqi Airways":"IAW","Lufthansa CityLine":"CLH","Scandinavian Airlines":"SAS","Tunisair Express":"TUX","Air France":"AFR","Arik Air":"ARA","Binter Canarias":"IBB","Garuda Indonesia":"GIA","Iberia":"IBE","MyAir":"MYW","Air Baltic":"BTI","Air Berlin":"BER","ANA":"ANA","Austrian Airlines":"AUA","Congo Airways":"CGA","Croatia Airlines":"CTN","Ethiopian Airlines":"ETH","Flybe":"BEE","Horizon Air":"QXE","Icelandair":"ICE","Island Air":"MKU","Lufthansa Regional":"DLH","Luxair":"LGL","Malev":"MAH","PAL Express":"GAP","Porter Airlines":"POE","QantasLink":"QLK","SpiceJet":"SEJ","Tassili Algeria":"DTH","WestJet Encore":"WJA","Wideroe":"WIF","Yakutia Airlines":"SYL"
+});
