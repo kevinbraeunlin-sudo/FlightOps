@@ -27,3 +27,15 @@ test("legacy status and POE actual times are distinct; duplicate stands and repo
  const q=testRecordingReport(JSON.parse(compactTestRecording(r)));assert.equal(q.summary.statusCounts.Arrived,1);assert.equal(q.flights[0].actual,null);assert.equal(q.counts["duplicate-stand-observation"],1);
  const p=fresh();observeTestRecording(p,view(1,{poe:true,flights:[{...f,status:"Arrived",actual:{OUT:start,OFF:start+1000,ON:start+50000,IN:start+60000}}]}),meta(1));assert.equal(testRecordingReport(p).flights[0].actual.OFF,start+1000);
 });
+
+import {recordPerformance,setTestPerformanceCapture,takeTestPerformance} from "../src/performanceDiagnostics.js";
+import {mergeTestPerformance} from "../src/testRecorder.js";
+test("short lag spikes survive rolling performance window and recording flushes",()=>{
+ const r=fresh();setTestPerformanceCapture(true);
+ recordPerformance("frame-gap",310);
+ for(let i=0;i<200;i++)recordPerformance("frame-gap",16);
+ mergeTestPerformance(r,takeTestPerformance());
+ recordPerformance("frame-gap",120);mergeTestPerformance(r,takeTestPerformance());
+ setTestPerformanceCapture(false);
+ const p=testRecordingReport(r).perfExact["frame-gap"];assert.equal(p.count,202);assert.equal(p.max,310);assert.equal(p.over100,2);assert.equal(p.over250,1);
+});

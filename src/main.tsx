@@ -151,7 +151,7 @@ function App(){
  const forecast=fullForecast?(fullCurrent?currentRows(longProjection):cachedAssignments):EMPTY_FORECAST;
  const boardForecast=useMemo(()=>{if(!fullForecast)return EMPTY_FORECAST;const keys=new Set(forecast.map(f=>f.routeId+":"+f.scheduled));return [...forecast,...preparation.filter(f=>!keys.has(f.routeId+":"+f.scheduled))];},[fullForecast,forecast,preparation]);
  const dispatch=useMemo(()=>{if(!s?.airlineProfile)return null;if(poeMode&&poeRuntime)return poeOperationsView(poeRuntime,second);if(poeMode&&!checkpoint)return poeOperationsView(null,now);const view=dispatchView(s.airlineProfile,poeMode?checkpoint.cursor:displayTime,checkpoint,poeMode?[]:preparation,getAirline(s.airlineProfile.airlineIcao)?.iata||s.airlineProfile.airlineIcao);return {...view,groundTraffic:view.active&&!view.rewound&&!view.catchingUp?groundOccupancy(view.markers,flightEnvironment().ground,view.at):null};},[s?.airlineProfile,displayTime,checkpoint,preparation,weatherRevision,poeMode,poeRuntime,second]);
- const testRecorder=useTestRecorder(s,dispatch,now,wall,error,import.meta.env.PACKAGE_VERSION||"0.0.6c.76");
+ const testRecorder=useTestRecorder(s,dispatch,now,wall,error,appVersion);
  const cachedTaxiways=useMemo(()=>cachedTaxiwayGeoJSON(flightEnvironment().ground),[weatherRevision]);
  const cachedRunways=useMemo(()=>{const e=flightEnvironment();return cachedRunwayGeometry(e.ground,e.runways);},[weatherRevision]);
  const standCodeKey=JSON.stringify((s?.airlineProfile?.airportPreferences||[]).map(p=>[p.airportId,p.standCodes||[]]));

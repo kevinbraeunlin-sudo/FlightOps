@@ -98,9 +98,19 @@ export function compactTestRecording(r){
  }
  return json;
 }
+export function mergeTestPerformance(r,measurements){
+ if(!r)return;
+ r.perfExact??={};
+ for(const [name,v] of Object.entries(measurements)){
+  const p=r.perfExact[name]??{count:0,sum:0,max:0,over50:0,over100:0,over250:0,over1000:0};
+  for(const k of ["count","sum","over50","over100","over250","over1000"])p[k]+=v[k]??0;
+  p.max=Math.max(p.max,v.max??0);
+  r.perfExact[name]=p;
+ }
+}
 export function testRecordingReport(r){
  const {flights,markers,lastError,observedError,duplicates,missing,...rest}=r;
  const rows=Object.values(flights).map(({signature,...f})=>f),statusCounts={};
  for(const f of rows)statusCounts[f.status]=(statusCounts[f.status]||0)+1;
- return {...rest,notes:["Local observations, not proof of continuous collision-free movement.","Legacy departure/arrival fields are committed simulated times; POE actual fields are authoritative OOOI events.","Observation gaps cannot establish what occurred between samples.","Missing map-marker data does not prove a graphical rendering failure.","Performance values are rolling-window measurements, not raw frame-by-frame traces."],summary:{distinctFlights:rows.length,statusCounts},flights:rows,activeMarkers:markers};
+ return {...rest,notes:["Local observations, not proof of continuous collision-free movement.","Legacy departure/arrival fields are committed simulated times; POE actual fields are authoritative OOOI events.","Observation gaps cannot establish what occurred between samples.","Missing map-marker data does not prove a graphical rendering failure.","Performance p95 values are rolling-window measurements; perfExact contains cumulative counts, maxima and threshold exceedances from instrumented timings while recording. No frames are measured while the map is not visible."],summary:{distinctFlights:rows.length,statusCounts},flights:rows,activeMarkers:markers};
 }
