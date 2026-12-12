@@ -12,7 +12,9 @@ function corridor(plan,origin){
  if(!plan?.paths?.length||!finitePoint(origin))return null;
  const key=origin.lat+":"+origin.lng,old=cache.get(plan);if(old?.key===key)return old.index;
  try{
-  const shapes=plan.paths.flatMap(path=>liveSweep(path,0,path.length,origin,true));
+  const shapes=[];
+  for(const path of plan.paths)for(let start=0;start<path.length;start+=50)shapes.push(...liveSweep(path,start,Math.min(path.length,start+50),origin,true));
+  if(!shapes.length)return null;
   // Additional longitudinal reach for attached tug; keep broad envelopes.
   for(const s of shapes)s.halfLength+=8;
   const index=createGroundShapeIndex(shapes);cache.set(plan,{key,index});return index;
@@ -26,8 +28,8 @@ function flightShapes(g,runway,origin,arrival){
  // Protect the complete runway strip swept by the aircraft as well as taxi.
  const a=project(runway.threshold,origin),b=project(runway.opposite,origin),dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
  if(len<1)return null;
- const r=aircraftFootprint({x:(a.x+b.x)/2,y:(a.y+b.y)/2,heading:Math.atan2(dx,dy)*180/Math.PI,lengthM:m.lengthM,wingspanM:m.wingspanM});
- r.halfLength+=len/2+8; r.halfWidth+=2;shapes.push(r);
+ const n=Math.ceil(len/100);
+ for(let i=0;i<n;i++){const t=(i+.5)/n,r=aircraftFootprint({x:a.x+dx*t,y:a.y+dy*t,heading:Math.atan2(dx,dy)*180/Math.PI,lengthM:m.lengthM,wingspanM:m.wingspanM});r.halfLength+=len/(2*n)+8;r.halfWidth+=2;shapes.push(r);}
  if(arrival&&g.stand?.position)shapes.push(liveShape({...g.stand.position,heading:g.stand.heading},g.modelId,origin));
  return shapes;
 }
