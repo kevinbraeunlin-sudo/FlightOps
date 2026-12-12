@@ -1,11 +1,11 @@
 {
   "name": "flightops",
-  "version": "0.0.6c.76",
+  "version": "0.0.6c.77",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "test": "node --test",
+    "test": "node --test test/*.test.js",
     "dev": "vite",
     "preview": "vite preview",
     "data:airports": "node scripts/prepare-airports.mjs",

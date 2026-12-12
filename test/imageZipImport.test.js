@@ -86,3 +86,9 @@ test("all 81 supplied regional livery paths and four Dash 8 map icons import",as
  const icons=["DH8A","DH8B","DH8C","DH8D"].map(icao=>icao+".png");
  assert.deepEqual([...((await readImageZip(zip(icons.map(n=>[n,PNG])),"aircraft")).keys())],icons.map(n=>"aircraft-icons/"+n));
 });
+
+test("Dash 8 icon aliases resolve without changing canonical import paths",async()=>{
+ const names=["Dash-8-100.png","Dash8_200.png","Dash 8 300.png","Dash-8-Q400.png"];
+ const result=await readImageZip(zip(names.map(n=>[n,PNG])),"aircraft");
+ assert.deepEqual([...result.keys()],["DH8A","DH8B","DH8C","DH8D"].map(n=>"aircraft-icons/"+n+".png"));
+});
