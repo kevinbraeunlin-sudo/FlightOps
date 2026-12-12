@@ -21,3 +21,14 @@ const BOEING_LEGACY_IMAGES=["B738|AeroMexico","B738|Aerolineas Argentinas","B738
 export const IMAGE_PATHS=new Set([...Object.values(SCREENSHOT_LIVERIES).flat().map(x=>x.image),...BOEING_LEGACY_IMAGES]);
 export const liveryAssetKey=(id,icao)=>({"777f":"B77F","767-200er":"B762ER","767-300er":"B763ER","767-300f":"B763F","777-200":"B772-200"})[id]||icao;
 export function catalogLiveries(id,icao,legacy=[]){const assetKey=liveryAssetKey(id,icao),boeing=Object.hasOwn(BOEING_LIVERY_NAMES,assetKey);const out=legacy.map(([airline,name],i)=>({id:id+"-"+String(i+1).padStart(3,"0"),airline,name,ifLiveryId:null,...(boeing?{image:"images/"+assetKey+"/"+slug(name)+".png"}:{})}));for(const l of SCREENSHOT_LIVERIES[assetKey]||[]){const old=out.find(x=>slug(x.name)===slug(l.name));if(old){old.image=l.image;continue;}out.push({...l,id:id+"-screen-"+slug(l.name),ifLiveryId:null});}return Object.freeze(out.map(Object.freeze));}
+
+// Preview-only fallback. Never substitute another operator or a different
+// aircraft variant. Existing saved livery assignments remain untouched.
+export function genericLivery(model){
+ return model?.liveries?.find(l=>l.airline==null&&l.name==="Generic"&&l.image);
+}
+export function liveryPreviewCandidates(livery,model){
+ const generic=genericLivery(model),out=[];
+ for(const l of [livery,generic])if(l?.image&&!out.some(x=>x.image===l.image))out.push(l);
+ return out;
+}
