@@ -13,6 +13,9 @@ on:
       - 'test/infrastructure-quality.test.js'
       - 'scripts/verify-regional-infrastructure.mjs'
       - 'scripts/test-airport-scope.py'
+      - 'scripts/regional-source-policy.py'
+      - 'scripts/record-region-attempt.py'
+      - 'scripts/test-regional-source-policy.py'
   schedule:
     - cron: '25 * * * *'
   workflow_dispatch:
@@ -60,6 +63,7 @@ jobs:
         run: |
           python3 -m py_compile scripts/{prune-airport-infrastructure,index-infrastructure,plan-regional-infrastructure,prepare-regional-infrastructure}.py
           python3 scripts/test-airport-scope.py
+          python3 scripts/test-regional-source-policy.py
           node --check scripts/audit-scheduled-infrastructure.mjs
           node --test test/infrastructure-quality.test.js
           node --check scripts/verify-regional-infrastructure.mjs
@@ -116,6 +120,8 @@ jobs:
           if [ "$REQUESTED" != auto ] || [ -n "$AIRPORT" ]; then BATCHES=1; fi
           if [ "$REPAIR" = true ] && [ -z "$AIRPORT" ]; then echo "Repair requires an airport code"; exit 2; fi
           overall=0
+          deferred=0
+          published=0
           for batch in $(seq 1 "$BATCHES"); do
             echo "Regional batch $batch/$BATCHES, scope $SCOPE"
             requested_airport="$AIRPORT"
@@ -132,7 +138,8 @@ jobs:
             if [ -n "$region" ]; then
               rm -f "$staging"/OA-*.json "$staging"/OA-*.json.tmp
               "$py" scripts/prepare-regional-infrastructure.py --region "$region" --scope "$SCOPE" --index "$boundaries" --airports "$catalog" --existing "$data/packs" --out "$staging" --limit "$LIMIT" --airport "$batch_airport" --source-cap-gib "$source_cap" $extra_plan || status=$?
-              node scripts/verify-regional-infrastructure.mjs "$catalog" "$staging" "$data/packs" $extra_plan || status=$?
+              # Preserve the extraction exit code unless validation itself fails.
+              node scripts/verify-regional-infrastructure.mjs "$catalog" "$staging" "$data/packs" $extra_plan || status=1
             fi
             after="$(find "$data/packs" -name '*.json' | wc -l)"
             if [ -z "$AIRPORT" ]; then
@@ -146,7 +153,19 @@ jobs:
               git -C "$data" commit -m "Regional airport data: ${region:-coverage audit} ($SCOPE)"
               git -C "$data" push origin HEAD:refs/heads/airport-data
             fi
-            if [ "$status" -ne 0 ]; then overall=1; fi
+            published=$((published+after-before))
+            if [ "$status" -eq 75 ]; then
+              deferred=$((deferred+1))
+              echo "::warning::Region $region deferred: source exceeds 2 GiB limit"
+              # An explicit manual request must not appear successful if no extraction happened.
+              if [ "$REQUESTED" != auto ] || [ -n "$AIRPORT" ]; then overall=1; fi
+            elif [ "$status" -ne 0 ]; then overall=1; fi
             if [ -z "$region" ]; then break; fi
           done
+          {
+            echo "### Regional airport data"
+            echo "- New airport packages: $published"
+            echo "- Regions deferred by 2 GiB limit: $deferred"
+            echo "- Unhandled extraction/validation failure (or deferred explicit request): $overall"
+          } >> "$GITHUB_STEP_SUMMARY"
           exit "$overall"
