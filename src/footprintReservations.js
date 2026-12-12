@@ -8,7 +8,7 @@ import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.j
 
 const project=(p,data)=>({x:(p.lng-data.lng)*111195*Math.cos(data.lat*Math.PI/180),y:(p.lat-data.lat)*111195});
 const cache=new WeakMap(),STEP=2000;
-function windows(g,data,arrival){
+export function groundFootprintWindows(g,data,arrival){
  if(!g||g.blocked||!Number.isFinite(g.durationMs)||!Number.isFinite(data?.lat)||!Number.isFinite(data?.lng))return null;
  let byData=cache.get(g);if(!byData){byData=new WeakMap();cache.set(g,byData);}
  const old=byData.get(data);if(old&&old.arrival===arrival)return old.rows;
@@ -66,14 +66,14 @@ export function createFootprintPlanner(ground={}){
  // Unsupported geometry must not silently switch back to node reservations or grant clearance.
  const unknown=(start,g)=>{const end=start+(Number.isFinite(g?.durationMs)?Math.max(1,g.durationMs):2700000);return {candidate:{start,end,node:"afc:unsupported"},committed:{start,end,node:"afc:unsupported"},unsupported:true};};
  return {footprints:true,check(g,start,airportId,aircraftId,flights,arrival=false){
-  const data=ground[airportId],wanted=windows(g,data,arrival);
+  const data=ground[airportId],wanted=groundFootprintWindows(g,data,arrival);
   if(!wanted)return unknown(start,g);
   let first=null;
   for(const f of flights||[]){
    if(f.aircraftId==null||f.aircraftId===aircraftId)continue;
    for(const [a,p,t,inbound] of [[f.origin,f.groundDeparture,f.departure,false],[f.destination,f.groundArrival,f.arrival-(f.groundArrival?.durationMs||0),true]]){
     if(a?.id!==airportId||!p||p.blocked||!Number.isFinite(t)||t>=start+g.durationMs||t+p.durationMs<=start)continue;
-    const other=windows(p,data,inbound);
+    const other=groundFootprintWindows(p,data,inbound);
     if(!other)return unknown(start,g);
     const hit=footprintWindowConflict(wanted,start,other,t);
     if(hit&&(!first||hit.candidate.start<first.candidate.start||hit.candidate.start===first.candidate.start&&hit.committed.end>first.committed.end)){
