@@ -1,3 +1,4 @@
+import {legacyTowFlightConflict,legacyTowStandConflict} from "./legacyTowTraffic.js";
 import {remainingDepartureCoverage} from "./fleetCoverage.js";
 import {advanceLegacyTows,legacyTowAirportLocked,legacyTowReservations,legacyTowMarker,legacyTugAvailable} from "./legacyGroundTow.js";
 import {createFootprintPlanner} from "./footprintReservations.js";
@@ -83,7 +84,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   return true;
  };
  const groundEnabled=!!environment?.stands&&Object.keys(environment?.ground||{}).length>0;
- const syncGroundGates=at=>{const g=advanceGates(profile,{...d,cursor:gateCursor,gateState,tails:[...tails.values()]},flights,at,environment.stands);gateCursor=at;gateState=g.gateState;flights=flights.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);for(const t of tails.values())if(t.last)t.last=g.byKey.get(t.last.routeId+":"+t.last.scheduled)||t.last;};
+ const syncGroundGates=at=>{const g=advanceGates(profile,{...d,cursor:gateCursor,gateState,tails:[...tails.values()]},flights,at,environment.stands,[],(airportId,stand,modelId,aircraftId)=>{if(!legacyTowAirportLocked(groundTows,airportId))return true;const airport=Object.values(groundTows).find(j=>j.airportId===airportId);const origin=tails.get(airport.aircraftId)?.location;return !!origin&&!legacyTowStandConflict(groundTows,origin,stand,modelId,aircraftId);});gateCursor=at;gateState=g.gateState;flights=flights.map(f=>g.byKey.get(f.routeId+":"+f.scheduled)||f);for(const t of tails.values())if(t.last)t.last=g.byKey.get(t.last.routeId+":"+t.last.scheduled)||t.last;};
  // Keep unassigned flights pending until the existing dispatch deadline.
  // Aircraft recovery is event-driven. Taxi retries are replayed in chronological
  // order within the same 45-minute window, using the loaded environment snapshot.
@@ -139,9 +140,9 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  syncTows(attempt);
  if(groundEnabled)syncGroundGates(Math.max(gateCursor,attempt-1));
  const towLockOrigin=legacyTowAirportLocked(groundTows,r.origin.id),towLockDestination=legacyTowAirportLocked(groundTows,r.destination.id);
- if(towLockOrigin||towLockDestination){const airport=towLockOrigin?r.origin:r.destination;if(!early)recordTaxiWait(r,scheduled,attempt,"Taxi-out blocked: ground tow in progress at "+(airport.icao||airport.iata||airport.ident||airport.id)+(towLockOrigin?" (departure airport)":" (arrival airport; legacy ground separation)"));continue;}
+ // Only the towing tail itself is unavailable; local mapped corridors below determine clearance.
  const distance=distanceNm(r.origin,r.destination);
- const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&(!environment?.munichLab||environment.munichLab.assignments[r.id]===a.id)&&a.acquiredAt<=attempt&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distance<=m.rangeNm);});
+ const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&!groundTows[t.id]&&(!environment?.munichLab||environment.munichLab.assignments[r.id]===a.id)&&a.acquiredAt<=attempt&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distance<=m.rangeNm);});
  const linked=r.predecessorId??r.returnOfId??null;
  const candidates=eligible.filter(t=>(!early||earlyAllowed(t))&&t.location.id===r.origin.id&&!t.last?.groundArrival?.blocked&&readyForRoute(t,r)<=scheduled+DELAY&&(!t.last||t.last.arrival<=attempt));
  // Prefer the previous linked leg but permit a compatible aircraft swap.
@@ -160,7 +161,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
     const nm=distanceNm(q.origin,q.destination);
     return [...tails.values()].filter(t=>{
      const aircraft=byId.get(t.id),m=getAircraft(aircraft?.modelId);
-     return aircraft&&m&&aircraft.acquiredAt<=at&&t.location.id===q.origin.id&&!t.last?.groundArrival?.blocked&&(!t.last||t.last.arrival<=at)&&readyForRoute(t,q)<=at&&q.modelIds.includes(aircraft.modelId)&&(!Number.isFinite(m.rangeNm)||nm<=m.rangeNm);
+     return aircraft&&!groundTows[t.id]&&m&&aircraft.acquiredAt<=at&&t.location.id===q.origin.id&&!t.last?.groundArrival?.blocked&&(!t.last||t.last.arrival<=at)&&readyForRoute(t,q)<=at&&q.modelIds.includes(aircraft.modelId)&&(!Number.isFinite(m.rangeNm)||nm<=m.rangeNm);
     }).map(t=>t.id).sort((a,b)=>a-b);
    }).filter(ids=>ids.length).sort((a,b)=>a.length-b.length);
    for(const t of candidates)coverage.set(t.id,remainingDepartureCoverage(options,t.id));
@@ -223,6 +224,8 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
     }
     if(!afc&&environment?.dynamicTaxiRouting&&taxiDirectionConflicts(resolved,traffic,dep).length){blockedReason="Taxi-out blocked: opposing or unknown-direction traffic · wait at gate";continue;}
     if(next&&!flowAllowed({...candidateFlight,groundDeparture:resolved},next,r.origin.id)){blockedReason="Taxi-out blocked: planned runway flow transition · wait at gate";continue;}
+    const towHit=towLockOrigin&&legacyTowFlightConflict(groundTows,r.origin,resolved,planned.runway,false);
+    if(towHit){blockedReason="Taxi-out blocked: local tow corridor at "+(r.origin.icao||r.origin.ident)+" · "+towHit.reason+" · wait at gate";continue;}
     control={ground:resolved};
     if(next&&next.durationMs+control.ground.durationMs<=1800*MIN){plan=adjusted;perf=next;g=control.ground;break;}
    }
@@ -245,7 +248,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
     // This is a geometry feasibility test, not a reservation of a future taxi slot.
     let rejectedOnward=false;
     const choose=at=>{
-     const checkStand=environment?.rotationStandFeasibility===true?((stand,path)=>{
+     const onwardCheck=environment?.rotationStandFeasibility===true?((stand,path)=>{
       const onBlock=at+path.durationMs;
       const turn=routeTurnaroundMinutes(profile,r,model.modelId);
       const ready=onBlock+turn*MIN;
@@ -262,7 +265,8 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
       if(!ok)rejectedOnward=true;
       return ok;
      }):null;
-     return chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),stands:environment.stands?.[r.destination.id]||[]},at,r.id,traffic,r.id+":"+scheduled,environment?.taxiDynamicsVersion??0,dynamic,checkStand);
+     const checkStand=(stand,path)=>{if(towLockDestination&&legacyTowFlightConflict(groundTows,r.destination,path,runway,true)){blockedReason="Taxi-out blocked: local arrival tow corridor at "+(r.destination.icao||r.destination.ident)+" · wait at gate";return false;}return !onwardCheck||onwardCheck(stand,path);};
+     return chooseGroundArrival(environment.ground[r.destination.id],profile,r.destination,model,runway,{...(gateState||{}),reservations:[...(gateState?.reservations||[]),...legacyTowReservations({groundTows})],stands:environment.stands?.[r.destination.id]||[]},at,r.id,traffic,r.id+":"+scheduled,environment?.taxiDynamicsVersion??0,dynamic,checkStand);
     };
     let path=choose(dep+base.durationMs+(g?.durationMs||0)),next=cruisePredictions(r.origin,r.destination,model.modelId,adjusted,path)[0];
     // Verify against the final calculated taxi-in start, not the initial estimate.
@@ -288,6 +292,10 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
    const eligibleStand=incoming?!incoming.blocked:selectStand(profile,r.destination.id,model.id,dep+minutes*MIN,environment.stands?.[r.destination.id]||[],gateState?.occupied||[],gateState?.reservations||[],[],null,dep,r.id);
    if(!eligibleStand){blockedReason=("Taxi-out blocked: no available permitted "+model.modelId+" arrival stand at "+r.destination.ident).slice(0,120);continue;}
   }
+  // Legacy estimated/unmapped motions cannot prove separation. Keep the
+  // conservative guard only for such flights and locally conflicting routes.
+  const depTow=towLockOrigin&&legacyTowFlightConflict(groundTows,r.origin,g,plan?.departure,false),arrTow=towLockDestination&&legacyTowFlightConflict(groundTows,r.destination,incoming,plan?.arrival,true);
+  if(depTow||arrTow){const airport=depTow?r.origin:r.destination;blockedReason="Taxi-out blocked: local tow corridor at "+(airport.icao||airport.ident)+" · "+(depTow||arrTow).reason+" · wait at gate";continue;}
   const total=perf?.durationMs+(g?.durationMs||0)+(incoming?.durationMs||0);
   if(environment?.munichLab&&(r.origin.id===environment.munichLab.airportId&&!g||r.destination.id===environment.munichLab.airportId&&(!incoming||incoming.blocked)||!perf)){blockedReason="Taxi-out blocked: mapped "+(environment.munichLab.airportCode||"Munich")+" performance unavailable · test";continue;}
   if(perf&&!flowAllowed({aircraftId:model.id,origin:r.origin,destination:r.destination,departure:dep,runwayPlan:plan,motionProfile:{modelId:model.modelId},groundDeparture:g,groundArrival:incoming},perf)){blockedReason="Taxi-out blocked: planned runway flow transition · wait at gate";continue;}
