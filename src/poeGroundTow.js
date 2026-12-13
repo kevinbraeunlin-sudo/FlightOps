@@ -1,5 +1,6 @@
 // POE authoritative towing lifecycle. No separate ground simulation.
 // Keep both stands claimed until the stationary uncoupling completes.
+import {towDestinationConflict} from "./legacyTowTraffic.js";
 import {prepareGroundTow,revalidateTowPlan,TOW_VERSION,TOW_MAX_KT,configuredTowCapacity} from "./groundTow.js";
 import {livePose,liveRunwayIntrusion,runwayBarriers} from "./liveAircraftGround.js";
 import {validateStand} from "./gatePlanning.js";
@@ -28,7 +29,7 @@ export function requestPoeGroundTow(runtime,environment,action){
  // when the simulation resumes. Never trust a client-supplied route.
  source.stand=validateStand(source.stand);
  const dest=validateStand(target);
- const preview=prepareGroundTow({data,airportId:t.airportId,profile:scenario.profile,aircraftId:t.id,targetStandId:dest.id,stands:[dest],gateState:{occupied,reservations},origin});
+ const preview=prepareGroundTow({data,airportId:t.airportId,profile:scenario.profile,aircraftId:t.id,targetStandId:dest.id,stands:[dest],gateState:{occupied,reservations},origin,checkRoute:plan=>{const hit=towDestinationConflict(plan,old.groundTows,origin,t.id);return hit?"Concurrent tow conflict with "+(scenario.profile.fleet.find(a=>a.id===hit.aircraftId)?.registration??hit.aircraftId)+": "+hit.reason:null;}});
  if(preview.status!=="Planned")throw Error(preview.reason);
  const s=copy(old),tail=s.tails.find(x=>x.id===t.id),at=s.cursor;
  s.parkedStands??=copy(s.initialStands);

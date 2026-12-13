@@ -64,6 +64,27 @@ export function committedTowConflict(plan,flights,airport,at,aircraftId){
  }
  return null;
 }
+// A completed tow becomes a stationary aircraft. Prevent accepting a second
+// transfer whose final parking pose would permanently obstruct the other
+// transfer's reserved route. Use the same conservative corridor envelopes.
+// Deliberately compare full routes: no assumed order or completion ETA.
+export function towDestinationConflict(plan,jobs,airport,aircraftId){
+ const others=Object.values(jobs??{}).filter(j=>j.airportId===airport.id&&j.aircraftId!==aircraftId);
+ if(!others.length)return null;
+ const prospective=corridor(plan,airport);
+ if(!prospective||!finitePoint(plan.target?.position))return {aircraftId:others[0].aircraftId,reason:"unverified tow destination corridor"};
+ for(const j of others){
+  try{
+   const existing=corridor(j.plan,airport);
+   if(!existing||!finitePoint(j.plan.target?.position))return {aircraftId:j.aircraftId,reason:"unverified active tow corridor"};
+   const parkedNew=liveShape({...plan.target.position,heading:plan.target.heading},plan.modelId,airport);
+   const parkedOther=liveShape({...j.plan.target.position,heading:j.plan.target.heading},j.plan.modelId,airport);
+   if(existing.conflicts([parkedNew]))return {aircraftId:j.aircraftId,reason:"new destination "+plan.target.label+" would obstruct active tow route"};
+   if(prospective.conflicts([parkedOther]))return {aircraftId:j.aircraftId,reason:"active tow destination "+j.plan.target.label+" would obstruct new tow route"};
+  }catch{return {aircraftId:j.aircraftId,reason:"unverified tow destination geometry"};}
+ }
+ return null;
+}
 export function legacyTowStandConflict(jobs,airport,stand,modelId,aircraftId){
  if(!finitePoint(stand?.position))return true;
  for(const j of Object.values(jobs??{})){

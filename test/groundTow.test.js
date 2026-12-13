@@ -83,6 +83,14 @@ test("legacy normal-map stand order uses actual shared tow, never instant assign
  const mid=advanceDispatch(p,early,at+180000,env);assert.ok(mid.groundTows[1]);assert.equal(mid.gateState.occupied[0].stand.id,start.id);
  const marker=dispatchView({...p,dispatch:mid},mid.cursor,mid).markers[0];
  assert.ok(distance(marker,start.position)*1852>1);assert.equal(marker.groundTowActive,true);assert.ok(Number.isFinite(marker.towTugHeading));
+ // Missing data must not fabricate a new pose or release either stand.
+ const frozen=advanceDispatch(p,mid,mid.cursor+1000,{ground:{},stands:{1:[start,end]}});
+ assert.deepEqual(frozen.groundTows[1].pose,mid.groundTows[1].pose);
+ assert.equal(frozen.groundTows[1].stepAt,mid.groundTows[1].stepAt);
+ assert.match(frozen.groundTows[1].towHoldReason,/infrastructure unavailable/);
+ assert.equal(legacyTowReservations(frozen)[0].stand.id,end.id);
+ const resumed=advanceDispatch(p,frozen,mid.cursor+2000,env);
+ assert.equal(resumed.groundTows[1].towHoldReason?.startsWith("Tow paused:")??false,false);
  const reloaded=JSON.parse(JSON.stringify(mid));reloaded.groundTows=validateLegacyTows(reloaded.groundTows,reloaded,p.fleet);
  const final=advanceDispatch(p,reloaded,at+900000,env);
  assert.equal(final.groundTows,undefined);assert.equal(final.gateState.occupied[0].stand.id,end.id);assert.equal(final.flights.length,0);
