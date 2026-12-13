@@ -164,6 +164,14 @@ function straightRuns(path, origin) {
   return runs;
 }
 
+// Crossing intervals are measured along the aircraft centre path. Use a
+// symmetric bound on the nose-extended tow box for both travel directions;
+// the narrower asymmetric box remains the final physical authority.
+function crossingShape(p,modelId,origin,towAttached=false){
+ const r=liveShape(p,modelId,origin);
+ if(towAttached){const tug=gameTugForAircraft(getAircraft(modelId));if(tug)r.halfLength+=4+tug.lengthM;}
+ return r;
+}
 function corridorInterval(own, other, along, footprint, otherFootprint) {
   const sin=Math.abs(cross(own.u,other.u)), cos=Math.abs(dot2(own.u,other.u));
   const radius=(footprint.halfLength*sin+footprint.halfWidth*cos+
@@ -176,10 +184,10 @@ function corridorInterval(own, other, along, footprint, otherFootprint) {
 // controller. Fixed path-relative intervals, not a moving lookahead boundary.
 // Subdivide only intersecting intervals; adjacent bins form one local zone.
 const CURVE_BIN_M=8,curveConflictCache=new WeakMap();
-function intervalsAgainst(path,shapes,origin){
+function intervalsAgainst(path,shapes,origin,towAttached=false){
  const intervals=[];
  const visit=(lo,hi)=>{
-  if(!hit(liveSweep(path,lo,hi,origin),shapes))return;
+  if(!hit(liveSweep(path,lo,hi,origin,false,towAttached),shapes))return;
   if(hi-lo>CURVE_BIN_M){const mid=(lo+hi)/2;visit(lo,mid);visit(mid,hi);return;}
   const prev=intervals.at(-1);
   if(prev&&lo<=prev.exit+EPS)prev.exit=hi;else intervals.push({enter:lo,exit:hi});
@@ -194,38 +202,38 @@ function sameTurn(a,b,origin){
   return Math.hypot(d.x,d.y)<.2;
  });
 }
-function paddedSweep(path,lo,hi,origin){
- return liveSweep(path,lo,hi,origin).map(r=>({...r,halfLength:r.halfLength+CROSSING_MARGIN_M,halfWidth:r.halfWidth+CROSSING_MARGIN_M}));
+function paddedSweep(path,lo,hi,origin,towAttached=false){
+ return liveSweep(path,lo,hi,origin,false,towAttached).map(r=>({...r,halfLength:r.halfLength+CROSSING_MARGIN_M,halfWidth:r.halfWidth+CROSSING_MARGIN_M}));
 }
-function turnZones(path,row,other,origin){
+function turnZones(path,row,other,origin,attached=false,otherAttached=false){
  let others=curveConflictCache.get(path);
  if(!others)curveConflictCache.set(path,others=new WeakMap());
  let entries=others.get(other);
  if(!entries)others.set(other,entries=new Map());
- const key=origin.lat+":"+origin.lng+":"+row.start;
+ const key=origin.lat+":"+origin.lng+":"+row.start+":"+Number(attached)+":"+Number(otherAttached);
  if(entries.has(key))return entries.get(key);
  const zones=[];
  // A shared turn in the same path direction is ordinary following, not
  // an exclusive junction. The physical stopping envelopes control spacing.
  if(!other.parts.some(q=>sameTurn(row.p,q.p,origin))){
-  const turn=paddedSweep(path,row.start,row.end,origin);
-  for(const cb of intervalsAgainst(other,turn,origin)){
-   const corridor=paddedSweep(other,cb.enter,cb.exit,origin);
-   for(const ca of intervalsAgainst(path,corridor,origin)){
+  const turn=paddedSweep(path,row.start,row.end,origin,attached);
+  for(const cb of intervalsAgainst(other,turn,origin,otherAttached)){
+   const corridor=paddedSweep(other,cb.enter,cb.exit,origin,otherAttached);
+   for(const ca of intervalsAgainst(path,corridor,origin,attached)){
     if(ca.exit<row.start||ca.enter>row.end)continue;
     const za={enter:ca.enter-CROSSING_MARGIN_M,exit:ca.exit+CROSSING_MARGIN_M};
     const zb={enter:cb.enter-CROSSING_MARGIN_M,exit:cb.exit+CROSSING_MARGIN_M};
     // A proposed hold cannot sit in the passing aircraft's immediately
     // continuing corridor. Verify an extra dimension-based clearance beyond
     // the local zone (particularly opposing adjacent approaches).
-    const clears=(waiting,wzone,passing,pzone)=>{
+    const clears=(waiting,wzone,passing,pzone,waitingAttached,passingAttached)=>{
      if(wzone.enter<0||pzone.exit>passing.length)return false;
-     const shape=liveShape(livePose(waiting,wzone.enter),waiting.modelId,origin);
-     const pass=liveShape(livePose(passing,pzone.exit),passing.modelId,origin);
+     const shape=liveShape(livePose(waiting,wzone.enter),waiting.modelId,origin,waitingAttached);
+     const pass=liveShape(livePose(passing,pzone.exit),passing.modelId,origin,passingAttached);
      const extra=2*(radius(shape)+radius(pass));
-     return !hit([shape],paddedSweep(passing,Math.max(0,pzone.enter),Math.min(passing.length,pzone.exit+extra),origin));
+     return !hit([shape],paddedSweep(passing,Math.max(0,pzone.enter),Math.min(passing.length,pzone.exit+extra),origin,passingAttached));
     };
-    zones.push({ca:za,cb:zb,clearA:clears(path,za,other,zb),clearB:clears(other,zb,path,za),key:row.start+":"+cb.enter+":"+ca.enter});
+    zones.push({ca:za,cb:zb,clearA:clears(path,za,other,zb,attached,otherAttached),clearB:clears(other,zb,path,za,otherAttached,attached),key:row.start+":"+cb.enter+":"+ca.enter});
    }
   }
  }
@@ -236,7 +244,7 @@ function curvedCandidates(A,B,origin){
  const add=(first,second,swap)=>{
   for(const row of first.a.path.parts){
    if(!row.p.control||row.end<first.a.s-250||row.start>first.a.s+first.horizon+120)continue;
-   for(const z of turnZones(first.a.path,row,second.a.path,origin)){
+   for(const z of turnZones(first.a.path,row,second.a.path,origin,first.a.towAttached===true,second.a.towAttached===true)){
     const ca=swap?z.cb:z.ca,cb=swap?z.ca:z.cb;
     // Need a complete release interval before either path's physical limit.
     // Incomplete/ambiguous geometry remains under physical braking only.
@@ -282,7 +290,7 @@ function crossingLimits(vehicles, origin, recovery=null) {
   const active=vehicles.filter(a=>a.path&&a.end>a.s+EPS)
     .map(a=>{
       const horizon=Math.max(180,stopping(a.v,a.path.kin.deceleration)+100);
-      return {a,horizon,position:project(a.pose,origin),shape:liveShape(a.pose,a.modelId,origin),
+      return {a,horizon,position:project(a.pose,origin),shape:crossingShape(a.pose,a.modelId,origin,a.towAttached===true),
         runs:straightRuns(a.path,origin).filter(row=>row.end>=a.s && row.start<=a.s+horizon+120)};
     }).sort((x,y)=>(x.a.priority??Infinity)-(y.a.priority??Infinity)||x.a.id-y.a.id);
   for (let i=0;i<active.length;i++) for (let j=i+1;j<active.length;j++) {
