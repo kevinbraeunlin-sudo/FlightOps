@@ -71,7 +71,10 @@ def main():
     print(f"{args.region}: {total} fully covered catalog airports, {len(candidates)} missing, {len(chosen)} selected, {border} boundary intersections deferred",flush=True)
     if not chosen:return
     # Guard large source files before attempting the regional import.
-    probe=subprocess.run(["curl","--fail","--silent","--show-error","--location","--head","--max-time","30",source],check=True,capture_output=True,text=True)
+    probe=subprocess.run(["curl","--fail","--silent","--show-error","--location","--head","--connect-timeout","10","--max-time","30","--retry","2","--retry-max-time","75",source],capture_output=True,text=True)
+    if probe.returncode:
+        print(f"Source probe failed for {args.region}: {probe.stderr.strip()}",flush=True)
+        probe.check_returncode()
     size=policy.final_content_length(probe.stdout)
     cap=args.source_cap_gib*1024**3
     if policy.exceeds_cap(size,cap):

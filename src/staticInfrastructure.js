@@ -74,10 +74,10 @@ export async function fetchStaticPack(a,baseURL,{fetcher=fetch,progress=()=>{}}=
  const code=staticAirportCode(a);
  if(!airportPackKeys(a).length)throw unavailable("No airport package identifier available.");
  progress("Checking published airport data…");
- if(code==="EDDM"){
+ if(code==="EDDM"||code==="MMMX"){
   // Preserve the working Munich package even before the separate data branch exists.
-  try{const raw=await boundedJSON(new URL("infrastructure/EDDM.json",baseURL).href,fetcher);return normalizeStaticPack(raw,a,Date.now());}
-  catch(e){if(e.status!==404)throw e;}
+  try{const raw=await boundedJSON(new URL("infrastructure/"+code+".json",baseURL).href,fetcher);return normalizeStaticPack(raw,a,Date.now());}
+  catch(e){if(code==="EDDM"&&e.status!==404)throw e;}
  }
  const codes=await publishedPackCodes({fetcher});
  const state=packAvailability(a,codes),key=airportPackKeys(a).find(k=>codes?.has(k));
