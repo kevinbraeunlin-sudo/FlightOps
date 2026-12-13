@@ -4,7 +4,7 @@
 // protected at each simultaneous step; aircraft can follow as space opens.
 import {aircraftFootprint,footprintsOverlap} from "./aircraftFootprints.js";
 import {getAircraft} from "./aircraft.js";
-import {getGroundVehicle} from "./groundVehicles.js";
+import {getGroundVehicle,gameTugForAircraft} from "./groundVehicles.js";
 import {taxiDynamics} from "./taxiDynamics.js";
 import {buildSmoothGroundPlan,groundPrimitivePosition} from "./smoothGroundMotion.js";
 import {physicalRunway} from "./runwayIdentity.js";
@@ -35,17 +35,23 @@ export function livePose(path,s,speed=0){
  const row=rowAt(path,s),p=groundPrimitivePosition(row.p,Math.max(0,Math.min(row.p.length,s-row.start)));
  return {...p,heading:(p.heading+(path.reverse?180:0))%360,groundSpeedKt:speed/KT};
 }
-export function liveShape(p,modelId,origin){
+export function liveShape(p,modelId,origin,towAttached=false){
  const g=typeof modelId==="string"&&modelId.startsWith("gse:")?getGroundVehicle(modelId.slice(4)):null;
- const m=g?{lengthM:g.lengthM,wingspanM:g.widthM}:getAircraft(modelId);return aircraftFootprint({...project(p,origin),heading:p.heading,lengthM:m?.lengthM,wingspanM:m?.wingspanM});
+ const m=g?{lengthM:g.lengthM,wingspanM:g.widthM}:getAircraft(modelId),r=aircraftFootprint({...project(p,origin),heading:p.heading,lengthM:m?.lengthM,wingspanM:m?.wingspanM});
+ // Only a stand-transfer job explicitly opts into the forward extension.
+ // The original rear and lateral limits stay fixed. Include the schematic
+ // docking/withdrawal range, rather than only the nominal attached pose.
+ const tug=towAttached&&!g?gameTugForAircraft(m):null;
+ if(tug){const shift=(4+tug.lengthM)/2;r.x+=r.u.x*shift;r.y+=r.u.y*shift;r.halfLength+=shift;}
+ return r;
 }
 // Cover a complete path interval. On a straight piece an oriented swept
 // rectangle is exact up to projection allowance. On rounded quadratic turns
 // use the midpoint box expanded by maximum centre travel and rotational
 // displacement (monotone tangent rotation). 2m projection/arc error allowance.
-export function liveSweep(path,from,to,origin,stable=false){
+export function liveSweep(path,from,to,origin,stable=false,towAttached=false){
  const result=[],lo=Math.max(0,from),hi=Math.min(path.length,Math.max(lo,to));
- if(hi-lo<EPS)return [liveShape(livePose(path,lo),path.modelId,origin)];
+ if(hi-lo<EPS)return [liveShape(livePose(path,lo),path.modelId,origin,towAttached)];
  for(let k=firstPart(path,lo);k<path.parts.length;k++){
   const row=path.parts[k];if(row.start>=hi)break;
   const a=Math.max(lo,row.start),b=Math.min(hi,row.end);if(b<=a)continue;
@@ -57,15 +63,18 @@ export function liveSweep(path,from,to,origin,stable=false){
   for(let i=first;i<last;i++){
    const x=binLo+(binHi-binLo)*i/n,y=binLo+(binHi-binLo)*(i+1)/n,m=(x+y)/2;
    const at=d=>{const q=groundPrimitivePosition(row.p,d-row.start);return {...q,heading:(q.heading+(path.reverse?180:0))%360};};
-   const mid=at(m),r=liveShape(mid,path.modelId,origin),half=(y-x)/2;
+   const mid=at(m),r=liveShape(mid,path.modelId,origin,towAttached),half=(y-x)/2;
    if(row.p.control){
     const turn=Math.max(angle(mid.heading,at(x).heading),angle(mid.heading,at(y).heading))*Math.PI/180;
-    const pad=half+2*Math.hypot(r.halfLength,r.halfWidth)*Math.sin(turn/2)+2;r.halfLength+=pad;r.halfWidth+=pad;
+    // The shifted centre also rotates about the aircraft centre on a turn.
+    // Avoid the extra projection entirely for ordinary non-tow traffic.
+    const centreShift=towAttached?Math.hypot(r.x-project(mid,origin).x,r.y-project(mid,origin).y):0;
+    const pad=half+2*(Math.hypot(r.halfLength,r.halfWidth)+centreShift)*Math.sin(turn/2)+2;r.halfLength+=pad;r.halfWidth+=pad;
    }else{r.halfLength+=half+.2;r.halfWidth+=.2;}
    result.push(r);
   }
  }
- result.push(liveShape(livePose(path,lo),path.modelId,origin),liveShape(livePose(path,hi),path.modelId,origin));
+ result.push(liveShape(livePose(path,lo),path.modelId,origin,towAttached),liveShape(livePose(path,hi),path.modelId,origin,towAttached));
  return result;
 }
 const radius=r=>Math.hypot(r.halfLength,r.halfWidth);
@@ -78,7 +87,7 @@ const hit=(a,b)=>a.some(x=>b.some(y=>intersects(x,y)));
 export const TOW_PARKED_CLEARANCE_M=5;
 const towParkedShape=r=>({...r,halfLength:r.halfLength-(5-TOW_PARKED_CLEARANCE_M/2),halfWidth:r.halfWidth-(5-TOW_PARKED_CLEARANCE_M/2)});
 const towParkedIntersects=(a,b)=>intersects(towParkedShape(a),towParkedShape(b));
-export function liveRunwayIntrusion(pose,modelId,origin,barriers){return barriers.filter(r=>intersects(liveShape(pose,modelId,origin),r.shape)).map(r=>r.key??"unidentified");}
+export function liveRunwayIntrusion(pose,modelId,origin,barriers,towAttached=false){return barriers.filter(r=>intersects(liveShape(pose,modelId,origin,towAttached),r.shape)).map(r=>r.key??"unidentified");}
 export function runwayBarriers(data,origin){
  return (data.features||[]).filter(f=>f.kind==="runway"&&!f.area&&f.geometry?.length>=2).flatMap(f=>{
   const keys=[...new Set(String(f.ref||"").split(/[\s/;,]+/).map(physicalRunway).filter(Boolean))];
@@ -89,14 +98,14 @@ export function runwayBarriers(data,origin){
   });
  });
 }
-export function liveRunwayLimit(path,barriers,origin,selected,from=0){
+export function liveRunwayLimit(path,barriers,origin,selected,from=0,towAttached=false){
  const shapes=barriers.map(b=>b.shape),own=physicalRunway(selected);
  if(!shapes.length)return {distance:0,kind:"unknown runway geometry"};
  if(!Number.isFinite(from)||from<0||from>path.length)return {distance:0,kind:"unknown runway geometry"};
- if(hit([liveShape(livePose(path,from),path.modelId,origin)],shapes))return {distance:from,kind:"already inside runway protection"};
+ if(hit([liveShape(livePose(path,from),path.modelId,origin,towAttached)],shapes))return {distance:from,kind:"already inside runway protection"};
  // Inspect successive swept portions. Never cross any runway without Tower.
  // 2m resolution, stop at last fully clear interval boundary.
- for(let a=from;a<path.length-EPS;a+=2){const b=Math.min(path.length,a+2),s=liveSweep(path,a,b,origin);const touching=barriers.filter(r=>hit(s,[r.shape]));if(touching.length)return {distance:a,kind:!path.reverse&&own&&touching.every(r=>r.key===own)?"holding point":"runway crossing required"};}
+ for(let a=from;a<path.length-EPS;a+=2){const b=Math.min(path.length,a+2),s=liveSweep(path,a,b,origin,false,towAttached);const touching=barriers.filter(r=>hit(s,[r.shape]));if(touching.length)return {distance:a,kind:!path.reverse&&own&&touching.every(r=>r.key===own)?"holding point":"runway crossing required"};}
  return {distance:path.length,kind:path.reverse?"pushback complete":"runway entry not verified"};
 }
 const stopping=(v,brake)=>v*v/(2*brake);
@@ -112,8 +121,8 @@ function speedLimit(path,s,end){
 }
 function travel(v,w,brake){return w===0&&v<brake?v*v/(2*brake):(v+w)/2;}
 function stoppingSweep(v,origin){
- if(!v.path)return [liveShape(v.pose,v.modelId,origin)];
- return liveSweep(v.path,v.s,Math.min(v.end,v.s+stopping(v.v,v.path.kin.deceleration)),origin,true);
+ if(!v.path)return [liveShape(v.pose,v.modelId,origin,v.towAttached===true)];
+ return liveSweep(v.path,v.s,Math.min(v.end,v.s+stopping(v.v,v.path.kin.deceleration)),origin,true,v.towAttached===true);
 }
 // Broad phase indexes all current braking envelopes in 100m cells.
 function spatialIndex(){
@@ -188,8 +197,8 @@ function sameTurn(a,b,origin){
   return Math.hypot(d.x,d.y)<.2;
  });
 }
-function paddedSweep(path,lo,hi,origin){
- return liveSweep(path,lo,hi,origin).map(r=>({...r,halfLength:r.halfLength+CROSSING_MARGIN_M,halfWidth:r.halfWidth+CROSSING_MARGIN_M}));
+function paddedSweep(path,lo,hi,origin,towAttached=false){
+ return liveSweep(path,lo,hi,origin,false,towAttached).map(r=>({...r,halfLength:r.halfLength+CROSSING_MARGIN_M,halfWidth:r.halfWidth+CROSSING_MARGIN_M}));
 }
 function turnZones(path,row,other,origin){
  let others=curveConflictCache.get(path);
@@ -382,7 +391,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
     }
    }
    if(crossing&&stop>crossing.holdAt+EPS)return {ok:false,reason:crossing.kind==="curve/merge"?"Yield at curve / merge":"Yield at crossing",blocker:crossing.otherId,d,next};
-   const shapes=liveSweep(path,s,Math.min(end,stop),origin,true);
+   const shapes=liveSweep(path,s,Math.min(end,stop),origin,true,a.towAttached===true);
    // Hard swept boxes always include their 5m margins, even behind.
    let blocker=index.blocker(a.id,shapes,null,a.towParkedClearance===true);
    // Preserve the existing numerical reserve for all potential conflicts
@@ -393,7 +402,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
     blocker=index.blocker(a.id,padded,id=>alignedTrailing(a,byId.get(id),origin),a.towParkedClearance===true);
    }
    if(reserve&&blocker==null&&d>EPS){
-    const future=liveSweep(path,Math.min(end,stop),Math.min(end,stop+GROUND_FOLLOW_GAP_M),origin,true);
+    const future=liveSweep(path,Math.min(end,stop),Math.min(end,stop+GROUND_FOLLOW_GAP_M),origin,true,a.towAttached===true);
     blocker=index.blocker(a.id,future,id=>!alignedAhead(a,byId.get(id),origin,Math.min(end,stop+GROUND_FOLLOW_GAP_M)),a.towParkedClearance===true);
    }
    if(reserve&&blocker==null)for(const p of priority){if(p.id!==a.id&&!coordinated.has(pairId(a.id,p.id))&&angle(a.pose.heading,p.heading)>40&&angle(a.pose.heading,p.heading)<140&&hit(shapes,p.shapes)){blocker=p.id;break;}}
@@ -403,7 +412,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
    // Finish the final centimetres with a bounded brake-to-stop + triangular
    // crawl inside this step, rather than snapping to the end of the path.
    const rest=Math.max(0,remaining-stopping(v,brake)),peak=Math.sqrt(2*rest/(1/acc+1/brake));
-   const duration=v/brake+peak/acc+peak/brake,shapes=liveSweep(path,s,end,origin,true);
+   const duration=v/brake+peak/acc+peak/brake,shapes=liveSweep(path,s,end,origin,true,a.towAttached===true);
    if(duration<=1&&index.blocker(a.id,shapes,null,a.towParkedClearance===true)==null){index.add(a.id,shapes);result.push({...a,crossingYields,s:end,v:0,pose:livePose(path,end,0),movedM:Math.max(0,remaining),complete:true,reason:null,blocker:null});continue;}
   }
   let w=max,c=check(w);
@@ -420,7 +429,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
   index.add(a.id,c.shapes);
   // Fallback for non-coordinated geometry only. Do not claim a lead corridor if
   // any other current stopping envelope already occupies it; no junction ID.
-  if(c.d>.01&&w>.1){const ahead=liveSweep(path,s,Math.min(end,c.next+stopping(w,brake)+35),origin,true);if(index.blocker(a.id,ahead,null,a.towParkedClearance===true)==null)priority.push({id:a.id,heading:a.pose.heading,shapes:ahead});}
+  if(c.d>.01&&w>.1){const ahead=liveSweep(path,s,Math.min(end,c.next+stopping(w,brake)+35),origin,true,a.towAttached===true);if(index.blocker(a.id,ahead,null,a.towParkedClearance===true)==null)priority.push({id:a.id,heading:a.pose.heading,shapes:ahead});}
   const complete=end-c.next<=EPS&&w<=EPS;
   result.push({...a,crossingYields,s:c.next,v:w,pose:livePose(path,c.next,w),movedM:c.d,complete,reason:complete?null:c.reason,blocker:complete?null:c.blocker});
  }
@@ -431,7 +440,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
 // recovery trial. No teleport, reverse motion, or removal of mandatory holds.
 export function recoveryCorridorClear(vehicle,vehicles,origin,to){
  if(!vehicle.path||!Number.isFinite(to)||to<=vehicle.s||to>vehicle.end+EPS)return false;
- const shapes=paddedSweep(vehicle.path,vehicle.s,to,origin);
+ const shapes=paddedSweep(vehicle.path,vehicle.s,to,origin,vehicle.towAttached===true);
  return vehicles.every(v=>v.id===vehicle.id||!hit(shapes,stoppingSweep(v,origin)));
 }
 export function groundStepCycles(choices){
@@ -475,7 +484,7 @@ export function parkedTowObstruction(paths,obstacles,origin){
  const index=spatialIndex();
  for(const a of obstacles)index.add(a.id,[liveShape(a.pose,a.modelId,origin)],[],true);
  for(const path of paths)for(const row of path.parts){
-  const shapes=liveSweep(path,row.start,row.end,origin,true).map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35}));
+  const shapes=liveSweep(path,row.start,row.end,origin,true,true).map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35}));
   const blocker=index.blocker(null,shapes,null,true);if(blocker!=null)return blocker;
  }
  return null;

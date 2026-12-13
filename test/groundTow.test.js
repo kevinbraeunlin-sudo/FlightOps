@@ -2,13 +2,36 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {offset,distance} from "../src/runwayPlanning.js";
 import {planTowRoute,prepareGroundTow,beginGroundTow,advanceGroundTow} from "../src/groundTow.js";
-import {livePose,liveShape,liveShapesConflict,stepLiveGround} from "../src/liveAircraftGround.js";
+import {groundVehicleMarker} from "../src/groundVehicleMap.js";
+import {livePose,liveShape,liveShapesConflict,stepLiveGround,liveStoppingShapes} from "../src/liveAircraftGround.js";
 const origin={lat:48.35,lng:11.78},p=(a,h,m)=>offset(a,h,m/1852),j=origin,left=p(j,270,120),right=p(j,90,600),sourcePoint=p(j,0,80),targetPoint=p(right,0,80),coords=q=>({lat:q.lat,lon:q.lng});
 const source={id:"way/101",label:"101",position:sourcePoint,heading:0,accessPath:[sourcePoint,j],nodeId:1,standCode:"C",requiresPushback:true},target={id:"way/102",label:"102",position:targetPoint,heading:0,accessPath:[targetPoint,right],nodeId:3,standCode:"C"};
 const rw=p(j,180,1200),rwEnd=p(rw,90,2000);
 const data={icao:"EDDM",features:[{id:source.id,kind:"parking_position"},{id:target.id,kind:"parking_position"},{id:"way/201",kind:"runway",ref:"08/26",nodeIds:[5,6],geometry:[coords(rw),coords(rwEnd)]}],graph:{nodes:{1:coords(j),2:coords(left),3:coords(right),5:coords(rw),6:coords(rwEnd)},edges:[{from:1,to:2,kind:"taxiway",lengthM:120},{from:1,to:3,kind:"taxiway",lengthM:600}]}};
 const profile={fleet:[{id:1,modelId:"a320neo"},{id:2,modelId:"a320neo"}]},gateState={occupied:[{airportId:1,aircraftId:1,stand:source}],reservations:[]};
 const req={data,airportId:1,profile,aircraftId:1,targetStandId:target.id,stands:[source,target],gateState,origin};
+test("attached tug protection contains the physical tractor even at full stand-off and both turn directions",()=>{
+ for(const modelId of ["crj-900","a320neo","a350-900","a380-800"]){
+  const path=planTowRoute(data,modelId,{...source,standCode:"F"},{...target,standCode:"F"},origin)?.paths[1];assert.ok(path,modelId);
+  for(const s of [0,path.length/2,path.length]){
+   const pose=livePose(path,s),plain=liveShape(pose,modelId,origin),combined=liveShape(pose,modelId,origin,true);
+   assert.equal(combined.halfWidth,plain.halfWidth);
+   assert.ok(combined.halfLength>plain.halfLength);
+   assert.ok(Math.abs((combined.x-plain.x)*plain.u.x+(combined.y-plain.y)*plain.u.y-(combined.halfLength-plain.halfLength))<1e-6);
+   for(const engagement of [0,.5,1])for(const turn of [-45,0,45]){
+    const tug=groundVehicleMarker({id:1,modelId,...pose,phase:"Under tow",groundTowActive:true,towEngagement:engagement,towTugHeading:pose.heading+turn});
+    const tractor=liveShape(tug,"gse:"+tug.vehicleId,origin);
+    // Compare the unbuffered physical vehicle with the buffered combined box.
+    for(const i of [-1,1])for(const k of [-1,1]){
+     const x=tractor.x+i*(tractor.halfLength-5)*tractor.u.x+k*(tractor.halfWidth-5)*tractor.v.x-combined.x,y=tractor.y+i*(tractor.halfLength-5)*tractor.u.y+k*(tractor.halfWidth-5)*tractor.v.y-combined.y;
+     assert.ok(Math.abs(x*combined.u.x+y*combined.u.y)<=combined.halfLength+.05,modelId);
+     assert.ok(Math.abs(x*combined.v.x+y*combined.v.y)<=combined.halfWidth+.05,modelId);
+    }
+   }
+   assert.deepEqual(liveStoppingShapes({pose,modelId,towAttached:true},origin),[combined]);
+  }
+ }
+});
 test("mapped towing uses pushback, 15kt forward cap and exact stand parking pose",()=>{
  const preview=prepareGroundTow(req);assert.equal(preview.status,"Planned",preview.reason);assert.equal(preview.plan.paths.length,2);
  assert.equal(gateState.occupied[0].stand,source);assert.equal(gateState.reservations.length,0);
@@ -17,7 +40,7 @@ test("mapped towing uses pushback, 15kt forward cap and exact stand parking pose
   if(tow.leg===1&&!blockerSeen&&!blocker)blocker={id:2,modelId:"a320neo",pose:livePose(tow.vehicle.path,300)};
   if(tow.stage==="Holding"){blockerSeen=true;blocker=null;}
   const traffic=blocker?[tow.vehicle,blocker]:[tow.vehicle],next=stepLiveGround(traffic,origin).find(v=>v.id===1);
-  if(blocker)assert.ok(!liveShapesConflict([liveShape(next.pose,next.modelId,origin)],[liveShape(blocker.pose,blocker.modelId,origin)]));
+  if(blocker)assert.ok(!liveShapesConflict([liveShape(next.pose,next.modelId,origin,true)],[liveShape(blocker.pose,blocker.modelId,origin)]));
   peak=Math.max(peak,next.pose.groundSpeedKt);
   assert.ok(next.pose.groundSpeedKt<=(tow.vehicle.path.reverse?4:15)+1e-6);
   tow=advanceGroundTow(tow,next);

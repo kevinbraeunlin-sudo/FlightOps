@@ -13,10 +13,9 @@ function corridor(plan,origin){
  const key=origin.lat+":"+origin.lng,old=cache.get(plan);if(old?.key===key)return old.index;
  try{
   const shapes=[];
-  for(const path of plan.paths)for(let start=0;start<path.length;start+=50)shapes.push(...liveSweep(path,start,Math.min(path.length,start+50),origin,true));
+  for(const path of plan.paths)for(let start=0;start<path.length;start+=50){const end=Math.min(path.length,start+50);shapes.push(...liveSweep(path,start,end,origin,true).map(s=>({...s,halfLength:s.halfLength+8})),...liveSweep(path,start,end,origin,true,true));}
   if(!shapes.length)return null;
-  // Additional longitudinal reach for attached tug; keep broad envelopes.
-  for(const s of shapes)s.halfLength+=8;
+  // Retain the former broad corridor as well as the forward tractor reach.
   const index=createGroundShapeIndex(shapes);cache.set(plan,{key,index});return index;
  }catch{return null;}
 }
