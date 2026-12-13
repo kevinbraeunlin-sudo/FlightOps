@@ -83,6 +83,20 @@ test("legacy normal-map stand order uses actual shared tow, never instant assign
  const mid=advanceDispatch(p,early,at+180000,env);assert.ok(mid.groundTows[1]);assert.equal(mid.gateState.occupied[0].stand.id,start.id);
  const marker=dispatchView({...p,dispatch:mid},mid.cursor,mid).markers[0];
  assert.ok(distance(marker,start.position)*1852>1);assert.equal(marker.groundTowActive,true);assert.ok(Number.isFinite(marker.towTugHeading));
+ // Temporary loss of infrastructure freezes the existing authoritative
+ // position and reservations, without changing the saved movement schema.
+ const frozen=advanceDispatch(p,mid,mid.cursor+1000,{ground:{},stands:{1:[start,end]}});
+ assert.deepEqual(frozen.groundTows[1].pose,mid.groundTows[1].pose);
+ for(const key of ["s","v","leg","stage","stepAt"])assert.equal(frozen.groundTows[1][key],mid.groundTows[1][key],key);
+ assert.match(frozen.groundTows[1].towHoldReason,/infrastructure unavailable/);
+ assert.equal(frozen.gateState.occupied[0].stand.id,start.id);
+ assert.equal(legacyTowReservations(frozen)[0].stand.id,end.id);
+ const pausedMarker=dispatchView({...p,dispatch:frozen},frozen.cursor,frozen).markers[0];
+ assert.match(pausedMarker.towHoldReason,/infrastructure unavailable/);
+ const frozenReload=JSON.parse(JSON.stringify(frozen));frozenReload.groundTows=validateLegacyTows(frozenReload.groundTows,frozenReload,p.fleet);
+ const resumed=advanceDispatch(p,frozenReload,mid.cursor+2000,env);
+ assert.equal(resumed.groundTows[1].towHoldReason?.startsWith("Tow paused:")??false,false);
+ assert.deepEqual(resumed.groundTows[1].pose,advanceDispatch(p,mid,mid.cursor+2000,env).groundTows[1].pose);
  const reloaded=JSON.parse(JSON.stringify(mid));reloaded.groundTows=validateLegacyTows(reloaded.groundTows,reloaded,p.fleet);
  const final=advanceDispatch(p,reloaded,at+900000,env);
  assert.equal(final.groundTows,undefined);assert.equal(final.gateState.occupied[0].stand.id,end.id);assert.equal(final.flights.length,0);

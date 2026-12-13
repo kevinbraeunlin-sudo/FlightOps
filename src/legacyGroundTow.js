@@ -1,6 +1,6 @@
 // Legacy checkpoint adapter. Reuses the authoritative shared ground movement
-// primitives; no instant stand assignment. Until legacy traffic can yield in
-// the same controller, permit only an idle airport and hold new dispatch there.
+// primitives; no instant stand assignment. Legacy flights remain committed
+// trajectories; spatially independent movements may coexist.
 import {committedTowConflict,towDestinationConflict} from "./legacyTowTraffic.js";
 import {prepareGroundTow,revalidateTowPlan,beginGroundTow,advanceGroundTow,configuredTowCapacity} from "./groundTow.js";
 import {livePose,stepLiveGround,parkedTowObstruction} from "./liveAircraftGround.js";
@@ -50,18 +50,20 @@ export function requestLegacyGroundTow(profile,d,environment,action){
  return {...rest,groundTows:{...d.groundTows,[aircraftId]:j}};
 }
 // Advance in game-clock seconds at legacy dispatch event boundaries, then at
-// checkpoint end. The airport remains locked until the tug disconnects.
+// checkpoint end. Both stand claims remain protected until disconnection.
 export function advanceLegacyTows(profile,jobs,gateState,tails,environment,at){
  let state=gateState;
  const airports=[...new Set(Object.values(jobs).map(j=>j.airportId))].sort((a,b)=>a-b);
  for(const airportId of airports){
   const group=()=>Object.values(jobs).filter(j=>j.airportId===airportId).sort((a,b)=>a.aircraftId-b.aircraftId);
   const initial=group(),origin=tails.get(initial[0].aircraftId)?.location,data=environment?.ground?.[airportId];
-  if(!data||!origin)continue;
+  // A diagnostic only: preserve the last confirmed motion and both claims.
+  const freeze=reason=>{for(const j of initial)jobs[j.aircraftId]={...j,towHoldReason:reason,towBlockerRegistration:null};};
+  if(!data||!origin){freeze("Tow paused: mapped airport infrastructure unavailable");continue;}
   // Freeze the complete airport group if any geometry is unavailable/stale.
   const checked=initial.map(j=>revalidateTowPlan(data,j.plan,origin,configuredTowCapacity(profile,j.airportId,j.plan.modelId,j.plan.target.id)));
-  if(checked.some(p=>!p))continue;
-  for(let i=0;i<initial.length;i++)jobs[initial[i].aircraftId]={...initial[i],plan:checked[i]};
+  if(checked.some(p=>!p)){freeze("Tow paused: saved route does not match current mapped infrastructure");continue;}
+  for(let i=0;i<initial.length;i++){const j=initial[i];jobs[j.aircraftId]={...j,plan:checked[i],...(j.towHoldReason?.startsWith("Tow paused:")?{towHoldReason:null,towBlockerRegistration:null}:{})};}
   let steps=0;
   while(group().length&&steps++<7200){
    const rows=group(),tick=Math.min(...rows.map(j=>j.stepAt))+1000;
@@ -98,7 +100,7 @@ export function advanceLegacyTows(profile,jobs,gateState,tails,environment,at){
  }
  return state;
 }
-export function legacyTowMarker(j){return {...j.pose,phase:j.stage,parked:false,airborne:false,groundTowActive:true,towHoldReason:j.stage==="Holding"?j.towHoldReason??null:null,towBlockerRegistration:j.stage==="Holding"?j.towBlockerRegistration??null:null,towMotion:towMotionSnapshot(j,j.stepAt),towEngagement:towEngagement(j,j.stepAt),towTugHeading:towTugHeading(j.plan.paths[j.leg],j.s,j.plan.modelId)};}
+export function legacyTowMarker(j){return {...j.pose,phase:j.stage,parked:false,airborne:false,groundTowActive:true,towHoldReason:j.stage==="Holding"||j.towHoldReason?.startsWith("Tow paused:")?j.towHoldReason??null:null,towBlockerRegistration:j.stage==="Holding"?j.towBlockerRegistration??null:null,towMotion:towMotionSnapshot(j,j.stepAt),towEngagement:towEngagement(j,j.stepAt),towTugHeading:towTugHeading(j.plan.paths[j.leg],j.s,j.plan.modelId)};}
 export function validateLegacyTows(raw,d,fleet){
  if(raw==null)return undefined;
  if(typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).length>fleet.length)throw Error("Invalid legacy tow state");

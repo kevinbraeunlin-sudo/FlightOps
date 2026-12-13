@@ -13,4 +13,8 @@ test("legacy tow holding label identifies its actual blocker and clears after re
  assert.match(aircraftLabel(a,16),/Blocked by D-AINA\naircraft protection area/);
  assert.doesNotMatch(aircraftLabel({...a,phase:"Under tow"},16),/Blocked by/);
  assert.doesNotMatch(aircraftLabel({...a,groundTowActive:false},16),/Blocked by/);
+ const paused={...a,phase:"Under tow",towBlockerRegistration:null,towHoldReason:"Tow paused: mapped airport infrastructure unavailable"};
+ assert.match(aircraftLabel(paused,16),/Tow paused: mapped airport infrastructure unavailable/);
+ assert.doesNotMatch(aircraftLabel(paused,16),/Blocked by/);
+ assert.doesNotMatch(aircraftLabel({...paused,towHoldReason:null},16),/Tow paused/);
 });
