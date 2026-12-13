@@ -106,6 +106,31 @@ test("four same-direction aircraft keep an operational gap and release in front-
  for(let i=0;i<55;i++){const result=stepLiveGround(fleet,o);fleet=fleet.map(a=>result.find(x=>x.id===a.id));}
  assert.ok(fleet.every((a,i)=>a.s>old[i]+20));
 });
+test("mixed-size tow follower stops behind widebody, retains full box and resumes after physical release",()=>{
+ for(const [followerTow,leaderTow] of [[true,false],[false,true],[true,true]]){
+  const road=liveGroundPath([p(270,500),p(90,500)],"a320neo",22.5);
+  let a={id:1,modelId:"a320neo",path:road,s:100,v:0,end:road.length,pose:livePose(road,100),priority:1,towAttached:followerTow};
+  const leader={id:2,modelId:"a380-800",pose:livePose(road,450),towAttached:leaderTow};
+  const leaderBox=liveShape(leader.pose,leader.modelId,o,leaderTow);
+  for(let i=0;i<130;i++){
+   const prev=a;a=stepLiveGround([leader,a],o).find(x=>x.id===1);
+   assert.ok(a.v<=prev.v+road.kin.acceleration+1e-6&&a.v>=Math.max(0,prev.v-road.kin.deceleration)-1e-6);
+   assert.ok(!liveSweep(road,prev.s,a.s,o,false,followerTow).some(x=>footprintsOverlap(x,leaderBox)));
+  }
+  assert.ok(a.v<.02&&a.blocker===2);
+  const x=liveShape(a.pose,a.modelId,o,followerTow),y=leaderBox;
+  const gap=(y.x-x.x)*x.u.x+(y.y-x.y)*x.u.y-x.halfLength-y.halfLength;
+  assert.ok(gap>=GROUND_FOLLOW_GAP_M-1);
+  const old=a.s;
+  const clear={...leader,pose:livePose(road,850)};
+  assert.deepEqual(stepLiveGround(JSON.parse(JSON.stringify([a,clear])),o),stepLiveGround([a,clear],o));
+  for(let i=0;i<35;i++){
+   const prev=a;a=stepLiveGround([a,clear],o).find(v=>v.id===1);
+   assert.ok(a.v<=prev.v+road.kin.acceleration+1e-6&&a.v>=Math.max(0,prev.v-road.kin.deceleration)-1e-6);
+  }
+  assert.ok(a.s>old+20);
+ }
+});
 test("curve braking sweep uses identical fixed interior boxes for nested intervals",()=>{
  const road=liveGroundPath([p(270,120),o,p(0,120)],"a319-100",22.5);
  const row=road.parts.find(x=>x.p.control);

@@ -351,19 +351,19 @@ export const GROUND_FOLLOW_GAP_M=12;
 // distances. The hard physical check still includes ALL obstacles.
 function alignedAhead(a,b,origin,progress){
  if(!b||a.path?.reverse||b.path?.reverse)return false;
- const other=liveShape(b.pose,b.modelId,origin);
+ const other=liveShape(b.pose,b.modelId,origin,b.towAttached===true);
  // Include the actual and predicted headings, so a curved approach onto
  // the leader's straight lane can begin braking before the merge.
  return [a.pose,livePose(a.path,progress)].some(p=>{
   const headingDelta=angle(p.heading,b.pose.heading);
   if(headingDelta>25&&headingDelta<155)return false; // crossing uses its own hold margin
-  const own=liveShape(p,a.modelId,origin),d=delta2(other,own);
+  const own=liveShape(p,a.modelId,origin,a.towAttached===true),d=delta2(other,own);
   return dot2(d,own.u)>0&&Math.abs(dot2(d,own.v))<Math.min(own.halfWidth,other.halfWidth);
  });
 }
 function alignedTrailing(a,b,origin){
  if(!b||a.path?.reverse||b.path?.reverse||angle(a.pose.heading,b.pose.heading)>15)return false;
- const own=liveShape(a.pose,a.modelId,origin),other=liveShape(b.pose,b.modelId,origin),d=delta2(other,own);
+ const own=liveShape(a.pose,a.modelId,origin,a.towAttached===true),other=liveShape(b.pose,b.modelId,origin,b.towAttached===true),d=delta2(other,own);
  return dot2(d,own.u)<-1&&Math.abs(dot2(d,own.v))<Math.min(own.halfWidth,other.halfWidth);
 }
 function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
