@@ -178,5 +178,15 @@ try{
  // Confirm all abandoned orders left the isolated persisted fleet untouched.
  const saved=await page.evaluate(()=>new Promise((resolve,reject)=>{const req=indexedDB.open("flightops-local",1);req.onsuccess=()=>{const db=req.result,r=db.transaction("saves").objectStore("saves").get("primary");r.onsuccess=()=>{db.close();resolve(r.result.state.airlineProfile);};r.onerror=()=>reject(r.error);};req.onerror=()=>reject(req.error);}));
  assert.deepEqual(saved.fleet.map(a=>[a.id,a.registration,a.modelId]),seed.airlineProfile.fleet.map(a=>[a.id,a.registration,a.modelId]));assert.equal(saved.balance,seed.airlineProfile.balance);assert.equal(saved.routes[0].fares.business,333);
+ // Recovery must load the same seeded save without requiring airport data,
+ // online tiles or a running dispatcher; it must not overwrite fleet or fares.
+ await page.goto("http://127.0.0.1:4173/?recovery=1");
+ await page.getByRole("heading",{name:"FlightOps recovery mode"}).waitFor();
+ await page.getByText(/^Local save loaded: revision /).waitFor();
+ assert.equal(await page.locator(".persistent-map").count(),0);
+ assert.ok(await page.getByRole("button",{name:"Download backup",exact:true}).isEnabled());
+ const recover=await page.evaluate(()=>new Promise((resolve,reject)=>{const r=indexedDB.open("flightops-local",1);r.onsuccess=()=>{const db=r.result,q=db.transaction("saves").objectStore("saves").get("primary");q.onsuccess=()=>{db.close();resolve(q.result.state.airlineProfile);};q.onerror=()=>reject(q.error);};r.onerror=()=>reject(r.error);}));
+ assert.deepEqual(recover,saved);
+ console.log("RECOVERY MODE: stored airline unchanged, no map mounted, backup available.");
  console.log("MARKET BROWSER ACCEPTANCE: exclusive list/detail, same-tab reset, cabin and delivery cancel, cross-page exit, unchanged fleet, 747 order, Finance, compact airports and single fare editor passed.");
 }finally{await browser?.close();await new Promise(resolve=>server.httpServer.close(resolve));}
