@@ -21,7 +21,7 @@ function corridor(plan,origin){
 }
 function flightShapes(g,runway,origin,arrival){
  if(!g||g.blocked||!runway||!finitePoint(runway.threshold)||!finitePoint(runway.opposite))return null;
- const rows=groundFootprintWindows(g,origin,arrival),m=getAircraft(g.modelId);
+ const rows=groundFootprintWindows(g,origin,arrival,true),m=getAircraft(g.modelId);
  if(!rows?.length||!m)return null;
  const shapes=rows.map(({shape:r})=>({...r,halfLength:r.halfLength+8}));
  // Protect the complete runway strip swept by the aircraft as well as taxi.

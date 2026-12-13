@@ -48,6 +48,15 @@ test("shared or unknown ground routes cannot bypass a tow reservation",()=>{
  assert.match(committedTowConflict(plan,[f],airport,0,1),/overlapping/);
  assert.equal(committedTowConflict(plan,[f],airport,f.departure+g.durationMs+120000,1),null);
 });
+test("mixed arrival and tow admission protects the actual taxi-in route and destination",()=>{
+ const make=(north)=>{const a=shifted(p(270,150),0,north),b=shifted(p(90,150),0,north);return {modelId:"a320neo",points:[a,b],speedKt:22.5,version:4,durationMs:120000,stand:{position:b,heading:90}};};
+ const remote=make(500),local=make(0),rw={threshold:remote.points[0],opposite:shifted(remote.points[0],270,1500)};
+ assert.equal(towPlanFlightConflict(plan,remote,rw,airport,true),null);
+ assert.match(towPlanFlightConflict(plan,local,rw,airport,true),/overlapping/);
+ const inbound={aircraftId:2,origin:{id:2},destination:airport,departure:0,arrival:3600000,groundArrival:local,runwayPlan:{arrival:rw}};
+ assert.match(committedTowConflict(plan,[inbound],airport,1000,1),/overlapping/);
+ assert.equal(committedTowConflict(plan,[{...inbound,groundArrival:remote}],airport,1000,1),null);
+});
 test("incoming stand allocation avoids the active tow corridor",()=>{
  assert.equal(legacyTowStandConflict(jobs,airport,{position:airport,heading:90},"a320neo",2),true);
  assert.equal(legacyTowStandConflict(jobs,airport,{position:p(0,500),heading:90},"a320neo",2),false);

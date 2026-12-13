@@ -3,20 +3,22 @@
 // conservative full-radius bounds. Existing runway/corridor/stand checks remain.
 import {aircraftFootprint,footprintsOverlap} from "./aircraftFootprints.js";
 import {getAircraft} from "./aircraft.js";
+import {gameTugForAircraft} from "./groundVehicles.js";
 import {buildGroundPlan} from "./groundMovement.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 
 const project=(p,data)=>({x:(p.lng-data.lng)*111195*Math.cos(data.lat*Math.PI/180),y:(p.lat-data.lat)*111195});
 const cache=new WeakMap(),STEP=2000;
-export function groundFootprintWindows(g,data,arrival){
+export function groundFootprintWindows(g,data,arrival,includeDepartureTug=false){
  if(!g||g.blocked||!Number.isFinite(g.durationMs)||!Number.isFinite(data?.lat)||!Number.isFinite(data?.lng))return null;
  let byData=cache.get(g);if(!byData){byData=new WeakMap();cache.set(g,byData);}
- const old=byData.get(data);if(old&&old.arrival===arrival)return old.rows;
+ const old=byData.get(data);if(old&&old.arrival===arrival&&old.includeDepartureTug===includeDepartureTug)return old.rows;
  const model=getAircraft(g.modelId);
  if(!Number.isFinite(model?.lengthM)||!Number.isFinite(model?.wingspanM))return null;
  let plan;
  try{plan=arrival?buildSmoothGroundPlan(g.points,g.speedKt,g.modelId,true,null,g.version,g.dynamicsVersion??0):buildGroundPlan(g.points,g.speedKt,g.version,g.modelId,g.departure,g.dynamicsVersion??0,g.runwayHold??null);}catch{return null;}
  const rows=[],control=arrival?null:g.trafficControl;
+ const tug=!arrival&&includeDepartureTug?gameTugForAircraft(model):null;
  const actual=t=>control&&t>control.pushMs?control.pushMs+(t-control.pushMs)*100/control.scale:t;
  const collect=(part,offset)=>{
   for(const s of part.segments){
@@ -29,6 +31,10 @@ export function groundFootprintWindows(g,data,arrival){
     // Max path travel from midpoint, plus 2m projection/rounding allowance.
     const extra=Math.max(s.v0,s.v1)*(b-a)/2000+2;
     const r=aircraftFootprint({...project(p,data),heading:p.heading,lengthM:model.lengthM,wingspanM:model.wingspanM},5);
+    // A mapped pushback (including stationary coupling/withdrawal segments)
+    // can project a tractor beyond the nose. Use a symmetric conservative
+    // extension before rotation padding. Ordinary taxi and arrivals unchanged.
+    if(tug&&s.p.phase==="Pushback")r.halfLength+=4+tug.lengthM;
     // Rotating footprint lies within its circumscribed circle; square covers it.
     if(s.p.control||s.pivot){const radius=Math.hypot(r.halfLength,r.halfWidth)+extra;r.halfLength=radius;r.halfWidth=radius;}
     else{r.halfLength+=extra;r.halfWidth+=2;}
@@ -41,7 +47,7 @@ export function groundFootprintWindows(g,data,arrival){
  else if(!collect(plan,0))return null;
  if(!rows.length)return null;
  rows.at(-1).end=g.durationMs;
- byData.set(data,{arrival,rows});return rows;
+ byData.set(data,{arrival,includeDepartureTug,rows});return rows;
 }
 // Sorted time windows; compare only overlapping time intervals.
 export function footprintWindowConflict(a,at,b,bt){
