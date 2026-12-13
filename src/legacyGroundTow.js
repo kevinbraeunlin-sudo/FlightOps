@@ -1,7 +1,7 @@
 // Legacy checkpoint adapter. Reuses the authoritative shared ground movement
 // primitives; no instant stand assignment. Until legacy traffic can yield in
 // the same controller, permit only an idle airport and hold new dispatch there.
-import {committedTowConflict} from "./legacyTowTraffic.js";
+import {committedTowConflict,towDestinationConflict} from "./legacyTowTraffic.js";
 import {prepareGroundTow,revalidateTowPlan,beginGroundTow,advanceGroundTow,configuredTowCapacity} from "./groundTow.js";
 import {livePose,stepLiveGround,parkedTowObstruction} from "./liveAircraftGround.js";
 import {validateStand} from "./gatePlanning.js";
@@ -43,7 +43,7 @@ export function requestLegacyGroundTow(profile,d,environment,action){
  if(source?.parkingVersion!==2||!source.accessPath?.length)throw Error("Source stand "+(source?.label??"unknown")+" lacks a verified mapped lead-in.");
  if(target?.parkingVersion!==2||!target.accessPath?.length)throw Error("Destination stand "+(target?.label??standId)+" lacks a verified mapped lead-in.");
  const obstacles=parkedObstacles(profile,state,airportId,aircraftId,d.groundTows);
- const preview=prepareGroundTow({data,airportId,profile,aircraftId,targetStandId:standId,stands:[validateStand(target)],gateState:{...state,reservations:[...state.reservations,...legacyTowReservations(d)],occupied:state.occupied.map(o=>o.aircraftId===aircraftId?{...o,stand:validateStand(o.stand)}:o)},origin,checkRoute:plan=>{const conflict=committedTowConflict(plan,committed,origin,at,aircraftId);return conflict?"Ground tow waits for a quiet airport on this route: "+conflict:checkParkedRoute(plan,aircraftId,airportId,at,obstacles,origin,profile,state);}});
+ const preview=prepareGroundTow({data,airportId,profile,aircraftId,targetStandId:standId,stands:[validateStand(target)],gateState:{...state,reservations:[...state.reservations,...legacyTowReservations(d)],occupied:state.occupied.map(o=>o.aircraftId===aircraftId?{...o,stand:validateStand(o.stand)}:o)},origin,checkRoute:plan=>{const hit=towDestinationConflict(plan,d.groundTows,origin,aircraftId);if(hit)return "Concurrent tow conflict with "+(profile.fleet.find(x=>x.id===hit.aircraftId)?.registration??hit.aircraftId)+": "+hit.reason;const conflict=committedTowConflict(plan,committed,origin,at,aircraftId);return conflict?"Ground tow waits for a quiet airport on this route: "+conflict:checkParkedRoute(plan,aircraftId,airportId,at,obstacles,origin,profile,state);}});
  if(preview.status!=="Planned")throw Error(preview.reason);
  const {vehicle:v,...base}=beginGroundTow(preview,at),j={...base,s:0,v:0,pose:v.pose,stage:"Coupling tug",requestedAt:at,stepAt:at,until:at+60000};
  const {assignmentPlan,...rest}=d;
