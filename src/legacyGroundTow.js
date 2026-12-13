@@ -17,11 +17,11 @@ export const legacyTugAvailable=(jobs,airportId,modelId)=>!!tugClass(modelId)&&!
 export function legacyTowReservations(d){return legacyTowJobs(d).map(j=>({aircraftId:j.aircraftId,airportId:j.airportId,stand:j.plan.target,tow:true}));}
 function committedTraffic(d){return [...new Map([...d.flights,...d.tails.map(t=>t.last).filter(Boolean)].map(f=>[f.routeId+":"+f.scheduled,f])).values()];}
 function parkedObstacles(profile,gateState,airportId,aircraftId,jobs={}){return (gateState?.occupied??[]).filter(o=>o.airportId===airportId&&o.aircraftId!==aircraftId&&!jobs[o.aircraftId]&&o.stand.position).flatMap(o=>{const a=profile.fleet.find(x=>x.id===o.aircraftId);return a?[{id:a.id,modelId:a.modelId,parked:true,pose:{...o.stand.position,heading:o.stand.heading}}]:[];});}
-function vehicle(j){const path=j.plan.paths[j.leg];return {id:j.aircraftId,modelId:j.plan.modelId,towParkedClearance:true,towAttached:true,path,s:j.s,v:j.v,end:path.length,pose:j.pose,priority:j.requestedAt};}
+function vehicle(j){const path=j.plan.paths[j.leg];return {id:j.aircraftId,modelId:j.plan.modelId,towParkedClearance:true,towAttached:true,path,s:j.s,v:j.v,end:path.length,pose:j.pose,priority:j.requestedAt,crossingYields:j.crossingYields??[]};}
 function moveResult(j,v,result){
  const next=advanceGroundTow({...j,vehicle:v},result);
  const {vehicle:out,...rest}=next;
- return {...rest,s:out.s,v:out.v,pose:out.pose};
+ return {...rest,s:out.s,v:out.v,pose:out.pose,crossingYields:next.leg===j.leg&&next.stage!=="Complete"?result.crossingYields??[]:[]};
 }
 function checkParkedRoute(plan,aircraftId,airportId,at,obstacles,origin,profile,state){
  // Stationary obstacles do not require thousands of simulated seconds.
