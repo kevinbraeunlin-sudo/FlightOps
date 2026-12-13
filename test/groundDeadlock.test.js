@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {stoppedWaitCycles,recoverySignature} from "../src/groundDeadlock.js";
 import {forwardRecoveryAnchor} from "../src/progressiveGround.js";
-import {liveGroundPath,livePose,recoveryCorridorClear,stepLiveGround} from "../src/liveAircraftGround.js";
+import {liveGroundPath,livePose,liveShape,recoveryCorridorClear,stepLiveGround} from "../src/liveAircraftGround.js";
 import {offset} from "../src/runwayPlanning.js";
 const o={lat:48.69,lng:9.22},p=(bearing,m)=>offset(o,bearing,m/1852);
 const row=(id,blocker,active=true,stopped=true)=>({id,blocker,active,stopped});
@@ -25,6 +25,19 @@ test("recovery requires a clear forward corridor and respects runway limit",()=>
  assert.equal(recoveryCorridorClear(a,[a],o,path.length+1),false);
  assert.equal(recoveryCorridorClear({...a,end:20},[a],o,21),false);
 });
+test("recovery corridor includes stationary tractors and protected runway traffic",()=>{
+ const a=aircraft(1,0),b={...aircraft(2,100),pose:livePose(path,100),path:undefined};
+ // Face the stopped peer towards the recovery aircraft. Its tractor
+ // projects into a corridor that the plain aircraft box leaves free.
+ const opposing={...b,pose:{...b.pose,heading:(b.pose.heading+180)%360}};
+ const clearance=Array.from({length:51},(_,i)=>i+1).find(to=>recoveryCorridorClear(a,[a,opposing],o,to)&&!recoveryCorridorClear(a,[a,{...opposing,towAttached:true}],o,to));
+ assert.ok(Number.isFinite(clearance),"extended tractor must reduce the available forward corridor");
+ const owner={id:99,stage:"Landing final",shapes:[liveShape(livePose(path,100),"a380-800",o)]};
+ assert.equal(recoveryCorridorClear(a,[a],o,100),true);
+ assert.equal(recoveryCorridorClear(a,[a],o,100,[owner]),false);
+ assert.equal(recoveryCorridorClear(a,[a],o,100,[{...owner,admittedIds:[1]}]),true);
+ assert.equal(recoveryCorridorClear(a,[a,opposing],o,100,[{...owner,admittedIds:[1]}]),false);
+});
 test("physical head-on gridlock does not invent an escape or move through protection",()=>{
  const a=aircraft(1,0),opposite=liveGroundPath([p(90,250),p(270,150)],"a320neo",22.5);
  let fleet=[a,{...aircraft(2,0),path:opposite,end:opposite.length,pose:livePose(opposite,0)}];
@@ -38,6 +51,9 @@ test("failed retry signature stable across ordering and JSON, changes with posit
  const a=aircraft(1,0),b=aircraft(2,100),key=recoverySignature([1,2],[a,b]);
  assert.equal(key,recoverySignature([2,1],JSON.parse(JSON.stringify([b,a]))));
  assert.notEqual(key,recoverySignature([1,2],[a,aircraft(2,110)]));
+ assert.notEqual(key,recoverySignature([1,2],[a,{...b,towAttached:true}]));
+ assert.notEqual(key,recoverySignature([1,2],[a,{...b,parked:true}]));
+ assert.notEqual(key,recoverySignature([1,2],[a,{...b,v:1}]));
 });
 test("forward recovery anchor respects mapped one-way edge and actual position",()=>{
  const a=p(270,100),b=p(90,100),nodes={1:{lat:a.lat,lon:a.lng},2:{lat:b.lat,lon:b.lng}};

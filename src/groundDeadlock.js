@@ -16,5 +16,5 @@ export function stoppedWaitCycles(rows){
 export function recoverySignature(cycle,vehicles){
  const ids=new Set(cycle);
  const members=vehicles.filter(v=>ids.has(v.id)),near=v=>members.some(a=>Math.abs(a.pose.lat-v.pose.lat)<.004&&Math.abs(a.pose.lng-v.pose.lng)<.006);
- return JSON.stringify(vehicles.filter(v=>ids.has(v.id)||near(v)).sort((a,b)=>a.id-b.id).map(v=>[v.id,v.modelId,Math.round(v.pose.lat*1e7),Math.round(v.pose.lng*1e7),Math.round(v.pose.heading*100),Number.isFinite(v.s)?Math.round(v.s*10):null,Number.isFinite(v.end)?Math.round(v.end*10):null,!!v.path?.reverse]));
+ return JSON.stringify(vehicles.filter(v=>ids.has(v.id)||near(v)).sort((a,b)=>a.id-b.id).map(v=>[v.id,v.modelId,Math.round(v.pose.lat*1e7),Math.round(v.pose.lng*1e7),Math.round(v.pose.heading*100),Number.isFinite(v.s)?Math.round(v.s*10):null,Number.isFinite(v.end)?Math.round(v.end*10):null,!!v.path?.reverse,!!v.towAttached,!!v.parked,!!v.towParkedClearance,Number.isFinite(v.v)?Math.round(v.v*100):null]));
 }

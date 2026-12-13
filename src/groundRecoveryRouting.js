@@ -6,13 +6,13 @@ const EPS=1e-6,turn=(a,b)=>Math.abs((a-b+540)%360-180);
 // Identify blocked directed edges of the original mapped route using the
 // existing physical footprint sweep. No graph edits or guessed connectors.
 export function recoveryBlockedEdges(data,edgeIds,vehicle,peers,origin){
- const shapes=peers.map(v=>liveShape(v.pose,v.modelId,origin)),out=[];
+ const shapes=peers.map(v=>liveShape(v.pose,v.modelId,origin,v.towAttached===true)),out=[];
  for(const id of edgeIds||[]){
   const [a,b]=id.split(":").map(Number),x=data.graph.nodes[a],y=data.graph.nodes[b];
   if(!x||!y)continue;
   try{
    const path=liveGroundPath([{lat:x.lat,lng:x.lon},{lat:y.lat,lng:y.lon}],vehicle.modelId,22.5);
-   if(liveSweep(path,0,path.length,origin).some(s=>shapes.some(t=>footprintsOverlap(s,t))))out.push(id);
+   if(liveSweep(path,0,path.length,origin,false,vehicle.towAttached===true).some(s=>shapes.some(t=>footprintsOverlap(s,t))))out.push(id);
   }catch{} // unusable geometry cannot establish a recovery edge
  }
  return [...new Set(out)].sort();

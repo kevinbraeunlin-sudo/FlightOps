@@ -446,10 +446,11 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
 
 // Full current stopping envelopes remain the physical authority, even in a
 // recovery trial. No teleport, reverse motion, or removal of mandatory holds.
-export function recoveryCorridorClear(vehicle,vehicles,origin,to){
+export function recoveryCorridorClear(vehicle,vehicles,origin,to,protectedCorridors=[]){
  if(!vehicle.path||!Number.isFinite(to)||to<=vehicle.s||to>vehicle.end+EPS)return false;
  const shapes=paddedSweep(vehicle.path,vehicle.s,to,origin,vehicle.towAttached===true);
- return vehicles.every(v=>v.id===vehicle.id||!hit(shapes,stoppingSweep(v,origin)));
+ return vehicles.every(v=>v.id===vehicle.id||!hit(shapes,stoppingSweep(v,origin)))&&
+  protectedCorridors.every(c=>c.id===vehicle.id||c.admittedIds?.includes(vehicle.id)||!hit(shapes,c.shapes));
 }
 export function groundStepCycles(choices){
  return stoppedWaitCycles(choices.map(v=>({id:v.id,active:!!v.path&&!v.complete,stopped:v.v<=EPS&&v.movedM<=EPS,blocker:v.blocker})));
@@ -468,8 +469,8 @@ export function stepLiveGround(vehicles,origin,protectedCorridors=[]){
   if(!cycle.every(id=>vehicles.some(v=>v.id===id&&v.path&&v.v<=EPS)))continue;
   for(const a of candidates){
    if(!members.has(a.id)||attempts>=4)continue;
-   const until=Math.min(a.end,a.s+Math.max(60,2*radius(liveShape(a.pose,a.modelId,origin))));
-   if(!recoveryCorridorClear(a,vehicles,origin,until))continue;
+   const until=Math.min(a.end,a.s+Math.max(60,2*radius(liveShape(a.pose,a.modelId,origin,a.towAttached===true))));
+   if(!recoveryCorridorClear(a,vehicles,origin,until,protectedCorridors))continue;
    attempts++;
    const retry=stepWithPolicy(vehicles,origin,{members,leader:a.id},protectedCorridors);
    const moved=retry.find(v=>v.id===a.id);
