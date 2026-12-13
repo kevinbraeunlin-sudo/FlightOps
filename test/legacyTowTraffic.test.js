@@ -9,14 +9,14 @@ const shifted=(q,b,m)=>offset(q,b,m/1852);
 const path=liveGroundPath([p(270,150),p(90,150)],"a320neo",22.5,false,true),plan={paths:[path]};
 const jobs={1:{aircraftId:1,airportId:1,plan}};
 test("concurrent tow destinations cannot permanently block the other route, in either direction",()=>{
- const row=(north,start,end,label)=>({modelId:"a320neo",paths:[liveGroundPath([shifted(p(270,150),0,north),shifted(p(90,150),0,north)],"a320neo",15,false,true)],target:{position:end,heading:90,label}});
+ const row=(north,start,end,label)=>({modelId:"a320neo",paths:[liveGroundPath([shifted(p(270,150),0,north),shifted(p(90,150),0,north)],"a320neo",22.5,false,true)],target:{position:end,heading:90,label}});
  const a=row(0,null,p(90,150),"A");
  const clear=row(500,null,shifted(p(90,150),0,500),"B");
  const active={1:{aircraftId:1,airportId:1,plan:a}};
  assert.equal(towDestinationConflict(clear,active,airport,2),null);
  assert.equal(towDestinationConflict(clear,{1:{...active[1],airportId:2}},airport,2),null);
  // Different stand IDs/labels alone cannot prove that the path is clear.
- const endsOnA={...clear,paths:[liveGroundPath([p(0,500),airport],"a320neo",15,false,true)],target:{position:airport,heading:180,label:"C"}};
+ const endsOnA={...clear,paths:[liveGroundPath([p(0,500),airport],"a320neo",22.5,false,true)],target:{position:airport,heading:180,label:"C"}};
  assert.match(towDestinationConflict(endsOnA,active,airport,2).reason,/new destination C/);
  assert.match(towDestinationConflict(a,{2:{aircraftId:2,airportId:1,plan:endsOnA}},airport,1).reason,/active tow destination C/);
  assert.match(towDestinationConflict(clear,{1:{...active[1],plan:{paths:[]}}},airport,2).reason,/unverified/);
