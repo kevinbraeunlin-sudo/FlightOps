@@ -29,6 +29,17 @@ test("docking progress, acceleration and time epoch use confirmed snapshots",()=
  assert.equal(sample(b,c,400).towEngagement,1);
  assert.equal(sample(b,{...c,epoch:"b"},401),b);
 });
+test("completed tow is removed from interpolation cache even when marker disappears",()=>{
+ const sample=createTowMotionSampler(),a=marker(1,0),b=marker(21,1000),c={...clock,rate:10};
+ sample(a,c,0);sample(b,c,100);sample.retain([b]);
+ const halfway=sample(b,c,150);
+ assert.ok(distance(halfway,b)*1852>1);
+ assert.equal(sample({...b,tugStandPreview:true},c,150).tugStandPreview,true);
+ sample.retain([{...b,towMotion:undefined}]);
+ assert.equal(sample(b,c,150),b);
+ sample.retain([]);
+ assert.equal(sample(a,c,200),a);
+});
 test("interpolation crosses a stopped reverse-to-forward leg boundary on the mapped paths",()=>{
  const reverse=liveGroundPath([origin,mid],"a320neo",22.5,true),forward=liveGroundPath([mid,origin],"a320neo",22.5),ps=[reverse,forward];
  const a=marker(reverse.length-2,0,1,0,ps),b=marker(2,1000,1,1,ps),sample=createTowMotionSampler();

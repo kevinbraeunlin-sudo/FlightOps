@@ -20,7 +20,7 @@ function sample(row,wall){
 const point=a=>({distance:traveled(a.towMotion),v:a.towMotion.v,engagement:a.towEngagement??1});
 export function createTowMotionSampler(){
  const rows=new Map();let epoch=null;
- return (a,clock,wall)=>{
+ const sampler=(a,clock,wall)=>{
   if(epoch!==clock?.epoch){rows.clear();epoch=clock?.epoch;}
   const m=a?.towMotion;
   if(!m){if(a)rows.delete(a.id);return a;}
@@ -42,9 +42,19 @@ export function createTowMotionSampler(){
    const duration=clamp(Math.max((m.at-old.at)/Math.max(.01,clock.rate||1),wall-r.wall),100,5000);
    r={to:a,from:start,wall,duration};rows.set(a.id,r);
   }
-  const p=sample(r,wall);
+  // Aircraft, tractor and follow camera may request the same instant.
+  // Reuse only the interpolated geometry, never presentation flags.
+  if(r.sampleWall!==wall){r.samplePose=sample(r,wall);r.sampleWall=wall;}
+  const p=r.samplePose;
   // Preserve current presentation flags (e.g. toggling aircraft/tug layers)
   // even when both layers request the same sample in a frame.
   return {...a,lat:p.lat,lng:p.lng,heading:p.heading,groundSpeedKt:p.groundSpeedKt,towEngagement:p.towEngagement,towTugHeading:p.towTugHeading};
  };
+ // The owner supplies the complete authoritative snapshot, not merely the
+ // currently visible markers. This also releases completed/removed flights.
+ sampler.retain=(aircraft)=>{
+  const active=new Set((aircraft??[]).filter(a=>a.towMotion).map(a=>a.id));
+  for(const id of rows.keys())if(!active.has(id))rows.delete(id);
+ };
+ return sampler;
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {offset} from "../src/runwayPlanning.js";
 import {liveGroundPath} from "../src/liveAircraftGround.js";
 import {buildGroundPlan} from "../src/groundMovement.js";
+import {buildSmoothGroundPlan} from "../src/smoothGroundMotion.js";
 import {towPlanFlightConflict,legacyTowFlightConflict,committedTowConflict,legacyTowStandConflict,towDestinationConflict} from "../src/legacyTowTraffic.js";
 const airport={id:1,lat:48.35,lng:11.78},p=(bearing,m)=>offset(airport,bearing,m/1852);
 const shifted=(q,b,m)=>offset(q,b,m/1852);
@@ -49,7 +50,7 @@ test("shared or unknown ground routes cannot bypass a tow reservation",()=>{
  assert.equal(committedTowConflict(plan,[f],airport,f.departure+g.durationMs+120000,1),null);
 });
 test("mixed arrival and tow admission protects the actual taxi-in route and destination",()=>{
- const make=(north)=>{const a=shifted(p(270,150),0,north),b=shifted(p(90,150),0,north);return {modelId:"a320neo",points:[a,b],speedKt:22.5,version:4,durationMs:120000,stand:{position:b,heading:90}};};
+ const make=(north)=>{const a=shifted(p(270,150),0,north),b=shifted(p(90,150),0,north),points=[a,p(0,north),b],modelId="a320neo",speedKt=22.5,version=2;return {modelId,points,speedKt,version,durationMs:buildSmoothGroundPlan(points,speedKt,modelId,true,null,version).durationMs,stand:{position:b,heading:90}};};
  const remote=make(500),local=make(0),rw={threshold:remote.points[0],opposite:shifted(remote.points[0],270,1500)};
  assert.equal(towPlanFlightConflict(plan,remote,rw,airport,true),null);
  assert.match(towPlanFlightConflict(plan,local,rw,airport,true),/overlapping/);
