@@ -2,6 +2,7 @@ import {eddfPushbackV} from "./eddfFinalStands.js";
 import {parkingSpurIndex,mappedParkingSpur,munichD3Access} from "./standLeadIn.js";
 import {compareStandLottery,linkedDepartureStands} from "./standAssignment.js";
 import {standCapacity,CODE_LIMITS,aircraftCode,applyStandCodeOverrides} from "./standCodes.js";
+import {mexicoStandCapacity} from "./mmmxStands.js";
 import {sceneryStandCapacity} from "./standReference.js";
 import {bearing} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
@@ -25,7 +26,7 @@ function standPosition(data,f,taxiSegments,terminalSegments,spurIndex,airportCod
  const mapPosition=points[Math.floor(points.length/2)];
  const info={parkingVersion:2,...(validPoint(mapPosition)?{mapPosition}:{}),terminalNear:false};
  if(points.some(p=>!validPoint(p)))return info;
- if(String(airportCode).toUpperCase()==="EDDF"&&f.simulationPushback){
+ if(["EDDF","MMMX"].includes(String(airportCode).toUpperCase())&&f.simulationPushback){
   const t=f.simulationPushback,accessPath=t.path.map(coord),position=accessPath[0];
   if(accessPath.length<2||!graph.nodes[t.nodeId]||taxiSegments.some(([a,b])=>segmentDistance(position,a,b)<8))return info;
   return {...info,position,mapPosition:position,heading:(bearing(position,accessPath[1])+180)%360,nodeId:t.nodeId,accessPath,terminalNear:terminalSegments.some(([a,b])=>segmentDistance(position,a,b)<=100),requiresPushback:true};
@@ -63,7 +64,7 @@ export function standCatalog(data,airportCode=data?.code||data?.icao,profile=nul
  // Use only an exact shared dead-end node, never a nearby gate or taxiway name.
  const namedNodes=new Map();
  for(const f of features)if(f.kind==="parking_position"&&f.id.startsWith("node/")&&f.nodeIds?.length===1&&(f.ref?.trim()||f.name?.trim()))namedNodes.set(f.nodeIds[0],f);
- for(const f of features){if(f.kind!=="parking_position"||!f.geometry?.length)continue;
+ for(const f of features){if(f.kind!=="parking_position"||!f.geometry?.length||f.simulationConnectorOnly===true&&String(airportCode).toUpperCase()==="MMMX")continue;
  // Shared A26/A28 guide line is not a third independent parking stand.
  if(String(airportCode).toUpperCase()==="EDDF"&&f.id==="way/542816769"&&f.ref==="A26 A28")continue;
  const geometry=standPosition(data,f,taxiSegments,terminalSegments,spurIndex,airportCode);
@@ -75,7 +76,7 @@ export function standCatalog(data,airportCode=data?.code||data?.icao,profile=nul
  const named=!(f.ref?.trim()||f.name?.trim())?(deadEnd!=null?namedNodes.get(deadEnd)||null:endpointNames.length===1?endpointNames[0]:null):null;
  const ref=f.ref?.trim()||f.name?.trim()||named?.ref?.trim()||named?.name?.trim()||"";
  const label=(ref||f.id).slice(0,160);
- const stand={id:f.id,label,remote:f.remote===true||named?.remote===true,...standCapacity(airportCode,ref,f.maxWingspanM??named?.maxWingspanM,capacities.get(f.id)||capacities.get(named?.id)||sceneryStandCapacity(airportCode,ref?{...f,ref}:f)),...geometry};
+ const stand={id:f.id,label,remote:f.remote===true||named?.remote===true,...standCapacity(airportCode,ref,f.maxWingspanM??named?.maxWingspanM,capacities.get(f.id)||capacities.get(named?.id)||mexicoStandCapacity(airportCode,f)||sceneryStandCapacity(airportCode,ref?{...f,ref}:f)),...geometry};
  const resolved=munichD3Access(data,stand,airportCode),old=byLabel.get(label),score=s=>Number(!!s.position)*2+Number(s.terminalNear);
  if(!old||score(resolved)>score(old))byLabel.set(label,resolved);
  }return applyStandCodeOverrides([...byLabel.values()],profile,data?.airportId);

@@ -31,6 +31,10 @@ export function standsConflict(a,modelA,b,modelB){
  const radius=(box,axis)=>box.length*Math.abs(dot(box.forward,axis))+box.span*Math.abs(dot(box.side,axis));
  return [x.forward,x.side,y.forward,y.side].every(axis=>Math.abs(dot(d,axis))<radius(x,axis)+radius(y,axis));
 }
+// MMMX overlapping multi-aircraft-ramp positions. Historical airport
+// chart explicitly requires 34/35/36 empty for 35A widebody access.
+const mexicoGroups=[["way/513702038","way/513702051","way/513702041","way/513702042"],["way/514154157","way/514154158","way/514154159"],["way/514154161","way/514154147","way/514154138"],["way/514154171","way/514154170"],["way/514064999","way/514064985","way/514064984"]];
+function mexicoCombination(a,b,airportId){return airportId===4731&&mexicoGroups.some(([wide,...small])=>a?.id===wide&&small.includes(b?.id)||b?.id===wide&&small.includes(a?.id));}
 export function adjacentStandConflict(stand,model,entries,airportId,modelFor,ignore=()=>false){
- return (entries||[]).find(o=>o.airportId===airportId&&!ignore(o)&&standsConflict(stand,model,o.stand,modelFor(o)))||null;
+ return (entries||[]).find(o=>o.airportId===airportId&&!ignore(o)&&(mexicoCombination(stand,o.stand,airportId)||standsConflict(stand,model,o.stand,modelFor(o))))||null;
 }

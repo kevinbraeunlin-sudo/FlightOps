@@ -36,8 +36,11 @@ jobs:
       - name: Bundle verified Mexico City airport package
         run: |
           curl --fail --location --retry 2 --connect-timeout 15 --max-time 60 https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/packs/MMMX.json -o public/infrastructure/MMMX.json
-          node scripts/verify-infrastructure.mjs MMMX public/infrastructure/MMMX.json
       - run: npm run build
+      - name: Verify Mexico City package and widebody stands
+        run: |
+          node scripts/verify-infrastructure.mjs MMMX public/infrastructure/MMMX.json
+          node scripts/verify-mexico-stands.mjs public/infrastructure/MMMX.json
       - name: Install mobile-sized browser regression tools
         run: |
           npm install --no-save --package-lock=false playwright@1.52.0
