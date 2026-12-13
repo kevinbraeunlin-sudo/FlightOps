@@ -3,7 +3,32 @@ import assert from "node:assert/strict";
 import {liveGroundPath,livePose} from "../src/liveAircraftGround.js";
 import {offset} from "../src/runwayPlanning.js";
 import {towTugHeading} from "../src/towTugPose.js";
+import {departureTugMarker} from "../src/departureTugService.js";
 const o={lat:48.35,lng:11.78},p=(a,h,m)=>offset(a,h,m/1852),delta=(a,b)=>(b-a+540)%360-180;
+test("regular pushback display reuses compiled geometry across checkpoints without caching motion or service",()=>{
+ const reverse=[o,p(o,0,100),p(p(o,0,100),90,100)],t={id:1,airportId:1,modelId:"a320neo"};
+ const startedAt=Date.UTC(2026,11,11),g={stage:"Pushback",reverse,speedKt:22.5,motion:{s:0,v:0},tugService:{stage:"Coupling tug",startedAt,until:startedAt+60000}};
+ const a=departureTugMarker(g,t,startedAt,startedAt);
+ const b=departureTugMarker(JSON.parse(JSON.stringify({...g,motion:{s:2,v:1},tugService:{stage:"Pushback",startedAt}})),t,startedAt+1000,startedAt);
+ assert.strictEqual(a.towMotion.paths[0],b.towMotion.paths[0]);
+ assert.deepEqual(b.towMotion.paths[0],liveGroundPath(reverse,t.modelId,g.speedKt,true));
+ assert.equal(a.towMotion.s,0);assert.equal(b.towMotion.s,2);assert.equal(b.towMotion.v,1);
+ assert.equal(a.phase,"Coupling tug");assert.equal(b.phase,"Pushback");
+ assert.equal(a.towEngagement,0);assert.equal(b.towEngagement,1);
+ assert.equal(b.towTugHeading,towTugHeading(b.towMotion.paths[0],2,t.modelId));
+ assert.notStrictEqual(departureTugMarker({...g,speedKt:20},t,startedAt,startedAt).towMotion.paths[0],a.towMotion.paths[0]);
+ assert.notStrictEqual(departureTugMarker(g,{...t,modelId:"a350-900"},startedAt,startedAt).towMotion.paths[0],a.towMotion.paths[0]);
+ const changed={...g,reverse:[o,p(o,45,100)]};
+ const c=departureTugMarker(changed,t,startedAt,startedAt);
+ assert.notStrictEqual(c.towMotion.paths[0],a.towMotion.paths[0]);
+ assert.deepEqual(c.towMotion.paths[0],liveGroundPath(changed.reverse,t.modelId,changed.speedKt,true));
+ // Eviction limits retained geometry; reuse never changes the computed path.
+ for(let i=0;i<16;i++)departureTugMarker({...g,reverse:[o,p(o,180,150+i)]},t,startedAt,startedAt);
+ const again=departureTugMarker(g,t,startedAt,startedAt);
+ assert.notStrictEqual(again.towMotion.paths[0],a.towMotion.paths[0]);
+ assert.deepEqual(again,a);
+ assert.equal(departureTugMarker({...g,stage:"Taxi-out"},t,startedAt,startedAt),null);
+});
 test("nose trajectory articulates in the correct direction in right and left forward turns",()=>{
  for(const sign of [1,-1]){
   const mid=p(o,0,100),end=p(mid,sign*90,100),path=liveGroundPath([o,mid,end],"a320neo",22.5),curve=path.parts.find(r=>r.p.control);assert.ok(curve);
