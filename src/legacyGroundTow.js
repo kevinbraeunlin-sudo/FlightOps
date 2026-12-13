@@ -1,7 +1,7 @@
 // Legacy checkpoint adapter. Reuses the authoritative shared ground movement
-// primitives; no instant stand assignment. Legacy flights remain committed
-// trajectories; spatially independent movements may coexist.
-import {committedTowConflict,towDestinationConflict} from "./legacyTowTraffic.js";
+// primitives; no instant stand assignment. Until legacy traffic can yield in
+// the same controller, permit only an idle airport and hold new dispatch there.
+import {committedTowConflict} from "./legacyTowTraffic.js";
 import {prepareGroundTow,revalidateTowPlan,beginGroundTow,advanceGroundTow,configuredTowCapacity} from "./groundTow.js";
 import {livePose,stepLiveGround,parkedTowObstruction} from "./liveAircraftGround.js";
 import {validateStand} from "./gatePlanning.js";
@@ -17,11 +17,11 @@ export const legacyTugAvailable=(jobs,airportId,modelId)=>!!tugClass(modelId)&&!
 export function legacyTowReservations(d){return legacyTowJobs(d).map(j=>({aircraftId:j.aircraftId,airportId:j.airportId,stand:j.plan.target,tow:true}));}
 function committedTraffic(d){return [...new Map([...d.flights,...d.tails.map(t=>t.last).filter(Boolean)].map(f=>[f.routeId+":"+f.scheduled,f])).values()];}
 function parkedObstacles(profile,gateState,airportId,aircraftId,jobs={}){return (gateState?.occupied??[]).filter(o=>o.airportId===airportId&&o.aircraftId!==aircraftId&&!jobs[o.aircraftId]&&o.stand.position).flatMap(o=>{const a=profile.fleet.find(x=>x.id===o.aircraftId);return a?[{id:a.id,modelId:a.modelId,parked:true,pose:{...o.stand.position,heading:o.stand.heading}}]:[];});}
-function vehicle(j){const path=j.plan.paths[j.leg];return {id:j.aircraftId,modelId:j.plan.modelId,towParkedClearance:true,towAttached:true,path,s:j.s,v:j.v,end:path.length,pose:j.pose,priority:j.requestedAt,crossingYields:j.crossingYields??[]};}
+function vehicle(j){const path=j.plan.paths[j.leg];return {id:j.aircraftId,modelId:j.plan.modelId,towParkedClearance:true,path,s:j.s,v:j.v,end:path.length,pose:j.pose,priority:j.requestedAt};}
 function moveResult(j,v,result){
  const next=advanceGroundTow({...j,vehicle:v},result);
  const {vehicle:out,...rest}=next;
- return {...rest,s:out.s,v:out.v,pose:out.pose,crossingYields:next.leg===j.leg&&next.stage!=="Complete"?result.crossingYields??[]:[]};
+ return {...rest,s:out.s,v:out.v,pose:out.pose};
 }
 function checkParkedRoute(plan,aircraftId,airportId,at,obstacles,origin,profile,state){
  // Stationary obstacles do not require thousands of simulated seconds.
@@ -43,26 +43,25 @@ export function requestLegacyGroundTow(profile,d,environment,action){
  if(source?.parkingVersion!==2||!source.accessPath?.length)throw Error("Source stand "+(source?.label??"unknown")+" lacks a verified mapped lead-in.");
  if(target?.parkingVersion!==2||!target.accessPath?.length)throw Error("Destination stand "+(target?.label??standId)+" lacks a verified mapped lead-in.");
  const obstacles=parkedObstacles(profile,state,airportId,aircraftId,d.groundTows);
- const preview=prepareGroundTow({data,airportId,profile,aircraftId,targetStandId:standId,stands:[validateStand(target)],gateState:{...state,reservations:[...state.reservations,...legacyTowReservations(d)],occupied:state.occupied.map(o=>o.aircraftId===aircraftId?{...o,stand:validateStand(o.stand)}:o)},origin,checkRoute:plan=>{const towHit=towDestinationConflict(plan,d.groundTows,origin,aircraftId);if(towHit)return "Concurrent tow conflict with "+(profile.fleet.find(x=>x.id===towHit.aircraftId)?.registration??towHit.aircraftId)+": "+towHit.reason;const conflict=committedTowConflict(plan,committed,origin,at,aircraftId);return conflict?"Ground tow waits for a quiet airport on this route: "+conflict:checkParkedRoute(plan,aircraftId,airportId,at,obstacles,origin,profile,state);}});
+ const preview=prepareGroundTow({data,airportId,profile,aircraftId,targetStandId:standId,stands:[validateStand(target)],gateState:{...state,reservations:[...state.reservations,...legacyTowReservations(d)],occupied:state.occupied.map(o=>o.aircraftId===aircraftId?{...o,stand:validateStand(o.stand)}:o)},origin,checkRoute:plan=>{const conflict=committedTowConflict(plan,committed,origin,at,aircraftId);return conflict?"Ground tow waits for a quiet airport on this route: "+conflict:checkParkedRoute(plan,aircraftId,airportId,at,obstacles,origin,profile,state);}});
  if(preview.status!=="Planned")throw Error(preview.reason);
  const {vehicle:v,...base}=beginGroundTow(preview,at),j={...base,s:0,v:0,pose:v.pose,stage:"Coupling tug",requestedAt:at,stepAt:at,until:at+60000};
  const {assignmentPlan,...rest}=d;
  return {...rest,groundTows:{...d.groundTows,[aircraftId]:j}};
 }
 // Advance in game-clock seconds at legacy dispatch event boundaries, then at
-// checkpoint end. Both stand claims remain protected until disconnection.
+// checkpoint end. The airport remains locked until the tug disconnects.
 export function advanceLegacyTows(profile,jobs,gateState,tails,environment,at){
  let state=gateState;
  const airports=[...new Set(Object.values(jobs).map(j=>j.airportId))].sort((a,b)=>a-b);
  for(const airportId of airports){
   const group=()=>Object.values(jobs).filter(j=>j.airportId===airportId).sort((a,b)=>a.aircraftId-b.aircraftId);
   const initial=group(),origin=tails.get(initial[0].aircraftId)?.location,data=environment?.ground?.[airportId];
-  const freeze=reason=>{for(const j of initial)jobs[j.aircraftId]={...j,towHoldReason:reason,towBlockerRegistration:null};};
-  if(!data||!origin){freeze("Tow paused: mapped airport infrastructure unavailable");continue;}
+  if(!data||!origin)continue;
   // Freeze the complete airport group if any geometry is unavailable/stale.
   const checked=initial.map(j=>revalidateTowPlan(data,j.plan,origin,configuredTowCapacity(profile,j.airportId,j.plan.modelId,j.plan.target.id)));
-  if(checked.some(p=>!p)){freeze("Tow paused: saved route does not match current mapped infrastructure");continue;}
-  for(let i=0;i<initial.length;i++){const j=initial[i];jobs[j.aircraftId]={...j,plan:checked[i],...(j.towHoldReason?.startsWith("Tow paused:")?{towHoldReason:null,towBlockerRegistration:null}:{})};}
+  if(checked.some(p=>!p))continue;
+  for(let i=0;i<initial.length;i++)jobs[initial[i].aircraftId]={...initial[i],plan:checked[i]};
   let steps=0;
   while(group().length&&steps++<7200){
    const rows=group(),tick=Math.min(...rows.map(j=>j.stepAt))+1000;
@@ -71,7 +70,7 @@ export function advanceLegacyTows(profile,jobs,gateState,tails,environment,at){
    // requested job initially acts as a stationary obstacle until its first tick.
    const movers=[],staticJobs=[];
    for(const j of rows){
-    if(j.stepAt>=tick||j.stage==="Coupling tug"||j.stage==="Disconnecting tug")staticJobs.push({id:j.aircraftId,modelId:j.plan.modelId,pose:j.pose,towAttached:true});
+    if(j.stepAt>=tick||j.stage==="Coupling tug"||j.stage==="Disconnecting tug")staticJobs.push({id:j.aircraftId,modelId:j.plan.modelId,pose:j.pose});
     else movers.push(vehicle(j));
    }
    const obstacles=parkedObstacles(profile,state,airportId,null,jobs);
@@ -99,7 +98,7 @@ export function advanceLegacyTows(profile,jobs,gateState,tails,environment,at){
  }
  return state;
 }
-export function legacyTowMarker(j){return {...j.pose,phase:j.stage,parked:false,airborne:false,groundTowActive:true,towHoldReason:j.towHoldReason??null,towBlockerRegistration:j.stage==="Holding"?j.towBlockerRegistration??null:null,towMotion:towMotionSnapshot(j,j.stepAt),towEngagement:towEngagement(j,j.stepAt),towTugHeading:towTugHeading(j.plan.paths[j.leg],j.s,j.plan.modelId)};}
+export function legacyTowMarker(j){return {...j.pose,phase:j.stage,parked:false,airborne:false,groundTowActive:true,towHoldReason:j.stage==="Holding"?j.towHoldReason??null:null,towBlockerRegistration:j.stage==="Holding"?j.towBlockerRegistration??null:null,towMotion:towMotionSnapshot(j,j.stepAt),towEngagement:towEngagement(j,j.stepAt),towTugHeading:towTugHeading(j.plan.paths[j.leg],j.s,j.plan.modelId)};}
 export function validateLegacyTows(raw,d,fleet){
  if(raw==null)return undefined;
  if(typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).length>fleet.length)throw Error("Invalid legacy tow state");

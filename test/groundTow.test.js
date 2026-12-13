@@ -1,9 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {groundVehicleMarker} from "../src/groundVehicleMap.js";
 import {offset,distance} from "../src/runwayPlanning.js";
 import {planTowRoute,prepareGroundTow,beginGroundTow,advanceGroundTow} from "../src/groundTow.js";
-import {livePose,liveShape,liveShapesConflict,stepLiveGround,liveSweep,liveStoppingShapes} from "../src/liveAircraftGround.js";
+import {livePose,liveShape,liveShapesConflict,stepLiveGround} from "../src/liveAircraftGround.js";
 const origin={lat:48.35,lng:11.78},p=(a,h,m)=>offset(a,h,m/1852),j=origin,left=p(j,270,120),right=p(j,90,600),sourcePoint=p(j,0,80),targetPoint=p(right,0,80),coords=q=>({lat:q.lat,lon:q.lng});
 const source={id:"way/101",label:"101",position:sourcePoint,heading:0,accessPath:[sourcePoint,j],nodeId:1,standCode:"C",requiresPushback:true},target={id:"way/102",label:"102",position:targetPoint,heading:0,accessPath:[targetPoint,right],nodeId:3,standCode:"C"};
 const rw=p(j,180,1200),rwEnd=p(rw,90,2000);
@@ -59,8 +58,6 @@ test("authoritative POE tow reserves both stands, moves in shared loop, survives
  const ctx={profile:p,data,mappedAirports:[airport],groundByAirport:{1:data},dynamicActivation:true,environmentAt:()=>env};
  s=advanceLiveProgressiveDay(s,at+30000,ctx);assert.equal(s.groundTows[1].stage,"Coupling tug");assert.equal(s.groundTows[1].s,0);assert.equal(liveLabMarkers(s,scenario)[0].towEngagement,1);
  s=advanceLiveProgressiveDay(s,at+180000,ctx);assert.ok(s.groundTows[1]);assert.ok(distance(liveLabMarkers(s,scenario)[0],start.position)*1852>1);assert.ok(Number.isFinite(liveLabMarkers(s,scenario)[0].towTugHeading));
- const held={...s,groundTows:{...s.groundTows,1:{...s.groundTows[1],stage:"Holding",blocker:2}}};
- const holdMarker=liveLabMarkers(held,scenario)[0];assert.equal(holdMarker.groundTowActive,true);assert.ok(groundVehicleMarker(holdMarker));assert.equal(holdMarker.towBlockerRegistration,"2");
  const restored=validateTowLifecycle(restoreLifecycle(JSON.parse(JSON.stringify(s))));
  const final=advanceLiveProgressiveDay(restored,at+900000,ctx);
  assert.equal(final.tails[0].phase,"Parked");assert.equal(final.parkedStands[1].id,end.id);assert.equal(towReservations(final).length,0);assert.equal(Object.keys(final.records).length,0);
@@ -86,14 +83,6 @@ test("legacy normal-map stand order uses actual shared tow, never instant assign
  const mid=advanceDispatch(p,early,at+180000,env);assert.ok(mid.groundTows[1]);assert.equal(mid.gateState.occupied[0].stand.id,start.id);
  const marker=dispatchView({...p,dispatch:mid},mid.cursor,mid).markers[0];
  assert.ok(distance(marker,start.position)*1852>1);assert.equal(marker.groundTowActive,true);assert.ok(Number.isFinite(marker.towTugHeading));
- // Missing data must not fabricate a new pose or release either stand.
- const frozen=advanceDispatch(p,mid,mid.cursor+1000,{ground:{},stands:{1:[start,end]}});
- assert.deepEqual(frozen.groundTows[1].pose,mid.groundTows[1].pose);
- assert.equal(frozen.groundTows[1].stepAt,mid.groundTows[1].stepAt);
- assert.match(frozen.groundTows[1].towHoldReason,/infrastructure unavailable/);
- assert.equal(legacyTowReservations(frozen)[0].stand.id,end.id);
- const resumed=advanceDispatch(p,frozen,mid.cursor+2000,env);
- assert.equal(resumed.groundTows[1].towHoldReason?.startsWith("Tow paused:")??false,false);
  const reloaded=JSON.parse(JSON.stringify(mid));reloaded.groundTows=validateLegacyTows(reloaded.groundTows,reloaded,p.fleet);
  const final=advanceDispatch(p,reloaded,at+900000,env);
  assert.equal(final.groundTows,undefined);assert.equal(final.gateState.occupied[0].stand.id,end.id);assert.equal(final.flights.length,0);
@@ -160,49 +149,6 @@ test("type gate decision is identical for CRJ, all 787 variants and A380, withou
   const result=prepareGroundTow({...req,profile:p,stands:[source,unknown]});
   assert.equal(result.status,"Planned",modelId+": "+result.reason);
   assert.ok(revalidateTowPlan(data,result.plan,origin,true));
- }
-});
-test("attached tug protection contains the physical tractor even at full stand-off and both turn directions",()=>{
- for(const modelId of ["crj-900","a320neo","a350-900","a380-800"]){
-  const path=planTowRoute(data,modelId,{...source,standCode:"F"},{...target,standCode:"F"},origin)?.paths[1];assert.ok(path,modelId);
-  for(const s of [0,path.length/2,path.length]){
-   const pose=livePose(path,s),plain=liveShape(pose,modelId,origin),combined=liveShape(pose,modelId,origin,true);
-   assert.equal(combined.halfWidth,plain.halfWidth);
-   assert.ok(combined.halfLength>plain.halfLength);
-   assert.ok(Math.abs((combined.x-plain.x)*plain.u.x+(combined.y-plain.y)*plain.u.y-(combined.halfLength-plain.halfLength))<1e-6);
-   for(const engagement of [0,.5,1])for(const turn of [-45,0,45]){
-    const tug=groundVehicleMarker({id:1,modelId,...pose,phase:"Under tow",groundTowActive:true,towEngagement:engagement,towTugHeading:pose.heading+turn});
-    const tractor=liveShape(tug,"gse:"+tug.vehicleId,origin);
-    // Compare the unbuffered physical vehicle with the buffered combined box.
-    for(const i of [-1,1])for(const k of [-1,1]){
-     const x=tractor.x+i*(tractor.halfLength-5)*tractor.u.x+k*(tractor.halfWidth-5)*tractor.v.x-combined.x,y=tractor.y+i*(tractor.halfLength-5)*tractor.u.y+k*(tractor.halfWidth-5)*tractor.v.y-combined.y;
-     assert.ok(Math.abs(x*combined.u.x+y*combined.u.y)<=combined.halfLength+.05,modelId);
-     assert.ok(Math.abs(x*combined.v.x+y*combined.v.y)<=combined.halfWidth+.05,modelId);
-    }
-   }
-   assert.deepEqual(liveStoppingShapes({pose,modelId,towAttached:true},origin),[combined]);
-  }
- }
-});
-test("all four tug classes complete mapped pushback and tow with bounded speed, acceleration and braking",()=>{
- for(const modelId of ["crj-900","a320neo","a350-900","a380-800"]){
-  const model=getAircraft(modelId),start={...source,standCode:"F"},end={...target,standCode:"F"};
-  const plan=planTowRoute(data,modelId,start,end,origin);assert.ok(plan,modelId);
-  let tow=beginGroundTow({status:"Planned",airportId:1,aircraftId:1,plan}),steps=0;
-  assert.equal(tow.stage,"Pushback");
-  while(tow.stage!=="Complete"&&steps++<1800){
-   const before=tow.vehicle,next=stepLiveGround([before],origin).find(v=>v.id===1);
-   assert.ok(next.s>=before.s-1e-6&&next.s<=before.path.length+1e-6,modelId);
-   assert.ok(next.v<=before.v+before.path.kin.acceleration+1e-6,modelId);
-   assert.ok(next.v>=Math.max(0,before.v-before.path.kin.deceleration)-1e-6,modelId);
-   assert.ok(next.pose.groundSpeedKt<=(before.path.reverse?4:15)+1e-6,modelId);
-   assert.ok([next.pose.lat,next.pose.lng,next.pose.heading].every(Number.isFinite));
-   tow=advanceGroundTow(tow,next);
-  }
-  assert.equal(tow.stage,"Complete",modelId);
-  assert.ok(distance(tow.vehicle.pose,end.position)*1852<.2,modelId);
-  assert.equal(tow.vehicle.v,0,modelId);
-  assert.ok(groundVehicleMarker({id:1,modelId,...tow.vehicle.pose,phase:"Disconnecting tug",groundTowActive:true}));
  }
 });
 test("route acceptance reports rejected candidates rather than calling a gate incompatible",()=>{

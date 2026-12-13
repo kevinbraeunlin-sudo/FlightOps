@@ -1,0 +1,51 @@
+name: FlightOps Startup Version Comparison
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/verify-normal-startup.mjs'
+      - '.github/workflows/startup-comparison.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: v80-baseline
+            ref: 7f5a889f4d569c74e45b00c39caebf4f9e0a844f
+          - label: v85-reported-failure
+            ref: 2812d33ebc088f45202e63164911239d1a1562f5
+          - label: current
+            ref: ${{ github.sha }}
+    name: Startup · ${{ matrix.label }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          path: candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: candidate
+        run: |
+          cp ../harness/scripts/verify-normal-startup.mjs scripts/
+          npm install --no-audit --no-fund
+          npm run build
+          npm install --no-save --package-lock=false playwright@1.52.0
+          npx playwright install --with-deps chromium webkit
+          node scripts/verify-normal-startup.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: startup-${{ matrix.label }}-${{ github.run_id }}
+          path: candidate/startup-results/
+          if-no-files-found: warn
+          retention-days: 14

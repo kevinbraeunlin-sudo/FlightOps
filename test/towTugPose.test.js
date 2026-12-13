@@ -3,8 +3,6 @@ import assert from "node:assert/strict";
 import {liveGroundPath,livePose} from "../src/liveAircraftGround.js";
 import {offset} from "../src/runwayPlanning.js";
 import {towTugHeading} from "../src/towTugPose.js";
-import {departureTugMarker} from "../src/departureTugService.js";
-test("regular departure markers reuse immutable geometry, not movement state",()=>{const reverse=[o,p(o,0,100)],g={stage:"Pushback",reverse,speedKt:22.5,motion:{s:0,v:0},startedAt:0},t={id:1,airportId:1,modelId:"a320neo"};const a=departureTugMarker(g,t,0,0),b=departureTugMarker({...g,motion:{s:2,v:1}},t,1000,0);assert.equal(a.towMotion.paths[0],b.towMotion.paths[0]);assert.equal(b.towMotion.s,2);const c=departureTugMarker({...g,reverse:[o,p(o,90,100)]},t,1000,0);assert.notEqual(c.towMotion.paths[0],a.towMotion.paths[0]);});
 const o={lat:48.35,lng:11.78},p=(a,h,m)=>offset(a,h,m/1852),delta=(a,b)=>(b-a+540)%360-180;
 test("nose trajectory articulates in the correct direction in right and left forward turns",()=>{
  for(const sign of [1,-1]){

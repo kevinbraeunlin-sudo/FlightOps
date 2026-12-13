@@ -1,6 +1,5 @@
 // POE authoritative towing lifecycle. No separate ground simulation.
 // Keep both stands claimed until the stationary uncoupling completes.
-import {towDestinationConflict} from "./legacyTowTraffic.js";
 import {prepareGroundTow,revalidateTowPlan,TOW_VERSION,TOW_MAX_KT,configuredTowCapacity} from "./groundTow.js";
 import {livePose,liveRunwayIntrusion,runwayBarriers} from "./liveAircraftGround.js";
 import {validateStand} from "./gatePlanning.js";
@@ -29,7 +28,7 @@ export function requestPoeGroundTow(runtime,environment,action){
  // when the simulation resumes. Never trust a client-supplied route.
  source.stand=validateStand(source.stand);
  const dest=validateStand(target);
- const preview=prepareGroundTow({data,airportId:t.airportId,profile:scenario.profile,aircraftId:t.id,targetStandId:dest.id,stands:[dest],gateState:{occupied,reservations},origin,checkRoute:plan=>{const hit=towDestinationConflict(plan,old.groundTows,origin,t.id);return hit?"Concurrent tow conflict with "+(scenario.profile.fleet.find(a=>a.id===hit.aircraftId)?.registration??hit.aircraftId)+": "+hit.reason:null;}});
+ const preview=prepareGroundTow({data,airportId:t.airportId,profile:scenario.profile,aircraftId:t.id,targetStandId:dest.id,stands:[dest],gateState:{occupied,reservations},origin});
  if(preview.status!=="Planned")throw Error(preview.reason);
  const s=copy(old),tail=s.tails.find(x=>x.id===t.id),at=s.cursor;
  s.parkedStands??=copy(s.initialStands);
@@ -42,7 +41,7 @@ export function requestPoeGroundTow(runtime,environment,action){
 export function towVehicle(s,t){
  const j=s.groundTows?.[t.id];if(!j)return null;
  const path=j.plan.paths[j.leg],moving=j.stage!=="Coupling tug"&&j.stage!=="Disconnecting tug";
- return {id:t.id,modelId:t.modelId,pose:j.pose,towAttached:true,priority:j.requestedAt,...(moving?{path,s:j.s,v:j.v,end:path.length,crossingYields:j.crossingYields??[]}:{})};
+ return {id:t.id,modelId:t.modelId,pose:j.pose,priority:j.requestedAt,...(moving?{path,s:j.s,v:j.v,end:path.length}:{})};
 }
 // A single call per airport per simulation second before movement proposals.
 export function updateTowService(s,airportId,at){
@@ -64,8 +63,8 @@ export function applyTowGroundChoice(s,x,origin,barriers,end){
  const j=s.groundTows?.[x.id];if(!j)return false;
  if(!x.path)return true;
  const path=j.plan.paths[j.leg];
- if(x.path!==path||x.s<j.s-EPS||x.s>path.length+EPS||x.v<0||x.v>TOW_MAX_KT*KT+EPS||liveRunwayIntrusion(x.pose,path.modelId,origin,barriers,true).length)throw Error("Invalid tow ground result");
- j.s=x.s;j.v=x.v;j.pose=x.pose;j.blocker=x.blocker??null;j.crossingYields=x.complete?[]:x.crossingYields??[];
+ if(x.path!==path||x.s<j.s-EPS||x.s>path.length+EPS||x.v<0||x.v>TOW_MAX_KT*KT+EPS||liveRunwayIntrusion(x.pose,path.modelId,origin,barriers).length)throw Error("Invalid tow ground result");
+ j.s=x.s;j.v=x.v;j.pose=x.pose;j.blocker=x.blocker??null;
  if(!x.complete){j.stage=x.blocker!=null&&x.v<.01?"Holding":path.reverse?"Pushback":"Under tow";return true;}
  if(x.v>EPS||Math.abs(x.s-path.length)>EPS)throw Error("Tow leg has not stopped");
  if(j.leg+1<j.plan.paths.length){j.leg++;j.s=0;j.v=0;j.pose=livePose(j.plan.paths[j.leg],0);j.stage="Under tow";j.blocker=null;}

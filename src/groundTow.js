@@ -97,7 +97,7 @@ function d5ReversePastTarget(data,modelId,source,target,origin,allowUnknown){
     if(!matchesPose(reverse,0,source)||!matchesPose(forward,forward.length,target))break;
     const r=livePose(reverse,reverse.length),q=livePose(forward,0);
     if(!near(r,q)||turn(r.heading,q.heading)>2)break;
-    const paths=[reverse,forward];if(paths.some(p=>liveRunwayLimit(p,barriers,origin,null,0,true).distance<p.length-1e-6))break;
+    const paths=[reverse,forward];if(paths.some(p=>liveRunwayLimit(p,barriers,origin,null).distance<p.length-1e-6))break;
     return {version:TOW_VERSION,modelId,source,target,paths,distanceM:paths.reduce((sum,p)=>sum+p.length,0),maxSpeedKt:TOW_MAX_KT};
    }catch{break;}
   }
@@ -133,7 +133,7 @@ function planTowRouteCore(data,modelId,source,target,origin,allowUnknown){
    if(!matchesPose(reverse||forward,0,source)||!matchesPose(forward,forward.length,target))continue;
    if(reverse){const end=livePose(reverse,reverse.length),start=livePose(forward,0);if(!near(end,start)||turn(end.heading,start.heading)>2)continue;}
    const paths=reverse?[reverse,forward]:[forward];
-   if(paths.some(p=>liveRunwayLimit(p,barriers,origin,null,0,true).distance<p.length-1e-6))continue;
+   if(paths.some(p=>liveRunwayLimit(p,barriers,origin,null).distance<p.length-1e-6))continue;
    plans.push({version:TOW_VERSION,modelId,source,target,paths,distanceM:paths.reduce((sum,p)=>sum+p.length,0),maxSpeedKt:TOW_MAX_KT});
   }catch{/* Reject unsupported geometry; never teleport or invent a link. */}
  }
@@ -178,7 +178,7 @@ export function prepareGroundTow({data,airportId,profile,aircraftId,targetStandI
 export function beginGroundTow(preview,priority=0){
  if(preview?.status!=="Planned"||preview.plan?.version!==TOW_VERSION)throw Error("Invalid tow preview");
  const {plan,aircraftId,airportId}=preview,path=plan.paths[0];
- return {version:TOW_VERSION,airportId,aircraftId,plan,leg:0,stage:path.reverse?"Pushback":"Under tow",vehicle:{id:aircraftId,modelId:plan.modelId,towAttached:true,path,s:0,v:0,end:path.length,pose:livePose(path,0),priority}};
+ return {version:TOW_VERSION,airportId,aircraftId,plan,leg:0,stage:path.reverse?"Pushback":"Under tow",vehicle:{id:aircraftId,modelId:plan.modelId,path,s:0,v:0,end:path.length,pose:livePose(path,0),priority}};
 }
 export function advanceGroundTow(tow,result){
  if(tow.stage==="Complete")return tow;
@@ -187,5 +187,5 @@ export function advanceGroundTow(tow,result){
  if(result.v>1e-6||Math.abs(result.s-result.end)>1e-6)throw Error("Tow leg has not stopped");
  const leg=tow.leg+1,path=tow.plan.paths[leg];
  if(!path)return {...tow,vehicle:result,stage:"Complete"};
- return {...tow,leg,stage:"Under tow",vehicle:{id:result.id,modelId:result.modelId,towAttached:true,path,s:0,v:0,end:path.length,pose:livePose(path,0),priority:result.priority}};
+ return {...tow,leg,stage:"Under tow",vehicle:{id:result.id,modelId:result.modelId,path,s:0,v:0,end:path.length,pose:livePose(path,0),priority:result.priority}};
 }
