@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>FlightOps · Notfallstart</title><style>body{margin:0;padding:24px;background:#101b2c;color:#e8eff8;font:16px system-ui;line-height:1.55}main{max-width:640px;margin:auto}button,a{display:block;margin:12px 0;padding:12px;background:#23384d;color:white;border:1px solid #6b859e;border-radius:8px;font:inherit;text-decoration:none}button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:#172b3d;border-radius:8px}h1{font-size:24px}</style></head>
+<body><main><h1>FlightOps · Notfallstart</h1><p>v0.0.6c.86 · Diese Seite startet unabhängig vom Spiel. Sie verändert weder Spielstand noch importierte Bilder.</p><pre id="status" role="status">Prüfung wird gestartet…</pre><button id="backup" disabled>Spielstand als JSON sichern</button><button id="raw" disabled>Unveränderte Datenbank-Kopie sichern</button><button id="retry">Lokalen Spielstand erneut prüfen</button><button id="refresh">Nur Programmdateien erneuern</button><p>Beim Erneuern wird ausschließlich der FlightOps-Service-Worker abgemeldet. IndexedDB, Bilder und Einstellungen werden nicht gelöscht. Bitte online bleiben. Falls möglich, andere FlightOps-Fenster schließen.</p><a id="start" href="./?fresh=86">FlightOps neu starten</a><p>Falls der normale Start weiterhin fehlschlägt, sende einen Screenshot dieser Seite. Ein Backup enthält deine privaten Spieldaten.</p></main>
+<script>
+(function(){
+"use strict";
+var status=document.getElementById("status"), backup=document.getElementById("backup"),raw=document.getElementById("raw"),refresh=document.getElementById("refresh"),record=null,lines=[],generation=0;
+function line(s){lines.push(s);status.textContent=lines.join("\n");}
+function inspect(){
+ var id=++generation;record=null;backup.disabled=true;raw.disabled=true;lines=[];line("Notfallseite geladen · .86");line("Browser: "+navigator.userAgent);line("Online: "+(navigator.onLine?"ja":"nein"));line("Service Worker: "+("serviceWorker" in navigator?(navigator.serviceWorker.controller?"aktiv":"nicht aktiv"):"nicht unterstützt"));
+ var done=false,timer=setTimeout(function(){finish("Datenbank antwortet nicht (10 Sekunden). Andere FlightOps-Fenster schließen und erneut prüfen.");},10000);
+ function finish(s){if(done||id!==generation)return;done=true;clearTimeout(timer);line(s);}
+ try{
+  var r=indexedDB.open("flightops-local",1);
+  // Never create a database or migrate a save in this emergency reader.
+  r.onupgradeneeded=function(){r.transaction.abort();finish("Kein bestehender Spielstand in diesem Browser-Speicher gefunden. Falls du die Home-Screen-App nutzt, öffne die Notfallseite möglichst im selben App-Kontext.");};
+  r.onblocked=function(){finish("Datenbank blockiert. Andere FlightOps-Fenster schließen.");};
+  r.onerror=function(){finish("Datenbankfehler: "+String(r.error&&r.error.message||r.error));};
+  r.onsuccess=function(){var db=r.result;if(done||id!==generation){db.close();return;}
+   try{var tx=db.transaction("saves","readonly"),get=tx.objectStore("saves").get("primary");
+    get.onsuccess=function(){if(done||id!==generation)return;record=get.result||null;if(!record){finish("Kein lokaler Spielstand gefunden.");return;}raw.disabled=false;backup.disabled=!(record.schema===1&&record.state&&typeof record.state==="object");var s=record.state||{},p=s.airlineProfile||{};finish("Spielstand lesbar.\nRevision: "+String(s.revision)+"\nSchema: "+String(record.schema)+"\nFlugzeuge: "+(Array.isArray(p.fleet)?p.fleet.length:"unbekannt")+"\nRouten: "+(Array.isArray(p.routes)?p.routes.length:"unbekannt")+"\nPrüfung ohne Simulation und ohne Schreibzugriff abgeschlossen.");};
+    tx.oncomplete=function(){db.close();};tx.onabort=function(){db.close();finish("Lesevorgang abgebrochen: "+String(tx.error));};tx.onerror=function(){finish("Lesefehler: "+String(tx.error));};
+   }catch(e){db.close();finish(String(e));}
+  };
+ }catch(e){finish(String(e));}
+}
+function save(obj,name){try{var url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},30000);line("Export angefordert: "+name);}catch(e){line("Exportfehler: "+String(e));}}
+backup.onclick=function(){if(record&&record.schema===1&&record.state)save({format:"flightops-save",schema:1,exportedAt:Date.now(),state:record.state},"flightops-emergency-save.json");};
+raw.onclick=function(){if(record)save(record,"flightops-raw-local-record.json");};
+document.getElementById("retry").onclick=inspect;
+refresh.onclick=function(){if(!navigator.onLine){line("Bitte zuerst online gehen.");return;}refresh.disabled=true;line("Prüfe FlightOps-Service-Worker…");var target=new URL("./",location.href).href;
+ Promise.resolve().then(function(){return "serviceWorker" in navigator?navigator.serviceWorker.getRegistrations():[];}).then(function(rs){return Promise.all(rs.filter(function(r){return r.scope===target;}).map(function(r){return r.unregister();}));}).then(function(){line("FlightOps-Service-Worker abgemeldet. Spielstand unverändert. Starte mit dem Link unten neu.");document.getElementById("start").href="./?fresh="+Date.now();}).catch(function(e){line("Service-Worker: "+String(e));}).then(function(){refresh.disabled=false;});
+};
+inspect();
+}());
+</script></body></html>
