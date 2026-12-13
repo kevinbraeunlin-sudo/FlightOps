@@ -42,7 +42,7 @@ export function requestPoeGroundTow(runtime,environment,action){
 export function towVehicle(s,t){
  const j=s.groundTows?.[t.id];if(!j)return null;
  const path=j.plan.paths[j.leg],moving=j.stage!=="Coupling tug"&&j.stage!=="Disconnecting tug";
- return {id:t.id,modelId:t.modelId,pose:j.pose,priority:j.requestedAt,...(moving?{path,s:j.s,v:j.v,end:path.length}:{})};
+ return {id:t.id,modelId:t.modelId,pose:j.pose,towAttached:true,priority:j.requestedAt,...(moving?{path,s:j.s,v:j.v,end:path.length}:{})};
 }
 // A single call per airport per simulation second before movement proposals.
 export function updateTowService(s,airportId,at){
@@ -64,7 +64,7 @@ export function applyTowGroundChoice(s,x,origin,barriers,end){
  const j=s.groundTows?.[x.id];if(!j)return false;
  if(!x.path)return true;
  const path=j.plan.paths[j.leg];
- if(x.path!==path||x.s<j.s-EPS||x.s>path.length+EPS||x.v<0||x.v>TOW_MAX_KT*KT+EPS||liveRunwayIntrusion(x.pose,path.modelId,origin,barriers).length)throw Error("Invalid tow ground result");
+ if(x.path!==path||x.s<j.s-EPS||x.s>path.length+EPS||x.v<0||x.v>TOW_MAX_KT*KT+EPS||liveRunwayIntrusion(x.pose,path.modelId,origin,barriers,true).length)throw Error("Invalid tow ground result");
  j.s=x.s;j.v=x.v;j.pose=x.pose;j.blocker=x.blocker??null;
  if(!x.complete){j.stage=x.blocker!=null&&x.v<.01?"Holding":path.reverse?"Pushback":"Under tow";return true;}
  if(x.v>EPS||Math.abs(x.s-path.length)>EPS)throw Error("Tow leg has not stopped");
