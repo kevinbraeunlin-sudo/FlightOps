@@ -108,3 +108,14 @@ test("rollout deadline uses 200 ft AGL but departure deadline remains conservati
  assert.ok(rolloutFinalDeadline(rw,pose,1000,145,1000)>1000+40000);
  assert.equal(rolloutFinalDeadline(rw,{...pose,altitudeFt:1200,aglFt:200},1000,145,1000),1000);
 });
+
+test("known Approach final uses model speed bounds while keeping 3NM and 5NM gates",()=>{
+ const plan={key:"08L/26R",ident:"08L",heading:80},pose={...offset(threshold,260,8),heading:80,groundSpeedKt:165,altitudeFt:4000};
+ const g={pose,approach:{stage:"Final",runway:northRunway}},s={tails:[{id:2,modelId:"a320neo",phase:"Airborne",flightKey:"a"}],records:{a:{destinationId:1,groundPreview:g}}};
+ const w=arrivalWindow(s,airport,plan,1,0,80000);assert.ok(w.allowed);assert.equal(w.decisionGateNm,3);
+ delete s.tails[0].modelId;assert.ok(arrivalWindow(s,airport,plan,1,0,80000).earliest<w.earliest);
+ s.tails[0].modelId="a320neo";g.pose={...pose,...offset(threshold,260,4)};
+ assert.equal(arrivalWindow(s,airport,plan,1,0,1000,[],"lineup").allowed,false);
+ g.pose={...pose,...offset(threshold,260,3)};
+ assert.equal(arrivalWindow(s,airport,plan,1,0,1000).allowed,false);
+});

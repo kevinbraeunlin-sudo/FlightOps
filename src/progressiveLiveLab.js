@@ -23,7 +23,7 @@ import {selectFlightPlan} from "./flightPlanVariants.js";
 import {beginCenter,stepCenter,makeApproachHandoff} from "./progressiveCenter.js";
 import {coordinateCenters,CENTER_CONTROL_INTERVAL_MS} from "./progressiveCenterControl.js";
 import {beginApproach,stepApproach,approachActive,makeLandingHandoff,reassessApproachRunway,APPROACH_RUNWAY_RECHECK_MS,finalCoordinates,beginApproachGoAround,rejoinMissedApproach,MISSED_CIRCUIT_AGL_FT} from "./progressiveApproach.js";
-import {coordinateApproaches,approachRunwayKey,finalTrafficGap,coordinateFinalSpeeds,finalGoAroundReason} from "./progressiveApproachControl.js";
+import {coordinateApproaches,approachRunwayKey,finalTrafficGap,coordinateFinalSpeeds,finalGoAroundReason,untrackedHandoffHistory} from "./progressiveApproachControl.js";
 import {retainFinalSpeedInstruction,finalSpeedGate} from "./finalSpeed.js";
 import {landingPlan,beginLanding,stepLanding,landingActive,landingOwners,landingOwnsRunway,canReserveLanding,landingConflictOwners,landingClearance} from "./progressiveLanding.js";
 import {progressiveExitCandidates,exitPose,exitRemainingShapes,lineUpBehindExit,exitPathProgress,exitGroundPath} from "./progressiveRunwayExit.js";
@@ -317,7 +317,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   if(!traffic.length)return;
   // Actual outbound owners only exist at the mapped home airport in this preview.
   // Pending handoffs are history for spacing, NOT completed landings or runway occupancy.
-  const history=Object.values(s.records).flatMap(r=>[r.groundPreview?.landingHandoff??r.groundPreview?.lastMissedHandoff].filter(Boolean));
+  const history=untrackedHandoffHistory(s);
   const occupied=[...towerOwners(s).map(o=>({id:o.id,key:String(o.airportId??origin.id)+":"+o.key})),...landingOwners(s).map(o=>({id:o.id,key:String(o.airportId)+":"+o.key}))];
   const commands=new Map(ctx.approachControlEnabled===false?[]:coordinateApproaches(traffic,history,occupied,at-LIVE_STEP_MS).map(x=>[x.id,x]));
   const granted=new Set(),speedCommands=ctx.approachControlEnabled===false?new Map():coordinateFinalSpeeds(s);

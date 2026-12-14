@@ -162,3 +162,23 @@ test("final speed controller sees already-landed traffic with a known late exit"
  const state={tails:[{id:1,modelId:a.modelId,flightKey:"a"},{id:2,modelId:b.modelId,flightKey:"b"}],records:{a:{destinationId:2,groundPreview:{pose:{...a.pose,airborne:false},landing:{stage:"Landing roll",lastAt:0,touchdownAt:0,plan:a.approach.runway,exit:{startedAt:0,clearMs:180000}}}},b:{destinationId:2,groundPreview:{pose:b.pose,approach:b.approach}}}};
  const cmd=coordinateFinalSpeeds(state).get(2);assert.ok(cmd);assert.ok(cmd.speedIasKt<=160);assert.equal(cmd.predictedRunwayClearInSeconds,180);
 });
+
+import {forecastFinal,untrackedHandoffHistory} from "../src/progressiveApproachControl.js";
+test("tracked aligned Tower final uses physical spacing rather than a duplicate handoff interval",()=>{
+ const a=aircraft(1,2,"a380-800"),b=aircraft(2,10,"a320neo"),h={...a.approach,modelId:a.modelId,at:0};
+ const l={stage:"Final",grantedAt:0,modelId:a.modelId,plan:{...a.approach.runway,airportId:2,vappIasKt:150}};
+ const s={tails:[{id:1,modelId:a.modelId,flightKey:"a"}],records:{a:{destinationId:2,groundPreview:{pose:a.pose,landing:l,landingHandoff:h}}}};
+ assert.deepEqual(untrackedHandoffHistory(s),[]);
+ assert.equal(finalTrafficGap(s,2,b.approach.runway,b.pose,b.modelId,null,true),null);
+ assert.equal(ghostHandoffWait(s,2,b.approach.runway,b.pose,b.modelId,0),false);
+ l.stage="Go-around";assert.equal(untrackedHandoffHistory(s).length,1);assert.equal(ghostHandoffWait(s,2,b.approach.runway,b.pose,b.modelId,0),true);
+ l.stage="Final";s.records.a.groundPreview.pose={...a.pose,heading:135};assert.equal(untrackedHandoffHistory(s).length,1);
+});
+test("forecast separates the 3NM departure guard from the 200ft landing decision",()=>{
+ const a=aircraft(1,8),f=forecastFinal({nm:8,pose:a.pose,vapp:145,fieldFt:1000});
+ assert.ok(f.gateSeconds>0&&f.decisionSeconds>f.gateSeconds&&f.touchdownSeconds>f.decisionSeconds);
+ const s={tails:[{id:1,modelId:"a320neo",flightKey:"r"},{id:2,modelId:"a320neo",flightKey:"a"}],records:{r:{destinationId:2,groundPreview:{landing:{stage:"Runway exit",plan:a.approach.runway,lastAt:0,touchdownAt:0,exit:{startedAt:0,clearMs:Math.round((f.gateSeconds+5)*1000)}}}},a:{destinationId:2,groundPreview:{pose:a.pose,landing:{stage:"Final",plan:{...a.approach.runway,vappIasKt:145,fieldFt:1000},lastAt:0}}}}};
+ assert.equal(coordinateFinalSpeeds(s).has(2),false);
+ s.records.r.groundPreview.landing.exit.clearMs=Math.round((f.decisionSeconds+10)*1000);
+ assert.ok(coordinateFinalSpeeds(s).get(2)?.predictedDecisionSeconds>0);
+});
