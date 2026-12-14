@@ -1,6 +1,7 @@
 import {transition,gameTime} from "./clockCore.js";
 import {replayPriority} from "./dispatchPresentation.js";
 import {operationsAuthority} from "./operationsAuthority.js";
+import {playerAction} from "./playerOperations.js";
 import {dispatchForecast,dispatchPreparationForecast} from "./dispatcher.js";
 import {weeklyAircraftRotation} from "./weeklyRotation.js";
 // These operations are pure with respect to the local save. Only the storage
@@ -12,7 +13,7 @@ export function runSimulationJob(job,environment=null){
    // assignment projection is refreshed on the next ordinary checkpoint.
    const authority=operationsAuthority(job.state);
    const replay=job.action.type==="syncDispatcher"&&authority.kind==="legacy"&&replayPriority(authority.cursor,gameTime(job.state,job.wall));
-   return transition(job.state,job.action,job.wall,replay&&environment?.persistAssignments?{...environment,persistAssignments:false}:environment);
+   return transition(job.state,job.player?playerAction(job.state,job.action):job.action,job.wall,replay&&environment?.persistAssignments?{...environment,persistAssignments:false}:environment);
   }
   case "forecast":{
    const p=job.profile,d=p?.dispatch;

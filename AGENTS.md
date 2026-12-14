@@ -22,3 +22,5 @@
 
 ## Simplification milestone
 - Follow docs/SIMPLE_GAMEPLAY.md. One canonical editing location per setting; defaults first, advanced controls optional, no duplicate state or engine. Preserve existing airline and working simulation; rebuild in small reviewable stages. Do not copy another game's art/UI verbatim.
+
+- Owner POE-only decision (v150): normal gameplay and developer live map use POE exclusively. Non-POE saves are archived, exportable and not simulated; explicit eligibility-checked conversion only. Retain historical regression/migration and pre-start parking adapters until verified replacement; never silently migrate or discard operated history.
