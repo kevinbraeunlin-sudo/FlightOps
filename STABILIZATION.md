@@ -110,3 +110,6 @@ Expose existing airport-scoped manual code override as Gate sizes on same airpor
 
 ## v114 — demand split and gate focus
 Selected physical stand gets labeled map ring and list-to-map focus. Route and planning forecasts now distinguish fixed directional market, allocated share, price-adjusted airline interest and booked seats. Existing pricing/booking/settlement engine and saved locks unchanged; reference-condition market is an estimate, not hard upper bound for discounted interest. Tests updated for price-invariant market and seat capacity, CI pending.
+
+## v115 — owner product decisions and demand regression
+v114 run 49236549241 failed at npm test (826 passed, 1 failed): rotationPresentation.test.js expected total market to fall with higher fares. Corrected stale expectation to fixed market/allocated share and capacity, falling airline interest/non-increasing bookings. Owner explicitly rejects optional fixed registration assignment; only dynamic type-based allocation is planned, with future fair-utilization audit. Competition/remaining addressable market is documented as future work, no runtime competition or dispatcher changes. CI pending.

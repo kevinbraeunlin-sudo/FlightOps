@@ -31,7 +31,8 @@ test("per-schedule forecast shares market and edits only selected flight",()=>{
  const total=previewDirectionalFares(p,a,b,at,null,null),first=previewDirectionalFares(p,a,b,at,null,null,1),second=previewDirectionalFares(p,a,b,at,null,null,3);
  assert.equal(first.departures,3);assert.equal(second.departures,3);assert.equal(first.capacity+second.capacity,total.capacity);
  assert.ok(first.total+second.total<total.total); // route also includes no-service days
- const expensive=previewDirectionalFares(p,a,b,at,null,{economy:500},1);assert.ok(expensive.total<first.total);
+ const expensive=previewDirectionalFares(p,a,b,at,null,{economy:500},1);
+ assert.equal(expensive.total,first.total);assert.equal(expensive.marketTotal,first.marketTotal);assert.deepEqual(expensive.market,first.market);assert.deepEqual(expensive.allocatedMarket,first.allocatedMarket);assert.equal(expensive.capacity,first.capacity);assert.ok(expensive.airlineDemand<first.airlineDemand);assert.ok(expensive.bookings<=first.bookings);
  const q=setDirectionFares(p,{scope:"schedule",scheduleId:1,originId:1,destinationId:2,routeIds:[1],fares:{economy:55},confirmed:true});
  assert.equal(q.routes[0].fares.economy,55);assert.strictEqual(q.routes[1],back);assert.strictEqual(q.routes[2],extra);
  assert.throws(()=>setDirectionFares(p,{scope:"schedule",scheduleId:2,originId:1,destinationId:2,routeIds:[2],fares:{economy:55},confirmed:true}),/Schedules changed/);
