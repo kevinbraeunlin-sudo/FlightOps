@@ -5,17 +5,18 @@ export const FLEET_TABS=Object.freeze([{id:"Fleet",label:"My fleet"},{id:"Market
 export const SETUP_TABS=Object.freeze([{id:"Airline",icon:"✈",label:"Airline"},{id:"Overview",icon:"▦",label:"Overview"},{id:"Developer",icon:"⌘",label:"Developer"},{id:"Settings",icon:"⚙",label:"Settings"}]);
 const setupPages=SETUP_TABS.map(t=>t.id);
 export const MORE_GROUPS=Object.freeze([
- {title:"Airline management",ids:["Finance","Airline","Homebase"]},
- {title:"Airport & ground",ids:["Ground Movements"]},
- {title:"Settings & data",ids:["Settings","Airport data"]},
- {title:"Advanced & diagnostics",ids:["Developer"],collapsed:true},
- {title:"Planned modules",ids:["Fly","Crew","Maintenance","Service","Statistics"],collapsed:true}
+ {title:"Airline",ids:["Finance","Airline","Homebase"],collapsed:false},
+ {title:"Operations",ids:["Ground Movements"],collapsed:false},
+ {title:"Settings",ids:["Settings"],collapsed:false},
+ {title:"Airport data",ids:["Airport data"],collapsed:true}
 ]);
+// Developer is deliberately reached through Settings rather than duplicated in More.
+const internalPages=["Developer"];
 export const canonicalPage=id=>id==="Operations"?"Flights":id==="Schedule"?"Routes":id==="Ground operations"?"Aircraft types":id==="Taxi planner"?"Network":id;
 export function permittedPage(id,{founded=false,choosingHub=false}={}){
  const page=founded&&id==="Overview"?"Finance":canonicalPage(id);
  if(!founded)return setupPages.includes(page)||choosingHub&&["Map","Search","Airport"].includes(page)?page:"Airline";
- return [...PRIMARY_NAV.map(t=>t.id),...FLIGHT_TABS.map(t=>t.id),...FLEET_TABS.map(t=>t.id),...MORE_GROUPS.flatMap(g=>g.ids),"Search","Airport","Taxi planner"].includes(page)?page:"More";
+ return [...PRIMARY_NAV.map(t=>t.id),...FLIGHT_TABS.map(t=>t.id),...FLEET_TABS.map(t=>t.id),...MORE_GROUPS.flatMap(g=>g.ids),...internalPages,"Search","Airport"].includes(page)?page:"More";
 }
 export function mainWorkspace(id,{airportBack="Map",taxiBack="Network"}={}){
  const page=canonicalPage(id);

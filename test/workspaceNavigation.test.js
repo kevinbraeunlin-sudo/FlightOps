@@ -43,3 +43,10 @@ test("legacy overview opens canonical finance only after founding",()=>{
  assert.equal(permittedPage("Overview",{founded:false}),"Overview");
  assert.ok(!MORE_GROUPS.some(g=>g.ids.includes("Overview")));
 });
+
+test("retired previews do not appear in the management menu or resolve to placeholder pages",()=>{
+ for(const id of ["Fly","Crew","Maintenance","Service","Statistics"])assert.equal(permittedPage(id,{founded:true}),"More");
+ assert.equal(permittedPage("Developer",{founded:true}),"Developer");
+ assert.ok(!MORE_GROUPS.some(g=>g.ids.includes("Developer")));
+ assert.deepEqual(MORE_GROUPS.flatMap(g=>g.ids),["Finance","Airline","Homebase","Ground Movements","Settings","Airport data"]);
+});
