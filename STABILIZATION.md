@@ -95,3 +95,6 @@ Direct flight card access to single scoped price editor, live saved-vs-draft for
 
 ## v109 — navigation
 v108 Pages 49233695217 failed after 819/819 unit tests in Chromium due to two Schedule buttons. Renamed rotation tab Flight plan and scoped browser test. Added searchable management menu, clear active/coming-later grouping, map route/network shortcuts and finance access. No save schema, flight engine or fare calculation changes. Owner requested constant market demand separate from airline-specific price response, recorded as deferred backlog item. CI pending.
+
+## v110 — follow camera and UI
+Manual zoom now owns camera until pinch/animation finishes; the follow loop retries skipped centers and respects selected zoom. Offline, vector and raster paths updated, single-finger pan still cancels following. Unit interaction coverage added; touch hardware and online map verification pending. Scoped management UI consistency pass; no changes to simulation, demand or gate configuration. CI pending.

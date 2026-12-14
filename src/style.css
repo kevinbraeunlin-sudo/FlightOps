@@ -292,3 +292,27 @@ nav.floating-dock button{flex:1;min-width:0;margin:0}
 .fare-live-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.fare-live-summary>div{display:grid;gap:4px;padding:10px;border:1px solid #40566d;border-radius:10px;min-width:0}.fare-live-summary>div>strong{font-variant-numeric:tabular-nums;font-size:1.15rem;overflow-wrap:anywhere}.fare-price{font-size:1.2rem;font-variant-numeric:tabular-nums}.fare-save-actions{display:grid;gap:6px;padding:10px 0}.fare-slider-row>.compact-title>strong:first-child{display:flex;align-items:center;gap:3px;font-size:.86rem}.rotation-management-detail [hidden]{display:none!important}
 
 .management-menu-top{display:grid;gap:8px}.management-menu-top input{margin:0}.management-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.management-shortcuts button{display:grid;justify-items:center;gap:4px;min-width:0;margin:0;padding:10px 4px;min-height:84px;white-space:normal}.management-shortcuts button>span{font-size:21px;color:#66d5b3}.management-shortcuts button>strong{font-size:.84rem}.management-shortcuts button>small{font-size:.65rem;line-height:1.25;overflow-wrap:anywhere}.planned-module-row{display:grid;gap:4px;padding:8px 4px;opacity:.72}.more-menu>section>h2{font-size:.92rem;margin:0 0 8px}.management-menu-top>h2{font-size:1.2rem!important}.workspace-subnav{border-bottom:1px solid #40566d55;padding-bottom:5px}.workspace-subnav button[aria-current=page]{border-color:#66d5b3}.management-shortcuts button:focus-visible{outline:2px solid #66d5b3;outline-offset:2px}
+
+/* v110 shared management surface rhythm; leave map gestures and airport overlays untouched. */
+:root{--fo-space:10px;--fo-radius:10px;--fo-border:#34485d;--fo-panel:#17263a;--fo-control:#20334b;--fo-accent:#66d5b3}
+.management-shell main{font-size:14px;line-height:1.45}
+.management-shell main section{border-radius:var(--fo-radius);border-color:var(--fo-border);padding:12px;margin-bottom:10px}
+.management-shell main h2{line-height:1.2;letter-spacing:-.02em}
+.management-shell main small{line-height:1.35}
+.management-shell main button:not(.duty-segment):not(.weekly-flight):not(.weekly-ground):not(.infra-stand):not(.map-pin):not(.airport-map-pin){font-weight:600}
+.management-shell main button:focus-visible,.management-shell main input:focus-visible,.management-shell main select:focus-visible{outline:2px solid var(--fo-accent);outline-offset:2px}
+.management-shell main .flight-wizard,.management-shell main .rotation-price-view,.management-shell main .route-detail-demand{gap:var(--fo-space)}
+.management-shell main .flight-wizard>.homebase-summary,.management-shell main .flight-wizard details.homebase-summary,.management-shell main .planning-calendar.homebase-summary{border:1px solid var(--fo-border);background:transparent;padding:10px;margin:2px 0;border-radius:var(--fo-radius)}
+.management-shell main .flight-wizard .homebase-summary>strong,.management-shell main .planning-calendar>strong:not(.ops-warn){color:inherit}
+.management-shell main .flight-aircraft-card,.management-shell main .fare-slider-row,.management-shell main .rotation-card,.management-shell main .route-overview-card{border-radius:var(--fo-radius);border-color:var(--fo-border)}
+.management-shell main .flight-aircraft-card.selected{border-color:var(--fo-accent)}
+.management-shell main .flight-aircraft-picker,.management-shell main .fare-sliders{gap:8px}
+.management-shell main .flight-wizard-actions{padding:8px 0 2px}
+.management-shell main .flight-wizard-actions button{margin:0;min-height:44px}
+.management-shell main .route-direction-control button,.management-shell main .workspace-subnav button{min-height:44px;white-space:normal;line-height:1.2}
+.management-shell main .demand-headline>div,.management-shell main .fare-live-summary>div{border-radius:var(--fo-radius);padding:10px}
+.management-shell main .rotation-management-card .split,.management-shell main .route-detail-demand .split{border-top:0;padding-top:0;margin-top:4px}
+.management-shell main .rotation-management-card .split button{margin:0;min-width:0;white-space:normal}
+.management-shell main .flight-wizard label{margin:6px 0}
+.management-shell main .flight-wizard input:not([type=checkbox]):not([type=range]),.management-shell main .flight-wizard select{font-size:16px}
+@media(max-width:420px){.management-shell>div:not(.persistent-map)>main{padding-inline:10px}.management-shell main section{padding:10px}.management-shell main .compact-title{gap:6px}.management-shell main .workspace-subnav{gap:4px}.management-shell main .workspace-subnav button{font-size:.77rem;padding-inline:6px}.management-shell main .fare-live-summary>div>strong{font-size:1.05rem}.management-shell main .flight-wizard .rotation-time-row input{min-width:0}.management-shell main .flight-wizard .rotation-time-table{font-size:.78rem}}

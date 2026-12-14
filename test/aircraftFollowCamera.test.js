@@ -17,3 +17,16 @@ test("offline follow preserves zoom and maps the aircraft to requested screen of
  const x=((pose.lng+180)/360*1000-result.x)/v.scale+w/2,y=((90-pose.lat)/180*500-result.y)/v.scale+h/2;
  assert.ok(Math.abs(x-w/2)<1e-8);assert.ok(Math.abs(y-(h/2-offset))<1e-8);
 });
+
+test("follow camera yields during pinch, wheel and animated button zoom, then resumes",async()=>{
+ const {createFollowInteraction}=await import("../src/aircraftFollowCamera.js");
+ let now=0;const g=createFollowInteraction(()=>now);
+ assert.equal(g.canCenter(),true);g.touch(1);assert.equal(g.canCenter(),false);assert.equal(g.canPan(),true);
+ g.touch(2);assert.equal(g.canPan(),false);now=1000;assert.equal(g.canCenter(),false);
+ g.touch(1);assert.equal(g.canPan(),false);g.touch(0);assert.equal(g.canPan(),true);assert.equal(g.canCenter(),false);
+ now+=181;assert.equal(g.canCenter(),true);
+ g.manualZoom();g.zoomStart();now+=500;assert.equal(g.canCenter(),false);
+ g.zoomEnd();now+=101;assert.equal(g.canCenter(),true);
+ g.manualZoom(300);assert.equal(g.canCenter(),false);now+=301;assert.equal(g.canCenter(),true);
+ g.touch(2);g.reset();assert.equal(g.canCenter(),true);
+});
