@@ -183,11 +183,15 @@ try{
  await page.getByRole("button",{name:"← Back",exact:true}).click();
  await page.getByRole("button",{name:"← Back",exact:true}).click();
  await page.getByRole("button",{name:"← Flights",exact:true}).click();
- await page.locator(".rotation-management-card").first().getByRole("button",{name:"Manage flight →",exact:true}).click();
- await page.getByRole("button",{name:"Manage / Prices",exact:true}).click();
+ await page.locator(".rotation-management-card").first().getByRole("button",{name:"Ticket prices →",exact:true}).click();
+ await page.getByText("Weekly price forecast",{exact:true}).waitFor();
  for(const k of ["economy","premium","business","first"])await page.getByRole("slider",{name:k+" ticket price",exact:true}).waitFor();
  assert.equal(await page.locator(".fare-unavailable").count(),3);
  await page.getByRole("spinbutton",{name:"business exact fare in USD",exact:true}).fill("333");
+ await page.getByText("Unsaved changes · 1 cabin class(es)",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Schedule",exact:true}).click();
+ await page.getByRole("button",{name:"Manage / Prices",exact:true}).click();
+ assert.equal(await page.getByRole("spinbutton",{name:"business exact fare in USD",exact:true}).inputValue(),"333");
  page.once("dialog",d=>d.accept());
  await page.getByRole("button",{name:"Save prices · LH9000",exact:true}).click();
  await page.getByText("Prices saved for future eligible flights.",{exact:true}).waitFor();

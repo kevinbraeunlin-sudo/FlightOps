@@ -89,3 +89,6 @@ v105 Pages 49226965350 failed in Chromium market navigation on obsolete route pl
 
 ## v107 — schedule preview and demand UX
 v106 Pages 49232415561 failed on a wrong calendar heading in the POE browser fixture after 815/815 unit tests. Updated selector and added schedule preview smoke step. Added read-only proposed vs known duty overlap preview and compact demand detail; no assignment or economic engine changes. Partial known coverage, estimated turnaround and no guaranteed availability explicitly labeled. CI pending.
+
+## v108 — ticket prices UX
+Direct flight card access to single scoped price editor, live saved-vs-draft forecast, suggested price staging, per-class deltas, explicit save and tab draft retention. Fare response, lock rules and dispatcher unchanged. Added regression and browser coverage. Owner ICAO gate filter/mini-map search request recorded in Development Backlog for later implementation. CI pending.

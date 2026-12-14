@@ -58,3 +58,21 @@ test("opened route without flight has weekly demand and no synthetic operations"
  assert.throws(()=>openRoutePair(profile,full(a),full(a)));
  assert.equal(routeOverview({...profile,routes:[leg]},now).length,1);
 });
+
+test("live price preview changes demand and estimated bookings without editing another flight or saved fares",async()=>{
+ const {previewDirectionalFares}=await import("../src/routeOverview.js");
+ const ref=suggestedFares(distanceNm(a,b)),second={...leg,id:2,departure:"14:00"},profile={...p,routes:[{...leg,fares:ref},second]};
+ const before=JSON.stringify(profile);
+ const base=previewDirectionalFares(profile,a,b,now,null,null,1);
+ const other=previewDirectionalFares(profile,a,b,now,null,null,2);
+ const high=previewDirectionalFares(profile,a,b,now,null,{economy:ref.economy*2},1);
+ assert.ok(high.requested.economy<base.requested.economy);
+ assert.ok(high.booked.economy<=base.booked.economy);
+ assert.equal(high.capacity,base.capacity);
+ assert.deepEqual(previewDirectionalFares(profile,a,b,now,null,null,2),other);
+ assert.equal(JSON.stringify(profile),before);
+ const record={routeId:1,scheduled:now+9*3600000,originId:a.id,destinationId:b.id,aircraftId:tail.id,fares:ref};
+ const one={...profile,routes:[{...leg,days:[0],fares:ref}]};
+ const runtime={lifecycle:{records:{r:record}}};
+ assert.deepEqual(previewDirectionalFares(one,a,b,now,runtime,{economy:ref.economy*2},1),previewDirectionalFares(one,a,b,now,runtime,null,1));
+});
