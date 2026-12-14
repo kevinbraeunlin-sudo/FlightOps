@@ -14,7 +14,7 @@ const repaired=ground.features.filter(f=>f.simulationLeadInSource);
 console.log("MMMX catalogue:",JSON.stringify({total:stands.length,located:stands.filter(s=>s.position).length,repaired:repaired.length,wide:stands.filter(s=>["E","F"].includes(s.standCode)).map(s=>({label:s.label,code:s.standCode,located:!!s.position})),unresolved:stands.filter(s=>!s.position&&!s.label.includes("/")).map(s=>s.label)}));
 assert.ok(repaired.length>=60,"MMMX shared mapped lead-ins missing");
 const profile={airportPreferences:[]};
-for(const [label,modelId,code] of [["18","a330-200","E"],["22","a330-200","E"],["31A","a350-900","E"],["52A","a330-200","E"],["55A","a350-900","E"],["57A","a350-900","E"],["58A","a350-900","E"],["35A","a380-800","F"]]){
+for(const [label,modelId,code] of [["18","a330-200","E"],["22","a330-200","E"],["31A","a350-900","E"],["52A","a330-200","E"],["55A","a350-900","E"],["57A","a350-900","E"],["58A","a350-900","E"],["35A","a380-800","F"],["26","747-8","F"],["34A","747-8","F"]]){
  const s=stands.find(s=>s.label===label);assert.equal(s?.standCode,code,label);
  assert.ok(s.position&&s.accessPath?.length>=2,label+" lacks mapped stand access");validateStand(s);
  assert.ok(standCapacitySuitable(s,getAircraft(modelId),false),label+" capacity");

@@ -2719,8 +2719,8 @@
     {
       "id": "way/513228352",
       "ref": "26",
-      "code": "E",
-      "source": "IFATC MMMX gate width classes (simulation reference, checked 2026-12-13)",
+      "code": "F",
+      "source": "Owner-reported FlightOps Code F; historical MMMX GMC-1 (2016) explicitly identifies B747-8 at stand 26; A380 not verified",
       "stop": {
         "lat": 19.436446,
         "lon": -99.079149
@@ -2844,6 +2844,16 @@
       "stop": {
         "lat": 19.4381466,
         "lon": -99.0776368
+      }
+    },
+    {
+      "id": "way/513702050",
+      "ref": "34A",
+      "code": "F",
+      "source": "Owner-reported FlightOps simulation capacity, 2026-12-14; OSM ref 34A; real-world A380 clearance unverified",
+      "stop": {
+        "lat": 19.4375516,
+        "lon": -99.0771959
       }
     }
   ]
