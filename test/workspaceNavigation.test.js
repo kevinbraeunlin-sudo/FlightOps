@@ -21,7 +21,7 @@ test("airport and taxi detail retain originating workspace with safe fallbacks",
  assert.equal(airportReturnPage("Fleet",{founded:true}),"Fleet");
  assert.equal(mainWorkspace("Airport",{airportBack:"Fleet"}),"Fleet");
  assert.equal(mainWorkspace("Airport",{airportBack:"Network"}),"Flights");
- assert.equal(mainWorkspace("Taxi planner",{taxiBack:"Flights"}),"Flights");
+ assert.equal(canonicalPage("Taxi planner"),"Network");assert.equal(permittedPage("Taxi planner",{founded:true}),"Network");assert.equal(mainWorkspace("Taxi planner",{taxiBack:"Flights"}),"Flights");
  assert.equal(mainWorkspace("Airport",{airportBack:"Airport"}),"Map");
  assert.equal(mainWorkspace("Taxi planner",{taxiBack:"Taxi planner"}),"Flights");
  assert.equal(airportReturnPage("Fleet",{choosingHub:true}),"Airline");
