@@ -8,6 +8,7 @@ import {airportRunwayCandidates,bearing,distance,offset} from "./runwayPlanning.
 import {performanceProfile,casToTas} from "./flightPerformance.js";
 import {landingPlan} from "./progressiveLanding.js";
 import {flightKey} from "./dispatchConstants.js";
+import {finalTrafficGap,ghostHandoffWait} from "./progressiveApproachControl.js";
 export const GHOST_BOUNDARY_NM=10,GHOST_LIMIT=200;
 const copy=x=>JSON.parse(JSON.stringify(x));
 export function queueGhostWave(state,command){
@@ -42,10 +43,11 @@ export function spawnGhost(state,scenario,environment,request){
    const altitudeFt=home.elevationFt+318*GHOST_BOUNDARY_NM;
    const pose={...offset(runway.threshold,runway.heading+180,GHOST_BOUNDARY_NM),heading:runway.heading,altitudeFt,aglFt:altitudeFt-home.elevationFt,groundSpeedKt:casToTas(180,altitudeFt),iasKt:180,airborne:true};
    if(!landingPlan({runway,fieldFt:home.elevationFt,destinationId:home.id},request.modelId,home,barriers,environment.runwayConditions?.[home.id]??null))continue;
+   if(finalTrafficGap(s,home.id,runway,pose,request.modelId,null,true)||ghostHandoffWait(s,home.id,runway,pose,request.modelId,at))continue;
    if(s.tails.some(t=>{const p=s.records[t.flightKey]?.groundPreview?.pose;return p?.airborne&&distance(p,pose)<4&&Math.abs(p.altitudeFt-altitudeFt)<1000;}))continue;
    selected={runway,pose};break;
   }
-  if(!selected)return "Final injection unavailable: runway or entry spacing";
+  if(!selected)return "Final injection waiting: runway, wake spacing or handoff slot";
   const {runway,pose}=selected;
   // actualOff is a synthetic integration boundary, NOT an actual OUT/OFF milestone.
   // Approach consumes the same controller state as a real flight.

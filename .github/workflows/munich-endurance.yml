@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/munich-endurance.yml'
       - 'scripts/verify-munich-endurance.mjs'
+      - 'src/progressiveApproachControl.js'
+      - 'src/poeGhostTraffic.js'
+      - 'src/progressiveLanding.js'
   workflow_dispatch:
 permissions:
   contents: read

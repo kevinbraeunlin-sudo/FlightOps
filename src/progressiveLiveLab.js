@@ -23,8 +23,8 @@ import {selectFlightPlan} from "./flightPlanVariants.js";
 import {beginCenter,stepCenter,makeApproachHandoff} from "./progressiveCenter.js";
 import {coordinateCenters,CENTER_CONTROL_INTERVAL_MS} from "./progressiveCenterControl.js";
 import {beginApproach,stepApproach,approachActive,makeLandingHandoff,reassessApproachRunway,APPROACH_RUNWAY_RECHECK_MS,finalCoordinates} from "./progressiveApproach.js";
-import {coordinateApproaches,approachRunwayKey} from "./progressiveApproachControl.js";
-import {landingPlan,beginLanding,stepLanding,landingActive,landingOwners,landingOwnsRunway,canReserveLanding} from "./progressiveLanding.js";
+import {coordinateApproaches,approachRunwayKey,finalTrafficGap} from "./progressiveApproachControl.js";
+import {landingPlan,beginLanding,stepLanding,landingActive,landingOwners,landingOwnsRunway,canReserveLanding,landingConflictOwners} from "./progressiveLanding.js";
 import {progressiveExitCandidates,exitPose,exitRemainingShapes,lineUpBehindExit} from "./progressiveRunwayExit.js";
 import {rolloutTraffic,rolloutUrgent,chooseRollout} from "./progressiveRolloutControl.js";
 import {progressiveBrakeAt} from "./progressiveLandingBrake.js";
@@ -221,7 +221,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    }
    // Final handoff does not itself guarantee a landing clearance. At the
    // modeled decision gate verify actual owners and physical ground boxes.
-   if(l.stage==="Final"&&l.plan.airportId===origin.id&&finalCoordinates(l.plan,g.pose).alongNm<=ARRIVAL_WINDOW_BOUNDARY_NM&&!canReserveLanding(l.plan,id,localOwners(),localVehicles(),origin)){
+   const mappedLanding=l.plan.airportId===origin.id;
+   if(l.stage==="Final"&&finalCoordinates(l.plan,g.pose).alongNm<=ARRIVAL_WINDOW_BOUNDARY_NM&&!canReserveLanding(l.plan,id,landingConflictOwners(l.plan,mappedLanding?localOwners():landingOwners(s,l.plan.airportId)),mappedLanding?localVehicles():[],mappedLanding?origin:null)){
     l.stage="Go-around";l.goAroundAt=l.lastAt;l.reason="Runway not clear at final decision gate";
    }
    const next=stepLanding(l,g.pose,at);g.landing=next.landing;g.pose=next.pose;g.stage=next.landing.stage==="Final"?"Tower final":next.landing.stage;
@@ -279,8 +280,13 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
        return !!z&&fitsArrivalSlot(z.rollAt+(z.plan.perf.seconds+z.plan.handoffSeconds)*1000,deadline);
       }).map(o=>o.id);
       const free=canReserveLanding(plan,t.id,owners.filter(o=>!sharing.includes(o.id)),ground.filter(v=>!sharing.includes(v.id)),sameAirport?origin:null);
-      if(!free)command={...command,allowHandoff:false,hold:!!command?.hold||a.stage==="Final"&&(a.alongNm??0)>=8.5&&(a.alongNm??Infinity)<=10};
-      else if(sharing.length&&sequence?.position===1&&!sequence.wakeWait&&!a.runwayUnavailable&&!granted.has(key)&&a.stage==="Final")command={...command,allowHandoff:true,hold:false};
+      if(a.stage==="Final"&&plan){
+       // Do not orbit solely because an earlier final/rollout owns the
+       // runway now. Maintain the actual inbound gap; at 3 NM and until
+       // touchdown recheck physical occupants, crossings and go-around.
+       const gap=finalTrafficGap(s,a.destinationId,a.runway,g.pose,t.modelId,t.id);
+       if(gap)command={...command,allowHandoff:false,hold:!!command?.hold||(a.alongNm??0)>=8.5&&(a.alongNm??Infinity)<=10,speedIasKt:170};
+      }else if(!free)command={...command,allowHandoff:false,hold:!!command?.hold};
      });
     }
    }

@@ -55,3 +55,11 @@ test("runway condition affects landing reservation and is snapshotted for rollou
  const wet=landingPlan(handoff,"a320neo",null,[],"Wet");assert.equal(wet.braking.condition,"Wet");assert.ok(wet.stoppingM>plan.stoppingM);
  const l=beginLanding(handoff,wet,0),end=run(l,pose,800000);assert.equal(end.touches,1);assert.equal(end.landing.stage,"Awaiting runway exit");assert.equal(end.landing.stopBrake.profile.condition,"Wet");assert.ok(end.landing.rollM>run(beginLanding(handoff,plan,0),pose,800000).landing.rollM);
 });
+
+import {landingConflictOwners} from "../src/progressiveLanding.js";
+test("airborne same-direction final is not a physical blocker for landing, but rollout and go-around remain protected",()=>{
+ const airborne={id:2,key:plan.key,ident:plan.ident,stage:"Landing final",shapes:[]};
+ const rollout={...airborne,id:3,stage:"Landing roll"},opposite={...airborne,id:4,ident:"27"},go={...airborne,id:5,stage:"Go-around"};
+ assert.equal(canReserveLanding(plan,1,landingConflictOwners(plan,[airborne])),true);
+ for(const owner of [rollout,opposite,go])assert.equal(canReserveLanding(plan,1,landingConflictOwners(plan,[airborne,owner])),false);
+});

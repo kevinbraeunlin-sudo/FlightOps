@@ -45,6 +45,11 @@ export function landingOwners(state,airportId=null,origin=null){
   return [{id:r.aircraftId,...l.plan,shapes,fullShapes:exit?[...l.plan.shapes,...exit.shapes]:l.plan.fullShapes,stage:l.stage==="Final"?"Landing final":l.stage,grantedAt:l.grantedAt,exitVerified:verified,vacateAt:verified?(exit.startedAt??l.touchdownAt)+(exit.clearMs??exit.durationMs):null,currentShape:verified?liveShape(pose,l.modelId,origin):null}];
  });
 }
+// Airborne same-direction finals are sequencing intents, not physical
+// runway occupancy. Ground/Tower departure-window protection still sees them.
+export function landingConflictOwners(plan,owners){
+ return owners.filter(o=>!(o.stage==="Landing final"&&o.key===plan.key&&o.ident===plan.ident));
+}
 export function canReserveLanding(plan,id,owners,vehicles=[],origin=null){
  if(!plan)return false;
  if(owners.some(o=>o.id!==id&&(o.key===plan.key||plan.shapes.length&&o.shapes?.length&&liveShapesConflict(plan.shapes,o.shapes))))return false;

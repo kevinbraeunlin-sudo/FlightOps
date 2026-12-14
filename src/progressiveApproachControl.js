@@ -2,8 +2,47 @@
 import {distance,offset} from "./runwayPlanning.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {wakeCategory,wakeSeconds} from "./progressiveTower.js";
-import {approachActive,finalCoordinates} from "./progressiveApproach.js";
+import {approachActive,finalCoordinates,APPROACH_TOWER_NM} from "./progressiveApproach.js";
 export const APPROACH_GAP_NM=3,APPROACH_VERTICAL_FT=1000,APPROACH_HOLD_GATE_NM=10;
+// Provisional simulator wake spacing (NM), not operational ATC minima.
+export function finalWakeGapNm(leader,follower){
+ const a=wakeCategory(leader),b=wakeCategory(follower);
+ return a==="super"?(b==="medium"?7:b==="heavy"?6:5):a==="heavy"&&b==="medium"?5:4;
+}
+// Actual runway-aligned inbound traffic includes Tower finals after handoff.
+// Only a leader can delay an established follower; an injection must also
+// preserve the gap for a pre-existing aircraft behind the proposed entry.
+export function finalTrafficGap(state,airportId,runway,pose,modelId,excludeId=null,injection=false){
+ const key=physicalRunway(runway?.ident),own=finalCoordinates(runway,pose);
+ for(const t of state.tails){
+  if(t.id===excludeId)continue;
+  const r=state.records[t.flightKey],g=r?.groundPreview,l=g?.landing,a=g?.approach,p=g?.pose;
+  if(!p?.airborne||r.destinationId!==airportId)continue;
+  const rw=l?.stage==="Final"||l?.stage==="Go-around"?l.plan:approachActive(a)?a.runway:null;
+  if(!rw||physicalRunway(rw.ident)!==key)continue;
+  if(rw.ident!==runway.ident)return {id:t.id,reason:"Opposite-direction arrival"};
+  if(l?.stage!=="Final"&&a?.stage!=="Final"&&l?.stage!=="Go-around")continue;
+  const other=finalCoordinates(runway,p);
+  if(!Number.isFinite(other.alongNm)||Math.abs(other.crossNm)>.5)continue;
+  const ahead=other.alongNm<=own.alongNm;
+  if(!ahead&&!injection)continue;
+  const gap=Math.abs(own.alongNm-other.alongNm),required=ahead?finalWakeGapNm(t.modelId,modelId):finalWakeGapNm(modelId,t.modelId);
+  // Only project closing speed until the leading aircraft reaches threshold.
+  const leader=ahead?p:pose,follower=ahead?pose:p,leadNm=ahead?other.alongNm:own.alongNm;
+  const seconds=Math.min(60,Math.max(0,leadNm)*3600/Math.max(120,leader.groundSpeedKt||0));
+  const closure=Math.max(0,(follower.groundSpeedKt||0)-(leader.groundSpeedKt||0))*seconds/3600;
+  if(gap+1e-4<required+closure)return {id:t.id,gapNm:gap,requiredNm:required,reason:"Final wake spacing"};
+ }
+ return null;
+}
+export function ghostHandoffWait(state,airportId,runway,pose,modelId,at){
+ const eta=at+Math.max(0,finalCoordinates(runway,pose).alongNm-APPROACH_TOWER_NM)*3600000/Math.max(150,pose.groundSpeedKt);
+ for(const r of Object.values(state.records)){
+  const h=r.groundPreview?.landingHandoff;
+  if(h&&h.destinationId===airportId&&physicalRunway(h.runway?.ident)===physicalRunway(runway.ident)&&eta<h.at+1000*wakeSeconds(wakeCategory(h.modelId),wakeCategory(modelId)))return true;
+ }
+ return false;
+}
 export const approachRunwayKey=a=>a?.destinationId==null||!physicalRunway(a?.runway?.ident)?null:String(a.destinationId)+":"+physicalRunway(a.runway.ident);
 function remaining(a,p){
  if(a.stage==="Final")return Math.max(0,finalCoordinates(a.runway,p).alongNm-8);
@@ -35,7 +74,7 @@ export function coordinateApproaches(traffic,history,owners,at){
   if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);
  }
  for(const [key,rows] of groups){
-  rows.sort((a,b)=>priority(a)-priority(b)||a.etaSeconds-b.etaSeconds||a.approach.startedAt-b.approach.startedAt||a.id-b.id);
+  rows.sort((a,b)=>priority(a)-priority(b)||(a.approach.stage==="Final"&&b.approach.stage==="Final"&&a.approach.runway.ident===b.approach.runway.ident?finalCoordinates(a.approach.runway,a.pose).alongNm-finalCoordinates(b.approach.runway,b.pose).alongNm:0)||a.etaSeconds-b.etaSeconds||a.approach.startedAt-b.approach.startedAt||a.id-b.id);
   for(let i=0;i<rows.length;i++){
    const a=rows[i],leader=rows[i-1],stage=a.approach.stage,coords=finalCoordinates(a.approach.runway,a.pose);
    const last=history.filter(h=>approachRunwayKey(h)===key&&h.at<=at).sort((a,b)=>b.at-a.at)[0];
@@ -44,13 +83,16 @@ export function coordinateApproaches(traffic,history,owners,at){
    const wakeWait=slotAt!=null&&at<slotAt;
    const gap=leader?distance(a.pose,leader.pose):null;
    const verticalGap=leader?Math.abs(a.pose.altitudeFt-leader.pose.altitudeFt):null;
-   const currentLoss=leader!=null&&gap<APPROACH_GAP_NM&&verticalGap<APPROACH_VERTICAL_FT;
+   const sameFinal=leader?.approach.stage==="Final"&&stage==="Final"&&leader.approach.runway.ident===a.approach.runway.ident;
+   const requiredNm=leader&&sameFinal?finalWakeGapNm(leader.modelId,a.modelId):APPROACH_GAP_NM;
+   const currentLoss=leader!=null&&gap<requiredNm&&(sameFinal||verticalGap<APPROACH_VERTICAL_FT);
    const gapSeconds=leader?a.etaSeconds-leader.etaSeconds:null;
    const requiredSeconds=leader?wakeSeconds(wakeCategory(leader.modelId),wakeCategory(a.modelId)):null;
    // Detect closure before the Base-to-Final merge, not only after a sampled loss.
    const predictedClose=leader!=null&&predictApproachProximity(a,leader);
    const tight=leader!=null&&(currentLoss||predictedClose||gapSeconds<requiredSeconds);
-   const allowHandoff=i===0&&!runwayBusy&&!wakeWait&&!a.approach.runwayUnavailable;
+   // Handoff transfers airborne guidance, not an exclusive physical runway.
+   const allowHandoff=i===0&&(stage==="Final"||!runwayBusy)&&!wakeWait&&!a.approach.runwayUnavailable;
    // A runway occupied NOW need not still be occupied at the future
    // handoff. Preserve the actual clearance check but only slow early
    // arrivals for a concrete nearby spacing issue or imminent handoff.
@@ -58,7 +100,7 @@ export function coordinateApproaches(traffic,history,owners,at){
    const predictedWakeWait=wakeWait&&at+a.etaSeconds*1000<slotAt;
    const speedIasKt=tight||runwayBusy&&imminent||predictedWakeWait?(stage==="Final"?170:stage==="Base"?190:200):null;
    // Do not admit a trailing aircraft to a final handoff; delay before the minimum boundary.
-   const hold=!allowHandoff&&(stage==="Final"&&coords.alongNm<=APPROACH_HOLD_GATE_NM+1e-6&&coords.alongNm>=8.5||stage==="Base"&&(predictedClose||currentLoss||distance(a.pose,a.approach.points.intercept)<4&&(tight||a.approach.runwayUnavailable))||stage==="Downwind"&&(currentLoss||predictedClose&&gap<APPROACH_GAP_NM+1.5&&gapSeconds<requiredSeconds)||a.approach.runwayUnavailable&&(stage==="Entry"||stage==="Downwind"));
+   const hold=!allowHandoff&&(stage==="Final"&&(tight||predictedWakeWait||a.approach.runwayUnavailable)&&coords.alongNm<=APPROACH_HOLD_GATE_NM+1e-6&&coords.alongNm>=8.5||stage==="Base"&&(predictedClose||currentLoss||distance(a.pose,a.approach.points.intercept)<4&&(tight||a.approach.runwayUnavailable))||stage==="Downwind"&&(currentLoss||predictedClose&&gap<APPROACH_GAP_NM+1.5&&gapSeconds<requiredSeconds)||a.approach.runwayUnavailable&&(stage==="Entry"||stage==="Downwind"));
    results.push({id:a.id,key,position:i+1,leaderId:leader?.id??null,etaSeconds:a.etaSeconds,slotAt,runwayBusy,wakeWait,gapNm:gap,requiredSeconds,gapSeconds,currentLoss,predictedClose,unresolved:!!currentLoss,command:{allowHandoff,hold,speedIasKt},advisory:hold?"Sequencing hold":a.approach.runwayUnavailable?"Arrival runway unavailable":runwayBusy?"Runway occupied":wakeWait?"Handoff interval":tight?"Speed restriction":i===0?"First in sequence":"Follow preceding arrival"});
   }
  }

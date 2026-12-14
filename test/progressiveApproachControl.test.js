@@ -25,7 +25,7 @@ test("wake-based handoff interval and actual runway owner block only their airpo
  const a=aircraft(1,9),history=[{...a.approach,modelId:"a380-800",at:1000}];
  let q=coordinateApproaches([a],history,[],60000)[0];assert.equal(q.slotAt,181000);assert.equal(q.command.allowHandoff,false);
  q=coordinateApproaches([a],history,[],181000)[0];assert.equal(q.command.allowHandoff,true);
- q=coordinateApproaches([a],[],[{id:9,key:"2:09/27"}],0)[0];assert.ok(q.runwayBusy&&q.command.hold);
+ q=coordinateApproaches([a],[],[{id:9,key:"2:09/27"}],0)[0];assert.ok(q.runwayBusy);assert.equal(q.command.hold,false);assert.equal(q.command.allowHandoff,true);
  assert.equal(coordinateApproaches([a],[],[{id:9,key:"3:09/27"}],0)[0].command.allowHandoff,true);
 });
 test("sequencing hold keeps moving and completes a full continuous orbit with deterministic replay",()=>{
@@ -73,4 +73,25 @@ test("closing Base traffic gets sequenced before actual loss or the final merge"
  assert.equal(q.command.allowHandoff,false);assert.equal(q.command.hold,true);
  assert.equal(predictApproachProximity(a,{...b,pose:{...b.pose,groundSpeedKt:170}}),false);
  assert.equal(predictApproachProximity(a,{...b,pose:{...b.pose,altitudeFt:6500}}),false);
+});
+
+import {finalWakeGapNm,finalTrafficGap,ghostHandoffWait} from "../src/progressiveApproachControl.js";
+test("separated 10 NM arrival follows 2 NM Tower final without forced orbit",()=>{
+ const leader=aircraft(1,2),follower=aircraft(2,10),rw=follower.approach.runway;
+ const state={tails:[{id:1,modelId:leader.modelId,flightKey:"a"}],records:{a:{destinationId:2,groundPreview:{pose:leader.pose,landing:{stage:"Final",plan:rw}}}}};
+ assert.equal(finalTrafficGap(state,2,rw,follower.pose,follower.modelId,null,true),null);
+ const q=coordinateApproaches([follower],[],[{id:1,key:"2:09/27"}],0)[0];
+ assert.equal(q.command.allowHandoff,true);assert.equal(q.command.hold,false);
+ const close=aircraft(1,7);state.records.a.groundPreview.pose=close.pose;
+ assert.equal(finalTrafficGap(state,2,rw,follower.pose,follower.modelId,null,true).reason,"Final wake spacing");
+ assert.equal(finalWakeGapNm("a320neo","a320neo"),4);assert.equal(finalWakeGapNm("a350-900","a320neo"),5);assert.equal(finalWakeGapNm("a380-800","a320neo"),7);
+ state.records.a.groundPreview.pose=leader.pose;state.records.a.groundPreview.landingHandoff={...leader.approach,modelId:"a380-800",at:-30000};
+ assert.equal(ghostHandoffWait(state,2,rw,follower.pose,follower.modelId,0),true);
+ assert.equal(ghostHandoffWait(state,2,rw,follower.pose,follower.modelId,180000),false);
+});
+test("final leader not delayed by follower behind it; admission still protects follower",()=>{
+ const a=aircraft(1,9),b=aircraft(2,10);
+ const state={tails:[{id:2,modelId:b.modelId,flightKey:"b"}],records:{b:{destinationId:2,groundPreview:{pose:b.pose,approach:b.approach}}}};
+ assert.equal(finalTrafficGap(state,2,a.approach.runway,a.pose,a.modelId,1),null);
+ assert.ok(finalTrafficGap(state,2,a.approach.runway,a.pose,a.modelId,1,true));
 });
