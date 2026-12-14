@@ -101,3 +101,6 @@ Manual zoom now owns camera until pinch/animation finishes; the follow loop retr
 
 ## v111 — navigation regression and stationary follow
 v109 Pages 49234577296 failed after 820/820 tests and startup checks because the subnavigation changed to a nav element and inherited the global fixed bottom nav styling; the primary nav intercepted Aircraft market. Reverted to the previous in-flow div role=navigation. Follow revision now invalidates cached center on manual zoom even when stationary and ending at original zoom. CI pending.
+
+## v112 — route gate filter
+Route custom gates now filter by actual scheduled aircraft class/type and gate label with stable map and synchronized selections. Unknown small-aircraft capacity remains provisional per existing engine; unconnected stands cannot be newly selected for route preference. Shared compatibility workspace uses class quick buttons, counts and search. No new capacity claims or global edits from route filters. Unit regression added; CI and owner MMMX/iPhone verification pending.
