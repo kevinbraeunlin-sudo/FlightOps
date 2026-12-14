@@ -3,10 +3,13 @@ import {getAircraft} from "./aircraft.js";
 import {getGroundProfile,validateGroundProfile} from "./groundTiming.js";
 import {allocateInitialStand,standCapacitySuitable} from "./gatePlanning.js";
 import {arrivalStandClaims} from "./progressiveArrivalStand.js";
-import {liveShape,liveShapesConflict,liveRunwayIntrusion,runwayBarriers} from "./liveAircraftGround.js";
+import {liveShape,liveShapesConflict,liveRunwayIntrusion,runwayBarriers,liveStoppingShapes} from "./liveAircraftGround.js";
 import {airportRunwayCandidates,bearing,distance,offset} from "./runwayPlanning.js";
 import {performanceProfile,casToTas} from "./flightPerformance.js";
-import {landingPlan} from "./progressiveLanding.js";
+import {landingPlan,landingOwners} from "./progressiveLanding.js";
+import {liveGroundPreviewPath} from "./liveGroundPreviewPath.js";
+import {towVehicle} from "./poeGroundTow.js";
+import {departureTugWaiting} from "./departureTugService.js";
 import {flightKey} from "./dispatchConstants.js";
 import {finalTrafficGap,ghostHandoffWait} from "./progressiveApproachControl.js";
 export const GHOST_BOUNDARY_NM=10,GHOST_ARRIVAL_BOUNDARY_NM=12,GHOST_LIMIT=200;
@@ -22,6 +25,22 @@ export function queueGhostWave(state,command){
  s.ghostCommandSerial=next;s.ghostQueue.sort((a,b)=>a.at-b.at||a.id-b.id);
  s.ghostLog.push({type:"wave",at:s.cursor,direction,carrier,modelId,airportId,count,intervalSeconds});
  return s;
+}
+// A new parked ghost must not materialize inside an already committed
+// stopping envelope or verified runway exit. Actual poses alone are
+// insufficient when another aircraft is moving toward that stand.
+export function ghostGroundProtection(s,home){
+ return [...s.tails.flatMap(t=>{
+  if(t.airportId!==home.id)return [];
+  const tow=towVehicle(s,t);if(tow)return liveStoppingShapes(tow,home);
+  const g=s.records[t.flightKey]?.groundPreview,pose=g?.pose,m=g?.motion;
+  if(!pose||pose.airborne)return [];
+  if(m&&!m.complete&&!departureTugWaiting(g)&&(!g.landing||g.taxiIn||m.kind==="exit ground")){
+   const path=liveGroundPreviewPath(t,g);
+   return liveStoppingShapes({id:t.id,modelId:t.modelId,pose,path,s:m.s,v:m.v,end:m.end},home);
+  }
+  return [liveShape(pose,t.modelId,home)];
+ }),...landingOwners(s,home.id,home).flatMap(o=>o.shapes??[])];
 }
 export function spawnGhost(state,scenario,environment,request){
  const s=state,at=s.cursor,home=(scenario.mappedAirports??[scenario.profile.homebase]).find(a=>a.id===(request.airportId??scenario.profile.homebase.id)),profile=scenario.profile,model=getAircraft(request.modelId);
@@ -56,7 +75,7 @@ export function spawnGhost(state,scenario,environment,request){
   row.groundPreview={live:true,stage:"Approach final",pose,center:{stage:"Complete",completedAt:at,initialPose:{...pose},waypointProgress:null,remainingNm:distance(pose,home),cruiseFt:pose.altitudeFt,elevationKnown:true,syntheticBoundary:true},approach};
  }else{
   const {occupied,reservations}=arrivalStandClaims(s,tail,home.id);
-  const moving=s.tails.flatMap(t=>{const p=s.records[t.flightKey]?.groundPreview?.pose;return t.airportId===home.id&&p&&!p.airborne?[liveShape(p,t.modelId,home)]:[];});
+  const moving=ghostGroundProtection(s,home);
   let pool=(environment.stands[home.id]||[]).filter(q=>q.position&&q.parkingVersion===2&&standCapacitySuitable(q,model,false));
   while(pool.length){
    const entry=allocateInitialStand(expanded,aircraft,at,{[home.id]:pool},occupied,reservations);

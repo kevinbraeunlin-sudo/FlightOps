@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {queueGhostWave,retireGhostDepartures,processGhostQueue} from "../src/poeGhostTraffic.js";
+import {queueGhostWave,retireGhostDepartures,processGhostQueue,ghostGroundProtection} from "../src/poeGhostTraffic.js";
 import {offset} from "../src/runwayPlanning.js";
 const at=Date.UTC(2026,11,7),state={cursor:at,tails:[],records:{},initialStands:{},queue:[]};
 test("wave schedules deterministic live injections with explicit bounds",()=>{
@@ -29,4 +29,13 @@ test("12 NM arrival injection enters real Approach and Tower, never fabricates O
  processGhostQueue(s,scenario,env);assert.equal(s.tails.length,1,JSON.stringify(s.ghostQueue));
  const key=s.tails[0].flightKey,r=s.records[key],g=r.groundPreview;assert.equal(g.approach.stage,"Final");assert.ok(Math.abs(distance(g.pose,g.approach.runway.threshold)-12)<1e-6);assert.deepEqual(r.actual,{});assert.equal(liveLabMarkers(s,scenario)[0].parked,false);assert.ok(liveLabMarkers(s,scenario)[0].ghost);assert.deepEqual(restoreLifecycle(s),s);
  const c={profile:scenario.profile,data,environmentAt:time=>({...env,wall:time})},done=advanceLiveProgressiveDay(s,at+800000,c),rr=done.records[key];assert.ok(rr.actual.ON>at);assert.equal(rr.actual.OUT,undefined);assert.equal(rr.actual.OFF,undefined);assert.equal(rr.actual.IN,undefined);assert.deepEqual(restoreLifecycle(done),done);
+});
+
+import {liveGroundPath,livePose,liveStoppingShapes} from "../src/liveAircraftGround.js";
+test("ghost stand admission protects committed moving stopping envelope",()=>{
+ const home={id:1,lat:48.69,lng:9.22},points=[home,offset(home,90,500/1852)],modelId="a320neo";
+ const path=liveGroundPath(points,modelId,25),s=100,v=6,pose=livePose(path,s,v);
+ const g={stage:"Taxi-out",taxi:{points,speedKt:25},motion:{s,v,end:path.length,complete:false},pose};
+ const state={tails:[{id:1,modelId,airportId:1,flightKey:"a"}],records:{a:{groundPreview:g}}};
+ assert.deepEqual(ghostGroundProtection(state,home),liveStoppingShapes({id:1,modelId,path,s,v,end:path.length,pose},home));
 });

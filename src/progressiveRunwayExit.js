@@ -63,7 +63,7 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       const profile=plan.braking??landingBrakeProfile(landing.modelId),brake=stopped?{version:0,seconds:0,mode:"Taxi from stop"}:progressiveExitBrakePlan(metres(pose,brakeTarget),pose.groundSpeedKt,smooth.entrySpeedKt,profile,brakeMode,initialDecel,delay??profile.delay);
       if(!brake||!stopped&&smooth.entrySpeedKt<15||liveRunwayIntrusion(end,landing.modelId,origin,barriers).length)return null;
       const rollout=stopped?[]:[straightSweep(liveShape({...pose,heading},landing.modelId,origin),metres(pose,brakeTarget))];
-      const exitShapes=liveSweep(path,0,path.length,origin),shapes=[...rollout,...exitShapes];
+      const exitShapes=liveSweep(path,0,path.length,origin,true),shapes=[...rollout,...exitShapes];
       if(liveShapesConflict(shapes,foreign.map(b=>b.shape))||liveShapesConflict(shapes,occupied)||liveShapesConflict(shapes,other))return null;
       // Entire straight lead stays on the verified own runway; curve may depart only once.
       if(!liveShapesConflict([liveShape({...brakeTarget,heading},landing.modelId,origin)],own.map(b=>b.shape)))return null;
@@ -123,8 +123,10 @@ export function exitPathProgress(e,elapsed){
  return row?row.start+seg.from+(seg.to-seg.from)*frac:0;
 }
 export function exitRemainingShapes(e,pose,elapsed,origin){
- if(elapsed<e.brake.seconds*1000)return [straightSweep(liveShape(pose,e.modelId,origin),metres(pose,e.start)),...liveSweep(e.path,0,e.path.length,origin)];
- return liveSweep(e.path,exitPathProgress(e,elapsed),e.path.length,origin);
+ if(elapsed<e.brake.seconds*1000)return [straightSweep(liveShape(pose,e.modelId,origin),metres(pose,e.start)),...liveSweep(e.path,0,e.path.length,origin,true)];
+ // Use the very same fixed curve bins as the shared Ground solver.
+ // A shrinking reservation must not acquire differently oriented boxes.
+ return liveSweep(e.path,exitPathProgress(e,elapsed),e.path.length,origin,true);
 }
 // Reuse precisely the verified exit geometry, not a separately rounded
 // taxi route. Ground's ordinary stopping-envelope solver owns this path.

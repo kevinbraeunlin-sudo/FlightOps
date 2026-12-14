@@ -7,7 +7,10 @@ import assert from "node:assert/strict";
 import {unpackAirport} from "../src/airportData.js";
 import {normalizeStaticPack} from "../src/staticInfrastructure.js";
 import {createMainMapMunichDay,advanceMainMapMunichDay,mainMapMunichSnapshot,DAY_START} from "../src/mainMapMunichDay.js";
-const [pack="public/infrastructure/EDDM.json",out="endurance-results",countArg="100",minutesArg="1440"]=process.argv.slice(2);
+const [pack="public/infrastructure/EDDM.json",out="endurance-results",countArg="100",minutesArg="1440",mode="full"]=process.argv.slice(2);
+assert.ok(["full","--safety-checkpoint"].includes(mode));
+const safetyCheckpoint=mode==="--safety-checkpoint";
+if(safetyCheckpoint)assert.equal(Number(minutesArg),20,"Safety checkpoint must cover 20 simulated minutes");
 const count=Number(countArg),minutes=Number(minutesArg),MIN=60000;
 assert.ok(Number.isInteger(count)&&count>=1&&count<=100);
 assert.ok(Number.isInteger(minutes)&&minutes>=20&&minutes<=1440);
@@ -60,8 +63,10 @@ try{
   if(performance.now()-started>65*60*1000){console.log("MUNICH ENDURANCE TIME LIMIT",JSON.stringify(save("incomplete","65-minute compute budget reached")));process.exitCode=2;break;}
  }
  if(process.exitCode!==2){
-  assert.ok(last.landings>0&&last.departures>0&&last.despawned>0,"Missing local traffic flow");
+  // Separate short safety gate: verify invariants through the previously
+  // failing minute without pretending to establish 24h throughput.
+  if(!safetyCheckpoint)assert.ok(last.landings>0&&last.departures>0&&last.despawned>0,"Missing local traffic flow");
   if(minutes>=180)assert.ok(last.turnarounds>0,"No actual turnaround departure during endurance test");
-  const result=save("completed");console.log("MUNICH ENDURANCE RESULT",JSON.stringify(result));
+  const result=save(safetyCheckpoint?"safety-checkpoint-completed":"completed");console.log(safetyCheckpoint?"MUNICH SAFETY CHECKPOINT RESULT":"MUNICH ENDURANCE RESULT",JSON.stringify(result));
  }
 }catch(e){console.error("MUNICH ENDURANCE FAILURE",JSON.stringify(save("failed",String(e?.stack||e))));process.exitCode=1;}

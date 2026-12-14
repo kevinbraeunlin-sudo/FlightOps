@@ -436,7 +436,11 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
   if(!c.ok){
    const limited=c;let lo=min,hi=max,low=check(lo,false);
    if(!low.ok){
-    if(v>EPS)throw Error("Braking envelope invariant failed for aircraft "+a.id+" ("+low.reason+", blocker "+low.blocker+", s "+s+", v "+v+", hold "+crossing?.holdAt+", cap "+low.cap+", stop "+low.stop+", end "+end+")");
+    if(v>EPS){
+     const other=byId.get(low.blocker),corridor=protectedCorridors.find(c=>c.id===low.blocker);
+     const diagnostics={pose:a.pose,modelId:a.modelId,other:other?{id:other.id,modelId:other.modelId,pose:other.pose,s:other.s,v:other.v,end:other.end,hasPath:!!other.path}:null,corridor: corridor?{id:corridor.id,stage:corridor.stage,key:corridor.key}:null,overlapsCurrentEnvelope:!!(other&&low.shapes&&hit(low.shapes,stoppingSweep(other,origin)))};
+     throw Error("Braking envelope invariant failed for aircraft "+a.id+" ("+low.reason+", blocker "+low.blocker+", s "+s+", v "+v+", hold "+crossing?.holdAt+", cap "+low.cap+", stop "+low.stop+", end "+end+") "+JSON.stringify(diagnostics));
+    }
     // Initial parked box overlaps are diagnostics, not permission to move.
     result.push({...a,crossingYields,v:0,movedM:0,blocker:low.blocker??limited.blocker??null,reason:low.reason||limited.reason,complete:false});continue;
    }

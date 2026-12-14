@@ -8,7 +8,7 @@ import {towMotionSnapshot} from "./towMapMotion.js";
 import {advanceLifecycle,applyLifecycleEvent,ACTUAL_TURNAROUND} from "./progressiveLifecycle.js";
 import {initMappedProgressiveDayFromOccupancy} from "./progressiveMappedLab.js";
 import {prepareProgressiveGround,completeProgressivePushback} from "./progressiveGround.js";
-import {liveShapesConflict,liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,liveRunwayIntrusion,stepLiveGround,LIVE_STEP_MS} from "./liveAircraftGround.js";
+import {liveShapesConflict,liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,liveRunwayIntrusion,stepLiveGround,liveStoppingShapes,LIVE_STEP_MS} from "./liveAircraftGround.js";
 import {getAircraft} from "./aircraft.js";
 import {stoppedWaitCycles,recoverySignature} from "./groundDeadlock.js";
 import {groundStepCycles} from "./liveAircraftGround.js";
@@ -29,6 +29,7 @@ import {landingPlan,beginLanding,stepLanding,landingActive,landingOwners,landing
 import {progressiveExitCandidates,exitPose,exitRemainingShapes,lineUpBehindExit,exitPathProgress,exitGroundPath} from "./progressiveRunwayExit.js";
 import {rolloutTraffic,rolloutUrgent,chooseRollout} from "./progressiveRolloutControl.js";
 import {progressiveBrakeAt} from "./progressiveLandingBrake.js";
+import {liveGroundPreviewPath} from "./liveGroundPreviewPath.js";
 import {arrivalWindow,arrivalWakeUntil,finalSlotDeadline,fitsArrivalSlot,ARRIVAL_WINDOW_BOUNDARY_NM} from "./progressiveArrivalWindow.js";
 import {prepareProgressiveTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTaxiDistance} from "./progressiveTaxiIn.js";
 import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand} from "./progressiveArrivalStand.js";
@@ -199,6 +200,12 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   if(s>=path.length-1e-6||v>path.kin.straightKt*.514444+1e-6)return false;
   const projected=livePose(path,s,v);
   if(distance(projected,g.pose)*1852>.1||Math.abs((projected.heading-g.pose.heading+540)%360-180)>.5)return false;
+  // Do not hand over a moving pose whose stopping envelope would
+  // conflict with another Ground vehicle or an existing Tower corridor.
+  // Until this is possible the verified fixed exit remains protected.
+  const envelope=liveStoppingShapes({id:t.id,modelId:t.modelId,pose:g.pose,path,s,v,end:path.length},origin);
+  if(localVehicles().some(other=>other.id!==t.id&&liveShapesConflict(envelope,liveStoppingShapes(other,origin)))||
+     localOwners().some(other=>other.id!==t.id&&liveShapesConflict(envelope,other.shapes??[])))return false;
   g.motion={s,v,end:path.length,kind:"exit ground",complete:false};g.stage="Runway clear · Ground";
   g.crossingYields=[];g.blocker=null;g.reason=null;paths.set(t.id,{stage:g.stage,path});
   return true;
@@ -450,9 +457,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  }
  function ensurePath(t,g){
   const old=paths.get(t.id);if(old&&old.stage===g.stage)return old.path;
-  if(g.motion?.kind==="exit ground"){const path=exitGroundPath(g.landing.exit);paths.set(t.id,{stage:g.stage,path});return path;}
-  if(g.taxiIn){const path=liveGroundPath(g.taxiIn.points,t.modelId,g.taxiIn.speedKt,false,false,g.taxiIn.maxTaxiSpeedKt??null);paths.set(t.id,{stage:g.stage,path});return path;}
-  const reverse=g.stage==="Pushback",path=liveGroundPath(reverse?g.reverse:g.taxi.points,t.modelId,reverse?g.speedKt:g.taxi.speedKt,reverse,false,g.taxi?.maxTaxiSpeedKt??null);
+  const path=liveGroundPreviewPath(t,g);
   paths.set(t.id,{stage:g.stage,path});return path;
  }
  function prepareGround(now){

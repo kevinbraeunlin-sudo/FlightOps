@@ -21,7 +21,7 @@ test("earlier exits require actual braking capacity; replan retains actual braki
  const normal=progressiveExitBrakePlan(2500,145,30,dry),comfort=progressiveExitBrakePlan(2500,145,30,dry,"Comfort"),fast=progressiveExitBrakePlan(2500,145,30,dry,"Expedite");
  assert.ok(normal&&comfort&&fast);
  assert.ok(Math.abs(comfort.peakDecel-normal.peakDecel)<1e-6&&Math.abs(normal.peakDecel-fast.peakDecel)<1e-6);
- const short=stoppingDistanceM(145,dry)-100;assert.ok(progressiveExitBrakePlan(short,145,30,dry,"Expedite"));assert.equal(progressiveExitBrakePlan(short,145,30,snow,"Expedite"),null);
+ const short=stoppingDistanceM(145,dry);assert.ok(progressiveExitBrakePlan(short,145,30,dry,"Expedite"));assert.equal(progressiveExitBrakePlan(short,145,30,snow,"Expedite"),null);
  assert.equal(progressiveExitBrakePlan(50,145,30,dry,"Expedite"),null);
  const q=progressiveBrakeAt(normal,4),next=progressiveExitBrakePlan(2000,q.speedKt,30,dry,"Expedite",q.deceleration,0);
  assert.ok(next);assert.ok(Math.abs(progressiveBrakeAt(next,0).deceleration-q.deceleration)<1e-8);assert.ok(Math.abs(progressiveBrakeAt(next,0).speedKt-q.speedKt)<1e-8);

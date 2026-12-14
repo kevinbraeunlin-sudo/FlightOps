@@ -110,8 +110,8 @@ test("live mapped stopped arrival retries and reaches Taxi-in without an invente
  const mid=advanceLiveProgressiveDay(state,10000,ctx);assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),180000,ctx),done);
 });
 
-import {exitPathProgress,exitGroundPath} from "../src/progressiveRunwayExit.js";
-import {livePose,stepLiveGround} from "../src/liveAircraftGround.js";
+import {exitPathProgress,exitGroundPath,exitRemainingShapes} from "../src/progressiveRunwayExit.js";
+import {livePose,stepLiveGround,liveSweep} from "../src/liveAircraftGround.js";
 test("verified exit progress transfers to common Ground solver without teleportation or full-path ownership",()=>{
  const e=planProgressiveExit(data,o,barriers,landing,pose,[],[],1);assert.ok(e);
  const at=e.clearMs;
@@ -157,11 +157,24 @@ test("first reachable rapid exit wins over right-angle and later faster-clear ca
  assert.equal(chooseRollout([right,second],free,0).exit.node,3);
  assert.equal(chooseRollout([right,second,first],{...free,nextArrivalAt:60000},0).exit.node,1);
 });
-test("runway exit braking targets shortened lead and has no low-speed coast",()=>{
+test("runway exit braking targets a geometry-limited lead and has no low-speed coast",()=>{
  const e=planProgressiveExit(data,o,barriers,landing,pose,[],[],1);
  assert.ok(e);assert.equal(e.brake.coastM,0);
- assert.ok(distance(e.start,e.entry)*1852<220);
+ // The rapid exit can need all of its original lead to reach the lower
+ // turn cap. A 90 degree geometry has sufficient spare lead to trim.
+ assert.ok(distance(e.start,e.entry)*1852<=220.01);
+ const right=p(180,350,node),fixture={...data,graph:{...data.graph,nodes:{...data.graph.nodes,4:{lat:right.lat,lon:right.lng}}}};
+ const trimmed=planProgressiveExit(fixture,o,barriers,landing,pose,[],[],1);
+ assert.ok(trimmed);assert.ok(distance(trimmed.start,trimmed.entry)*1852<220);assert.equal(trimmed.brake.coastM,0);
  const before=exitPose(e,Math.max(0,e.brake.seconds*1000-5000),1000);
  assert.ok(before.groundSpeedKt>e.entrySpeedKt+.01);
  assert.ok(distance(e.start,exitPose(e,e.brake.seconds*1000,1000))*1852<.1);
+});
+
+test("fixed exit reservation and shared Ground use identical stable curve bins",()=>{
+ const e=planProgressiveExit(data,o,barriers,landing,pose,[],[],1);assert.ok(e);
+ for(let at=Math.ceil(e.brake.seconds*1000);at<e.durationMs;at+=1000){
+  const q=exitPose(e,at,1000),s=exitPathProgress(e,at);
+  assert.deepEqual(exitRemainingShapes(e,q,at,o),liveSweep(e.path,s,e.path.length,o,true));
+ }
 });
