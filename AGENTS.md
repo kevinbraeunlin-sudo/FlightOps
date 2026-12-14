@@ -19,3 +19,6 @@
 
 - Owner explicitly requests direct main-only development deployments without automated software-test gates. Pages prepares the required airport data, installs dependencies, builds and deploys; do not make automated regression suites a publishing prerequisite. Keep all regression scripts and assertions intact and runnable manually via GitHub Actions. The separate Munich endurance, startup comparison, independent reference and validation workflows are manual-only. Airport data ingestion and its quality checks are unchanged.
 - Audit affected code and available focused checks before changes. Distinguish build/deployment success from regression and owner acceptance. Report known failures, skipped checks and remaining risks explicitly; a successful Pages deployment does not establish a tested simulation. Do not remove runtime collision, runway or other simulation invariants. Inspect Pages jobs for the exact commit before reporting live status. Only restore automatic software test gates on explicit owner request.
+
+## Simplification milestone
+- Follow docs/SIMPLE_GAMEPLAY.md. One canonical editing location per setting; defaults first, advanced controls optional, no duplicate state or engine. Preserve existing airline and working simulation; rebuild in small reviewable stages. Do not copy another game's art/UI verbatim.

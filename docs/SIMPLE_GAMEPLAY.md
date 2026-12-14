@@ -1,0 +1,33 @@
+# FlightOps: simple by default
+
+Owner direction, 2026-12-14: rebuild the product around one obvious place for each decision. Keep live simulation fidelity internally; the UI is not a debug console.
+
+## References
+- The Airline Simulator (https://apps.apple.com/de/app/the-airline-simulator/id6741754157): route/demand/fleet as the core loop.
+- Airline Empire (https://apps.apple.com/de/app/airline-empire-flight-tycoon/id6806410538): compact fleet/route loop and game-time control.
+- Airline Manager (https://apps.apple.com/de/app/airline-manager-2027/id1487669805): live map and fleet growth.
+- Airlines Manager (https://www.paradoxinteractive.com/games/airlines-manager/about): capacity, fares and route profitability.
+These are feature references, not claims of hands-on playtesting or designs to copy.
+
+## Product ownership
+| Area | Owns |
+|---|---|
+| Map | Live positions, search, follow, situational awareness |
+| Routes | Origin/destination, frequency/schedule, allowed aircraft types, flight-specific fares and optional preferences |
+| Fleet | Purchase, registration, cabin, livery, taxi speed, aircraft-type turnaround |
+| Flights | Today's operational status, actual timings, issues; no duplicate editing |
+| Airports | Shared stand compatibility, runway/exit/taxi profiles |
+| Finance | Actual results and forecasts with explicit distinction |
+| Settings | Clock/preferences, save/restore |
+| Developer | Diagnostics, labs, manual tests |
+
+Core loop: buy aircraft → choose route → see demand → choose type → set schedule → save → watch flight. Defaults handle gate compatibility, BTV, ground, dispatch, and flight performance. Detailed overrides are optional and have one canonical editor. Existing settings remain readable and recoverable until their single owner is migrated. No airline reset, no new save format, no alternate engine or new branch.
+
+## Incremental reconstruction
+1. v139 route list, demand presentation, three-step new flight wizard and compact aircraft picker; remove duplicated More shortcuts/planned placeholders. Keep existing edit forms and underlying saved actions initially. No simulation changes.
+2. Unify new/edit schedule surfaces and pricing into the same route workspace; remove duplicate planning and settings controls only after parity audit. Simplify flight and fleet details; canonical aircraft-type servicing editor.
+3. Consolidate airport settings, then clock/finance/settings and onboarding. Verify legacy references and remove obsolete UI only when equivalent capabilities remain.
+4. Simplify underlying state ownership and automatic default calculation without introducing duplicate planners or resetting saves.
+5. Ground issue from v138: reserve verified swept pushback corridor before movement; other traffic must stop outside or find verified alternative. Preserve full footprints and stopping envelopes. Requires separate simulation change and replay checks.
+
+Manual test acceptance: small iPhone screen, create route and flight from a map and from Routes, paired and single flight, existing aircraft types and unsuitable range, schedule and fare locks, existing saves, old routes, optional gates, no duplicate editing. No claim this is complete until owner tests. Manual regressions remain available, build-only Pages as requested.
