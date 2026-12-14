@@ -87,6 +87,10 @@ try{
  await selectJumbo();await wizard.getByRole("button",{name:"Configure cabin →",exact:true}).click();await wizard.getByRole("button",{name:"Review order →",exact:true}).click();await wizard.getByRole("heading",{name:"Review & delivery",exact:true}).waitFor();await wizard.getByRole("button",{name:"Cancel order · back to market",exact:true}).click();await noOrder();
  await selectJumbo();await page.getByRole("button",{name:"My fleet",exact:true}).click();await noOrder();await page.locator(".fleet-overview").waitFor();
  await page.getByRole("button",{name:"Aircraft market",exact:true}).click();await selectJumbo();await nav.getByRole("button",{name:"More",exact:true}).click();await noOrder();await page.locator(".more-menu").waitFor();
+ await page.getByRole("searchbox",{name:"Search management menu",exact:true}).fill("Finance");
+ await page.locator(".more-menu").getByRole("button",{name:/^Finance/}).waitFor();
+ assert.equal(await page.locator(".more-menu").getByRole("button",{name:/^Ground Movements/}).count(),0);
+ await page.getByRole("button",{name:"Clear search",exact:true}).click();
  await fleet.click();await page.getByRole("button",{name:"Aircraft market",exact:true}).click();await list.waitFor();await noOrder();
  // Finance must render even before POE has started.
  await nav.getByRole("button",{name:"More",exact:true}).click();
@@ -142,6 +146,9 @@ try{
  assert.ok(layers[0]>layers[1]&&layers[2]>layers[3],"Aircraft must visually cover tug in vector and offline maps");
  console.log("GROUND VEHICLE BROWSER ACCEPTANCE: four landscape tug PNGs normalized to nose-up, proportions preserved, originals unchanged and retained after navigation; aircraft layer above tug.");
  await nav.getByRole("button",{name:"Map",exact:true}).click();
+ await page.getByRole("button",{name:"New route",exact:true}).click();
+ await page.getByRole("heading",{name:"Open route",exact:true}).waitFor();
+ await nav.getByRole("button",{name:"Map",exact:true}).click();
  await page.getByRole("button",{name:"Layers",exact:true}).click();
  const groundLayer=page.getByRole("checkbox",{name:"Ground vehicles",exact:true});
  assert.equal(await groundLayer.isChecked(),true);
@@ -189,7 +196,7 @@ try{
  assert.equal(await page.locator(".fare-unavailable").count(),3);
  await page.getByRole("spinbutton",{name:"business exact fare in USD",exact:true}).fill("333");
  await page.getByText("Unsaved changes · 1 cabin class(es)",{exact:true}).waitFor();
- await page.getByRole("button",{name:"Schedule",exact:true}).click();
+ await page.locator(".rotation-management-detail").getByRole("button",{name:"Flight plan",exact:true}).click();
  await page.getByRole("button",{name:"Manage / Prices",exact:true}).click();
  assert.equal(await page.getByRole("spinbutton",{name:"business exact fare in USD",exact:true}).inputValue(),"333");
  page.once("dialog",d=>d.accept());

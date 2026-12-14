@@ -92,3 +92,6 @@ v106 Pages 49232415561 failed on a wrong calendar heading in the POE browser fix
 
 ## v108 — ticket prices UX
 Direct flight card access to single scoped price editor, live saved-vs-draft forecast, suggested price staging, per-class deltas, explicit save and tab draft retention. Fare response, lock rules and dispatcher unchanged. Added regression and browser coverage. Owner ICAO gate filter/mini-map search request recorded in Development Backlog for later implementation. CI pending.
+
+## v109 — navigation
+v108 Pages 49233695217 failed after 819/819 unit tests in Chromium due to two Schedule buttons. Renamed rotation tab Flight plan and scoped browser test. Added searchable management menu, clear active/coming-later grouping, map route/network shortcuts and finance access. No save schema, flight engine or fare calculation changes. Owner requested constant market demand separate from airline-specific price response, recorded as deferred backlog item. CI pending.

@@ -5,9 +5,10 @@ export const FLEET_TABS=Object.freeze([{id:"Fleet",label:"My fleet"},{id:"Market
 export const SETUP_TABS=Object.freeze([{id:"Airline",icon:"✈",label:"Airline"},{id:"Overview",icon:"▦",label:"Overview"},{id:"Developer",icon:"⌘",label:"Developer"},{id:"Settings",icon:"⚙",label:"Settings"}]);
 const setupPages=SETUP_TABS.map(t=>t.id);
 export const MORE_GROUPS=Object.freeze([
- {title:"Airline",ids:["Overview","Finance","Airline","Homebase"]},
- {title:"Settings & operations",ids:["Settings","Ground operations","Ground Movements"]},
- {title:"Advanced & diagnostics",ids:["Airport data","Developer"],collapsed:true},
+ {title:"Airline management",ids:["Finance","Overview","Airline","Homebase"]},
+ {title:"Airport & ground",ids:["Ground Movements","Ground operations"]},
+ {title:"Settings & data",ids:["Settings","Airport data"]},
+ {title:"Advanced & diagnostics",ids:["Developer"],collapsed:true},
  {title:"Planned modules",ids:["Fly","Crew","Maintenance","Service","Statistics"],collapsed:true}
 ]);
 export const canonicalPage=id=>id==="Operations"?"Flights":id;
@@ -35,4 +36,15 @@ export function pageTitle(id){
 export function airportReturnPage(source,{founded=false,choosingHub=false}={}){
  const page=canonicalPage(source);
  return permittedPage(["Airport","Taxi planner"].includes(page)?"Map":page,{founded,choosingHub});
+}
+
+// Shortcuts are UI navigation only and reuse existing page IDs.
+export const MANAGEMENT_SHORTCUTS=Object.freeze([
+ {id:"Routes",label:"Routes",icon:"⇄",description:"Open routes and plan flights"},
+ {id:"Fleet",label:"My fleet",icon:"✈",description:"Aircraft and calendars"},
+ {id:"Network",label:"Airports",icon:"◎",description:"Airport and network configuration"}
+]);
+export function menuMatches(page,query){
+ const q=String(query??"").trim().toLowerCase();
+ return !q||[page.id,page.description,page.label].filter(Boolean).join(" ").toLowerCase().includes(q);
 }

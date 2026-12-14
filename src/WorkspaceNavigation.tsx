@@ -7,5 +7,5 @@ export function MainNavigation({page,go,founded=true,airportBack="Map",taxiBack=
 export function WorkspaceNavigation({page,go}:{page:string;go:(id:string)=>void}){
  const tabs=workspaceTabs(page),active=canonicalPage(page);
  if(!tabs.length)return null;
- return <div className="workspace-subnav" role="navigation" aria-label={mainWorkspace(page)+" workspace"}>{tabs.map(t=><button type="button" key={t.id} className={active===t.id?"primary":""} aria-current={active===t.id?"page":undefined} onClick={()=>go(t.id)}>{t.label}</button>)}</div>;
+ return <nav className="workspace-subnav" aria-label={mainWorkspace(page)+" workspace"}>{tabs.map(t=><button type="button" key={t.id} className={active===t.id?"primary":""} aria-current={active===t.id?"page":undefined} onClick={()=>go(t.id)}>{t.label}</button>)}</nav>;
 }

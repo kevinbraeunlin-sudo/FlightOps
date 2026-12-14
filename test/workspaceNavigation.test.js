@@ -26,3 +26,13 @@ test("airport and taxi detail retain originating workspace with safe fallbacks",
  assert.equal(airportReturnPage("Fleet",{choosingHub:true}),"Airline");
  assert.equal(airportReturnPage("Map",{choosingHub:true}),"Map");
 });
+
+test("management shortcuts and search resolve active pages without inventing features",async()=>{
+ const {MANAGEMENT_SHORTCUTS,menuMatches}=await import("../src/workspaceNavigation.js");
+ assert.deepEqual(MANAGEMENT_SHORTCUTS.map(p=>p.id),["Routes","Fleet","Network"]);
+ for(const p of MANAGEMENT_SHORTCUTS)assert.equal(permittedPage(p.id,{founded:true}),p.id);
+ assert.equal(menuMatches({id:"Finance",description:"Financial results"},"FINANCE"),true);
+ assert.equal(menuMatches({id:"Ground Movements",description:"Aircraft towing"},"tow"),true);
+ assert.equal(menuMatches({id:"Ground Movements",description:"Aircraft towing"},"Finance"),false);
+ assert.equal(menuMatches({id:"Routes",description:"Open routes"},"  "),true);
+});
