@@ -122,3 +122,6 @@ Owner reports successful MUC–STR flights including CRJ and earlier A318; secon
 
 ## Owner acceptance update 2 — 2026-12-14
 Owner confirms full return rotations, simultaneous active flights and repeated multi-day operation on MUC–BER/FRA/STR. Practical operational pass within observed network; finance and reload still to verify. No claim of complete engine or broader network acceptance. No runtime or version change; feature freeze remains.
+
+## Owner acceptance update 3 — 2026-12-14
+Owner confirms restart preserves state and quickly catches up missed minutes on tested save. Practical reload/catch-up passed; finances and larger fleet performance remain open. v116 Pages 49238800735 completed successfully. 100 Munich ghosts planned by owner; later 300-aircraft real-fleet workload distinct from synthetic ghosts. Explicit airport/runway-end/model arrival exit preference documented with braking, geometry, traffic and fallback constraints; no runtime changes or version bump.
