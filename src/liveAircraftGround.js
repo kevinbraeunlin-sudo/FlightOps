@@ -103,7 +103,7 @@ export function liveSweep(path,from,to,origin,stable=false,towAttached=false){
 export const TOW_PARKED_CLEARANCE_M=5;
 const towParkedShape=r=>({...r,halfLength:r.halfLength-(5-TOW_PARKED_CLEARANCE_M/2),halfWidth:r.halfWidth-(5-TOW_PARKED_CLEARANCE_M/2)});
 const towParkedIntersects=(a,b)=>intersects(towParkedShape(a),towParkedShape(b));
-export function liveRunwayIntrusion(pose,modelId,origin,barriers,towAttached=false){return barriers.filter(r=>intersects(liveShape(pose,modelId,origin,towAttached),r.shape)).map(r=>r.key??"unidentified");}
+export function liveRunwayIntrusion(pose,modelId,origin,barriers,towAttached=false){if(!barriers.length)return [];const shape=liveShape(pose,modelId,origin,towAttached);return barriers.filter(r=>intersects(shape,r.shape)).map(r=>r.key??"unidentified");}
 export function runwayBarriers(data,origin){
  return (data.features||[]).filter(f=>f.kind==="runway"&&!f.area&&f.geometry?.length>=2).flatMap(f=>{
   const keys=[...new Set(String(f.ref||"").split(/[\s/;,]+/).map(physicalRunway).filter(Boolean))];

@@ -92,8 +92,13 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  function scopeFor(id){return scopeIndex.get(id);}
  function withScope(q,fn){const previous=currentScope;useScope(q??scopes[0]);try{return fn();}finally{useScope(previous);}}
  useScope(scopes[0]);
+ // The configuration is immutable for this checkpoint. Avoid scanning every
+ // route and purchased aircraft again on every simulated second.
+ const routesById=new Map(),fleetById=new Map();
+ for(const r of rootCtx.profile.routes||[])if(!routesById.has(r.id))routesById.set(r.id,r);
+ for(const a of rootCtx.profile.fleet||[])if(!fleetById.has(a.id))fleetById.set(a.id,a);
  const record=t=>s.records[t.flightKey];
- const route=r=>ctx.profile.routes.find(x=>x.id===r.routeId);
+ const route=r=>routesById.get(r.routeId);
  const local=()=>s.tails.filter(t=>t.airportId===origin.id);
  // Scope queue demand to the actual airport and exclude the requesting tail.
  function departureLoad(exclude){
@@ -447,7 +452,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const reverse=g.stage==="Pushback",points=reverse?g.reverse:g.taxi?.points;
   if(!points)return;
   try{
-   if(!reverse){const max=ctx.profile.fleet?.find(a=>a.id===t.id)?.maxTaxiSpeedKt;if(max!=null)g.taxi.maxTaxiSpeedKt=max;}
+   if(!reverse){const max=fleetById.get(t.id)?.maxTaxiSpeedKt;if(max!=null)g.taxi.maxTaxiSpeedKt=max;}
    const path=liveGroundPath(points,t.modelId,reverse?g.speedKt:g.taxi.speedKt,reverse,false,g.taxi?.maxTaxiSpeedKt??null),limit=liveRunwayLimit(path,barriers,origin,reverse?null:g.taxi.runwayEnd);
    g.live=true;g.pose=livePose(path,0);g.motion={s:0,v:0,end:limit.distance,kind:limit.kind,complete:false};g.blocker=null;g.crossingYields=[];
    if(limit.distance<.1||reverse&&limit.kind!=="pushback complete"){g.stage="Blocked";g.reason=limit.kind;delete g.motion;return;}

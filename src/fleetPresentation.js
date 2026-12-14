@@ -6,6 +6,7 @@ const key=r=>r.routeId+":"+r.scheduled;
 export const fleetAirportCode=a=>a?.iata||a?.icao||a?.ident||"—";
 export function fleetRows(profile,view,forecast,now,{poe=false}={}){
  const at=view?.at??now,active=!!view?.active,tailById=new Map((view?.tails||[]).map(t=>[t.id,t])),records=new Map(),projected=new Map();
+ const markers=new Map();for(const m of view?.markers||[])if(!markers.has(m.id))markers.set(m.id,m);
  for(const r of view?.flights||[])if(r.aircraftId!=null){if(!records.has(r.aircraftId))records.set(r.aircraftId,new Map());records.get(r.aircraftId).set(key(r),r);}
  if(!poe&&!view?.rewound&&!view?.catchingUp)for(const r of forecast||[])if(r.aircraftId!=null){if(!projected.has(r.aircraftId))projected.set(r.aircraftId,new Map());projected.get(r.aircraftId).set(key(r),r);}
  return (profile.fleet||[]).map(a=>{
@@ -14,7 +15,7 @@ export function fleetRows(profile,view,forecast,now,{poe=false}={}){
   const airport=tail?tail.airport??null:active||a.acquiredAt>at?null:a.location;
   const record=records.get(a.id)??new Map(),predicted=projected.get(a.id)??new Map();
   if(tail?.last&&!record.has(key(tail.last)))record.set(key(tail.last),tail.last);
-  const marker=(view?.markers||[]).find(m=>m.id===a.id);
+  const marker=markers.get(a.id);
   const airborne=tail?.phase==="Airborne"||tail?.status==="En route"&&(!marker||marker.airborne!==false);
   const category=!tail?(active||a.acquiredAt>at?"unknown":poe?"setup":"parked"):["Ground issue","Rotation blocked","Not delivered"].includes(status)?"issue":airborne?"airborne":status==="Parked"&&!tail.preparation?"parked":"ground";
   const current=tail?.last&&(poe?tail.last.actual?.OUT!=null&&tail.last.actual?.IN==null:tail.last.departure<=at&&tail.last.arrival>at)?tail.last:null;

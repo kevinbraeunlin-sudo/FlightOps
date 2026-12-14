@@ -10,7 +10,7 @@ import {getAircraft} from "./aircraft.js";
 import {flightKey} from "./dispatchConstants.js";
 export function canSelectPoe(profile){
  const d=profile?.dispatch;
- return !!profile&&!d?.flights?.length&&!d?.tails?.some(t=>t.last||t.service||profile.fleet.find(a=>a.id===t.id)?.location.id!==t.location.id)&&!d?.gateState?.reservations?.length&&!d?.assignmentPlan?.rows?.length;
+ return !!profile&&!Object.keys(d?.groundTows??{}).length&&!d?.flights?.length&&!d?.tails?.some(t=>t.last||t.service||profile.fleet.find(a=>a.id===t.id)?.location.id!==t.location.id)&&!d?.gateState?.reservations?.length&&!d?.assignmentPlan?.rows?.length;
 }
 export function startPoeOperations(profile,environment,at){
  if(!canSelectPoe(profile))throw Error("Existing flight operations require a verified migration");
