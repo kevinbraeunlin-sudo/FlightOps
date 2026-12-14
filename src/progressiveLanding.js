@@ -45,7 +45,12 @@ export function landingOwners(state,airportId=null,origin=null){
   if(!landingOwnsRunway(l)&&!clear||airportId!=null&&l.plan.airportId!==airportId)return [];
   const exit=l.exit,verified=!!(exit&&origin&&origin.id===l.plan.airportId&&(l.stage==="Landing roll"||l.stage==="Runway exit"));
   const elapsed=l.lastAt-(exit?.startedAt??l.touchdownAt);
-  if(clear){const shapes=exitRemainingShapes(exit,pose,elapsed,origin);return [{id:r.aircraftId,...l.plan,key:null,stage:"Exit corridor",shapes,fullShapes:shapes,grantedAt:l.grantedAt}];}
+  if(clear){
+   // Modern runway-clear arrivals are ordinary Ground vehicles. Legacy
+   // fixed trajectories keep their remaining local protection until handoff.
+   if(r.groundPreview.motion?.kind==="exit ground")return [];
+   const shapes=exitRemainingShapes(exit,pose,elapsed,origin);return [{id:r.aircraftId,...l.plan,key:null,stage:"Exit corridor",shapes,fullShapes:shapes,grantedAt:l.grantedAt}];
+  }
   const shapes=verified?exitRemainingShapes(exit,pose,elapsed,origin):l.plan.shapes;
   return [{id:r.aircraftId,...l.plan,shapes,fullShapes:exit?[...l.plan.shapes,...exit.shapes]:l.plan.fullShapes,stage:l.stage==="Final"?"Landing final":l.stage,grantedAt:l.grantedAt,exitVerified:verified,vacateAt:verified?(exit.startedAt??l.touchdownAt)+(exit.clearMs??exit.durationMs):null,currentShape:verified?liveShape(pose,l.modelId,origin):null}];
  });
@@ -53,12 +58,12 @@ export function landingOwners(state,airportId=null,origin=null){
 // Airborne same-direction finals are sequencing intents, not physical
 // runway occupancy. Ground/Tower departure-window protection still sees them.
 export function landingConflictOwners(plan,owners){
- return owners.filter(o=>!(o.stage==="Landing final"&&o.key===plan.key&&o.ident===plan.ident));
+ return owners.filter(o=>o.stage!=="Exit corridor"&&!(o.stage==="Landing final"&&o.key===plan.key&&o.ident===plan.ident));
 }
 export function canReserveLanding(plan,id,owners,vehicles=[],origin=null){
  if(!plan)return false;
  if(owners.some(o=>o.id!==id&&(o.key===plan.key||plan.shapes.length&&o.shapes?.length&&liveShapesConflict(plan.shapes,o.shapes))))return false;
- return !origin||!plan.shapes.length||vehicles.every(v=>v.id===id||!liveShapesConflict(plan.shapes,liveStoppingShapes(v,origin)));
+ return !origin||!plan.shapes.length||vehicles.every(v=>v.id===id||!liveShapesConflict(plan.shapes,v.runwayClear?[liveShape(v.pose,v.modelId,origin)]:liveStoppingShapes(v,origin)));
 }
 export function beginLanding(h,plan,at){
  if(h?.status!=="Awaiting Tower landing"||h.at!==at||!plan||!validPose(h.pose)||!h.pose.airborne||h.actualOff==null||plan.airportId!==h.destinationId||plan.ident!==h.runway.ident)throw Error("Invalid Tower landing handoff");
@@ -106,4 +111,19 @@ export function stepLanding(l,pose,at,command=null){
  const failed=positionM>700||agl<=1e-6||at-l.startedAt>8*60000;
  if(failed)return {pose:{...nextPose,altitudeFt:Math.max(p.fieldFt+1,nextPose.altitudeFt),aglFt:Math.max(1,agl)},landing:{...l,stage:"Go-around",lastAt:at,goAroundAt:at,reason:"Unstable touchdown geometry or speed"}};
  return {pose:nextPose,landing:{...l,lastAt:at,targetIasKt:targetIas,alongNm:c.alongNm,crossNm:c.crossNm,verticalRateFpm:(agl-oldAgl)*60/dt}};
+}
+
+ // Same-direction final sequencing is independent of runway occupancy.
+ // Only the first established Tower final may hold a landing clearance.
+export function landingClearance(state,plan,id,pose,owners,vehicles=[],origin=null){
+ const free=canReserveLanding(plan,id,landingConflictOwners(plan,owners),vehicles,origin);
+ if(!free)return {granted:false,reason:"Runway occupied"};
+ const along=finalCoordinates(plan,pose).alongNm;
+ const leader=Object.values(state.records).some(r=>{
+  const l=r.groundPreview?.landing,p=r.groundPreview?.pose;
+  if(r.aircraftId===id||l?.stage!=="Final"||l.plan.airportId!==plan.airportId||l.plan.ident!==plan.ident||!p?.airborne)return false;
+  const other=finalCoordinates(plan,p).alongNm;
+  return Number.isFinite(other)&&(other<along-1e-6||Math.abs(other-along)<=1e-6&&r.aircraftId<id);
+ });
+ return leader?{granted:false,reason:"Preceding final"}:{granted:true,reason:"Runway clear"};
 }

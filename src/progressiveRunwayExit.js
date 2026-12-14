@@ -8,6 +8,7 @@ import {landingBrakeProfile,progressiveExitBrakePlan,progressiveBrakeAt} from ".
 import {liveShape,liveSweep,liveShapesConflict,liveStoppingShapes,liveRunwayIntrusion} from "./liveAircraftGround.js";
 import {straightSweep,footprintCorners} from "./aircraftFootprints.js";
 import {finalCoordinates} from "./progressiveApproach.js";
+import {taxiDynamics} from "./taxiDynamics.js";
 const KT=.514444,metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((b-a+540)%360-180);
 const coord=n=>({lat:n.lat,lng:n.lon});
 const LEAD_M=220,MAX_NODES=7,MAX_CANDIDATES=64;
@@ -107,16 +108,26 @@ export function exitPose(e,elapsed,fieldFt){
  const q=finished?{...groundPrimitivePosition(last.p,last.to),groundSpeedKt:0}:smoothGroundPosition(e.smooth,Math.min(e.smooth.durationMs,elapsed-b.seconds*1000));
  return {...q,iasKt:0,altitudeFt:fieldFt,aglFt:0,airborne:false};
 }
-export function exitRemainingShapes(e,pose,elapsed,origin){
- if(elapsed<e.brake.seconds*1000)return [straightSweep(liveShape(pose,e.modelId,origin),metres(pose,e.start)),...liveSweep(e.path,0,e.path.length,origin)];
- // The immutable smooth timeline identifies the exact part/arc distance; no nearest-point snapping.
+// Exact timeline-to-distance handoff; no nearest-point snapping.
+export function exitPathProgress(e,elapsed){
+ if(elapsed<e.brake.seconds*1000)return 0;
+ if(elapsed>=e.durationMs)return e.path.length;
+ // The immutable smooth timeline identifies the exact part/arc distance.
  const t=Math.min(e.smooth.durationMs,Math.max(0,elapsed-e.brake.seconds*1000))/1000;
  const seg=e.smooth.segments.find(s=>t<s.end)||e.smooth.segments.at(-1),u=Math.max(0,Math.min(1,(t-seg.start)/seg.seconds)),mean=(seg.v0+seg.v1)/2;
  const frac=mean>0?(seg.v0*u+(seg.v1-seg.v0)*u*u/2)/mean:u;
  // JSON replay duplicates primitive object identities, use stable sourcePartIndex.
  const row=e.path.parts.find(x=>x.p.sourcePartIndex===seg.p.sourcePartIndex);
- const s=row?row.start+seg.from+(seg.to-seg.from)*frac:0;
- return liveSweep(e.path,s,e.path.length,origin);
+ return row?row.start+seg.from+(seg.to-seg.from)*frac:0;
+}
+export function exitRemainingShapes(e,pose,elapsed,origin){
+ if(elapsed<e.brake.seconds*1000)return [straightSweep(liveShape(pose,e.modelId,origin),metres(pose,e.start)),...liveSweep(e.path,0,e.path.length,origin)];
+ return liveSweep(e.path,exitPathProgress(e,elapsed),e.path.length,origin);
+}
+// Reuse precisely the verified exit geometry, not a separately rounded
+// taxi route. Ground's ordinary stopping-envelope solver owns this path.
+export function exitGroundPath(e){
+ return {...e.path,kin:taxiDynamics(e.modelId,1)};
 }
 export function lineUpBehindExit(plan,owner){
  if(!owner.exitVerified||owner.ident!==plan.ident||!Number.isFinite(owner.vacateAt)||!owner.currentShape||!owner.shapes?.length||!plan.lineShapes?.length||!plan.readyShapes?.length)return false;

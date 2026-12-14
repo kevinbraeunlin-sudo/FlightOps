@@ -130,3 +130,15 @@ test("Tower missed approach releases runway ownership after passing far end",()=
  state.records.x.groundPreview.pose={...pose,...offset(runway.opposite,90,1)};
  assert.equal(landingOwners(state,2).length,0);
 });
+
+import {landingClearance} from "../src/progressiveLanding.js";
+test("landing clearance waits for runway occupancy and preceding final, not released exit taxi route",()=>{
+ const l=beginLanding(handoff,plan,0),leaderPose={...pose,...offset(threshold,270,4)};
+ const s={records:{leader:{aircraftId:2,groundPreview:{landing:l,pose:leaderPose}}}};
+ const intent={id:2,key:plan.key,ident:plan.ident,stage:"Landing final",shapes:[]};
+ assert.equal(landingClearance(s,plan,1,pose,[intent]).reason,"Preceding final");
+ s.records.leader.groundPreview.landing.stage="Landing roll";
+ assert.equal(landingClearance(s,plan,1,pose,[{...intent,stage:"Landing roll"}]).reason,"Runway occupied");
+ s.records.leader.groundPreview.landing.stage="Runway clear";
+ assert.equal(landingClearance(s,plan,1,pose,[{...intent,key:null,stage:"Exit corridor"}]).granted,true);
+});

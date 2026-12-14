@@ -109,3 +109,19 @@ test("live mapped stopped arrival retries and reaches Taxi-in without an invente
  assert.ok(g.landing.exit,g.landing.exitReason);assert.equal(g.landing.stage,"Vacated");assert.equal(done.tails[0].phase,"Taxi-in");assert.equal(done.records[key].actual.ON,0);assert.equal(landingOwners(done,1,o).length,0);
  const mid=advanceLiveProgressiveDay(state,10000,ctx);assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),180000,ctx),done);
 });
+
+import {exitPathProgress,exitGroundPath} from "../src/progressiveRunwayExit.js";
+import {livePose,stepLiveGround} from "../src/liveAircraftGround.js";
+test("verified exit progress transfers to common Ground solver without teleportation or full-path ownership",()=>{
+ const e=planProgressiveExit(data,o,barriers,landing,pose,[],[],1);assert.ok(e);
+ const at=e.clearMs;
+ const q=exitPose(e,at,1000),path=exitGroundPath(e),s=exitPathProgress(e,at),v=q.groundSpeedKt*.514444;
+ assert.ok(distance(livePose(path,s,v),q)*1852<.1);
+ const l={...landing,stage:"Runway clear",exit:e,lastAt:at};
+ const state={records:{x:{aircraftId:1,groundPreview:{landing:l,pose:q,motion:{kind:"exit ground",s,v,end:path.length}}}}};
+ assert.equal(landingOwners(state,1,o).length,0);
+ if(s<path.length-1e-6&&q.groundSpeedKt<=path.kin.straightKt){
+  const [next]=stepLiveGround([{id:1,modelId:l.modelId,path,s,v,end:path.length,pose:q}],o);
+  assert.ok(distance(next.pose,q)*1852<20);
+ }
+});
