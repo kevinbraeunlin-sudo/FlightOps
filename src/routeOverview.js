@@ -11,16 +11,19 @@ import {groupRoutes,shortAirport} from "./routeGroups.js";
 const DAY=86400000,zero=()=>Object.fromEntries(FARE_CLASSES.map(k=>[k,0]));
 const sum=x=>FARE_CLASSES.reduce((n,k)=>n+x[k],0);
 const add=(a,b)=>{for(const k of FARE_CLASSES)a[k]+=b[k];};
-const blank=()=>({requested:zero(),booked:zero(),seats:zero(),unserved:zero(),departures:0,estimated:0,unassigned:0,revenue:0,costs:0,net:0});
+const blank=()=>({market:zero(),allocatedMarket:zero(),requested:zero(),booked:zero(),seats:zero(),unserved:zero(),departures:0,estimated:0,unassigned:0,revenue:0,costs:0,net:0});
 function direction(profile,from,to,events,records,fleet,start,patch=null,targetId=null){
  const result={...blank(),locked:0},nm=distanceNm(from,to),reference=suggestedFares(nm);
  for(let day=start;day<start+7*DAY;day+=DAY){
   const total=routeDailyDemand(profile,from,to,day).expected;
   const dated=events.filter(e=>e.scheduled>=day&&e.scheduled<day+DAY);
-  if(!dated.length){if(targetId==null)add(result.requested,classDemand(total));continue;}
+  const dailyClasses=classDemand(total);add(result.market,dailyClasses);
+  if(!dated.length){if(targetId==null)add(result.allocatedMarket,dailyClasses);continue;}
   for(const [i,e] of dated.entries()){
    const {r,scheduled}=e,requests=Math.floor(total/dated.length)+(i<total%dated.length?1:0);
    if(targetId!=null&&r.id!==targetId)continue;
+   // Allocate each cabin pool across the dated services exactly once.
+   add(result.allocatedMarket,Object.fromEntries(FARE_CLASSES.map(k=>[k,Math.floor(dailyClasses[k]/dated.length)+(i<dailyClasses[k]%dated.length?1:0)])));
    const record=records.get(r.id+":"+scheduled);
    const datedRecord=record?.originId===from.id&&record?.destinationId===to.id?record:null;
    // Beyond the POE horizon, use a stable owned cabin permitted by the
@@ -30,7 +33,7 @@ function direction(profile,from,to,events,records,fleet,start,patch=null,targetI
    const block=model?(r.blockMinutes??blockTimePrediction(from,to,[model.id],profile.blockHistory||[]).minutes):null;
    result.departures++;
    const locked=publishedFareLocked(datedRecord);if(locked)result.locked++;
-   if(!model||!Number.isFinite(block)||block<=0){result.unassigned++;add(result.requested,classDemand(requests));continue;}
+   if(!model||!Number.isFinite(block)||block<=0){result.unassigned++;continue;}
    const seatsByClass=datedRecord?.demand?.seatsByClass??aircraftSeatCapacity(tail);
    const fares=locked?(datedRecord.fares):{...(datedRecord?.fares??r.fares??reference),...patch};
    const b=flightBooking({scheduled,actual:{},aircraftId:tail.id,demand:{scenarioRequests:requests,seatsByClass,seats:sum(seatsByClass)},pricing:datedRecord?.fares&&!datedRecord.pricing?undefined:datedRecord?.pricing??{version:1,reference},fares},scheduled,-1);
@@ -42,7 +45,8 @@ function direction(profile,from,to,events,records,fleet,start,patch=null,targetI
   }
  }
  for(const k of FARE_CLASSES)result.unserved[k]=result.requested[k]-result.booked[k];
- return {...result,net:result.revenue-result.costs,total:sum(result.requested),bookings:sum(result.booked),capacity:sum(result.seats),remaining:sum(result.unserved)};
+ const marketTotal=sum(result.market),allocatedMarketTotal=sum(result.allocatedMarket),bookings=sum(result.booked),airlineDemand=sum(result.requested);
+ return {...result,net:result.revenue-result.costs,marketTotal,allocatedMarketTotal,total:allocatedMarketTotal,airlineDemand,bookings,capacity:sum(result.seats),remaining:Math.max(0,allocatedMarketTotal-bookings),airlineRemaining:sum(result.unserved)};
 }
 export function routeOverview(profile,now,runtime){
  const start=demandDay(now),end=start+7*DAY;

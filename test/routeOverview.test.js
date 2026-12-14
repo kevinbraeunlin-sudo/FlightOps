@@ -32,10 +32,10 @@ test("mixed cabins and fares use per-service inputs; no fictitious assignment",(
  const [r]=routeOverview(profile,now);
  assert.equal(r.outbound.capacity,3*(m.maxPassengers+n.maxPassengers));assert.equal(r.outbound.estimated,6);
  const [cheap]=routeOverview({...profile,routes:[leg,{...profile.routes[1],fares:reference}]},now);
- assert.ok(cheap.outbound.total>r.outbound.total);
+ assert.equal(cheap.outbound.total,r.outbound.total);assert.deepEqual(cheap.outbound.market,r.outbound.market);assert.ok(cheap.outbound.airlineDemand>r.outbound.airlineDemand);
  const [unknown]=routeOverview({...profile,fleet:[tail]},now);
  assert.equal(unknown.outbound.unassigned,3);assert.equal(unknown.outbound.capacity,3*m.maxPassengers);
- assert.equal(sum(unknown.outbound.unserved),unknown.outbound.remaining);
+ assert.equal(sum(unknown.outbound.unserved),unknown.outbound.airlineRemaining);assert.equal(unknown.outbound.remaining,Math.max(0,unknown.outbound.marketTotal-unknown.outbound.bookings));
 });
 test("dated assignments override fallback cabins and explicit unassigned legs remain unknown",()=>{
  const scheduled=now+9*3600000,record={routeId:1,scheduled,originId:a.id,destinationId:b.id,aircraftId:other.id,fares:suggestedFares(distanceNm(a,b))};
@@ -68,11 +68,23 @@ test("live price preview changes demand and estimated bookings without editing a
  const high=previewDirectionalFares(profile,a,b,now,null,{economy:ref.economy*2},1);
  assert.ok(high.requested.economy<base.requested.economy);
  assert.ok(high.booked.economy<=base.booked.economy);
- assert.equal(high.capacity,base.capacity);
+ assert.equal(high.capacity,base.capacity);assert.equal(high.marketTotal,base.marketTotal);assert.equal(high.total,base.total);assert.deepEqual(high.market,base.market);assert.deepEqual(high.allocatedMarket,base.allocatedMarket);assert.ok(high.airlineDemand<base.airlineDemand);
  assert.deepEqual(previewDirectionalFares(profile,a,b,now,null,null,2),other);
  assert.equal(JSON.stringify(profile),before);
  const record={routeId:1,scheduled:now+9*3600000,originId:a.id,destinationId:b.id,aircraftId:tail.id,fares:ref};
  const one={...profile,routes:[{...leg,days:[0],fares:ref}]};
  const runtime={lifecycle:{records:{r:record}}};
  assert.deepEqual(previewDirectionalFares(one,a,b,now,runtime,{economy:ref.economy*2},1),previewDirectionalFares(one,a,b,now,runtime,null,1));
+});
+
+test("market class totals stay fixed across prices and service counts, directional share is not duplicated",async()=>{
+ const {previewDirectionalFares}=await import("../src/routeOverview.js");
+ const ref=suggestedFares(distanceNm(a,b)),second={...leg,id:2,departure:"14:00"},profile={...p,routes:[{...leg,fares:ref},second]};
+ const [r]=routeOverview(profile,now),[single]=routeOverview(p,now);
+ assert.deepEqual(r.outbound.market,single.outbound.market);
+ const x=previewDirectionalFares(profile,a,b,now,null,null,1),y=previewDirectionalFares(profile,a,b,now,null,null,2);
+ assert.deepEqual(x.market,y.market);assert.deepEqual(x.market,r.outbound.market);
+ for(const k of Object.keys(x.market))assert.ok(x.allocatedMarket[k]+y.allocatedMarket[k]<=x.market[k]);
+ const low=previewDirectionalFares(profile,a,b,now,null,{economy:Math.max(1,Math.round(ref.economy/2))},1);
+ assert.deepEqual(low.market,x.market);assert.equal(low.capacity,x.capacity);assert.ok(low.bookings>=x.bookings);assert.ok(low.remaining>=0);
 });

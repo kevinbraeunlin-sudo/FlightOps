@@ -13,13 +13,13 @@ test("next seven UTC days count directional schedule and retain demand on days w
  assert.equal(market[6].at-market[0].at,6*DAY);assert.equal(market.reduce((n,d)=>n+d.scheduled,0),3);
  const p=weeklyAircraftPreview(profile,a,b,market,model,cabin,null);
  assert.equal(p.departures,3);assert.equal(p.seats,3*195);
- assert.ok(p.days[1].requested>0);assert.equal(p.days[1].booked,0);assert.equal(p.days[1].costs,0);
- assert.equal(p.requested,p.days.reduce((n,d)=>n+d.requested,0));assert.equal(p.unserved,p.requested-p.booked);assert.equal(p.net,p.revenue-p.costs);
+ assert.ok(p.days[1].expected>0);assert.equal(p.days[1].requested,0);assert.equal(p.days[1].booked,0);assert.equal(p.days[1].costs,0);
+ assert.equal(p.requested,p.days.reduce((n,d)=>n+d.requested,0));assert.equal(p.unserved,Math.max(0,p.marketTotal-p.booked));assert.equal(p.net,p.revenue-p.costs);
 });
 test("price slider changes weekly demand and bookings using the real pricing model",()=>{
  const market=weeklyMarket(profile,a,b,now,[leg]),preview=(f,m)=>weeklyAircraftPreview(profile,a,b,market,model,cabin,f,m);
  const low=preview(2,.65),high=preview(2,1.7);
- assert.equal(low.departures,14);assert.ok(low.requested>high.requested);assert.ok(low.booked>=high.booked);assert.ok(low.booked<=low.seats);
+ assert.equal(low.departures,14);assert.equal(low.marketTotal,high.marketTotal);assert.equal(low.seats,high.seats);assert.ok(low.airlineDemand>high.airlineDemand);assert.ok(low.requested>high.requested);assert.ok(low.booked>=high.booked);assert.ok(low.booked<=low.seats);
  const recommendation=recommendFrequency(f=>preview(f,1));assert.ok(recommendation.frequency>=1&&recommendation.frequency<=12);
  if(recommendation.result.coverage>=.9&&recommendation.frequency>1)assert.ok(preview(recommendation.frequency-1,1).coverage<.9);
 });

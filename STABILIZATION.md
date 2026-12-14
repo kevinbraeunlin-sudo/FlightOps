@@ -107,3 +107,6 @@ Route custom gates now filter by actual scheduled aircraft class/type and gate l
 
 ## v113 — manual stand size workspace
 Expose existing airport-scoped manual code override as Gate sizes on same airport map, with list search and downloaded/reference comparison. Explicit physical ID or existing simulation connector alias only for map edits. Reset restores original code; independent span and lead-in requirements remain. No geometry, engine or save-schema changes. Added regression, CI pending.
+
+## v114 — demand split and gate focus
+Selected physical stand gets labeled map ring and list-to-map focus. Route and planning forecasts now distinguish fixed directional market, allocated share, price-adjusted airline interest and booked seats. Existing pricing/booking/settlement engine and saved locks unchanged; reference-condition market is an estimate, not hard upper bound for discounted interest. Tests updated for price-invariant market and seat capacity, CI pending.
