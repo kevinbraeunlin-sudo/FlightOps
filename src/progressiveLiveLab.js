@@ -164,9 +164,12 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const gate=e=>predictedArrivalTaxiDistance(ctx,t,r,e,exitPose(e,e.durationMs,l.plan.fieldFt),barriers);
   const normal=candidates("Normal");
   const urgent=old||!normal.length||rolloutUrgent(traffic,at,normal[0].clearMs);
-  if(urgent){
+  // If no rapid exit is reachable at normal braking, consider the
+  // higher modeled braking limit before falling back to a right angle.
+  const needsRapidSearch=!normal.some(e=>e.highSpeed);
+  if(urgent||needsRapidSearch){
    const fast=candidates("Expedite");
-   const choice=chooseRollout(fast.length?[...normal,...fast]:normal,traffic,at,stand,gate,true);
+   const choice=chooseRollout(fast.length?[...normal,...fast]:normal,traffic,at,stand,gate,!!urgent);
    if(choice&&(!normal.length||old))choice.decision={...choice.decision,mode:"Expedite Vacate",reason:old?"Traffic increased; evaluated verified braking from actual pose":"Normal braking cannot reach a verified exit"};
    return choice;
   }

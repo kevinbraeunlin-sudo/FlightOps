@@ -4,7 +4,7 @@ import {searchAirportsAsync,airportDetailsAsync} from "./airportClient.js";
 import {readInfrastructure} from "./infrastructureClient.js";
 import {createMunichTestClock,munichTestTarget,setMunichTestClock,readMunichTestRecipe,MUNICH_TEST_RATES} from "./munichTestClock.js";
 import {DAY_START,DAY_END} from "./airportLabScenario.js";
-const RECIPE_KEY="flightops:munich-local-test:v11";
+const RECIPE_KEY="flightops:munich-local-test:v12";
 const clockText=(at:number)=>at>=DAY_END?"24:00:00":new Date(at).toISOString().slice(11,19);
 // Deliberately lazy: no ground-stress module or new saved fields at startup.
 export function useMainMapGhostStress(profile:any,real:any[],now:number,paused:boolean,visible:boolean){

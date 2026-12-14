@@ -23,7 +23,7 @@ export function groundPrimitivePosition(p,m){
  const h=u<1e-6?p.h0:u>1-1e-6?p.h1:heading(curvePoint(p.a,p.control,p.b,Math.max(0,u-.0001)),curvePoint(p.a,p.control,p.b,Math.min(1,u+.0001)));
  return {...pos,heading:h};
 }
-export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,departureMode=null,arrivalVersion=1,dynamicsVersion=0,hold=null,liveOnly=false,rapidExit=false){
+export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,departureMode=null,arrivalVersion=1,dynamicsVersion=0,hold=null,liveOnly=false,rapidExit=false,trimRunwayLead=false){
  // Explicit tug pushback retains its existing calibration.
  const dynamics=taxiDynamics(modelId,departureMode==="reverse"?0:dynamicsVersion),ACC=dynamics.acceleration,DEC=dynamics.deceleration;
  if(modelId!==null&&!groundSpeedProfile(modelId))throw Error("Unknown ground speed profile");
@@ -77,6 +77,13 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
  for(const i of stops.keys())v[i]=0;
  for(let i=0;i<parts.length;i++)v[i+1]=Math.min(v[i+1],Math.sqrt(v[i]**2+2*ACC*parts[i].length));
  for(let i=parts.length-1;i>=0;i--)v[i]=Math.min(v[i],Math.sqrt(v[i+1]**2+2*DEC*parts[i].length));
+ // Runway exit planner only: preserve the verified rounded turn, but
+ // extend the runway braking segment up to the point needed to reach
+ // the curve's lower speed. Remove the unnecessary constant-speed lead.
+ if(trimRunwayLead&&arrival&&parts[0]&&!parts[0].control&&parts[1]?.control===points[1]){
+  const lead=parts[0],need=Math.max(0,(v[0]**2-v[1]**2)/(2*DEC)),keep=Math.max(1,need+1);
+  if(lead.length>keep+1)parts[0]={...primitive(interpolate(lead.a,lead.b,1-keep/lead.length),lead.b,lead.phase,lead.cap/KT),sourcePartIndex:lead.sourcePartIndex};
+ }
  let elapsed=0;const segments=[];
  const step=(p,from,to,v0,v1,seconds,pivot=false)=>{if(seconds<=1e-8)return;segments.push({p,from,to,v0,v1,start:elapsed,end:elapsed+seconds,seconds,phase:p.phase,pivot});elapsed+=seconds;};
  for(let i=0;i<parts.length;i++){

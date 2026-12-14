@@ -149,3 +149,19 @@ test("acute mapped exit permits the new 35 kt entry cap, but a right-angle exit 
   assert.ok(exitPose(e,e.durationMs,1000).groundSpeedKt<.05);
  }
 });
+
+test("first reachable rapid exit wins over right-angle and later faster-clear candidates unless arrival deadline conflicts",()=>{
+ const right={node:1,rolloutM:800,clearMs:35000,durationMs:60000},first={node:2,rolloutM:1300,highSpeed:true,clearMs:80000,durationMs:95000},second={node:3,rolloutM:2000,highSpeed:true,clearMs:75000,durationMs:90000};
+ const free={nextArrivalAt:null,nextArrivalId:null,waitingDepartures:[]};
+ assert.equal(chooseRollout([right,second,first],free,0).exit.node,2);
+ assert.equal(chooseRollout([right,second],free,0).exit.node,3);
+ assert.equal(chooseRollout([right,second,first],{...free,nextArrivalAt:60000},0).exit.node,1);
+});
+test("runway exit braking targets shortened lead and has no low-speed coast",()=>{
+ const e=planProgressiveExit(data,o,barriers,landing,pose,[],[],1);
+ assert.ok(e);assert.equal(e.brake.coastM,0);
+ assert.ok(distance(e.start,e.entry)*1852<220);
+ const before=exitPose(e,Math.max(0,e.brake.seconds*1000-5000),1000);
+ assert.ok(before.groundSpeedKt>e.entrySpeedKt+.01);
+ assert.ok(distance(e.start,exitPose(e,e.brake.seconds*1000,1000))*1852<.1);
+});

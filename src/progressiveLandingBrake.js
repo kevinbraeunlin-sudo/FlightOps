@@ -45,9 +45,36 @@ export function progressiveExitBrakePlan(distanceM,speedKt,exitKt,profile,mode="
  if(!Number.isFinite(distanceM)||distanceM<=0||exitKt<=0)return null;
  const cap=mode==="Expedite"?profile.max:mode==="Comfort"?profile.comfort:profile.normal;
  if(initialDecel>cap+EPS&&mode==="Comfort")return null;
- const b=trajectory(speedKt,exitKt,profile,cap,initialDecel,delay);
- if(!b||b.distanceM>distanceM+EPS)return null;
- const coastM=Math.max(0,distanceM-b.distanceM),coastSeconds=coastM/(exitKt*KT);
- if(coastSeconds>EPS)b.segments.push({start:b.seconds,end:b.seconds+coastSeconds,x:b.distanceM,v:exitKt*KT,a:0,jerk:0});
- return {...b,mode,seconds:b.seconds+coastSeconds,coastSeconds,coastM,distanceM};
+ // Select the peak deceleration that reaches the exit speed at the
+ // target point, not at the earliest possible point. The mode specifies
+ // a ceiling, not a mandatory braking rate. Never add low-speed coast.
+ const maximum=trajectory(speedKt,exitKt,profile,cap,initialDecel,delay);
+ if(!maximum||maximum.distanceM>distanceM+EPS)return null;
+ const fit=(m,v,a,d,high)=>{
+  let lo=Math.max(a,1e-6),hi=Math.max(a,high),best=trajectory(v,exitKt,profile,hi,a,d);
+  if(!best||best.distanceM>m+EPS)return null;
+  const longest=trajectory(v,exitKt,profile,lo,a,d);
+  if(!longest||longest.distanceM<m-EPS)return null;
+  for(let i=0;i<48;i++){
+   const mid=(lo+hi)/2,q=trajectory(v,exitKt,profile,mid,a,d);
+   if(!q||q.distanceM>m)lo=mid;else{hi=mid;best=q;}
+  }
+  return Math.abs(best.distanceM-m)<=1e-5?best:null;
+ };
+ let b=fit(distanceM,speedKt,initialDecel,delay,cap);
+ if(!b&&initialDecel>EPS){
+  // A replan can arrive with more braking already applied than the new
+  // distance requires. Release it smoothly, then solve the remaining
+  // distance without accelerating or coasting at the target speed.
+  const t=initialDecel/profile.jerk,v=speedKt*KT,a=initialDecel,j=profile.jerk;
+  const x=v*t-a*t*t/2+j*t**3/6,after=v-a*t+j*t*t/2;
+  if(after>exitKt*KT+EPS&&distanceM>x){
+   const rest=fit(distanceM-x,after/KT,0,0,cap);
+   if(rest){
+    const segments=[{start:0,end:t,x:0,v,a,jerk:-j},...rest.segments.map(q=>({...q,start:q.start+t,end:q.end+t,x:q.x+x}))];
+    b={...rest,segments,seconds:rest.seconds+t,brakeSeconds:rest.seconds+t,brakeM:rest.brakeM+x,distanceM:rest.distanceM+x,initialSpeedKt:speedKt,initialDecel,peakDecel:Math.max(initialDecel,rest.peakDecel),deceleration:Math.max(initialDecel,rest.peakDecel)};
+   }
+  }
+ }
+ return b?{...b,mode,distanceM,coastSeconds:0,coastM:0}:null;
 }

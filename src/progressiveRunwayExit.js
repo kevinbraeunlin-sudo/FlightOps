@@ -57,19 +57,20 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       const exitAngle=turn(heading,bearing(entry,points[2])),highSpeed=exitAngle<=45;
       if(exitAngle>105)return null;
       // Forward taxi mode starts from zero speed without tug pushback.
-      const smooth=stopped?buildSmoothGroundPlan(points,20,landing.modelId,false,"forward",3,1):buildSmoothGroundPlan(points,highSpeed?35:25,landing.modelId,true,null,3,1,null,false,highSpeed),path=pathOf(smooth,landing.modelId);
+      const smooth=stopped?buildSmoothGroundPlan(points,20,landing.modelId,false,"forward",3,1):buildSmoothGroundPlan(points,highSpeed?35:25,landing.modelId,true,null,3,1,null,false,highSpeed,true),path=pathOf(smooth,landing.modelId);
+      const brakeTarget=path.parts[0].p.a;
       const end=smoothGroundPosition(smooth,smooth.durationMs+1);
-      const profile=plan.braking??landingBrakeProfile(landing.modelId),brake=stopped?{version:0,seconds:0,mode:"Taxi from stop"}:progressiveExitBrakePlan(metres(pose,start),pose.groundSpeedKt,smooth.entrySpeedKt,profile,brakeMode,initialDecel,delay??profile.delay);
+      const profile=plan.braking??landingBrakeProfile(landing.modelId),brake=stopped?{version:0,seconds:0,mode:"Taxi from stop"}:progressiveExitBrakePlan(metres(pose,brakeTarget),pose.groundSpeedKt,smooth.entrySpeedKt,profile,brakeMode,initialDecel,delay??profile.delay);
       if(!brake||!stopped&&smooth.entrySpeedKt<15||liveRunwayIntrusion(end,landing.modelId,origin,barriers).length)return null;
-      const rollout=stopped?[]:[straightSweep(liveShape({...pose,heading},landing.modelId,origin),metres(pose,start))];
+      const rollout=stopped?[]:[straightSweep(liveShape({...pose,heading},landing.modelId,origin),metres(pose,brakeTarget))];
       const exitShapes=liveSweep(path,0,path.length,origin),shapes=[...rollout,...exitShapes];
       if(liveShapesConflict(shapes,foreign.map(b=>b.shape))||liveShapesConflict(shapes,occupied)||liveShapesConflict(shapes,other))return null;
       // Entire straight lead stays on the verified own runway; curve may depart only once.
-      if(!liveShapesConflict([liveShape({...start,heading},landing.modelId,origin)],own.map(b=>b.shape)))return null;
+      if(!liveShapesConflict([liveShape({...brakeTarget,heading},landing.modelId,origin)],own.map(b=>b.shape)))return null;
       let clear=false,returns=false;
       for(let s=0;s<=path.length;s+=2){const on=liveShapesConflict(liveSweep(path,s,Math.min(path.length,s+2),origin),own.map(b=>b.shape));if(!on)clear=true;else if(clear)returns=true;}
       if(returns)return null;
-      return {node,runwayId:rw.id,releaseNodeId:last,chain:[...chain],entry,points,heading,start,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,start),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:stopped?0:smooth.entrySpeedKt,exitAngle,highSpeed:!stopped&&highSpeed,shapes,modelId:landing.modelId};
+      return {node,runwayId:rw.id,releaseNodeId:last,chain:[...chain],entry,points,heading,start:brakeTarget,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,brakeTarget),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:stopped?0:smooth.entrySpeedKt,exitAngle,highSpeed:!stopped&&highSpeed,shapes,modelId:landing.modelId};
      }catch{return null;}})();
      if(candidate){candidates.push(candidate);continue;}
     }

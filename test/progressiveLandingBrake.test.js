@@ -19,10 +19,29 @@ test("ramp, delay, distance integration, speed continuity and exact final stop",
 });
 test("earlier exits require actual braking capacity; replan retains actual braking rate",()=>{
  const normal=progressiveExitBrakePlan(2500,145,30,dry),comfort=progressiveExitBrakePlan(2500,145,30,dry,"Comfort"),fast=progressiveExitBrakePlan(2500,145,30,dry,"Expedite");
- assert.ok(normal&&comfort&&fast);assert.ok(comfort.peakDecel<normal.peakDecel&&normal.peakDecel<fast.peakDecel);
- const short=fast.brakeM+1;assert.ok(progressiveExitBrakePlan(short,145,30,dry,"Expedite"));assert.equal(progressiveExitBrakePlan(short,145,30,snow,"Expedite"),null);
+ assert.ok(normal&&comfort&&fast);
+ assert.ok(Math.abs(comfort.peakDecel-normal.peakDecel)<1e-6&&Math.abs(normal.peakDecel-fast.peakDecel)<1e-6);
+ const short=stoppingDistanceM(145,dry)-100;assert.ok(progressiveExitBrakePlan(short,145,30,dry,"Expedite"));assert.equal(progressiveExitBrakePlan(short,145,30,snow,"Expedite"),null);
  assert.equal(progressiveExitBrakePlan(50,145,30,dry,"Expedite"),null);
  const q=progressiveBrakeAt(normal,4),next=progressiveExitBrakePlan(2000,q.speedKt,30,dry,"Expedite",q.deceleration,0);
  assert.ok(next);assert.ok(Math.abs(progressiveBrakeAt(next,0).deceleration-q.deceleration)<1e-8);assert.ok(Math.abs(progressiveBrakeAt(next,0).speedKt-q.speedKt)<1e-8);
  const end=progressiveBrakeAt(next,next.seconds);assert.ok(Math.abs(end.distanceM-2000)<1e-6);assert.ok(Math.abs(end.speedKt-30)<1e-6);
+});
+
+test("target-point braking avoids early low-speed coast and obeys exact distance, jerk and surface limits",()=>{
+ for(const profile of [dry,wet,snow,landingBrakeProfile("a380-800","Dry")]){
+  for(const distance of [2500,3200]){
+   const b=progressiveExitBrakePlan(distance,145,33,profile,"Expedite");
+   assert.ok(b);assert.equal(b.coastM,0);assert.equal(b.coastSeconds,0);
+   const end=progressiveBrakeAt(b,b.seconds);
+   assert.ok(Math.abs(end.distanceM-distance)<1e-5);assert.ok(Math.abs(end.speedKt-33)<1e-6);
+   const before=progressiveBrakeAt(b,b.seconds-5);
+   assert.ok(before.speedKt>33+.01);assert.ok(before.distanceM<distance);
+   assert.ok(b.peakDecel<=profile.max+1e-7);
+  }
+ }
+ const first=progressiveExitBrakePlan(1800,145,30,dry,"Expedite");assert.ok(first);
+ const now=progressiveBrakeAt(first,5),next=progressiveExitBrakePlan(2500,now.speedKt,30,dry,"Expedite",now.deceleration,0);
+ assert.ok(next);assert.ok(Math.abs(progressiveBrakeAt(next,0).deceleration-now.deceleration)<1e-7);assert.equal(next.coastM,0);
+ assert.ok(Math.abs(progressiveBrakeAt(next,next.seconds).distanceM-2500)<1e-5);
 });
