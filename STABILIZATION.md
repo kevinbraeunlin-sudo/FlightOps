@@ -134,3 +134,6 @@ v117 Pages 49248599733 succeeded. Main-map Ghost traffic / Munich full 24h now u
 
 ## v119 — continuous schedule coverage correction
 v118 CI 49254564735: 832 passed, one new coverage test caught an empty scheduled hour (02:00–02:59). Spread initial starts over six hours instead of two so recurring rotations overlap with later first departures. Keep first departure at midnight and all clock/rewind regressions. CI pending.
+
+## v120 — Munich local recycling stress
+Owner v119 screenshot at 02:48:28 test UTC: 63 visible/100, 10 moving/airborne, 21 takeoffs, 0 landings/on-block, 2 holding, 0 blocked/intrusions, 16ms last batch, 281ms peak, 0s backlog. Owner observed remote airports without packs strand aircraft. Replace only main-map day runtime with local bounded POE ghost pool: prepared departures at startup, spaced final injections, linked outbound duty after actual IN/service, retirement at existing 10NM departure boundary, replenish free slots. No remote data/catalogue dependency; retain counters and prune retired local routes/tails, snapshot mutable scenario/counters on rewind. New recipe key deliberately restarts old test sessions, not airline saves. Unit tests and mapped 20min smoke added; CI and owner 100-aircraft endurance test pending. No claim of uninterrupted movement, throughput or background execution.

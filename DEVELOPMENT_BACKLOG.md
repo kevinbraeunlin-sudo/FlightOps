@@ -1570,3 +1570,6 @@ Suggested next implementation order: confirm latest combined CI and deployment f
 
 ### v0.0.6c.119 — stress schedule regression fix
 - v118 unit run caught a gap in hour 02; stagger first duties over six hours rather than two, first departure still at 00:00 with prepared handling. Same repeated rotations, separate clock, no engine/save changes. Preserve strict hour coverage and feasible-chain test; CI pending.
+
+### v0.0.6c.120 — closed Munich stress pool
+- Owner asks continuous local arrival/departure/ground traffic with despawn and respawn rather than remote flights stranded at missing airports. v119 screenshot: 21 starts, 0 landings, 10 moving, 0s backlog at 02:48:28. Main map test now only loads EDDM; reuse existing synthetic boundary adapter, actual local POE land/taxi/turnaround/takeoff, initial prepared departures, arrival attempts every simulated minute, bounded concurrent pool 1–100; blocked admission retries. On outbound retirement remove test-only aircraft and routes; retain aggregate counts. No force-spawn or safety bypass; actual congestion may prevent traffic from flowing. Independent clock/rewind retained including scenario and pool counters, prior test recipe invalidated. Add spawn/despawn and wait metrics, mapped smoke and unit tests. Full 24h/100-tail endurance and device acceptance open. Production airline untouched.

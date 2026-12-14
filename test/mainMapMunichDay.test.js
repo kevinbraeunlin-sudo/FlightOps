@@ -48,3 +48,24 @@ test("rewind uses last earlier checkpoint, not reversed aircraft motion",()=>{
  rewindMunichDay(s,DAY_START+1000000);assert.strictEqual(s.lifecycle,a);
  rewindMunichDay(s,DAY_START+1000);assert.strictEqual(s.lifecycle,initial);
 });
+
+import {linkMunichReturn,collectMunichRetirements,injectMunichTraffic} from "../src/mainMapMunichDay.js";
+test("local ghost arrival receives outbound duty on same tail; retirement releases pool and preserves totals",()=>{
+ const home={id:1,icao:"EDDM",lat:48.35,lng:11.78},remote={id:2,icao:"LFPG",lat:49,lng:2},id=1000001,key=id+":"+DAY_START;
+ const incoming={routeId:id,aircraftId:id,originId:2,destinationId:1,scheduled:DAY_START,actual:{},ghost:{direction:"arrival"}};
+ const scenario={profile:{homebase:home,fleet:[{id,modelId:"a320neo"}],routes:[{id,origin:remote,destination:home,modelIds:["a320neo"]}],groundProfiles:[]},assignments:{[id]:id},carriers:{[id]:"DLH"}};
+ const lifecycle={cursor:DAY_START,records:{[key]:incoming},tails:[{id,modelId:"a320neo",flightKey:key,duties:[incoming]}]};
+ const out=linkMunichReturn(scenario,lifecycle,id);
+ assert.equal(out.aircraftId,id);assert.equal(out.originId,1);assert.equal(out.destinationId,2);assert.ok(out.scheduled>DAY_START);assert.equal(lifecycle.tails[0].duties.length,2);
+ incoming.actual={ON:DAY_START+1000,IN:DAY_START+2000};
+ delete lifecycle.records[out.routeId+":"+out.scheduled];lifecycle.tails=[];lifecycle.ghostArchive=[{...out,actual:{OUT:out.scheduled,OFF:out.scheduled+1000}}];
+ const s={scenario,lifecycle,traffic:{despawned:0,departures:0,landings:0,completed:0,turnarounds:0}};
+ collectMunichRetirements(s);collectMunichRetirements(s);
+ assert.deepEqual(s.traffic,{despawned:1,departures:1,landings:1,completed:1,turnarounds:1});assert.equal(scenario.profile.fleet.length,0);assert.equal(scenario.profile.routes.length,0);assert.equal(Object.keys(lifecycle.records).length,0);
+});
+test("local injection respects simultaneous cap and retries rejected requests",()=>{
+ const s={count:1,lifecycle:{cursor:DAY_START,tails:[{id:1}]},scenario:{profile:{homebase:{id:1,icao:"EDDM"}}},environment:{},traffic:{nextInjectionAt:DAY_START,initialDepartures:0,initialLimit:1,spawned:0,attempts:0}};
+ let calls=0;const spawn=()=>{calls++;return "No verified stand";};
+ injectMunichTraffic(s,spawn);assert.equal(calls,0);
+ s.lifecycle.tails=[];s.lifecycle.cursor+=30000;injectMunichTraffic(s,spawn);assert.equal(calls,1);assert.equal(s.traffic.spawned,0);assert.equal(s.traffic.lastWait,"No verified stand");
+});

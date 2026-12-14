@@ -32,7 +32,16 @@ import {activateDueAirports,activationDemands} from "../src/airportActivation.js
 // Same published packs, but initially only Munich is active. The second
 // airport becomes active through actual scheduled-route demand, not camera.
 const lazy=createWorldLabDay(airports,packages,1),lazyEnv=createWorldLabEnvironment(lazy,packages);
-const [munich,stuttgart]=airports;lazy.dynamicActivation=true;lazy.mappedAirports=[munich];
+const [munich,stuttgart]=airports;
+import {createMainMapMunichDay,advanceMainMapMunichDay,mainMapMunichSnapshot} from "../src/mainMapMunichDay.js";
+const localTest=createMainMapMunichDay(munich,packages[munich.id].runways,packages[munich.id].ground,{},4);
+assert.ok(localTest.traffic.initialDepartures>0&&localTest.traffic.arrivals>0,"local startup: "+JSON.stringify(localTest.traffic));
+assert.deepEqual(Object.keys(localTest.environment.ground),[String(munich.id)]);
+for(let i=1;i<=20;i++){advanceMainMapMunichDay(localTest,DAY_START+i*MIN);assert.ok(localTest.lifecycle.tails.length<=4);}
+const localReport=mainMapMunichSnapshot(localTest).report;
+assert.ok(localReport.landings>0&&localReport.departures>0,JSON.stringify(localReport));
+console.log("Munich local traffic smoke",JSON.stringify(localReport));
+lazy.dynamicActivation=true;lazy.mappedAirports=[munich];
 delete lazyEnv.ground[stuttgart.id];delete lazyEnv.stands[stuttgart.id];
 let world=initPoeAirportLab(lazy,lazyEnv);
 const startClock=world.cursor,initialTailIds=world.tails.map(t=>t.id);
