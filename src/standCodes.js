@@ -29,3 +29,16 @@ export function applyStandCodeOverrides(stands,profile,airportId){
 }
 export function standCapacityCoverage(stands){return {total:stands.length,known:stands.filter(s=>s.standCode||s.maxWingspanM!=null).length,unknown:stands.filter(s=>!s.standCode&&s.maxWingspanM==null).length};}
 export function capacityLabel(s){return [s.standCode?"Code "+s.standCode:null,s.maxWingspanM!=null?s.maxWingspanM+" m":null,s.capacitySource==="manual"?"Manual setting":s.capacitySource==="owner-reported"?"Owner-reported":s.capacitySource==="scenery-reference"?"Scenery reference":s.capacitySource?"Source supplied":null].filter(Boolean).join(" · ")||"Capacity unverified";}
+
+// Bulk editor uses the existing per-model rule format; a class is a UI selection,
+// not a new independent rule with ambiguous precedence.
+export function aircraftCodeMembers(models,code){
+ return models.filter(m=>aircraftCode(m.wingspanM)===code);
+}
+export function commonGateSelection(models,rules){
+ const byId=new Map(rules.map(r=>[r.modelId,r.standIds]));
+ const sets=models.map(m=>byId.get(m.id)??null);
+ const key=ids=>ids===null?"automatic":JSON.stringify([...ids].sort());
+ const mixed=sets.some(ids=>key(ids)!==key(sets[0]??null));
+ return {mixed,ids:mixed?null:sets[0]===undefined||sets[0]===null?null:[...sets[0]]};
+}

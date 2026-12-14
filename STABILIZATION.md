@@ -77,3 +77,6 @@ v101 build and deploy passed. Explicit existing OSM alternate lead-ins for 26, 3
 
 ## v103 — separate aircraft compatibility from route gate policy
 v102 Pages 49218355169 succeeded (811/811 tests). New route-level arrival restriction is optional and defaults on for newly selected custom arrival gates/groups; existing saves retain soft preference. Shared selector prevents other-terminal fallback without bypassing occupancy, capacity or mapped access. UI exposes separate departure/arrival choices, including return legs; departure remains a planning preference, no automatic tow. MMMX device gate selection and main-map overlay acceptance remain open. CI pending.
+
+## v104 — guided route setup
+v103 Pages run 49220762276 succeeded. New creation sequence exposes gate compatibility before aircraft selection and optional preferred gates after schedule; airport links open directly in compatibility view. Class A–F bulk editing reuses existing atomic type-rule save, with mixed-rule notice and explicit confirmation. No new class-rule persistence or automatic coverage of future types. New route choices soft by default; existing strict selections unchanged. Unit regression added; CI and owner mobile acceptance pending. Existing POE active-operation editing restrictions remain in force.
