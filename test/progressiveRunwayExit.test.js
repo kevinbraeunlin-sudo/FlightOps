@@ -13,7 +13,7 @@ const barriers=runwayBarriers(data,o),pose={...p(90,350),heading:90,groundSpeedK
 const plan={airportId:1,key:"09/27",ident:"09",heading:90,threshold:o,opposite:end,lengthM:3300,fieldFt:1000,shapes:barriers.map(b=>b.shape),fullShapes:barriers.map(b=>b.shape)};
 const landing={modelId:"a320neo",plan,stage:"Landing roll",touchdownAt:0,lastAt:0};
 test("mapped forward exit continuously brakes, turns and reaches a stop fully outside the runway",()=>{
- const e=planProgressiveExit(data,o,barriers,landing,pose,[],[],1);assert.ok(e);assert.equal(e.node,2);assert.ok(e.entrySpeedKt<=30&&e.entrySpeedKt>=15);
+ const e=planProgressiveExit(data,o,barriers,landing,pose,[],[],1);assert.ok(e);assert.equal(e.node,2);assert.ok(e.entrySpeedKt<=(e.highSpeed?35:30)+1e-6&&e.entrySpeedKt>=15);assert.ok(e.highSpeed||e.entrySpeedKt<=30+1e-6);
  let prev=pose;for(let t=1000;t<=Math.ceil(e.durationMs/1000)*1000;t+=1000){const next=exitPose(e,t,1000);assert.ok(distance(prev,next)*1852<80);prev=next;}
  assert.ok(distance(prev,out)*1852<.1);assert.ok(prev.groundSpeedKt<.05);
  const blocked=planProgressiveExit(data,o,barriers,landing,pose,[{id:2,modelId:"a320neo",pose:{...out,heading:135}}],[],1);assert.equal(blocked,null);
@@ -131,4 +131,20 @@ test("high-speed exit gets bounded priority, but urgent traffic can choose close
  const free={nextArrivalAt:null,nextArrivalId:null,waitingDepartures:[]};
  assert.equal(chooseRollout([slow,rapid],free,0).exit.node,2);
  assert.equal(chooseRollout([slow,rapid],{...free,waitingDepartures:[3]},0).exit.node,1);
+});
+
+test("acute mapped exit permits the new 35 kt entry cap, but a right-angle exit retains 30 kt cap",()=>{
+ const fixture=(heading)=>{
+  const q=p(heading,350,node);
+  return {...data,graph:{...data.graph,nodes:{...data.graph.nodes,4:{lat:q.lat,lon:q.lng}}}};
+ };
+ const rapid=planProgressiveExit(fixture(120),o,barriers,landing,pose,[],[],1);
+ assert.ok(rapid);assert.equal(rapid.highSpeed,true);
+ assert.ok(rapid.entrySpeedKt>30&&rapid.entrySpeedKt<=35+1e-6);
+ const right=planProgressiveExit(fixture(180),o,barriers,landing,pose,[],[],1);
+ assert.ok(right);assert.equal(right.highSpeed,false);assert.ok(right.entrySpeedKt<=30+1e-6);
+ for(const e of [rapid,right]){
+  assert.ok(e.brake.peakDecel<=e.brake.profile.max+1e-6);
+  assert.ok(exitPose(e,e.durationMs,1000).groundSpeedKt<.05);
+ }
 });
