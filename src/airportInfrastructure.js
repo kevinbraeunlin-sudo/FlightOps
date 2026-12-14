@@ -75,3 +75,22 @@ export function evictionKeys(records,keepId,protectedIds=[]){
  return unpinned.slice(pinned.has(keepId)?MAX_CACHE:MAX_CACHE-1).map(x=>x.airportId);
 }
 export function projectedPoint(p,a){const dLon=((p.lon-a.lng+180)%360+360)%360-180;return [dLon*111320*Math.max(.01,Math.cos(a.lat*Math.PI/180)),(a.lat-p.lat)*111320];}
+
+// Display only: fit the principal airport ground layout, not distant objects
+// returned by the surrounding OSM query. All features remain available by pan
+// and zoom-out; no data or routing geometry is removed.
+export function clampGroundMapZoom(z){return Math.max(.125,Math.min(256,z));}
+export function airportGroundMapFit(shapes,aspect=1){
+ const points=rows=>rows.flatMap(f=>f.pts||[]).filter(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1]));
+ function bounds(pts){let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;for(const [x,y] of pts){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}return {x0,x1,y0,y1};}
+ const runwayPoints=points(shapes.filter(f=>f.kind==="runway"));
+ let core=runwayPoints;
+ if(core.length){
+  const b=bounds(core),margin=750;
+  const nearby=points(shapes.filter(f=>["taxiway","taxilane","apron","gate","parking_position","terminal","hangar"].includes(f.kind))).filter(([x,y])=>x>=b.x0-margin&&x<=b.x1+margin&&y>=b.y0-margin&&y<=b.y1+margin);
+  core=[...core,...nearby];
+ }else core=points(shapes);
+ if(!core.length)core=[[0,0]];
+ const {x0,x1,y0,y1}=bounds(core),ratio=Number.isFinite(aspect)&&aspect>0?aspect:1;
+ return {x:(x0+x1)/2,y:(y0+y1)/2,size:Math.max(250/Math.min(1,ratio),y1-y0,(x1-x0)/ratio)*1.22};
+}

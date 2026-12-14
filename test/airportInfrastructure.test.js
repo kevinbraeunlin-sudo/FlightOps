@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {infrastructureBounds,infrastructureQuery,normalizeInfrastructure,buildGroundGraph,cacheStatus,evictionKeys,projectedPoint,distanceMeters,MAX_CACHE,CACHE_AGE} from "../src/airportInfrastructure.js";
+import {infrastructureBounds,infrastructureQuery,normalizeInfrastructure,buildGroundGraph,cacheStatus,evictionKeys,projectedPoint,distanceMeters,MAX_CACHE,CACHE_AGE,airportGroundMapFit,clampGroundMapZoom} from "../src/airportInfrastructure.js";
 const a={id:1,lat:50,lng:8,type:"large_airport"},p=(lat,lon)=>({lat,lon}),t=1700000000000;
 const w=(id,kind,nodes,geometry,extra={})=>({type:"way",id,tags:{aeroway:kind,ref:"A",...extra},nodes,geometry});
 const raw={elements:[w(1,"taxiway",[1,2],[p(50,8),p(50,8.01)]),w(2,"runway",[2,3],[p(50,8.01),p(50.01,8.01)]),w(3,"taxilane",[4,5],[p(50.005,8),p(50.005,8.02)]),{type:"node",id:2,lat:50,lon:8.01,tags:{aeroway:"parking_position",ref:"1"}},{type:"node",id:9,lat:50,lon:8.01,tags:{aeroway:"gate",ref:"1"}}]};
@@ -17,3 +17,14 @@ test("bounding boxes split at the antimeridian",()=>{const boxes=infrastructureB
 
 test("network airports are protected from the ordinary cache eviction limit",()=>{const records=Array.from({length:20},(_,i)=>({airportId:i+1,fetchedAt:i}));const removed=evictionKeys(records,20,[1,2,3]);assert.ok(!removed.includes(1)&&!removed.includes(2)&&!removed.includes(3));assert.equal(removed.length,5);});
 test("exact tag selectors replace regex scan and allow longer server processing",()=>{const q=infrastructureQuery(a);assert.ok(q.includes('[timeout:60]'));assert.ok(q.includes('way["aeroway"="taxiway"]'));assert.ok(!q.includes('~'));});
+
+ test("ground map fits main runway and nearby terminals without distant aeroways",()=>{
+ const shapes=[{kind:"runway",pts:[[-1500,800],[1500,-800]]},{kind:"terminal",pts:[[-1300,1000],[-900,1200]]},{kind:"gate",pts:[[9000,9000]]},{kind:"hangar",pts:[[-8000,-7000]]}];
+ const before=JSON.stringify(shapes),fit=airportGroundMapFit(shapes,1.5);
+ assert.equal(fit.x,0);assert.equal(fit.y,200);assert.equal(fit.size,2440);
+ assert.equal(JSON.stringify(shapes),before);
+ const portrait=airportGroundMapFit(shapes,.5);assert.equal(portrait.size,7320);
+ assert.equal(clampGroundMapZoom(1000),256);assert.equal(clampGroundMapZoom(.001),.125);
+ assert.ok(Number.isFinite(airportGroundMapFit([],1.5).size));
+ assert.ok(airportGroundMapFit([{kind:"taxiway",pts:[[100,100],[500,500]]}],1).size>=400);
+});
