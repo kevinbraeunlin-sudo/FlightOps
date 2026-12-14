@@ -150,3 +150,32 @@ test("actual mapped taxi-in links next duty to actual arrival and preserves gate
  const mid=advanceLiveProgressiveDay(landed,3600000,c);assert.equal(mid.tails[0].phase,"Parked");assert.equal(mid.parkedStands[1].id,stand.id);assert.deepEqual(mid.records["2:7200000"].actual,{});
  assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(landed)),3600000,c),mid);
 });
+
+import {liveGroundPath,livePose,stepLiveGround,joinLiveGroundPaths} from "../src/liveAircraftGround.js";
+import {liveGroundPreviewPath} from "../src/liveGroundPreviewPath.js";
+import {prepareRollingTaxiIn} from "../src/progressiveTaxiIn.js";
+test("rolling exit joins taxi-in at actual speed and replays without an artificial intermediate stop",()=>{
+ const s=state(),r=s.records[key],g=r.groundPreview,b=runwayBarriers(data,o),t=s.tails[0],begin=p(180,90,runwayNode);
+ const path=liveGroundPath([begin,release],"a320neo",25);
+ path.parts[0].p.cap=35*.514444;
+ const v=10;g.pose={...livePose(path,0,v),altitudeFt:1000,aglFt:0,airborne:false};
+ g.landing={...g.landing,stage:"Runway clear",lastAt:0,exit:{...g.landing.exit,path,modelId:t.modelId,highSpeed:true}};
+ g.stage="Runway clear · Ground";g.motion={s:0,v,end:path.length,kind:"exit ground",complete:false};
+ const plan=prepareRollingTaxiIn(ctx,s,t,r,0,b);
+ assert.ok(plan);assert.equal(plan.motionStart.v,v);assert.equal(plan.motionStart.s,0);assert.equal(plan.exitPrefix,true);
+ const first=advanceLiveProgressiveDay(s,1000,ctx),a=first.records[key].groundPreview;
+ assert.ok(a.taxiIn?.exitPrefix);assert.equal(a.landing.stage,"Vacated");assert.ok(a.pose.groundSpeedKt>0);assert.ok(distance(a.pose,g.pose)>0);
+ const restored=JSON.parse(JSON.stringify(first));assert.deepEqual(liveGroundPreviewPath(restored.tails[0],restored.records[key].groundPreview),liveGroundPreviewPath(first.tails[0],a));
+ const mid=advanceLiveProgressiveDay(first,8000,ctx);assert.ok(mid.records[key].groundPreview.motion.s>path.length);assert.ok(mid.records[key].groundPreview.pose.groundSpeedKt>0);
+ const done=advanceLiveProgressiveDay(mid,180000,ctx);assert.ok(done.records[key].actual.IN>0);
+ assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),180000,ctx),done);
+});
+test("exit path junction rounds a forward turn, retains actual motion and applies lower taxi caps",()=>{
+ const a=p(90,500),b=p(90,300,a),c=p(135,300,b),prefix=liveGroundPath([a,b],"a320neo",25),suffix=liveGroundPath([b,c],"a320neo",25);
+ prefix.parts[0].p.cap=35*.514444;prefix.kin.straightKt=35;
+ const path=joinLiveGroundPaths(prefix,suffix);assert.ok(path);assert.ok(path.parts.some(row=>row.p.control));
+ let q={id:1,modelId:"a320neo",path,s:0,v:15,end:path.length,pose:livePose(path,0,15)};
+ let crossed=false;
+ for(let i=0;i<200&&!q.complete;i++){q=stepLiveGround([q],o)[0];if(q.s>prefix.length&&q.s<prefix.length+80){crossed=true;assert.ok(q.v>0);}}
+ assert.ok(crossed);assert.ok(q.complete);assert.equal(q.v,0);
+});

@@ -6,7 +6,7 @@ import {aircraftFootprint,footprintsOverlap} from "./aircraftFootprints.js";
 import {getAircraft} from "./aircraft.js";
 import {getGroundVehicle,gameTugForAircraft} from "./groundVehicles.js";
 import {taxiDynamics} from "./taxiDynamics.js";
-import {buildSmoothGroundPlan,groundPrimitivePosition} from "./smoothGroundMotion.js";
+import {buildSmoothGroundPlan,groundPrimitivePosition,joinGroundPrimitives} from "./smoothGroundMotion.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {stoppedWaitCycles} from "./groundDeadlock.js";
 export const LIVE_STEP_MS=1000;
@@ -26,6 +26,17 @@ export function liveGroundPath(points,modelId,speedKt,reverse=false,towGeometry=
   return {parts,length,reverse,modelId,kin:{...kin,straightKt:maxTaxiSpeedKt}};
  }
  return {parts,length,reverse,modelId,kin};
+}
+// Append a verified taxi continuation without a synthetic stop at the
+// runway-exit endpoint. Only the junction is rounded; the prior path is
+// unchanged, and ordinary taxi primitives keep their own lower caps.
+export function joinLiveGroundPaths(prefix,suffix){
+ if(!prefix?.parts?.length||!suffix?.parts?.length||prefix.reverse||suffix.reverse||prefix.modelId!==suffix.modelId)return null;
+ const last=prefix.parts.at(-1),first=suffix.parts[0],seam=joinGroundPrimitives(last.p,first.p,prefix.modelId);
+ if(!seam)return null;
+ let length=0;
+ const parts=[...prefix.parts.slice(0,-1).map(r=>r.p),...seam.parts,...suffix.parts.slice(1).map(r=>r.p)].map(p=>{const row={p,start:length,end:length+p.length};length=row.end;return row;});
+ return {parts,length,reverse:false,modelId:prefix.modelId,kin:{...suffix.kin,straightKt:Math.max(prefix.kin.straightKt,suffix.kin.straightKt)},unchangedUntilM:last.start+seam.prefixKeep};
 }
 // Uncoupled GSE path: same swept-box controller, distinct model namespace and provisional kinetics.
 export function liveGsePath(points,vehicleId){
@@ -127,6 +138,10 @@ function speedLimit(path,s,end){
   limit=Math.min(limit,Math.sqrt(r.p.cap*r.p.cap+energy));
  }
  return limit;
+}
+export function liveGroundCanContinue(path,s,v,end){
+ if(![s,v,end].every(Number.isFinite)||s<0||v<0||end<=s||end>path.length+EPS||v>path.kin.straightKt*KT+EPS)return false;
+ const cap=speedLimit(path,s,end);return v*v<=cap*cap+1e-7;
 }
 function travel(v,w,brake){return w===0&&v<brake?v*v/(2*brake):(v+w)/2;}
 function stoppingSweep(v,origin){

@@ -6,7 +6,8 @@ import {standRoutingSource} from "./standLeadIn.js";
 import {airportPreference} from "./airportPreferences.js";
 import {operatingTaxiOptions,mergeOperatingTaxiOptions} from "./airportOperatingProfiles.js";
 import {computeTaxiRoute,computeTaxiRouteFromArrivalRelease,taxiPreferenceOptions} from "./taxiRouting.js";
-import {liveGroundPath,livePose,liveShape,liveRunwayLimit,liveShapesConflict} from "./liveAircraftGround.js";
+import {liveGroundPath,livePose,liveShape,liveRunwayLimit,liveShapesConflict,joinLiveGroundPaths,liveGroundCanContinue,liveStoppingShapes} from "./liveAircraftGround.js";
+import {exitGroundPath,exitPathProgress} from "./progressiveRunwayExit.js";
 import {taxiRouteInfo} from "./groundTraffic.js";
 import {arrivalStandPool} from "./progressiveArrivalStand.js";
 import {forwardRecoveryAnchor} from "./progressiveGround.js";
@@ -24,23 +25,24 @@ function releaseNode(data,e,pose){
  const matches=Object.entries(data.graph.nodes).filter(([id,n])=>metres(point(n),pose)<.01).map(([id])=>Number(id));
  return matches.length===1?matches[0]:null;
 }
-function planToStand(ctx,tail,g,stand,origin,barriers,release,extraBlocked=[],maxTaxiSpeedKt=null){
+function planToStand(ctx,tail,g,stand,origin,barriers,release,extraBlocked=[],maxTaxiSpeedKt=null,rollingJoin=false){
  const data=ctx.data,e=g.landing.exit,runway=g.landing.plan,pose=g.pose,source=standRoutingSource(data,stand,"arrival");
  const access=stand.driveThrough?stand.arrivalAccessPath:stand.accessPath,anchor=stand.driveThrough?stand.arrivalNodeId:stand.nodeId;
  if(!access?.length||!data.graph.nodes[anchor]||metres(point(data.graph.nodes[anchor]),access.at(-1))>.2)return null;
  const request={direction:"arrival",modelId:tail.modelId,runwayId:e.runwayId,runwayEnd:runway.ident,runwayNodeId:e.node,standId:stand.id,routeId:g.landing.routeId};
  const options=mergeOperatingTaxiOptions(taxiPreferenceOptions(airportPreference(ctx.profile,origin.id).taxiRoutes||[],request),operatingTaxiOptions(ctx.profile,origin.id,"arrival",runway,stand.id,tail.modelId));
  const blockedEdges=new Set([...extraBlocked,...data.graph.edges.filter(x=>x.kind==="runway").flatMap(x=>[x.from+":"+x.to,x.to+":"+x.from])]);
- // At a stopped node, do not rotate in place or reverse. The first segment
- // must continue the actual final exit tangent; subsequent turns are rounded.
+ // A stationary legacy release must continue the actual tangent.
+ // A rolling continuation may instead round the exit/taxiway junction.
+ const maxEntryTurn=rollingJoin?105:5;
  for(const x of data.graph.edges){
   const next=x.from===release?x.to:x.to===release?x.from:null;
-  if(next!=null&&data.graph.nodes[next]&&turn(pose.heading,bearing(pose,point(data.graph.nodes[next])))>5)blockedEdges.add(release+":"+next);
+  if(next!=null&&data.graph.nodes[next]&&turn(pose.heading,bearing(pose,point(data.graph.nodes[next])))>maxEntryTurn)blockedEdges.add(release+":"+next);
  }
  const assemble=(nodes,option,info)=>{
   if(nodes[0]!==release||nodes.at(-1)!==anchor||new Set(nodes).size!==nodes.length)return null;
   const points=[{lat:pose.lat,lng:pose.lng},...nodes.slice(1).map(n=>point(data.graph.nodes[n])),...access.slice(0,-1).reverse()];
-  if(points.length<2||metres(points[0],points[1])<1||turn(pose.heading,bearing(points[0],points[1]))>5)return null;
+  if(points.length<2||metres(points[0],points[1])<1||turn(pose.heading,bearing(points[0],points[1]))>maxEntryTurn)return null;
   const path=liveGroundPath(points,tail.modelId,option.speedKt,false,false,maxTaxiSpeedKt),end=livePose(path,path.length);
   if(metres(end,stand.position)>.1||turn(end.heading,stand.heading)>5)return null;
   if(liveShapesConflict([liveShape(end,tail.modelId,origin)],barriers.map(b=>b.shape)))return null;
@@ -73,7 +75,7 @@ function planToStand(ctx,tail,g,stand,origin,barriers,release,extraBlocked=[],ma
  }
  return null;
 }
-export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehicles=[]){
+export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehicles=[],rollingJoin=false){
  const origin=ctx.profile.homebase,g=record.groundPreview;
  if(tail.phase!=="Taxi-in"||tail.airportId!==origin.id||g?.landing?.stage!=="Vacated"||!ctx.data?.graph?.nodes)return null;
  const release=releaseNode(ctx.data,g.landing.exit,g.pose);if(release==null)return null;
@@ -90,10 +92,34 @@ export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehic
   remaining=remaining.filter(s=>s.id!==stand.id);
   try{
    const candidate=validateStand(stand);
-   const plan=planToStand(ctx,tail,g,candidate,origin,barriers,release,[],ctx.profile.fleet?.find(a=>a.id===tail.id)?.maxTaxiSpeedKt??null);if(plan)return plan;
+   const plan=planToStand(ctx,tail,g,candidate,origin,barriers,release,[],ctx.profile.fleet?.find(a=>a.id===tail.id)?.maxTaxiSpeedKt??null,rollingJoin);if(plan)return plan;
   }catch{}
  }
  return null;
+}
+
+// Plan a moving handoff while the aircraft is already physically clear.
+// The virtual endpoint is used solely for route search, never as a new
+// actual pose. The joined path is admitted from the exact current progress.
+export function prepareRollingTaxiIn(ctx,state,tail,record,at,barriers,vehicles=[],owners=[]){
+ const g=record.groundPreview,l=g?.landing,e=l?.exit,origin=ctx.profile.homebase;
+ if(tail.phase!=="Taxi-in"||l?.stage!=="Runway clear"||!e?.path)return null;
+ const prefix=exitGroundPath(e),motion=g.motion?.kind==="exit ground"?g.motion:null;
+ const s=motion?.s??exitPathProgress(e,l.lastAt-(e.startedAt??l.touchdownAt)),v=g.pose.groundSpeedKt*.514444;
+ if(!Number.isFinite(s)||s>=prefix.length-1e-6||v<0)return null;
+ const releasePose={...livePose(prefix,prefix.length,0),altitudeFt:l.plan.fieldFt,aglFt:0,airborne:false};
+ const seed={...record,groundPreview:{...g,pose:releasePose,landing:{...l,stage:"Vacated"}}};
+ const plan=prepareProgressiveTaxiIn(ctx,state,tail,seed,at,barriers,vehicles,true);
+ if(!plan)return null;
+ const path=joinLiveGroundPaths(prefix,plan.path);
+ if(!path||s>path.unchangedUntilM+1e-6)return null;
+ const projected=livePose(path,s,v);
+ if(metres(projected,g.pose)>.1||turn(projected.heading,g.pose.heading)>.5)return null;
+ const limit=taxiInLimit(path,barriers,origin,s);
+ if(!["on-block","runway crossing required"].includes(limit.kind)||!liveGroundCanContinue(path,s,v,limit.distance))return null;
+ const envelope=liveStoppingShapes({id:tail.id,modelId:tail.modelId,pose:g.pose,path,s,v,end:limit.distance},origin);
+ if(vehicles.some(o=>o.id!==tail.id&&liveShapesConflict(envelope,liveStoppingShapes(o,origin)))||owners.some(o=>o.id!==tail.id&&liveShapesConflict(envelope,o.shapes??[])))return null;
+ return {...plan,path,limit,exitPrefix:true,initialPose:{...g.pose},motionStart:{s,v}};
 }
 
 // Read-only lookahead from a verified candidate release point. Reuse exactly

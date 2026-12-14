@@ -72,8 +72,8 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
     const lastHeading=chain.length>1?bearing(coord(nodes[chain.at(-2)]),q):heading;
     if(chain.length>1&&metres(entry,q)>60&&!liveRunwayIntrusion({...q,heading:lastHeading},landing.modelId,origin,barriers).length){
      attempts++;
-     const candidate=(()=>{try{
-      const points=[start,...chain.map(i=>coord(nodes[i]))];
+     const buildCandidate=chain=>{try{
+      const last=chain.at(-1),points=[start,...chain.map(i=>coord(nodes[i]))];
       const exitAngle=turn(heading,bearing(entry,points[2])),highSpeed=exitAngle<=45;
       const exitRef=adj.get(node)?.find(e=>e.to===chain[1])?.ref??null;
       if(exitAngle>105)return null;
@@ -92,8 +92,28 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       for(let s=0;s<=path.length;s+=2){const on=liveShapesConflict(liveSweep(path,s,Math.min(path.length,s+2),origin),own.map(b=>b.shape));if(!on)clear=true;else if(clear)returns=true;}
       if(returns)return null;
       return {node,runwayId:rw.id,releaseNodeId:last,chain:[...chain],entry,points,heading,start:brakeTarget,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,brakeTarget),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:stopped?0:smooth.entrySpeedKt,exitAngle,exitRef,entryAlongM:entryM,highSpeed:!stopped&&highSpeed,shapes,modelId:landing.modelId};
-     }catch{return null;}})();
-     if(candidate){candidates.push(candidate);continue;}
+     }catch{return null;}};
+     const candidate=buildCandidate(chain);
+     if(candidate){
+      // A dense HST often clears the footprint at an intermediate map
+      // node. Keep a safe stopping buffer along the same forward exit
+      // instead of targeting a stop immediately at the first clear node.
+      // If the extension is not verified, keep the original safe exit.
+      let selected=candidate;
+      if(candidate.highSpeed){
+       const extended=[...chain];let extra=0;
+       while(extended.length<MAX_NODES&&extra<240){
+        const prev=extended.at(-2),last=extended.at(-1),way=adj.get(prev)?.find(e=>e.to===last)?.wayId;
+        if(way==null)break;
+        const here=coord(nodes[last]),incoming=bearing(coord(nodes[prev]),here);
+        const links=(adj.get(last)||[]).filter(e=>e.wayId===way&&!extended.includes(e.to)&&!runwayNodes.has(e.to)&&metres(entry,coord(nodes[e.to]))<=MAX_EXIT_DISTANCE_M&&turn(incoming,bearing(here,coord(nodes[e.to])))<=45);
+        if(links.length!==1)break;
+        const next=links[0].to;extra+=metres(here,coord(nodes[next]));extended.push(next);
+       }
+       if(extra>=50){const longer=buildCandidate(extended);if(longer)selected=longer;}
+      }
+      candidates.push(selected);continue;
+     }
     }
     // Prefer continuing the same mapped taxiway through its dense
     // curved nodes before exploring branches at later intersections.
@@ -156,7 +176,9 @@ export function exitRemainingShapes(e,pose,elapsed,origin){
 // Reuse precisely the verified exit geometry, not a separately rounded
 // taxi route. Ground's ordinary stopping-envelope solver owns this path.
 export function exitGroundPath(e){
- return {...e.path,kin:taxiDynamics(e.modelId,1)};
+ const kin=taxiDynamics(e.modelId,1);
+ return {...e.path,kin:{...kin,straightKt:e.highSpeed?35:kin.straightKt}};
+
 }
 export function lineUpBehindExit(plan,owner){
  if(!owner.exitVerified||owner.ident!==plan.ident||!Number.isFinite(owner.vacateAt)||!owner.currentShape||!owner.shapes?.length||!plan.lineShapes?.length||!plan.readyShapes?.length)return false;

@@ -8,7 +8,7 @@ import {towMotionSnapshot} from "./towMapMotion.js";
 import {advanceLifecycle,applyLifecycleEvent,ACTUAL_TURNAROUND} from "./progressiveLifecycle.js";
 import {initMappedProgressiveDayFromOccupancy} from "./progressiveMappedLab.js";
 import {prepareProgressiveGround,completeProgressivePushback} from "./progressiveGround.js";
-import {liveShapesConflict,liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,liveRunwayIntrusion,stepLiveGround,liveStoppingShapes,LIVE_STEP_MS} from "./liveAircraftGround.js";
+import {liveShapesConflict,liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,liveRunwayIntrusion,stepLiveGround,liveStoppingShapes,liveGroundCanContinue,LIVE_STEP_MS} from "./liveAircraftGround.js";
 import {getAircraft} from "./aircraft.js";
 import {stoppedWaitCycles,recoverySignature} from "./groundDeadlock.js";
 import {groundStepCycles} from "./liveAircraftGround.js";
@@ -31,7 +31,7 @@ import {rolloutTraffic,rolloutUrgent,chooseRollout} from "./progressiveRolloutCo
 import {progressiveBrakeAt} from "./progressiveLandingBrake.js";
 import {liveGroundPreviewPath} from "./liveGroundPreviewPath.js";
 import {arrivalWindow,arrivalWakeUntil,finalSlotDeadline,fitsArrivalSlot} from "./progressiveArrivalWindow.js";
-import {prepareProgressiveTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTaxiDistance} from "./progressiveTaxiIn.js";
+import {prepareProgressiveTaxiIn,prepareRollingTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTaxiDistance} from "./progressiveTaxiIn.js";
 import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand} from "./progressiveArrivalStand.js";
 import {distance} from "./runwayPlanning.js";
 import {retireGhostDepartures} from "./poeGhostTraffic.js";
@@ -197,7 +197,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  // the existing taxi speed cap permits a continuous transfer.
  function transferExitToGround(t,g,at,elapsed){
   const l=g.landing,e=l.exit,path=exitGroundPath(e),s=exitPathProgress(e,elapsed),v=g.pose.groundSpeedKt*.514444;
-  if(s>=path.length-1e-6||v>path.kin.straightKt*.514444+1e-6)return false;
+  if(s>=path.length-1e-6||!liveGroundCanContinue(path,s,v,path.length))return false;
   const projected=livePose(path,s,v);
   if(distance(projected,g.pose)*1852>.1||Math.abs((projected.heading-g.pose.heading+540)%360-180)>.5)return false;
   // Do not hand over a moving pose whose stopping envelope would
@@ -469,7 +469,21 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   }
   if(ctx.taxiInEnabled!==false)for(const t of local()){
    const r=record(t),g=r?.groundPreview;
-   if(t.phase!=="Taxi-in"||g?.landing?.stage!=="Vacated"||g.taxiIn||now<(g.taxiInRetryAt??0))continue;
+   if(t.phase!=="Taxi-in"||g?.taxiIn)continue;
+   if(g?.landing?.stage==="Runway clear"&&now>=(g.rollingTaxiInRetryAt??0)){
+    const plan=prepareRollingTaxiIn(ctx,s,t,r,now,barriers,localVehicles(),localOwners());
+    if(plan){
+     r.arrivalStand=groundArrivalReservation(r,t,plan.stand,now);
+     const {path,limit,motionStart,...snapshot}=plan;
+     g.taxiIn={...snapshot,assignedAt:now};g.landing.stage="Vacated";g.landing.releaseAt=now;g.landing.lastAt=now;
+     g.stage="Taxi-in";g.motion={...motionStart,end:limit.distance,kind:limit.kind,complete:false};g.blocker=null;g.crossingYields=[];g.reason=null;g.towerWait=null;delete g.rollingTaxiInRetryAt;delete g.taxiInRetryAt;
+     paths.set(t.id,{stage:g.stage,path});continue;
+    }
+    // A real obstruction, missing stand or unverified join may still
+    // require a stop; keep the already protected fallback trajectory.
+    g.rollingTaxiInRetryAt=now+5000;
+   }
+   if(g?.landing?.stage!=="Vacated"||now<(g.taxiInRetryAt??0))continue;
    const plan=prepareProgressiveTaxiIn(ctx,s,t,r,now,barriers,localVehicles());
    if(!plan){releaseInvalidArrivalStand(r,now);g.stage="Taxi-in waiting stand";g.reason="No compatible free stand with a verified forward route";g.taxiInRetryAt=now+TAXI_IN_RETRY_MS;continue;}
    r.arrivalStand=groundArrivalReservation(r,t,plan.stand,now);

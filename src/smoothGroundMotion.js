@@ -28,7 +28,7 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
  const dynamics=taxiDynamics(modelId,departureMode==="reverse"?0:dynamicsVersion),ACC=dynamics.acceleration,DEC=dynamics.deceleration;
  if(modelId!==null&&!groundSpeedProfile(modelId))throw Error("Unknown ground speed profile");
  if(!Array.isArray(points)||points.length<(departureMode?2:3)||points.length>(liveOnly?20001:2001)||points.some(p=>!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)||Math.abs(p.lat)>90||Math.abs(p.lng)>180)||!Number.isFinite(speedKt)||speedKt<20||speedKt>(rapidExit?35:25))throw Error("Invalid smooth ground path");
- const straightKt=Math.min(speedKt,dynamics.straightKt),exitKt=rapidExit?speedKt:30;
+ const straightKt=rapidExit&&arrival?speedKt:Math.min(speedKt,dynamics.straightKt),exitKt=rapidExit?speedKt:30;
  const lens=points.slice(1).map((b,i)=>metres(points[i],b));
  if(lens.some(m=>m<.05||!Number.isFinite(m)||!liveOnly&&m>10000)||!liveOnly&&lens.reduce((a,b)=>a+b,0)>50000||lens[0]<1)throw Error("Invalid ground geometry");
  const parts=[];let cursor=points[0];
@@ -46,10 +46,11 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
   const rad=angle*Math.PI/180,approxRadius=cut/Math.max(.05,Math.tan(rad/2));
   // Minimum radius of the equal-tangent quadratic at its midpoint.
   const radiusM=cut*Math.cos(rad/2)**2/Math.max(1e-6,Math.sin(rad/2));
-  const curveCap=modelId===null?Math.min(speedKt,angle<15?speedKt:angle<45?15:angle<90?10:5,Math.sqrt(Math.max(.1,approxRadius)*.7)/KT):Math.min(rapid?exitKt:straightKt,groundCurveSpeed(modelId,angle,radiusM,rapid?exitKt:Math.min(25,speedKt)));
+  const rapidCurve=rapidExit&&arrival&&angle<=45;
+  const curveCap=modelId===null?Math.min(speedKt,angle<15?speedKt:angle<45?15:angle<90?10:5,Math.sqrt(Math.max(.1,approxRadius)*.7)/KT):Math.min(rapidCurve?exitKt:Math.min(straightKt,25),groundCurveSpeed(modelId,angle,radiusM,rapidCurve?exitKt:Math.min(25,speedKt)));
   add(enter,exit,reverse?"Pushback":arrival?"Taxi-in":last?"Line-up":"Taxi-out",curveCap,b);cursor=exit;
  }
- add(cursor,points.at(-1),reverse?"Pushback":arrival?"Taxi-in":"Line-up",arrival?5:8);
+ add(cursor,points.at(-1),reverse?"Pushback":arrival?"Taxi-in":"Line-up",arrival?(rapidExit?straightKt:5):8);
  // Index the unsplit primitives so prospective hold selection uses the actual delayed timeline.
  parts.forEach((p,i)=>{p.sourcePartIndex=i;});
  // Live towing consumes geometry and enforces speed/stops incrementally;
@@ -102,3 +103,19 @@ export function smoothGroundPosition(plan,ms){
  const h=s.p.phase==="Pushback"?(s.pivot?lerpHeading(norm(pos.heading+180),pos.heading,u):norm(pos.heading+180)):pos.heading;
  return {...pos,heading:h,phase:s.phase,groundSpeedKt:v/KT};
 }
+
+ // Round only the seam between already verified forward paths. Existing
+ // primitives before and after the seam retain their exact geometry.
+ export function joinGroundPrimitives(last,first,modelId){
+  if(last.control||first.control||metres(last.b,first.a)>.01)return null;
+  const angle=Math.abs(delta(last.h1,first.h0));
+  if(angle<.5)return {parts:[last,first],prefixKeep:last.length};
+  if(angle>105)return null;
+  const cut=Math.min(25,last.length*.35,first.length*.35);
+  if(cut<.05)return null;
+  const b=last.b,enter=interpolate(b,last.a,cut/last.length),exit=interpolate(first.a,first.b,cut/first.length);
+  const rad=angle*Math.PI/180,radiusM=cut*Math.cos(rad/2)**2/Math.max(1e-6,Math.sin(rad/2));
+  const cap=Math.min(last.cap/KT,first.cap/KT,groundCurveSpeed(modelId,angle,radiusM,Math.max(20,Math.min(35,first.cap/KT))));
+  const prefix=primitive(last.a,enter,last.phase,last.cap/KT),curve=primitive(enter,exit,"Taxi-in",cap,b),suffix=primitive(exit,first.b,first.phase,first.cap/KT);
+  return {parts:[prefix,curve,suffix],prefixKeep:prefix.length};
+ }
