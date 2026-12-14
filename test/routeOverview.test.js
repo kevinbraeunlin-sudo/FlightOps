@@ -46,3 +46,15 @@ test("dated assignments override fallback cabins and explicit unassigned legs re
  assert.equal(unassigned.outbound.unassigned,1);assert.equal(unassigned.outbound.capacity,2*m.maxPassengers);
  assert.equal(sortRouteOverview([unassigned,r],"net")[0],r);
 });
+
+test("opened route without flight has weekly demand and no synthetic operations",async()=>{
+ const {openRoutePair,validateOpenedRoutes}=await import("../src/routeGroups.js");
+ const full=x=>({...x,ident:x.iata,name:x.iata,icao:x.iata});
+ const profile=openRoutePair({...p,routes:[]},full(a),full(b));
+ const [r]=routeOverview(profile,now);
+ assert.equal(r.departures,0);assert.equal(r.legs.length,0);assert.equal(r.outbound.capacity,0);assert.equal(r.outbound.remaining,r.outbound.total);assert.ok(r.outbound.total>0);
+ assert.equal(openRoutePair(profile,full(b),full(a)),profile);
+ assert.equal(validateOpenedRoutes(JSON.parse(JSON.stringify(profile.openedRoutes))).length,1);
+ assert.throws(()=>openRoutePair(profile,full(a),full(a)));
+ assert.equal(routeOverview({...profile,routes:[leg]},now).length,1);
+});

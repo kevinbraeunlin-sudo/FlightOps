@@ -18,6 +18,7 @@ import {changeAirportPreference,migrateAirportLibrary,sharedAirportPreferences,a
 import {saveGroundProfile,validateOwnedSchedule} from "./groundTiming.js";
 import {addTypeToRoutes} from "./bulkRouteTypes.js";
 import {saveSchedule,removeSchedule} from "./schedule.js";
+import {openRoutePair} from "./routeGroups.js";
 import {setDirectionFares,applyPoeFareEdit} from "./routeFareEdits.js";
 import {validateHomebase} from "./homebase.js";
 import {validateZone} from "./timezone.js";
@@ -39,7 +40,7 @@ export function transition(s, action, now, environment=null) {
    const runtime=advancePoeOperations(s.poeOperations,environment,target);
    const applied=applyEconomyProfile(s.airlineProfile,runtime);s={...s,airlineProfile:applied.profile,poeOperations:applied.runtime};t=runtime.lifecycle.cursor;
   }
-  if(s.poeOperations&&!liveEdit&&!towEdit&&!["syncDispatcher","settings","developer","pause","resume","advance","setTime","real","setTimeRate","newGame"].includes(action.type))throw Error("POE is active: fleet, schedules and airport profiles are locked in this first release. Keep your backup; live network editing is not yet supported.");
+  if(s.poeOperations&&!liveEdit&&!towEdit&&!["openRoute","syncDispatcher","settings","developer","pause","resume","advance","setTime","real","setTimeRate","newGame"].includes(action.type))throw Error("POE is active: fleet, schedules and airport profiles are locked in this first release. Keep your backup; live network editing is not yet supported.");
   if(s.poeMode&&!s.poeOperations&&s.airlineProfile?.dispatch){if(!canSelectPoe(s.airlineProfile))throw Error("Cannot stage an already operating legacy airline");const d=s.airlineProfile.dispatch;s={...s,airlineProfile:{...s.airlineProfile,dispatch:{...d,cursor:Math.max(t,d.cursor)}}};}
 
   // Planning-only configuration edits use the last valid dispatch checkpoint.
@@ -92,6 +93,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     case "changeAircraftLivery": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftLivery(s.airlineProfile,action));detail=String(action.id);break;}
     case "changeAircraftCabin": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftCabin(s.airlineProfile,action));detail=String(action.id);break;}
     case "setDirectionFares": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(setDirectionFares(s.airlineProfile,action));detail=action.originId+" → "+action.destinationId+" / "+action.routeIds.length+" schedules";break;}
+    case "openRoute": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(openRoutePair(s.airlineProfile,action.origin,action.destination));detail="Opened route "+action.origin.ident+" / "+action.destination.ident;break;}
     case "saveSchedule": {if(!s.airlineProfile)throw Error("Found an airline first");const route=action.route,old=s.airlineProfile.routes?.find(r=>r.id===route?.id);if(!old||route.enabled!==false||JSON.stringify(old.modelIds)!==JSON.stringify(route.modelIds))validateOwnedSchedule(s.airlineProfile,route);if(action.returnRoute)validateOwnedSchedule(s.airlineProfile,action.returnRoute);n.airlineProfile=validateProfile(saveSchedule(s.airlineProfile,action,s.revision,t));detail="Flight "+action.route.flightNumber;break;}
     case "addTypeToRoutes": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(addTypeToRoutes(s.airlineProfile,action,t));detail=action.modelId+" · "+action.routeKeys.length+" routes";break;}
     case "removeSchedule": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(removeSchedule(s.airlineProfile,action));detail=String(action.id);break;}

@@ -52,7 +52,7 @@ export function routeOverview(profile,now,runtime){
  const byDirection=new Map();
  for(const e of events){const key=e.r.origin.id+":"+e.r.destination.id;if(!byDirection.has(key))byDirection.set(key,[]);byDirection.get(key).push(e);}
  const forDirection=(a,b)=>direction(profile,a,b,byDirection.get(a.id+":"+b.id)??[],records,fleet,start);
- return groupRoutes(profile.routes||[],profile.homebase?.id).map(g=>{
+ return groupRoutes(profile.routes||[],profile.homebase?.id,profile.openedRoutes||[]).map(g=>{
   const outbound=forDirection(g.origin,g.destination),inbound=forDirection(g.destination,g.origin);
   return {...g,start,end,distanceKm:Math.round(distanceNm(g.origin,g.destination)*1.852),outbound,inbound,departures:outbound.departures+inbound.departures,net:outbound.net+inbound.net,unassigned:outbound.unassigned+inbound.unassigned};
  });
