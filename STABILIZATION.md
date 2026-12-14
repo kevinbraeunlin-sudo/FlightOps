@@ -83,3 +83,6 @@ v103 Pages run 49220762276 succeeded. New creation sequence exposes gate compati
 
 ## v105 — map-first route workspace
 v104 Pages 49223792612 succeeded. Separate opened route pair metadata from executable schedules, directional forecast before opening, map origin selection and search fallback, empty route detail and explicit flight number step before aircraft. No route opening charges or invented flights. Existing POE airport configuration locks retained; new metadata is planning only. Unit regression added. CI/device acceptance pending.
+
+## v106 — aircraft planning UX
+v105 Pages 49226965350 failed in Chromium market navigation on obsolete route planner button label; deploy skipped. Updated test to current label and added actual flight wizard/aircraft calendar navigation coverage. New searchable fleet cards and calendar links share existing data; no assignment or finance logic changes. POE weekly view flight intervals only, partial coverage clearly marked. CI pending.
