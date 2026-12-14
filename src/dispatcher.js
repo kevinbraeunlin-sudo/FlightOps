@@ -1,5 +1,6 @@
 import {legacyTowFlightConflict,legacyTowStandConflict} from "./legacyTowTraffic.js";
 import {remainingDepartureCoverage} from "./fleetCoverage.js";
+import {aircraftFitsRoute,linkedPredecessor,assignmentComparator} from "./assignmentPolicy.js";
 import {advanceLegacyTows,legacyTowAirportLocked,legacyTowReservations,legacyTowMarker,legacyTugAvailable} from "./legacyGroundTow.js";
 import {createFootprintPlanner} from "./footprintReservations.js";
 import {createJunctionPlanner,planJunctionHold} from "./junctionReservations.js";
@@ -107,7 +108,7 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
   const distance=distanceNm(r.origin,r.destination);let wake=Infinity;
   for(const t of tails.values()){
    const a=byId.get(t.id),m=getAircraft(a?.modelId);
-   if(!a||!m||!r.modelIds.includes(a.modelId)||Number.isFinite(m.rangeNm)&&distance>m.rangeNm||t.location.id!==r.origin.id||t.last?.groundArrival?.blocked)continue;
+   if(!a||!aircraftFitsRoute(r,a.modelId,m,distance)||t.location.id!==r.origin.id||t.last?.groundArrival?.blocked)continue;
    const at=Math.max(nextMinute(after),Math.ceil(a.acquiredAt/MIN)*MIN,t.last?nextMinute(t.last.arrival):0);
    if(Math.max(at,readyForRoute(t,r))<=f.scheduled+DELAY)wake=Math.min(wake,at);
   }
@@ -144,8 +145,8 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
  const towLockOrigin=legacyTowAirportLocked(groundTows,r.origin.id),towLockDestination=legacyTowAirportLocked(groundTows,r.destination.id);
  // Only the towing tail itself is unavailable; local mapped corridors below determine clearance.
  const distance=distanceNm(r.origin,r.destination);
- const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&!groundTows[t.id]&&(!environment?.munichLab||environment.munichLab.assignments[r.id]===a.id)&&a.acquiredAt<=attempt&&r.modelIds.includes(a.modelId)&&m&&(!Number.isFinite(m.rangeNm)||distance<=m.rangeNm);});
- const linked=r.predecessorId??r.returnOfId??null;
+ const eligible=[...tails.values()].filter(t=>{const a=byId.get(t.id),m=getAircraft(a?.modelId);return a&&!groundTows[t.id]&&(!environment?.munichLab||environment.munichLab.assignments[r.id]===a.id)&&a.acquiredAt<=attempt&&aircraftFitsRoute(r,a.modelId,m,distance);});
+ const linked=linkedPredecessor(r);
  const candidates=eligible.filter(t=>(!early||earlyAllowed(t))&&t.location.id===r.origin.id&&!t.last?.groundArrival?.blocked&&readyForRoute(t,r)<=scheduled+DELAY&&(!t.last||t.last.arrival<=attempt));
  // Prefer the previous linked leg but permit a compatible aircraft swap.
  const departureSelection=airportRunwaySelection(r.origin,bearing(r.origin,r.destination),"departure",environment,profile),arrivalSelection=airportRunwaySelection(r.destination,bearing(r.origin,r.destination),"arrival",environment,profile);
@@ -163,12 +164,12 @@ export function advanceDispatch(profile,d,target,environment=null,skipGates=fals
     const nm=distanceNm(q.origin,q.destination);
     return [...tails.values()].filter(t=>{
      const aircraft=byId.get(t.id),m=getAircraft(aircraft?.modelId);
-     return aircraft&&!groundTows[t.id]&&m&&aircraft.acquiredAt<=at&&t.location.id===q.origin.id&&!t.last?.groundArrival?.blocked&&(!t.last||t.last.arrival<=at)&&readyForRoute(t,q)<=at&&q.modelIds.includes(aircraft.modelId)&&(!Number.isFinite(m.rangeNm)||nm<=m.rangeNm);
+     return aircraft&&!groundTows[t.id]&&aircraft.acquiredAt<=at&&t.location.id===q.origin.id&&!t.last?.groundArrival?.blocked&&(!t.last||t.last.arrival<=at)&&readyForRoute(t,q)<=at&&aircraftFitsRoute(q,aircraft.modelId,m,nm);
     }).map(t=>t.id).sort((a,b)=>a-b);
    }).filter(ids=>ids.length).sort((a,b)=>a.length-b.length);
    for(const t of candidates)coverage.set(t.id,remainingDepartureCoverage(options,t.id));
   }
-  candidates.sort((a,b)=>Math.max(scheduled,readyForRoute(a,r))-Math.max(scheduled,readyForRoute(b,r))||(coverage.get(b.id)??0)-(coverage.get(a.id)??0)||Number(b.id===previousAssignment)-Number(a.id===previousAssignment)||Number(atPreferredStand(b))-Number(atPreferredStand(a))||Number(atFlowStand(b))-Number(atFlowStand(a))||Number(b.last?.routeId===linked&&linked!==null)-Number(a.last?.routeId===linked&&linked!==null)||a.id-b.id);
+  candidates.sort(assignmentComparator({id:t=>t.id,ready:t=>Math.max(scheduled,readyForRoute(t,r)),coverage,preferredId:previousAssignment,linkedRoute:linked,previousRoute:t=>t.last?.routeId,preferredStand:atPreferredStand,flowStand:atFlowStand,readyFirst:true}));
  const originData=environment?.ground?.[r.origin.id],usePerformance=r.motionMode==="performance"||(r.motionMode==null&&environment?.speedBasedDefault);
  let t=null,a=null,departure=scheduled,block=0,arrival=scheduled,runwayPlan=null,motion=null,ground=null,stand=null,inbound=null,blockedReason="";
  for(const candidate of candidates){
