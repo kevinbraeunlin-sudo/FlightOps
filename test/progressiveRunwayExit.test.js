@@ -130,7 +130,8 @@ test("high-speed exit gets bounded priority, but urgent traffic can choose close
  const slow={node:1,clearMs:40000,durationMs:60000,rolloutM:900},rapid={node:2,clearMs:50000,durationMs:65000,rolloutM:1200,highSpeed:true,entrySpeedKt:33};
  const free={nextArrivalAt:null,nextArrivalId:null,waitingDepartures:[]};
  assert.equal(chooseRollout([slow,rapid],free,0).exit.node,2);
- assert.equal(chooseRollout([slow,rapid],{...free,waitingDepartures:[3]},0).exit.node,1);
+ assert.equal(chooseRollout([slow,rapid],{...free,waitingDepartures:[3]},0).exit.node,2);
+ assert.equal(chooseRollout([slow,rapid],{...free,nextArrivalAt:52000,waitingDepartures:[3]},0).exit.node,1);
 });
 
 test("acute mapped exit permits the new 35 kt entry cap, but a right-angle exit retains 30 kt cap",()=>{

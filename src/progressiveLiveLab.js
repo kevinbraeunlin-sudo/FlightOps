@@ -319,7 +319,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    let command=sequence?{...sequence.command,allowHandoff:sequence.command.allowHandoff&&!granted.has(key)}:null;
    const speedCommand=a.stage==="Final"&&ctx.approachControlEnabled!==false?speedCommands.get(t.id)??retainFinalSpeedInstruction(a.speedInstruction):null;
    if(speedCommand){
-    const canAvoidHold=speedCommand.recoverable&&!sequence?.currentLoss&&!sequence?.wakeWait&&!a.runwayUnavailable;
+    const canAvoidHold=(speedCommand.recoverable||speedCommand.conflictInSeconds>30)&&!sequence?.currentLoss&&!a.runwayUnavailable;
     const restricted=sequence?.currentLoss||sequence?.wakeWait||a.runwayUnavailable;
     const speedIasKt=restricted&&Number.isFinite(command?.speedIasKt)?Math.min(command.speedIasKt,speedCommand.speedIasKt):speedCommand.speedIasKt;
     command={...command,speedIasKt,untilNm:speedIasKt===speedCommand.speedIasKt?speedCommand.untilNm:finalSpeedGate(speedIasKt),...(canAvoidHold?{hold:false}:{})};
@@ -346,7 +346,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
        // runway now. Maintain the actual inbound gap; at 3 NM and until
        // touchdown recheck physical occupants, crossings and go-around.
        const gap=finalTrafficGap(s,a.destinationId,a.runway,g.pose,t.modelId,t.id);
-       if(gap&&!(speedCommand?.leaderId===gap.id&&speedCommand.recoverable)){
+       if(gap&&!(speedCommand?.leaderId===gap.id&&(speedCommand.recoverable||speedCommand.conflictInSeconds>30))){
         const speedIasKt=Math.min(170,command?.speedIasKt??170);
         command={...command,allowHandoff:false,hold:!!command?.hold||(a.alongNm??0)>=8.5&&(a.alongNm??Infinity)<=10,speedIasKt,untilNm:finalSpeedGate(speedIasKt)};
        }
@@ -355,7 +355,11 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     }
    }
    if(a.stage==="Final"){
-    const missed=finalGoAroundReason(speedCommands.get(t.id))??(sequence?.currentLoss?"Final separation loss":null)??(command?.hold?"Final approach cannot continue":null);
+    const missed=finalGoAroundReason(speedCommands.get(t.id))??(sequence?.currentLoss?"Final separation loss":null)??(a.runwayUnavailable?"Arrival runway unavailable":null);
+    // A predicted wake/merge delay is handled by speed first; an established
+    // final cannot orbit. Actual loss or minimum handoff boundary remains a
+    // missed approach, and Tower still checks the runway at its decision gate.
+    if(command?.hold&&!missed)command={...command,hold:false};
     if(missed)command={...command,hold:false,allowHandoff:false,goAroundReason:missed};
    }
    const next=stepApproach(a,g.pose,at,command);

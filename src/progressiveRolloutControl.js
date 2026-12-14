@@ -22,7 +22,8 @@ export function chooseRollout(candidates,traffic,at,stand=null,gateDistance=()=>
  const sorted=[...candidates].filter(e=>Number.isFinite(e.clearMs)&&Number.isFinite(e.durationMs)&&e.clearMs<=e.durationMs).sort((a,b)=>a.clearMs-b.clearMs||a.durationMs-b.durationMs||a.node-b.node);
  if(!sorted.length)return null;
  const first=sorted[0],urgent=forceUrgent||rolloutUrgent(traffic,at,first.clearMs);
- const rapid=sorted.find(e=>e.highSpeed&&e.clearMs<=first.clearMs+(urgent?5000:15000)&&(traffic.nextArrivalAt==null||at+e.clearMs<traffic.nextArrivalAt));
+ // Give rapid exits real priority rather than losing to a few seconds
+ const rapid=sorted.find(e=>e.highSpeed&&e.clearMs<=first.clearMs+(urgent?15000:30000)&&(traffic.nextArrivalAt==null||at+e.clearMs+5000<traffic.nextArrivalAt));
  let selected=rapid??first,mode=urgent?"Expedite Vacate":"Normal Rollout",reason=rapid?"Preferred verified high-speed exit":urgent?"Following traffic requires earliest verified clearance":"Earliest verified exit";
  let taxiM=null;
  if(stand&&!rapid){

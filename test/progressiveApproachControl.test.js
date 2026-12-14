@@ -139,3 +139,26 @@ test("only unrecoverable final follower spacing triggers missed approach",()=>{
  assert.equal(s.stage,"Entry");assert.equal(s.goAroundCount,1);assert.ok(p.airborne);
  assert.ok(coordinateApproaches([{...a,approach:{...a.approach,stage:"Go-around"}}],[],[],0).length===0);
 });
+
+test("early A220/A380 final coordination predicts leader deceleration and runway release",()=>{
+ const a=aircraft(1,5.5,"a220-300"),b=aircraft(2,11,"a380-800");
+ a.pose.groundSpeedKt=casToTas(145,a.pose.altitudeFt);b.pose.groundSpeedKt=casToTas(180,b.pose.altitudeFt);
+ const s={tails:[{id:1,modelId:a.modelId,flightKey:"a"},{id:2,modelId:b.modelId,flightKey:"b"}],records:{a:{destinationId:2,groundPreview:{pose:a.pose,landing:{stage:"Final",plan:a.approach.runway}}},b:{destinationId:2,groundPreview:{pose:b.pose,approach:b.approach}}}};
+ const command=coordinateFinalSpeeds(s).get(2);
+ assert.ok(command);assert.equal(command.leaderId,1);assert.ok(command.speedIasKt<=160);
+ assert.ok(command.predictedRunwayClearInSeconds>0);
+ const next=stepApproach(b.approach,b.pose,1000,{...command,allowHandoff:true});
+ assert.ok(next.pose.groundSpeedKt<b.pose.groundSpeedKt);
+ assert.ok(b.pose.groundSpeedKt-next.pose.groundSpeedKt<=1.5+1e-8);
+});
+test("predicted distant conflict is treated with speed before missed approach",()=>{
+ const cmd={leaderId:1,gapNm:4.5,requiredNm:4,projectedGapNm:3.9,recoverable:false,conflictInSeconds:60};
+ assert.equal(finalGoAroundReason(cmd),null);
+ assert.ok(finalGoAroundReason({...cmd,conflictInSeconds:20}));
+ assert.ok(finalGoAroundReason({...cmd,gapNm:3.9}));
+});
+test("final speed controller sees already-landed traffic with a known late exit",()=>{
+ const a=aircraft(1,2,"a220-300"),b=aircraft(2,8,"a380-800");
+ const state={tails:[{id:1,modelId:a.modelId,flightKey:"a"},{id:2,modelId:b.modelId,flightKey:"b"}],records:{a:{destinationId:2,groundPreview:{pose:{...a.pose,airborne:false},landing:{stage:"Landing roll",lastAt:0,touchdownAt:0,plan:a.approach.runway,exit:{startedAt:0,clearMs:180000}}}},b:{destinationId:2,groundPreview:{pose:b.pose,approach:b.approach}}}};
+ const cmd=coordinateFinalSpeeds(state).get(2);assert.ok(cmd);assert.ok(cmd.speedIasKt<=160);assert.equal(cmd.predictedRunwayClearInSeconds,180);
+});

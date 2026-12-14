@@ -9,7 +9,7 @@ import {performanceProfile,casToTas} from "./flightPerformance.js";
 import {landingPlan} from "./progressiveLanding.js";
 import {flightKey} from "./dispatchConstants.js";
 import {finalTrafficGap,ghostHandoffWait} from "./progressiveApproachControl.js";
-export const GHOST_BOUNDARY_NM=10,GHOST_LIMIT=200;
+export const GHOST_BOUNDARY_NM=10,GHOST_ARRIVAL_BOUNDARY_NM=12,GHOST_LIMIT=200;
 const copy=x=>JSON.parse(JSON.stringify(x));
 export function queueGhostWave(state,command){
  const {direction,carrier,modelId,count,intervalSeconds,airportId=null}=command,model=getAircraft(modelId);
@@ -31,7 +31,7 @@ export function spawnGhost(state,scenario,environment,request){
  if(!remote||!model||!Number.isFinite(home.elevationFt))return "No verified airport/aircraft data";
  const id=(s.ghostSerial??1000000)+1,arrival=request.direction==="arrival",route={id,origin:arrival?remote:home,destination:arrival?home:remote,flightNumber:String(id-1000000+9000),departure:"00:00",days:[0],timeBasis:"utc",modelIds:[request.modelId],blockMinutes:90,enabled:true,motionMode:"performance",configuredAt:at};
  const aircraft={id,modelId:request.modelId,location:arrival?remote:home,acquiredAt:at,registration:"GHOST-"+(id-1000000),options:{},testFunded:true};
- const row={routeId:id,number:route.flightNumber,scheduled:at,originId:route.origin.id,destinationId:route.destination.id,aircraftId:id,status:arrival?"active":"ready",estimatedArrival:at+90*60000,actual:{},ghost:{direction:request.direction,spawnAt:at,commandId:request.id,boundaryNm:GHOST_BOUNDARY_NM,airportId:home.id}};
+ const row={routeId:id,number:route.flightNumber,scheduled:at,originId:route.origin.id,destinationId:route.destination.id,aircraftId:id,status:arrival?"active":"ready",estimatedArrival:at+90*60000,actual:{},ghost:{direction:request.direction,spawnAt:at,commandId:request.id,boundaryNm:arrival?GHOST_ARRIVAL_BOUNDARY_NM:GHOST_BOUNDARY_NM,airportId:home.id}};
  const key=flightKey(row),tail={id,modelId:request.modelId,airportId:arrival?null:home.id,onBlockAt:at,phase:arrival?"Airborne":"Ready for departure",phaseAt:at,flightKey:key,readyAt:arrival?null:at,nextIndex:0,tasks:[],profile:validateGroundProfile(getGroundProfile(profile,request.modelId)),duties:[{...row}]};
  const expanded={...profile,fleet:[...profile.fleet,aircraft],routes:[...profile.routes,route]};
  let stand=null;
@@ -40,8 +40,8 @@ export function spawnGhost(state,scenario,environment,request){
   let selected=null;
   for(const rw of candidates){
    const runway={ident:rw.ident,threshold:{lat:rw.threshold.lat,lng:rw.threshold.lng},opposite:{lat:rw.opposite.lat,lng:rw.opposite.lng},heading:rw.heading,lengthFt:rw.lengthFt,operatingFlow:rw.operatingFlow??null};
-   const altitudeFt=home.elevationFt+318*GHOST_BOUNDARY_NM;
-   const pose={...offset(runway.threshold,runway.heading+180,GHOST_BOUNDARY_NM),heading:runway.heading,altitudeFt,aglFt:altitudeFt-home.elevationFt,groundSpeedKt:casToTas(180,altitudeFt),iasKt:180,airborne:true};
+   const altitudeFt=home.elevationFt+318*GHOST_ARRIVAL_BOUNDARY_NM;
+   const pose={...offset(runway.threshold,runway.heading+180,GHOST_ARRIVAL_BOUNDARY_NM),heading:runway.heading,altitudeFt,aglFt:altitudeFt-home.elevationFt,groundSpeedKt:casToTas(180,altitudeFt),iasKt:180,airborne:true};
    if(!landingPlan({runway,fieldFt:home.elevationFt,destinationId:home.id},request.modelId,home,barriers,environment.runwayConditions?.[home.id]??null))continue;
    if(finalTrafficGap(s,home.id,runway,pose,request.modelId,null,true)||ghostHandoffWait(s,home.id,runway,pose,request.modelId,at))continue;
    if(s.tails.some(t=>{const p=s.records[t.flightKey]?.groundPreview?.pose;return p?.airborne&&distance(p,pose)<4&&Math.abs(p.altitudeFt-altitudeFt)<1000;}))continue;
@@ -51,7 +51,7 @@ export function spawnGhost(state,scenario,environment,request){
   const {runway,pose}=selected;
   // actualOff is a synthetic integration boundary, NOT an actual OUT/OFF milestone.
   // Approach consumes the same controller state as a real flight.
-  const approach={version:1,stage:"Final",points:null,startedAt:at,lastAt:at,initialPose:{...pose},flightKey:key,routeId:id,modelId:request.modelId,actualOff:at,destinationId:home.id,destination:{lat:home.lat,lng:home.lng},upstreamConflict:false,runway,fieldFt:home.elevationFt,runwaySelectedAt:at,legStartedAt:at,verticalRateFpm:0,alongNm:GHOST_BOUNDARY_NM,crossNm:0};
+  const approach={version:1,stage:"Final",points:null,startedAt:at,lastAt:at,initialPose:{...pose},flightKey:key,routeId:id,modelId:request.modelId,actualOff:at,destinationId:home.id,destination:{lat:home.lat,lng:home.lng},upstreamConflict:false,runway,fieldFt:home.elevationFt,runwaySelectedAt:at,legStartedAt:at,verticalRateFpm:0,alongNm:GHOST_ARRIVAL_BOUNDARY_NM,crossNm:0};
   row.ghost.runway=runway.ident;
   row.groundPreview={live:true,stage:"Approach final",pose,center:{stage:"Complete",completedAt:at,initialPose:{...pose},waypointProgress:null,remainingNm:distance(pose,home),cruiseFt:pose.altitudeFt,elevationKnown:true,syntheticBoundary:true},approach};
  }else{

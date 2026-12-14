@@ -109,41 +109,92 @@ export function coordinateApproaches(traffic,history,owners,at){
  return results;
 }
 
+// A bounded one-dimensional forecast uses the same final speed envelope
+// and acceleration as movement. Evaluate the whole remaining final rather
+// than treating the leader's current speed as constant for only 90 seconds.
+const FORECAST_STEP_S=5,FORECAST_LIMIT_S=360,TOUCHDOWN_NM=-300/1852;
+export const FINAL_ESTIMATED_VACATE_S=65;
+export function forecastFinal(row,command=null){
+ let nm=row.nm,v=row.pose.groundSpeedKt,alt=row.pose.altitudeFt;
+ const field=Number.isFinite(row.fieldFt)?row.fieldFt:alt-318*Math.max(0,nm),samples=[{seconds:0,nm}],gateAt=nm<=3?0:null;
+ let gate=gateAt,touchdown=null;
+ for(let t=0;t<FORECAST_LIMIT_S&&nm>TOUCHDOWN_NM;t+=FORECAST_STEP_S){
+  const dt=FORECAST_STEP_S,nominal=nm>4?Math.min(180,row.vapp+20):nm>2?row.vapp+8:row.vapp;
+  const ias=finalSpeedTarget(row.vapp,nm,{altitudeFt:alt,groundSpeedKt:v},nominal,command);
+  const nextAlt=Math.min(alt,Math.max(field,field+318*Math.max(0,nm+300/1852),alt-1200*dt/60));
+  const desired=casToTas(ias,nextAlt),nextV=v+Math.max(-FINAL_SPEED_RATE_KT_S*dt,Math.min(FINAL_SPEED_RATE_KT_S*dt,desired-v));
+  const next=nm-(v+nextV)/2*dt/3600;
+  if(gate==null&&next<=3)gate=t+dt*(nm-3)/(nm-next);
+  if(next<=TOUCHDOWN_NM)touchdown=t+dt*(nm-TOUCHDOWN_NM)/(nm-next);
+  nm=next;v=nextV;alt=nextAlt;samples.push({seconds:t+dt,nm});
+ }
+ return {samples,gateSeconds:gate??Infinity,touchdownSeconds:touchdown??Infinity};
+}
+function pairForecast(lead,follow,required){
+ let gap=Infinity,conflictInSeconds=null;
+ for(let i=0;i<Math.min(lead.samples.length,follow.samples.length);i++){
+  const b=lead.samples[i],a=follow.samples[i];
+  if(b.seconds>lead.touchdownSeconds)break;
+  const d=a.nm-b.nm;gap=Math.min(gap,d);
+  if(d<required&&conflictInSeconds==null)conflictInSeconds=b.seconds;
+ }
+ return {gap,conflictInSeconds};
+}
+const previousInstruction=row=>Number.isFinite(row.command?.speedIasKt)?row.command:null;
 // Snapshot all same-direction Approach and Tower finals once per phase.
 // Only the follower gets a reduction; a leader may retain its current high
 // speed until the release point, never accelerate to satisfy a follower.
 export function coordinateFinalSpeeds(state){
- const groups=new Map(),commands=new Map();
+ const groups=new Map(),commands=new Map(),rollouts=new Map();
  for(const t of state.tails){
   const r=state.records[t.flightKey],g=r?.groundPreview,p=g?.pose,l=g?.landing,a=g?.approach;
+  if(l&&["Landing roll","Runway exit","Awaiting runway exit","Rollout unresolved"].includes(l.stage)){
+   const key=r.destinationId+":"+l.plan.ident,now=l.lastAt??0;
+   const until=l.exit?(l.exit.startedAt??l.touchdownAt)+(l.exit.clearMs??l.exit.durationMs):now+FINAL_ESTIMATED_VACATE_S*1000;
+   rollouts.set(key,Math.max(rollouts.get(key)??-Infinity,until));
+  }
   const rw=l?.stage==="Final"?l.plan:!l&&a?.stage==="Final"?a.runway:null;
   if(!rw||!p?.airborne||![p.groundSpeedKt,p.altitudeFt,p.heading].every(Number.isFinite))continue;
   const c=finalCoordinates(rw,p),vapp=l?.plan?.vappIasKt??performanceProfile(t.modelId)?.approachIAS;
   if(!Number.isFinite(c.alongNm)||c.alongNm<0||Math.abs(c.crossNm)>.35||Math.abs((p.heading-rw.heading+540)%360-180)>15||!Number.isFinite(vapp))continue;
   const key=r.destinationId+":"+rw.ident;
   if(!groups.has(key))groups.set(key,[]);
-  groups.get(key).push({id:t.id,modelId:t.modelId,pose:p,nm:c.alongNm,vapp});
+  groups.get(key).push({id:t.id,modelId:t.modelId,pose:p,nm:c.alongNm,vapp,fieldFt:l?.plan?.fieldFt??a?.fieldFt,at:l?.lastAt??a?.lastAt??0,command:l?.speedInstruction??a?.speedInstruction});
  }
- for(const rows of groups.values()){
+ for(const [key,rows] of groups){
   rows.sort((a,b)=>a.nm-b.nm||a.id-b.id);
+  const first=rows[0],releaseAt=rollouts.get(key);
+  if(Number.isFinite(releaseAt)&&first.nm>3){
+   const baseline=forecastFinal(first,previousInstruction(first)),remaining=(releaseAt-first.at)/1000;
+   if(baseline.gateSeconds<remaining+8){
+    const instruction=selectFinalSpeedInstruction(first.vapp,first.nm,tasToCas(first.pose.groundSpeedKt,first.pose.altitudeFt),first.vapp);
+    commands.set(first.id,{...instruction,reason:"Reduce for runway vacating traffic",predictedRunwayClearInSeconds:Math.max(0,remaining),predictedGateSeconds:Number.isFinite(forecastFinal(first,instruction).gateSeconds)?forecastFinal(first,instruction).gateSeconds:null});
+   }
+  }
   for(let i=1;i<rows.length;i++){
    const a=rows[i],b=rows[i-1],gap=a.nm-b.nm,required=finalWakeGapNm(b.modelId,a.modelId),va=a.pose.groundSpeedKt,vb=b.pose.groundSpeedKt;
    const horizon=Math.min(90,b.nm*3600/Math.max(120,vb)),closing=Math.max(0,va-vb);
    const projectedGap=gap-closing*horizon/3600;
-   if(gap>required+1&&projectedGap>=required+.5)continue;
-   const cap=tasToCas(vb,a.pose.altitudeFt),currentIas=tasToCas(va,a.pose.altitudeFt);
-   const instruction=selectFinalSpeedInstruction(a.vapp,a.nm,currentIas,gap<required+.5?a.vapp:cap-5);
-   const target=finalSpeedTarget(a.vapp,a.nm,a.pose,180,instruction);
-   const vt=casToTas(target,a.pose.altitudeFt);
-   const ramp=Math.max(0,va-vt)/FINAL_SPEED_RATE_KT_S;
-   const rampTime=Math.min(horizon,ramp);
-   const loss=(Math.max(0,closing*rampTime-.5*FINAL_SPEED_RATE_KT_S*rampTime*rampTime)+Math.max(0,vt-vb)*Math.max(0,horizon-rampTime))/3600;
-   const recoverable=gap>=required+.05&&gap-loss>=required;
-   commands.set(a.id,{...instruction,leaderId:b.id,gapNm:gap,requiredNm:required,projectedGapNm:projectedGap,recoverable,reason:"Reduce for preceding arrival"});
    const leadIas=tasToCas(vb,b.pose.altitudeFt),leadInstruction=selectFinalSpeedInstruction(b.vapp,b.nm,leadIas);
-   if(b.nm>FINAL_SPEED_RELEASE_NM&&leadInstruction.speedIasKt>b.vapp&&!commands.has(b.id)){
+   const leadCommand=commands.get(b.id)??previousInstruction(b);
+   const leadForecast=forecastFinal(b,leadCommand),baseline=forecastFinal(a,previousInstruction(a));
+   const initial=pairForecast(leadForecast,baseline,required);
+   const clearSeconds=leadForecast.touchdownSeconds+FINAL_ESTIMATED_VACATE_S;
+   const runwayPressure=baseline.gateSeconds<clearSeconds+8;
+   if(gap>required+1&&projectedGap>=required+.5&&initial.gap>=required+.75&&!runwayPressure)continue;
+   // A previous restriction on a leader always wins over a follower's
+   // request. Never cancel it or increase its speed.
+   if(b.nm>FINAL_SPEED_RELEASE_NM&&leadInstruction.speedIasKt>b.vapp&&!leadCommand){
     commands.set(b.id,{...leadInstruction,reason:"Maintain speed until "+leadInstruction.untilNm+" NM",followerId:a.id});
    }
+   const lead=forecastFinal(b,commands.get(b.id)??leadCommand),cap=tasToCas(vb,a.pose.altitudeFt),currentIas=tasToCas(va,a.pose.altitudeFt);
+   const requested=gap<required+.5?a.vapp:Math.min(cap-5,runwayPressure?160:170,previousInstruction(a)?.speedIasKt??Infinity);
+   let instruction=selectFinalSpeedInstruction(a.vapp,a.nm,currentIas,requested),prediction=forecastFinal(a,instruction),pair=pairForecast(lead,prediction,required);
+   if(instruction.speedIasKt>a.vapp&&(pair.gap<required+.25||prediction.gateSeconds<lead.touchdownSeconds+FINAL_ESTIMATED_VACATE_S+8)){
+    instruction=selectFinalSpeedInstruction(a.vapp,a.nm,currentIas,a.vapp);prediction=forecastFinal(a,instruction);pair=pairForecast(lead,prediction,required);
+   }
+   const recoverable=gap>=required+.05&&pair.gap>=required-.001;
+   commands.set(a.id,{...instruction,leaderId:b.id,gapNm:gap,requiredNm:required,projectedGapNm:Math.min(projectedGap,initial.gap),recoverable,conflictInSeconds:pair.conflictInSeconds,predictedGateSeconds:Number.isFinite(prediction.gateSeconds)?prediction.gateSeconds:null,predictedRunwayClearInSeconds:Number.isFinite(lead.touchdownSeconds)?lead.touchdownSeconds+FINAL_ESTIMATED_VACATE_S:null,reason:runwayPressure?"Early reduction for runway occupancy":"Reduce for preceding arrival"});
   }
  }
  return commands;
@@ -154,6 +205,6 @@ export function coordinateFinalSpeeds(state){
 export function finalGoAroundReason(command){
  if(command?.leaderId==null)return null;
  if(command.gapNm<command.requiredNm-.001)return "Final wake spacing below minimum";
- if(command.projectedGapNm<command.requiredNm&&!command.recoverable)return "Final spacing cannot be recovered by speed";
+ if(command.projectedGapNm<command.requiredNm&&!command.recoverable&&(command.conflictInSeconds==null||command.conflictInSeconds<=30))return "Final spacing cannot be recovered by speed";
  return null;
 }
