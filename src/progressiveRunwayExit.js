@@ -25,20 +25,28 @@ function adjacency(data){
  for(const v of m.values())v.sort((a,b)=>a.to-b.to);return m;
 }
 export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehicles=[],owners=[],id=null,brakeMode="Normal",initialDecel=0,delay=null){
- if(!data?.graph?.nodes||!Array.isArray(data.graph.edges)||landing.plan.airportId!==origin.id||pose.airborne||pose.groundSpeedKt<=30)return [];
+ const stopped=pose.groundSpeedKt<=1e-6&&landing.stage==="Awaiting runway exit";
+ if(!data?.graph?.nodes||!Array.isArray(data.graph.edges)||landing.plan.airportId!==origin.id||pose.airborne||!stopped&&pose.groundSpeedKt<=30)return [];
  const plan=landing.plan,own=barriers.filter(b=>b.key===plan.key),foreign=barriers.filter(b=>b.key!==plan.key);
  if(!own.length)return [];
  const adj=adjacency(data),nodes=data.graph.nodes,runwayNodes=new Set(data.features.filter(f=>f.kind==="runway"&&!f.area).flatMap(f=>f.nodeIds||[])),occupied=vehicles.filter(v=>v.id!==id).flatMap(v=>liveStoppingShapes(v,origin));
- const other=owners.filter(o=>o.id!==id).flatMap(o=>o.fullShapes||o.shapes||[]);
+ // Airborne arrivals are sequencing intents, not obstacles to a landing
+ // already on the pavement. A lined-up departure cannot begin its roll
+ // until this aircraft clears; only its actual line-up/standing sweep
+ // is relevant here. Retain all other physical corridor reservations.
+ const other=owners.filter(o=>o.id!==id&&!(o.key===plan.key&&["Landing final","Go-around"].includes(o.stage))).flatMap(o=>["Line-up","Line-up ready"].includes(o.stage)?o.shapes||[]:o.fullShapes||o.shapes||[]);
  const startM=-finalCoordinates(plan,pose).alongNm*1852,candidates=[];
- let attempts=0;
  for(const rw of data.features.filter(f=>f.kind==="runway"&&!f.area&&String(f.ref||"").split(/[\s/;,]+/).some(x=>physicalRunway(x)===plan.key))){
   for(const node of runwayConnections(data,rw.id)){
    const n=nodes[node];if(!n)continue;const entry=coord(n),c=finalCoordinates(plan,entry),entryM=-c.alongNm*1852;
-   if(entryM<=startM+LEAD_M||entryM>=plan.lengthM||Math.abs(c.crossNm)*1852>3||turn(pose.heading,bearing(pose,entry))>2)continue;
-   const d=metres(pose,entry),start=interpolate(pose,entry,1-LEAD_M/d),heading=bearing(pose,start);
-   if(metres(pose,start)<1||turn(heading,pose.heading)>2)continue;
-   const queue=[[node]];
+   // A stationary aircraft can taxi to the next forward connection
+   // directly from its actual position; no 220 m high-speed lead needed.
+   if(entryM<=startM+(stopped?5:LEAD_M)||entryM>=plan.lengthM||Math.abs(c.crossNm)*1852>3||turn(pose.heading,bearing(pose,entry))>2)continue;
+   const d=metres(pose,entry),start=stopped?{lat:pose.lat,lng:pose.lng}:interpolate(pose,entry,1-LEAD_M/d),heading=bearing(pose,entry);
+   if(!stopped&&metres(pose,start)<1||turn(heading,pose.heading)>2)continue;
+   // Bound search per connection, so a complex earlier junction cannot
+   // exhaust the budget for every later exit on the runway.
+   const queue=[[node]];let attempts=0;
    while(queue.length&&attempts<MAX_CANDIDATES){
     const chain=queue.shift(),last=chain.at(-1),q=coord(nodes[last]);
     if(chain.length>1&&metres(entry,q)>60){
@@ -46,19 +54,20 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
      const candidate=(()=>{try{
       const points=[start,...chain.map(i=>coord(nodes[i]))];
       if(turn(heading,bearing(entry,points[2]))>105)return null;
-      const smooth=buildSmoothGroundPlan(points,25,landing.modelId,true,null,3,1),path=pathOf(smooth,landing.modelId);
+      // Forward taxi mode starts from zero speed without tug pushback.
+      const smooth=stopped?buildSmoothGroundPlan(points,20,landing.modelId,false,"forward",3,1):buildSmoothGroundPlan(points,25,landing.modelId,true,null,3,1),path=pathOf(smooth,landing.modelId);
       const end=smoothGroundPosition(smooth,smooth.durationMs+1);
-      const profile=plan.braking??landingBrakeProfile(landing.modelId),brake=progressiveExitBrakePlan(metres(pose,start),pose.groundSpeedKt,smooth.entrySpeedKt,profile,brakeMode,initialDecel,delay??profile.delay);
-      if(!brake||smooth.entrySpeedKt<15||liveRunwayIntrusion(end,landing.modelId,origin,barriers).length)return null;
-      const rollout=straightSweep(liveShape({...pose,heading},landing.modelId,origin),metres(pose,start));
-      const exitShapes=liveSweep(path,0,path.length,origin),shapes=[rollout,...exitShapes];
+      const profile=plan.braking??landingBrakeProfile(landing.modelId),brake=stopped?{version:0,seconds:0,mode:"Taxi from stop"}:progressiveExitBrakePlan(metres(pose,start),pose.groundSpeedKt,smooth.entrySpeedKt,profile,brakeMode,initialDecel,delay??profile.delay);
+      if(!brake||!stopped&&smooth.entrySpeedKt<15||liveRunwayIntrusion(end,landing.modelId,origin,barriers).length)return null;
+      const rollout=stopped?[]:[straightSweep(liveShape({...pose,heading},landing.modelId,origin),metres(pose,start))];
+      const exitShapes=liveSweep(path,0,path.length,origin),shapes=[...rollout,...exitShapes];
       if(liveShapesConflict(shapes,foreign.map(b=>b.shape))||liveShapesConflict(shapes,occupied)||liveShapesConflict(shapes,other))return null;
       // Entire straight lead stays on the verified own runway; curve may depart only once.
       if(!liveShapesConflict([liveShape({...start,heading},landing.modelId,origin)],own.map(b=>b.shape)))return null;
       let clear=false,returns=false;
       for(let s=0;s<=path.length;s+=2){const on=liveShapesConflict(liveSweep(path,s,Math.min(path.length,s+2),origin),own.map(b=>b.shape));if(!on)clear=true;else if(clear)returns=true;}
       if(returns)return null;
-      return {node,runwayId:rw.id,releaseNodeId:last,chain:[...chain],entry,points,heading,start,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,start),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:smooth.entrySpeedKt,shapes,modelId:landing.modelId};
+      return {node,runwayId:rw.id,releaseNodeId:last,chain:[...chain],entry,points,heading,start,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,start),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:stopped?0:smooth.entrySpeedKt,shapes,modelId:landing.modelId};
      }catch{return null;}})();
      if(candidate){candidates.push(candidate);continue;}
     }

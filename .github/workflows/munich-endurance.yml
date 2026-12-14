@@ -8,6 +8,7 @@ on:
       - 'src/progressiveApproachControl.js'
       - 'src/poeGhostTraffic.js'
       - 'src/progressiveLanding.js'
+      - 'src/progressiveRunwayExit.js'
       - 'src/finalSpeed.js'
       - 'src/progressiveApproach.js'
       - 'src/progressiveLiveLab.js'

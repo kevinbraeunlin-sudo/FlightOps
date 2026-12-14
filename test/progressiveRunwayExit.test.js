@@ -82,3 +82,30 @@ test("forced expedite must not choose a long gate-aligned exit when normal braki
  const q=chooseRollout([a,b],{nextArrivalAt:null,nextArrivalId:null,waitingDepartures:[]},0,{id:"A26"},e=>e.node===1?950:200,true);
  assert.equal(q.exit.node,1);assert.equal(q.decision.mode,"Expedite Vacate");
 });
+
+test("stopped arrival can taxi from its actual position to a mapped forward exit, without a speed jump",()=>{
+ const stopped={...p(90,2000),heading:90,groundSpeedKt:0,altitudeFt:1000,aglFt:0,airborne:false};
+ const l={...landing,stage:"Awaiting runway exit",lastAt:1000,stoppedAt:1000};
+ const e=planProgressiveExit(data,o,barriers,l,stopped,[],[],1);
+ assert.ok(e);assert.equal(e.entrySpeedKt,0);assert.equal(e.brake.seconds,0);
+ const start=exitPose(e,0,1000);assert.ok(distance(start,stopped)*1852<.01);assert.equal(start.groundSpeedKt,0);
+ let prev=start;for(let t=1000;t<=Math.ceil(e.durationMs/1000)*1000;t+=1000){const next=exitPose(e,t,1000);assert.ok(distance(prev,next)*1852<20);prev=next;}
+ assert.ok(distance(prev,out)*1852<.1);assert.equal(prev.groundSpeedKt,0);
+ assert.equal(planProgressiveExit(data,o,barriers,l,stopped,[{id:2,modelId:"a320neo",pose:{...out,heading:135}}],[],1),null);
+ assert.equal(planProgressiveExit(data,o,barriers,l,{...stopped,...p(90,2400)},[],[],1),null);
+});
+test("same-runway airborne final and a distant lined-up departure do not veto physical exit",()=>{
+ const final={id:2,key:plan.key,ident:plan.ident,stage:"Landing final",shapes:plan.shapes,fullShapes:plan.shapes};
+ const lined={id:3,key:plan.key,ident:plan.ident,stage:"Line-up ready",shapes:[liveShape({...p(90,100),heading:90},"a320neo",o)],fullShapes:plan.shapes};
+ assert.ok(planProgressiveExit(data,o,barriers,landing,pose,[],[final,lined],1));
+ assert.equal(planProgressiveExit(data,o,barriers,landing,pose,[],[{...final,stage:"Runway crossing"}],1),null);
+});
+test("live mapped stopped arrival retries and reaches Taxi-in without an invented touchdown",()=>{
+ const stopped={...p(90,2000),heading:90,groundSpeedKt:0,altitudeFt:1000,aglFt:0,airborne:false},key="1:0";
+ const l={...landing,stage:"Awaiting runway exit",lastAt:0,stoppedAt:0,exitReason:"Previously no clear exit"};
+ const state={version:1,cursor:0,groundMode:"live-outbound",initialStands:{},queue:[],tails:[{id:1,modelId:l.modelId,airportId:1,phase:"Landing",phaseAt:0,flightKey:key}],records:{[key]:{aircraftId:1,routeId:1,originId:9,destinationId:1,actual:{OUT:-2000,OFF:-1000,ON:0},groundPreview:{live:true,stage:l.stage,pose:stopped,approach:{stage:"Complete"},landing:l}}}};
+ const ctx={profile:{homebase:o,routes:[{id:1,origin:{id:9,lat:48,lng:8},destination:o}]},data,earlyStandEnabled:false,taxiInEnabled:false,environmentAt:at=>({wall:at,runways:{},winds:{}})};
+ const done=advanceLiveProgressiveDay(state,180000,ctx),g=done.records[key].groundPreview;
+ assert.ok(g.landing.exit,g.landing.exitReason);assert.equal(g.landing.stage,"Vacated");assert.equal(done.tails[0].phase,"Taxi-in");assert.equal(done.records[key].actual.ON,0);assert.equal(landingOwners(done,1,o).length,0);
+ const mid=advanceLiveProgressiveDay(state,10000,ctx);assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),180000,ctx),done);
+});
