@@ -1,0 +1,39 @@
+name: FlightOps Munich Endurance
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/munich-endurance.yml'
+      - 'scripts/verify-munich-endurance.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: flightops-munich-endurance
+  cancel-in-progress: false
+jobs:
+  endurance:
+    name: Munich local pool · 100 ghosts · 24h
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare verified airport data
+        run: |
+          mkdir -p endurance-results
+          npm install --no-audit --no-fund
+          npm run data:airports
+          curl --fail --location --retry 3 --connect-timeout 15 --max-time 120 'https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/packs/EDDM.json' -o /tmp/endurance-eddm.json
+      - name: Run 100-aircraft local 24h endurance
+        run: node scripts/verify-munich-endurance.mjs /tmp/endurance-eddm.json endurance-results 100 1440
+      - name: Preserve partial and complete measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: munich-endurance-${{ github.run_id }}
+          path: endurance-results/
+          retention-days: 14
+          if-no-files-found: warn
