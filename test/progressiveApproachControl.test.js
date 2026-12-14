@@ -95,3 +95,21 @@ test("final leader not delayed by follower behind it; admission still protects f
  assert.equal(finalTrafficGap(state,2,a.approach.runway,a.pose,a.modelId,1),null);
  assert.ok(finalTrafficGap(state,2,a.approach.runway,a.pose,a.modelId,1,true));
 });
+
+import {coordinateFinalSpeeds} from "../src/progressiveApproachControl.js";
+import {casToTas} from "../src/flightPerformance.js";
+test("speed coordination includes Tower and Approach finals; only same runway and airport",()=>{
+ const a=aircraft(1,5),b=aircraft(2,9.3),other=aircraft(3,8);
+ a.pose.groundSpeedKt=casToTas(180,a.pose.altitudeFt);b.pose.groundSpeedKt=casToTas(195,b.pose.altitudeFt);
+ const s={tails:[{id:1,modelId:a.modelId,flightKey:"a"},{id:2,modelId:b.modelId,flightKey:"b"},{id:3,modelId:other.modelId,flightKey:"c"}],records:{a:{destinationId:2,groundPreview:{pose:a.pose,landing:{stage:"Final",plan:a.approach.runway}}},b:{destinationId:2,groundPreview:{pose:b.pose,approach:b.approach}},c:{destinationId:3,groundPreview:{pose:other.pose,approach:other.approach}}}};
+ const cmd=coordinateFinalSpeeds(s);assert.equal(cmd.get(1).speedIasKt,180);assert.equal(cmd.get(1).untilNm,3);assert.equal(cmd.get(2).leaderId,1);assert.ok(cmd.get(2).speedIasKt<170);assert.equal(cmd.has(3),false);
+ const next=stepApproach(b.approach,b.pose,1000,{...cmd.get(2),allowHandoff:true});
+ assert.ok(next.pose.groundSpeedKt<b.pose.groundSpeedKt);assert.ok(b.pose.groundSpeedKt-next.pose.groundSpeedKt<=1.5+1e-8);
+ assert.deepEqual(coordinateFinalSpeeds(JSON.parse(JSON.stringify(s))),cmd);
+});
+test("speed reduction can hand off at model landing speed rather than hard 160 knot minimum",()=>{
+ const a=aircraft(1,7.9);
+ a.pose.groundSpeedKt=casToTas(145,a.pose.altitudeFt);
+ const n=stepApproach(a.approach,a.pose,1000,{speedIasKt:145,allowHandoff:true});
+ assert.equal(n.approach.stage,"Complete");assert.ok(n.approach.stabilized);
+});

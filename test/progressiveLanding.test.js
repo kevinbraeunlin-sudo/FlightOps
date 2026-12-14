@@ -63,3 +63,18 @@ test("airborne same-direction final is not a physical blocker for landing, but r
  assert.equal(canReserveLanding(plan,1,landingConflictOwners(plan,[airborne])),true);
  for(const owner of [rollout,opposite,go])assert.equal(canReserveLanding(plan,1,landingConflictOwners(plan,[airborne,owner])),false);
 });
+
+import {finalSpeedTarget} from "../src/finalSpeed.js";
+test("Tower maintains high speed outside 3 NM then returns to modeled VAPP continuously",()=>{
+ let l=beginLanding(handoff,plan,0),p=pose,seenFast=false,seenRelease=false,touched=false;
+ for(let at=1000;at<600000&&l.stage==="Final";at+=1000){
+  const prev=p,n=stepLanding(l,p,at,{speedIasKt:180,untilNm:3});
+  l=n.landing;p=n.pose;assert.ok(Math.abs(p.groundSpeedKt-prev.groundSpeedKt)<=1.5+1e-8);
+  if(l.alongNm>3&&l.targetIasKt>175)seenFast=true;
+  if(l.alongNm<2.8&&l.stage==="Final"){assert.ok(l.targetIasKt<=plan.vappIasKt);seenRelease=true;}
+  if(n.touchdown)touched=true;
+ }
+ assert.ok(seenFast&&seenRelease&&touched,JSON.stringify(l));
+ assert.equal(finalSpeedTarget(145,6,{...pose,groundSpeedKt:casToTas(145,3500)},180,{speedIasKt:180}),145);
+ assert.equal(finalSpeedTarget(145,2,pose,170,{speedIasKt:180}),145);
+});

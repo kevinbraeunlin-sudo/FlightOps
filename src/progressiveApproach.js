@@ -2,6 +2,7 @@
 // No published procedures, terrain clearance, ILS receiver, landing or real-world ATC.
 import {approachPoints,airportRunwayCandidates,bearing,distance,offset} from "./runwayPlanning.js";
 import {performanceProfile,casToTas,tasToCas} from "./flightPerformance.js";
+import {finalSpeedTarget} from "./finalSpeed.js";
 import {departureHeadingError,departureTurnProfile,departureTurnRate} from "./progressiveDeparture.js";
 const RAD=Math.PI/180,clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v)),norm=h=>((h%360)+360)%360;
 const valid=p=>p&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lng)&&Math.abs(p.lng)<=180;
@@ -110,7 +111,7 @@ export function stepApproach(a,pose,at,command=null){
  const targetAltitude=stage==="Final"?finalAltitude:a.fieldFt+(stage==="Entry"?5000:3800);
  // No forced climb merely to capture a profile, and no descent below the terminal floor.
  const altitudeFt=Math.min(pose.altitudeFt,Math.max(targetAltitude,pose.altitudeFt-(stage==="Final"?1200:1800)*dt/60));
- const ias=Math.min(targetIas(stage),Number.isFinite(command?.speedIasKt)?Math.max(stage==="Final"?170:190,command.speedIasKt):Infinity),desired=casToTas(ias,altitudeFt);
+ const ias=stage==="Final"?finalSpeedTarget(p.approachIAS,coords.alongNm,pose,targetIas(stage),command):Math.min(targetIas(stage),Number.isFinite(command?.speedIasKt)?Math.max(190,command.speedIasKt):Infinity),desired=casToTas(ias,altitudeFt);
  const speed=pose.groundSpeedKt+clamp(desired-pose.groundSpeedKt,-1.5*dt,1.5*dt),mean=(speed+pose.groundSpeedKt)/2;
  const delta=clamp(error,-departureTurnRate(mean,turn.bankDeg)*dt,departureTurnRate(mean,turn.bankDeg)*dt);
  const point=offset(pose,norm(pose.heading+delta/2),mean*dt/3600);
@@ -120,7 +121,7 @@ export function stepApproach(a,pose,at,command=null){
  if(!validPose(nextPose)||!Number.isFinite(nextPose.iasKt))throw Error("Invalid Approach computed pose");
  const c=finalCoordinates(a.runway,nextPose),destinationAglFt=altitudeFt-a.fieldFt,glideErrorFt=destinationAglFt-318*c.alongNm;
  const aligned=Math.abs(departureHeadingError(nextPose.heading,a.runway.heading))<=10&&Math.abs(c.crossNm)<=.35;
- const stabilized=aligned&&Math.abs(glideErrorFt)<=500&&nextPose.iasKt>=160&&nextPose.iasKt<=195;
+ const stabilized=aligned&&Math.abs(glideErrorFt)<=500&&nextPose.iasKt>=(Number.isFinite(command?.speedIasKt)?Math.min(160,p.approachIAS-5):160)&&nextPose.iasKt<=195;
  const complete=command?.allowHandoff!==false&&stage==="Final"&&c.alongNm<=APPROACH_TOWER_NM&&c.alongNm>=APPROACH_MIN_INTERCEPT_NM&&stabilized;
  const missed=stage==="Final"&&c.alongNm<APPROACH_MIN_INTERCEPT_NM;
  const timeout=at-legStartedAt>15*60000||at-a.startedAt>40*60000;

@@ -1,6 +1,7 @@
 // POE-06 Tower Landing I. Provisional game-only kinematics; no operational flight use.
 import {distance,bearing,offset} from "./runwayPlanning.js";
 import {performanceProfile,casToTas,tasToCas} from "./flightPerformance.js";
+import {finalSpeedTarget} from "./finalSpeed.js";
 import {departureHeadingError,departureTurnProfile,departureTurnRate} from "./progressiveDeparture.js";
 import {finalCoordinates} from "./progressiveApproach.js";
 import {physicalRunway} from "./runwayIdentity.js";
@@ -59,7 +60,7 @@ export function beginLanding(h,plan,at){
  if(h?.status!=="Awaiting Tower landing"||h.at!==at||!plan||!validPose(h.pose)||!h.pose.airborne||h.actualOff==null||plan.airportId!==h.destinationId||plan.ident!==h.runway.ident)throw Error("Invalid Tower landing handoff");
  return {version:1,stage:"Final",startedAt:at,lastAt:at,grantedAt:at,initialPose:{...h.pose},modelId:h.modelId,flightKey:h.flightKey,routeId:h.routeId,actualOff:h.actualOff,plan};
 }
-export function stepLanding(l,pose,at){
+export function stepLanding(l,pose,at,command=null){
  if(!landingActive(l)||at===l.lastAt)return {landing:l,pose};
  const p=l.plan,turn=departureTurnProfile(l.modelId),dt=(at-l.lastAt)/1000;
  if(!turn||!validPose(pose)||!Number.isFinite(dt)||dt<=0||dt>1)throw Error("Invalid Tower landing step");
@@ -78,7 +79,8 @@ export function stepLanding(l,pose,at){
  const go=l.stage==="Go-around";
  const look=go?offset(pose,p.heading,3):offset(p.threshold,p.heading+180,Math.max(-1,coords.alongNm-1.2));
  const targetHeading=bearing(pose,look),error=departureHeadingError(pose.heading,targetHeading);
- const targetIas=go?220:coords.alongNm>4?Math.min(180,p.vappIasKt+20):coords.alongNm>2?p.vappIasKt+8:p.vappIasKt;
+ const nominal=coords.alongNm>4?Math.min(180,p.vappIasKt+20):coords.alongNm>2?p.vappIasKt+8:p.vappIasKt;
+ const targetIas=go?220:finalSpeedTarget(p.vappIasKt,coords.alongNm,pose,nominal,command);
  const desired=casToTas(targetIas,pose.altitudeFt),speed=pose.groundSpeedKt+clamp(desired-pose.groundSpeedKt,-1.5*dt,1.5*dt),mean=(pose.groundSpeedKt+speed)/2;
  const delta=clamp(error,-departureTurnRate(mean,turn.bankDeg)*dt,departureTurnRate(mean,turn.bankDeg)*dt),heading=norm(pose.heading+delta),point=offset(pose,norm(pose.heading+delta/2),mean*dt/3600),c=finalCoordinates(p,point);
  const distanceToTouchdown=c.alongNm+LANDING_TOUCHDOWN_M/1852;

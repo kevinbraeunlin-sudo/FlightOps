@@ -8,6 +8,9 @@ on:
       - 'src/progressiveApproachControl.js'
       - 'src/poeGhostTraffic.js'
       - 'src/progressiveLanding.js'
+      - 'src/finalSpeed.js'
+      - 'src/progressiveApproach.js'
+      - 'src/progressiveLiveLab.js'
   workflow_dispatch:
 permissions:
   contents: read

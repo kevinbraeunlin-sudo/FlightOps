@@ -23,7 +23,7 @@ import {selectFlightPlan} from "./flightPlanVariants.js";
 import {beginCenter,stepCenter,makeApproachHandoff} from "./progressiveCenter.js";
 import {coordinateCenters,CENTER_CONTROL_INTERVAL_MS} from "./progressiveCenterControl.js";
 import {beginApproach,stepApproach,approachActive,makeLandingHandoff,reassessApproachRunway,APPROACH_RUNWAY_RECHECK_MS,finalCoordinates} from "./progressiveApproach.js";
-import {coordinateApproaches,approachRunwayKey,finalTrafficGap} from "./progressiveApproachControl.js";
+import {coordinateApproaches,approachRunwayKey,finalTrafficGap,coordinateFinalSpeeds} from "./progressiveApproachControl.js";
 import {landingPlan,beginLanding,stepLanding,landingActive,landingOwners,landingOwnsRunway,canReserveLanding,landingConflictOwners} from "./progressiveLanding.js";
 import {progressiveExitCandidates,exitPose,exitRemainingShapes,lineUpBehindExit} from "./progressiveRunwayExit.js";
 import {rolloutTraffic,rolloutUrgent,chooseRollout} from "./progressiveRolloutControl.js";
@@ -178,6 +178,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   return choice;
  }
  function advanceLandings(at){
+  const speedCommands=ctx.approachControlEnabled===false?new Map():coordinateFinalSpeeds(s);
   for(const id of s.tails.map(t=>t.id)){
    const t=s.tails.find(x=>x.id===id),r=record(t),g=r?.groundPreview,l=g?.landing;
    if(!landingActive(l)||l.lastAt===at)continue;
@@ -225,7 +226,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(l.stage==="Final"&&finalCoordinates(l.plan,g.pose).alongNm<=ARRIVAL_WINDOW_BOUNDARY_NM&&!canReserveLanding(l.plan,id,landingConflictOwners(l.plan,mappedLanding?localOwners():landingOwners(s,l.plan.airportId)),mappedLanding?localVehicles():[],mappedLanding?origin:null)){
     l.stage="Go-around";l.goAroundAt=l.lastAt;l.reason="Runway not clear at final decision gate";
    }
-   const next=stepLanding(l,g.pose,at);g.landing=next.landing;g.pose=next.pose;g.stage=next.landing.stage==="Final"?"Tower final":next.landing.stage;
+   const speedCommand=l.stage==="Final"?speedCommands.get(id)??null:null;
+   const next=stepLanding(l,g.pose,at,speedCommand);g.landing={...next.landing,...(speedCommand?{speedInstruction:speedCommand}:{speedInstruction:null})};g.pose=next.pose;g.stage=next.landing.stage==="Final"?"Tower final":next.landing.stage;
    if(next.touchdown){
     event(id,"ON",at,{airportId:r.destinationId});
     const actual=record(s.tails.find(x=>x.id===id)).groundPreview;
@@ -257,12 +259,17 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const history=Object.values(s.records).flatMap(r=>r.groundPreview?.landingHandoff?[r.groundPreview.landingHandoff]:[]);
   const occupied=[...towerOwners(s).map(o=>({id:o.id,key:String(o.airportId??origin.id)+":"+o.key})),...landingOwners(s).map(o=>({id:o.id,key:String(o.airportId)+":"+o.key}))];
   const commands=new Map(ctx.approachControlEnabled===false?[]:coordinateApproaches(traffic,history,occupied,at-LIVE_STEP_MS).map(x=>[x.id,x]));
-  const granted=new Set();
+  const granted=new Set(),speedCommands=ctx.approachControlEnabled===false?new Map():coordinateFinalSpeeds(s);
   for(const t of s.tails){const r=record(t),g=r?.groundPreview,a=g?.approach;if(!approachActive(a)||a.lastAt===at)continue;
    if(t.phase!=="Airborne"||t.airportId!=null||g.center?.stage!=="Complete")throw Error("Approach ownership mismatch");
    updateArrivalStand(t,r,at,"Approach",a.runway);
    const sequence=commands.get(t.id)??null,key=approachRunwayKey(a);
    let command=sequence?{...sequence.command,allowHandoff:sequence.command.allowHandoff&&!granted.has(key)}:null;
+   const speedCommand=speedCommands.get(t.id)??null;
+   if(a.stage==="Final"&&speedCommand){
+    const canAvoidHold=speedCommand.recoverable&&!sequence?.currentLoss&&!sequence?.wakeWait&&!a.runwayUnavailable;
+    command={...command,speedIasKt:speedCommand.speedIasKt,...(canAvoidHold?{hold:false}:{})};
+   }
    let plan=null;
    if(landingEnabled){
     const near=a.stage==="Final"||(a.stage==="Base"&&a.points&&a.points.intercept);
@@ -285,12 +292,12 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
        // runway now. Maintain the actual inbound gap; at 3 NM and until
        // touchdown recheck physical occupants, crossings and go-around.
        const gap=finalTrafficGap(s,a.destinationId,a.runway,g.pose,t.modelId,t.id);
-       if(gap)command={...command,allowHandoff:false,hold:!!command?.hold||(a.alongNm??0)>=8.5&&(a.alongNm??Infinity)<=10,speedIasKt:170};
+       if(gap&&!(speedCommand?.leaderId===gap.id&&speedCommand.recoverable))command={...command,allowHandoff:false,hold:!!command?.hold||(a.alongNm??0)>=8.5&&(a.alongNm??Infinity)<=10,speedIasKt:Math.min(170,speedCommand?.speedIasKt??170)};
       }else if(!free)command={...command,allowHandoff:false,hold:!!command?.hold};
      });
     }
    }
-   const next=stepApproach(a,g.pose,at,command);g.approach={...next.approach,sequence};g.pose=next.pose;
+   const next=stepApproach(a,g.pose,at,command);g.approach={...next.approach,sequence,speedInstruction:speedCommand};g.pose=next.pose;
    if(g.approach.stage==="Complete"){granted.add(key);g.landingHandoff=makeLandingHandoff(g.approach,g.pose,at);g.stage="Awaiting Tower landing";if(landingEnabled&&plan){g.landing=beginLanding(g.landingHandoff,plan,at);g.stage="Tower final";}}
    else g.stage="Approach "+g.approach.stage.toLowerCase();
   }
