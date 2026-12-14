@@ -5,6 +5,7 @@ import {attachPassengerDemand} from "./passengerDemand.js";
 import {POE_LIVE_EDITS,updatePoeNetwork} from "./poeNetworkEdits.js";
 import {LIVE_STEP_MS} from "./liveAircraftGround.js";
 import {canSelectPoe,startPoeOperations,advancePoeOperations} from "./poeOperations.js";
+import {operationsAuthority} from "./operationsAuthority.js";
 import {startSavedAirlineTrial,advanceSavedAirlineTrial} from "./savedAirlineTrial.js";
 import {parkDeliveredOrder} from "./deliveryParking.js";
 import {requestLegacyGroundTow} from "./legacyGroundTow.js";
@@ -64,7 +65,7 @@ export function transition(s, action, now, environment=null) {
     case "discardAirlineTrial": {if(action.confirmed!==true)throw Error("Confirm trial discard");delete n.poeTrial;detail="Isolated trial removed";break;}
     case "startDispatcher": {if(s.poeMode)throw Error("Use Start POE operations");if(!s.airlineProfile||s.airlineProfile.dispatch)throw Error("Dispatcher already started or no airline");n.airlineProfile=validateProfile({...s.airlineProfile,dispatch:startDispatch(s.airlineProfile,t)});break;}
     case "resetDispatcher": {if(s.poeMode)throw Error("POE does not support legacy reset");if(!s.airlineProfile?.dispatch||action.confirmed!==true)throw Error("Confirm dispatcher reset");const {dispatch,...profile}=s.airlineProfile;n.airlineProfile=validateProfile(canStartDispatch(profile)?{...profile,dispatch:startDispatch(profile,t)}:profile);break;}
-    case "syncDispatcher": {if(s.poeMode){if(!s.poeOperations)throw Error("Start POE operations first");n.poeOperations=advancePoeOperations(s.poeOperations,environment,t);break;}const p=s.airlineProfile;if(!p||!p.dispatch&&!canStartDispatch(p))throw Error("Acquire an aircraft first");n.airlineProfile=validateProfile({...p,dispatch:advanceDispatch(p,p.dispatch||startDispatch(p,t),t,environment)});break;}
+    case "syncDispatcher": {const active=operationsAuthority(s);if(active.kind==="poe-setup")throw Error("Start POE operations first");if(active.kind==="poe"){n.poeOperations=advancePoeOperations(active.poeRuntime,environment,t);break;}const p=active.profile;if(!p||!active.legacyCheckpoint&&!canStartDispatch(p))throw Error("Acquire an aircraft first");n.airlineProfile=validateProfile({...p,dispatch:advanceDispatch(p,active.legacyCheckpoint||startDispatch(p,t),t,environment)});break;}
     case "setTimeRate": {if(!validRate(action.rate))throw Error("Invalid simulation speed");if(s.mode==="real"&&action.rate===1)break;const {timeRate,...old}=n;n={...old,mode:"developer",paused:s.mode==="developer"&&s.paused,anchorGame:t,anchorReal:now,...(action.rate===1?{}:{timeRate:action.rate})};detail=action.rate+"x";break;}
     case "developer": if(s.mode==="developer") throw Error("Already in developer mode"); n={...n,mode:"developer",paused:true,anchorGame:t,anchorReal:now}; break;
     case "real": {const {timeRate,...old}=n;n={...old,mode:"real",paused:false,anchorGame:now,anchorReal:now};break;}

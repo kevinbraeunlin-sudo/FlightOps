@@ -2,7 +2,8 @@ import RouteFinancePage from "./RouteFinancePage";
 import {POE_LIVE_EDITS} from "./poeNetworkEdits.js";
 import PoeOperationsPage from "./PoeOperationsPage";
 import {canSelectPoe,poeOperationsView,poeViewAt} from "./poeOperations.js";
-import {displayMotionClock,replayPriority} from "./dispatchPresentation.js";
+import {displayMotionClock} from "./dispatchPresentation.js";
+import {operationsAuthority,automaticSyncDue,legacyForecastEligible,interruptForecastForSync} from "./operationsAuthority.js";
 import {cachedRunwayGeometry} from "./runwayMapGeometry.js";
 import {cachedTaxiwayGeoJSON} from "./osmMap.js";
 import React,{useEffect,useState,useRef,useMemo} from "react";
@@ -12,7 +13,7 @@ import OperationsToday from "./OperationsToday";
 import MunichDayLab from "./MunichDayLab";
 import {refreshFlightEnvironment,flightEnvironment,environmentRevision,dispatchDataRevision,loadDeliveryInfrastructure,ensureLocalFlightEnvironment,localFlightEnvironmentReady} from "./flightEnvironment.js";
 import {groundOccupancy} from "./groundOccupancy.js";
-import {dispatchView,needsDispatchSync,savedAssignments} from "./dispatcher.js";
+import {dispatchView,savedAssignments} from "./dispatcher.js";
 import {requestSimulation,simulationDiagnostics} from "./simulationClient.js";
 import {getAirline} from "./airlines.js";
 import WorldMap,{type Camera} from "./WorldMap";
@@ -114,39 +115,39 @@ function App(){
  const airportsForWeather=useMemo(()=>{const p=s?.airlineProfile;return p?[p.homebase,...(p.fleet||[]).map(a=>a.location),...(p.routes||[]).filter(r=>r.enabled).flatMap(r=>[r.origin,r.destination])]:[];},[s?.airlineProfile?.homebase,s?.airlineProfile?.routes,s?.airlineProfile?.fleet]);
  useEffect(()=>{if(!airportInfo||weatherBusy.current||!airportsForWeather.length)return;weatherBusy.current=true;void refreshFlightEnvironment(airportsForWeather,setWeatherRevision).finally(()=>{weatherBusy.current=false;setWeatherRevision(environmentRevision());});},[airportInfo,airportsForWeather,Math.floor(wall/60000)]);
  // The saved checkpoint is the only authoritative view. Never run the dispatcher from render.
- const checkpoint=s?.airlineProfile?.dispatch||null;
- const poeMode=!!s?.poeMode,poeRuntime=s?.poeOperations;
+ const authority=useMemo(()=>operationsAuthority(s),[s]);
+ const {legacyCheckpoint:checkpoint,poeSelected:poeMode,poeRuntime}=authority;
  const second=Math.floor(now/1000)*1000;
  const displayTime=checkpoint?Math.max(second,Math.min(now,checkpoint.cursor)):second;
- const fullForecast=["Flights","Operations","Fleet"].includes(tab);
+ const fullForecast=authority.legacyForecast&&["Flights","Operations","Fleet"].includes(tab);
  type Projection={profile:Profile;environment:number;minute:number;rows:any[]};
  const [nearProjection,setNearProjection]=useState<Projection|null>(null),[longProjection,setLongProjection]=useState<Projection|null>(null);
- const rewound=!!checkpoint&&now<checkpoint.cursor;
+ const rewound=authority.legacyForecast&&now<checkpoint.cursor;
  // Preparation has its own high-priority job; a long forecast never holds
  // its result hostage. Both are invalidated on state/environment changes.
  useEffect(()=>{
-  const p=s?.airlineProfile,d=p?.dispatch;
-  if(poeMode||!p||!d||Object.keys(d.groundTows??{}).length||!p.routes?.some(r=>r.enabled)||rewound||d.cursor<minute||!localFlightEnvironmentReady(p))return;
+  const p=authority.profile;
+  if(!legacyForecastEligible(authority,now)||!p||!localFlightEnvironmentReady(p))return;
   let live=true;
   requestSimulation({type:"forecast",profile:p,now,full:false},flightEnvironment(wall,p),{key:"forecast-near",priority:30}).then(result=>{
-   if(live&&latestState.current?.airlineProfile===p){setNearProjection({profile:p,environment:weatherRevision,minute,rows:result.preparation});setSimulationInfo(simulationDiagnostics());}
+   if(live&&!latestState.current?.poeMode&&latestState.current?.airlineProfile===p){setNearProjection({profile:p,environment:weatherRevision,minute,rows:result.preparation});setSimulationInfo(simulationDiagnostics());}
   }).catch(e=>{if(live&&!String(e).includes("superseded"))setSimulationInfo(simulationDiagnostics());});
   return()=>{live=false;};
- },[s?.airlineProfile,minute,weatherRevision,rewound]);
+ },[authority.profile,authority.legacyForecast,minute,weatherRevision,rewound]);
  useEffect(()=>{
-  const p=s?.airlineProfile,d=p?.dispatch;
-  if(poeMode||!fullForecast||!p||!d||Object.keys(d.groundTows??{}).length||!p.routes?.some(r=>r.enabled)||rewound||d.cursor<minute||!localFlightEnvironmentReady(p))return;
+  const p=authority.profile;
+  if(!fullForecast||!legacyForecastEligible(authority,now)||!p||!localFlightEnvironmentReady(p))return;
   let live=true;
   requestSimulation({type:"forecast",profile:p,now,full:true,includePreparation:false},flightEnvironment(wall,p),{key:"forecast-full",priority:10}).then(result=>{
-   if(live&&latestState.current?.airlineProfile===p){setLongProjection({profile:p,environment:weatherRevision,minute,rows:result.forecast});setSimulationInfo(simulationDiagnostics());}
+   if(live&&!latestState.current?.poeMode&&latestState.current?.airlineProfile===p){setLongProjection({profile:p,environment:weatherRevision,minute,rows:result.forecast});setSimulationInfo(simulationDiagnostics());}
   }).catch(e=>{if(live&&!String(e).includes("superseded"))setSimulationInfo(simulationDiagnostics());});
   return()=>{live=false;};
- },[s?.airlineProfile,minute,weatherRevision,fullForecast,rewound]);
- const currentRows=(p:Projection|null)=>!rewound&&p?.profile===s?.airlineProfile&&p?.environment===weatherRevision&&p?.minute===minute?p.rows:EMPTY_FORECAST;
- const cachedAssignments=useMemo(()=>rewound?EMPTY_FORECAST:savedAssignments(s?.airlineProfile,now),[s?.airlineProfile,minute,rewound]);
+ },[authority.profile,authority.legacyForecast,minute,weatherRevision,fullForecast,rewound]);
+ const currentRows=(p:Projection|null)=>authority.legacyForecast&&!rewound&&p?.profile===s?.airlineProfile&&p?.environment===weatherRevision&&p?.minute===minute?p.rows:EMPTY_FORECAST;
+ const cachedAssignments=useMemo(()=>!authority.legacyForecast||rewound?EMPTY_FORECAST:savedAssignments(s?.airlineProfile,now),[authority.legacyForecast,s?.airlineProfile,minute,rewound]);
  const nearCurrent=nearProjection?.profile===s?.airlineProfile&&nearProjection?.environment===weatherRevision&&nearProjection?.minute===minute;
  const fullCurrent=longProjection?.profile===s?.airlineProfile&&longProjection?.environment===weatherRevision&&longProjection?.minute===minute;
- const preparation=nearCurrent?currentRows(nearProjection):cachedAssignments.filter(f=>f.departure<=now+30*60000);
+ const preparation=useMemo(()=>!authority.legacyForecast?EMPTY_FORECAST:nearCurrent?currentRows(nearProjection):cachedAssignments.filter(f=>f.departure<=second+30*60000),[authority.legacyForecast,nearCurrent,nearProjection,cachedAssignments,second,rewound]);
  const forecast=fullForecast?(fullCurrent?currentRows(longProjection):cachedAssignments):EMPTY_FORECAST;
  const boardForecast=useMemo(()=>{if(!fullForecast)return EMPTY_FORECAST;const keys=new Set(forecast.map(f=>f.routeId+":"+f.scheduled));return [...forecast,...preparation.filter(f=>!keys.has(f.routeId+":"+f.scheduled))];},[fullForecast,forecast,preparation]);
  // Only committed POE checkpoints alter physical markers, records and stands.
@@ -162,9 +163,8 @@ function App(){
  useEffect(()=>{
   const current=latestState.current,p=current?.airlineProfile,at=Date.now();
   if(!current||!p||!airportInfo||pending.current||autoWorking.current||at<retryAt.current)return;
-  const target=gameTime(current,at),d=p.dispatch,poe=current.poeOperations;
-  if(current.poeMode){if(!poe||target<poe.lifecycle.cursor||target-poe.lifecycle.cursor<(current.paused?1000:5000))return;}
-  else if(d&&target<d.cursor||!needsDispatchSync(p,target)&&!(d&&Math.floor(target/60000)*60000>d.cursor))return;
+  const active=operationsAuthority(current),target=gameTime(current,at),poe=active.poeRuntime;
+  if(!automaticSyncDue(active,target,current.paused))return;
   if(!automaticCheckpointDue(lastAutoStart.current,at))return;
   lastAutoStart.current=at;autoWorking.current=true;const started=performance.now();
   (async()=>{
@@ -172,13 +172,13 @@ function App(){
    if(pending.current||latestState.current!==current)return;
    const replayWall=Date.now(),environment=flightEnvironment(replayWall,p),dataRevision=dispatchDataRevision();
    const workerStarted=performance.now();
-   const next=await requestSimulation({type:"action",state:current,action:{type:"syncDispatcher"},wall:replayWall},environment,{key:"automatic-sync",priority:80,interruptForecast:!!Object.keys(d?.groundTows??{}).length||!!Object.keys(poe?.lifecycle.groundTows??{}).length||replayPriority(poe?.lifecycle.cursor??d?.cursor,gameTime(current,replayWall))});
+   const next=await requestSimulation({type:"action",state:current,action:{type:"syncDispatcher"},wall:replayWall},environment,{key:"automatic-sync",priority:80,interruptForecast:interruptForecastForSync(active,gameTime(current,replayWall))});
    recordPerformance("simulation-roundtrip",performance.now()-workerStarted);
    recordPerformance("simulation-compute",simulationDiagnostics().lastMs);
    if(pending.current||latestState.current!==current||dispatchDataRevision()!==dataRevision)return;
    pending.current=true;let release:()=>void=()=>{};
    syncInFlight.current=new Promise<void>(resolve=>{release=resolve;});
-   try{const saved=await commitAutomaticCheckpoint(next,current.revision);adopt(saved);retryAt.current=0;setError(old=>old.startsWith("Dispatcher: ")?"" : old);const cursor=saved.poeOperations?.lifecycle.cursor??saved.airlineProfile?.dispatch?.cursor;if(Number.isFinite(cursor))recordPerformance("game-lag",Math.max(0,gameTime(saved,Date.now())-cursor));}
+   try{const saved=await commitAutomaticCheckpoint(next,current.revision);adopt(saved);retryAt.current=0;setError(old=>old.startsWith("Dispatcher: ")?"" : old);const cursor=operationsAuthority(saved).cursor;if(Number.isFinite(cursor))recordPerformance("game-lag",Math.max(0,gameTime(saved,Date.now())-cursor));}
    finally{pending.current=false;syncInFlight.current=null;release();}
   })().catch(async e=>{retryAt.current=Date.now()+5000;if(latestState.current===current){await refresh();if(latestState.current===current)setError("Dispatcher: "+String(e));}}).finally(()=>{recordPerformance("sync-total",performance.now()-started);autoWorking.current=false;setSimulationInfo(simulationDiagnostics());});
  },[wall,s?.revision,weatherRevision,airportInfo]);
@@ -202,7 +202,7 @@ function App(){
  const openAirport=(id:number,direction?:"arrival"|"departure")=>{if(tab!=="Airport")setAirportBack(airportReturnPage(tab,{founded,choosingHub}));setAirportDirection(direction);setDetailId(id);go("Airport");};
  const openTaxi=(id:number,direction:"arrival"|"departure")=>openAirport(id,direction);
  const jump=(airport:Airport)=>{const v=airportView(airport);if(!v)return;onlineView.current=v;setSearchAirport({...airport});setJumpRequest({...v});if(navigator.onLine!==false&&prefs.mode==="offline")setPrefs(old=>({...old,mode:"vector"}));setCamera({x:(v.lng+180)/360*1000,y:(90-v.lat)/180*500,zoom:16});go("Map");};
- return <div className={mapOpen?"full-map-shell":founded?"management-shell":""}>{mapProfile&&s&&<div className={"persistent-map "+(!mapOpen?"map-covered":"")} aria-hidden={!mapOpen||starting} inert={!mapOpen||starting}><WorldMap choosingHub={choosingHub} standCatalogs={standCatalogs} cachedTaxiways={cachedTaxiways} cachedRunways={cachedRunways} gateState={dispatch?.gateState} tails={dispatch?.tails||[]} towMode={!!poeRuntime||!!checkpoint&&!poeMode} assignStand={async (airportId,aircraftId,standId)=>act({type:"requestGroundTow",airportId,aircraftId,standId,confirmed:true})} onCreateRoute={createRoute} onAirportDetails={a=>openAirport(a.id)} searchAirport={searchAirport} onStartupReady={()=>setMapReady(true)} visible={mapOpen} jumpRequest={jumpRequest} prefs={prefs} setPrefs={setPrefs} go={go} onlineView={onlineView} camera={camera} setCamera={setCamera} profile={mapProfile} aircraft={dispatch?.markers||[]} motionClock={{...(poeRuntime?{at:poeRuntime.lifecycle.cursor,wall,rate:s.timeRate??1,running:false,catchingUp:now-poeRuntime.lifecycle.cursor>=60000}:displayMotionClock(checkpoint?.cursor,now,wall,s.timeRate??1,s.paused)),towRunning:!s.paused&&!dispatch?.rewound&&!dispatch?.catchingUp&&!!dispatch?.markers?.some(a=>a.towMotion),epoch:[s.airlineProfile?.createdAt,s.airlineProfile?.dispatch?.startedAt,s.mode,s.anchorGame,s.anchorReal,s.paused,s.timeRate??1].join(':')}} name={choosingHub?getAirline(mapProfile.airlineIcao)?.name||s.airlineName:s.airlineName} now={now} paused={s.paused} timeRate={s.timeRate??1} timeBusy={busy} changeRate={r=>act({type:"setTimeRate",rate:r})} togglePause={()=>act({type:s.mode==="real"?"developer":s.paused?"resume":"pause"})}/></div>}{!mapOpen&&<div inert={starting} aria-hidden={starting}><header className="compact-header"><div className="brand"><img className="brand-logo" src={import.meta.env.BASE_URL+"flightops-logo-v2.webp"} alt="FlightOps" width="72" height="72"/></div>{founded&&s?.airlineProfile&&<button className="header-balance" onClick={()=>go("Overview")}>{currency(s.airlineProfile.unlimitedTestFunds?null:s.airlineProfile.balance)}</button>}<span className="version">v{appVersion}</span></header>
+ return <div className={mapOpen?"full-map-shell":founded?"management-shell":""}>{mapProfile&&s&&<div className={"persistent-map "+(!mapOpen?"map-covered":"")} aria-hidden={!mapOpen||starting} inert={!mapOpen||starting}><WorldMap choosingHub={choosingHub} standCatalogs={standCatalogs} cachedTaxiways={cachedTaxiways} cachedRunways={cachedRunways} gateState={dispatch?.gateState} tails={dispatch?.tails||[]} towMode={authority.canTow} assignStand={async (airportId,aircraftId,standId)=>act({type:"requestGroundTow",airportId,aircraftId,standId,confirmed:true})} onCreateRoute={createRoute} onAirportDetails={a=>openAirport(a.id)} searchAirport={searchAirport} onStartupReady={()=>setMapReady(true)} visible={mapOpen} jumpRequest={jumpRequest} prefs={prefs} setPrefs={setPrefs} go={go} onlineView={onlineView} camera={camera} setCamera={setCamera} profile={mapProfile} aircraft={dispatch?.markers||[]} motionClock={{...(poeRuntime?{at:poeRuntime.lifecycle.cursor,wall,rate:s.timeRate??1,running:false,catchingUp:now-poeRuntime.lifecycle.cursor>=60000}:displayMotionClock(checkpoint?.cursor,now,wall,s.timeRate??1,s.paused)),towRunning:!s.paused&&!dispatch?.rewound&&!dispatch?.catchingUp&&!!dispatch?.markers?.some(a=>a.towMotion),epoch:[s.airlineProfile?.createdAt,s.airlineProfile?.dispatch?.startedAt,s.mode,s.anchorGame,s.anchorReal,s.paused,s.timeRate??1].join(':')}} name={choosingHub?getAirline(mapProfile.airlineIcao)?.name||s.airlineName:s.airlineName} now={now} paused={s.paused} timeRate={s.timeRate??1} timeBusy={busy} changeRate={r=>act({type:"setTimeRate",rate:r})} togglePause={()=>act({type:s.mode==="real"?"developer":s.paused?"resume":"pause"})}/></div>}{!mapOpen&&<div inert={starting} aria-hidden={starting}><header className="compact-header"><div className="brand"><img className="brand-logo" src={import.meta.env.BASE_URL+"flightops-logo-v2.webp"} alt="FlightOps" width="72" height="72"/></div>{founded&&s?.airlineProfile&&<button className="header-balance" onClick={()=>go("Finance")}>{currency(s.airlineProfile.unlimitedTestFunds?null:s.airlineProfile.balance)}</button>}<span className="version">v{appVersion}</span></header>
  <main>{!mapOpen&&<div className={"top"+(founded&&workspaceTabs(tab).length?" workspace-title-compact":"")}><h1 className={founded&&workspaceTabs(tab).length?"visually-hidden":undefined}>{pageTitle(tab)}</h1>{health!=="Local storage ready"&&<span className="status">{health}</span>}</div>}
  {error&&<div role="alert" className="error">{error} <button onClick={()=>{refresh(true);}}>Retry</button></div>}
  {founded&&<WorkspaceNavigation page={tab} go={go}/>}
