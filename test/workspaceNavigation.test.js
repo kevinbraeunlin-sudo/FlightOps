@@ -4,6 +4,7 @@ import {PRIMARY_NAV,FLIGHT_TABS,FLEET_TABS,MORE_GROUPS,SETUP_TABS,canonicalPage,
 test("primary workspaces expose one canonical entry for each active management area",()=>{
  assert.deepEqual(PRIMARY_NAV.map(t=>t.id),["Map","Flights","Fleet","More"]);
  assert.equal(canonicalPage("Operations"),"Flights");
+ assert.equal(canonicalPage("Schedule"),"Routes");assert.equal(permittedPage("Schedule",{founded:true}),"Routes");assert.ok(!FLIGHT_TABS.some(t=>t.id==="Schedule"));
  for(const t of FLIGHT_TABS){assert.equal(mainWorkspace(t.id),"Flights");assert.equal(workspaceTabs(t.id),FLIGHT_TABS);assert.equal(permittedPage(t.id,{founded:true}),t.id);}
  for(const t of FLEET_TABS){assert.equal(mainWorkspace(t.id),"Fleet");assert.equal(workspaceTabs(t.id),FLEET_TABS);}
  const ids=MORE_GROUPS.flatMap(g=>g.ids);assert.equal(new Set(ids).size,ids.length);

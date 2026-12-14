@@ -1,6 +1,6 @@
 // Shared workspace navigation. Navigation is transient UI state, never save data.
 export const PRIMARY_NAV=Object.freeze([{id:"Map",icon:"◉",label:"Map"},{id:"Flights",icon:"⇄",label:"Flights"},{id:"Fleet",icon:"✈",label:"Fleet"},{id:"More",icon:"☰",label:"More"}]);
-export const FLIGHT_TABS=Object.freeze([{id:"Flights",label:"Today"},{id:"Routes",label:"Routes"},{id:"Schedule",label:"Schedule"},{id:"Network",label:"Network"}]);
+export const FLIGHT_TABS=Object.freeze([{id:"Flights",label:"Today"},{id:"Routes",label:"Routes"},{id:"Network",label:"Network"}]);
 export const FLEET_TABS=Object.freeze([{id:"Fleet",label:"My fleet"},{id:"Market",label:"Aircraft market"}]);
 export const SETUP_TABS=Object.freeze([{id:"Airline",icon:"✈",label:"Airline"},{id:"Overview",icon:"▦",label:"Overview"},{id:"Developer",icon:"⌘",label:"Developer"},{id:"Settings",icon:"⚙",label:"Settings"}]);
 const setupPages=SETUP_TABS.map(t=>t.id);
@@ -11,7 +11,7 @@ export const MORE_GROUPS=Object.freeze([
  {title:"Advanced & diagnostics",ids:["Developer"],collapsed:true},
  {title:"Planned modules",ids:["Fly","Crew","Maintenance","Service","Statistics"],collapsed:true}
 ]);
-export const canonicalPage=id=>id==="Operations"?"Flights":id;
+export const canonicalPage=id=>id==="Operations"?"Flights":id==="Schedule"?"Routes":id;
 export function permittedPage(id,{founded=false,choosingHub=false}={}){
  const page=canonicalPage(id);
  if(!founded)return setupPages.includes(page)||choosingHub&&["Map","Search","Airport"].includes(page)?page:"Airline";
