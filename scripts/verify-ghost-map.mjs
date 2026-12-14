@@ -6,7 +6,7 @@ import {unpackAirport} from "../src/airportData.js";
 import {normalizeStaticPack} from "../src/staticInfrastructure.js";
 import {createAirportDay,createAirportLabEnvironment,DAY_START,MIN,labWind} from "../src/airportLabScenario.js";
 import {initPoeAirportLab,advancePoeAirportLab} from "../src/poeAirportLab.js";
-import {queueGhostWave,processGhostQueue} from "../src/poeGhostTraffic.js";
+import {queueGhostWave,processGhostQueue,GHOST_ARRIVAL_BOUNDARY_NM} from "../src/poeGhostTraffic.js";
 import {liveLabMarkers,liveLabReport} from "../src/progressiveLiveLab.js";
 import {distance} from "../src/runwayPlanning.js";
 const [code,path]=process.argv.slice(2),catalogue=JSON.parse(readFileSync("src/generated/airports.json","utf8")),details=JSON.parse(readFileSync("src/generated/airport-details.json","utf8"));
@@ -20,7 +20,7 @@ s=queueGhostWave(s,{direction:"departure",carrier:"KLM",modelId:"737-800",count:
 const inject=()=>processGhostQueue(s,scenario,{...env,wall:s.cursor,winds:{[home.id]:labWind(s.cursor,false,code)}});
 inject();
 for(const r of Object.values(s.records).filter(r=>r.ghost?.direction==="arrival")){
- const g=r.groundPreview;assert.ok(Math.abs(distance(g.pose,g.approach.runway.threshold)-10)<1e-6);assert.deepEqual(r.actual,{});
+ const g=r.groundPreview;assert.equal(GHOST_ARRIVAL_BOUNDARY_NM,12);assert.equal(r.ghost.boundaryNm,GHOST_ARRIVAL_BOUNDARY_NM);assert.ok(Math.abs(distance(g.pose,g.approach.runway.threshold)-GHOST_ARRIVAL_BOUNDARY_NM)<1e-6);assert.deepEqual(r.actual,{});
 }
 const target=DAY_START+8*MIN;
 while(s.cursor<target){
