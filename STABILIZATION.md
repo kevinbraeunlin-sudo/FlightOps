@@ -119,3 +119,6 @@ v115 published successfully, run 49237399970 (827/827 tests). BASE06 10/10 actua
 
 ## Owner acceptance update — 2026-12-14
 Owner reports successful MUC–STR flights including CRJ and earlier A318; second recent type unclear, no Dash 8 verification claimed. Finance, return rotation, reload and broader airport/device acceptance still open. Deferred aircraft-specific ledger view and fuel inventory/cash-vs-consumption design documented in backlog. No runtime or version change; stabilization remains priority.
+
+## Owner acceptance update 2 — 2026-12-14
+Owner confirms full return rotations, simultaneous active flights and repeated multi-day operation on MUC–BER/FRA/STR. Practical operational pass within observed network; finance and reload still to verify. No claim of complete engine or broader network acceptance. No runtime or version change; feature freeze remains.
