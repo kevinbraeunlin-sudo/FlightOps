@@ -1,3 +1,4 @@
+import {mexicoAlternateStands} from "./mmmxStands.js";
 import {dynamicTaxiAlternative} from "./dynamicTaxiRouting.js";
 import {validateTaxiDynamicsVersion} from "./taxiDynamics.js";
 import {landingBrakePlan,arrivalCandidateBetter} from "./landingBrake.js";
@@ -26,6 +27,12 @@ export function planGroundArrival(data,profile,airportId,modelId,stand,runway,el
  return trafficAlternative(base,traffic,start,solve);
 }
 function solveGroundArrival(data,profile,airportId,modelId,stand,runway,elevationFt,routeId,trafficBlocks=[],dynamicsVersion=0){
+ const attempt=s=>solveGroundArrivalSingle(data,profile,airportId,modelId,s,runway,elevationFt,routeId,trafficBlocks,dynamicsVersion);
+ const primary=attempt(stand);if(primary)return primary;
+ for(const alternate of mexicoAlternateStands(data,stand)){const result=attempt(alternate);if(result)return result;}
+ return null;
+}
+function solveGroundArrivalSingle(data,profile,airportId,modelId,stand,runway,elevationFt,routeId,trafficBlocks=[],dynamicsVersion=0){
  if(!data||!runway||!stand?.position||!stand.accessPath?.length||!stand.nodeId||!performanceProfile(modelId))return null;
  const pref=airportPreference(profile,airportId).taxiRoutes||[],length=distance(runway.threshold,runway.opposite),candidates=[];
  if(length<=0)return null;

@@ -1,3 +1,4 @@
+import {mexicoAlternateStands} from "../src/mmmxStands.js";
 import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {unpackAirport} from "../src/airportData.js";
@@ -22,4 +23,13 @@ for(const [label,modelId,code] of [["18","a330-200","E"],["22","a330-200","E"],[
  const incoming=rankedRunways(details.runways[home.id],null,50,{airport:home,operation:"arrival",modelId}).filter(end=>!!planGroundArrival(ground,profile,home.id,modelId,s,end,home.elevationFt,null,null,null,1,false)).map(end=>end.ident);
  console.log("MMMX route diagnostic:",JSON.stringify({label,modelId,departure:out,arrival:incoming}));
  // A geometrically connected stand is not yet a certified operational route.
+}
+
+for(const [label,ways] of [["26",["way/513196099","way/513196111"]],["34A",["way/513702048","way/513702049"]],["35A",["way/513702039","way/513702040"]]]){
+ const stand=stands.find(s=>s.label===label),variants=mexicoAlternateStands(ground,stand);
+ assert.equal(stand.standCode,"F");
+ assert.ok(variants.length,label+" alternate missing");
+ for(const v of variants){assert.equal(v.id,stand.id);assert.deepEqual(v.position,stand.position);assert.equal(v.heading,stand.heading);assert.notEqual(v.nodeId,stand.nodeId);validateStand(v);}
+ for(const id of ways){const f=ground.features.find(f=>f.id===id);assert.equal(f?.simulationStandId,stand.id,label+" alias "+id);assert.ok(!stands.some(s=>s.id===id),label+" duplicate physical stand");}
+ console.log("MMMX Code F lead-ins",label,JSON.stringify([stand.nodeId,...variants.map(v=>v.nodeId)]));
 }

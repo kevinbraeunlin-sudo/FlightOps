@@ -1,3 +1,4 @@
+import {mexicoAlternateStands} from "./mmmxStands.js";
 import {stuttgart07Policy,stuttgart07DepartureRunway,stuttgart07PathAllowed} from "./eddsRunwayEntry.js";
 import {eddfPushbackV} from "./eddfFinalStands.js";
 import {appendHold,normalizeHold} from "./groundHolds.js";
@@ -74,6 +75,12 @@ export function planGroundDepartureFromRelease(data,profile,airportId,modelId,st
  return solveGroundDeparture(data,profile,airportId,modelId,stand,runway,null,routeId,trafficBlocks,1,release);
 }
 function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,trafficBlocks=[],dynamicsVersion=0,release=null){
+ const attempt=s=>solveGroundDepartureSingle(data,profile,airportId,modelId,s,runway,requestOverride,routeId,trafficBlocks,dynamicsVersion,release);
+ const primary=attempt(stand);if(primary||release)return primary;
+ for(const alternate of mexicoAlternateStands(data,stand)){const result=attempt(alternate);if(result)return result;}
+ return null;
+}
+function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,trafficBlocks=[],dynamicsVersion=0,release=null){
  if(!data||!stand||!runway)return null;
  // New EDDF V departures require a resolved forward exit. Do not silently
  // push back an old parked V snapshot; the owner may reposition it explicitly.

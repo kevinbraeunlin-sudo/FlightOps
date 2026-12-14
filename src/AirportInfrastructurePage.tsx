@@ -81,7 +81,7 @@ function GroundMap({data,airport,profile,busy,act,initialDirection,initialRouteI
  const parkingById=useMemo(()=>new Map(standCatalog(data,airport.icao||airport.ident,profile).map(s=>[s.id,s])),[data,profile?.airportPreferences]);
  const parkingStands=useMemo(()=>[...parkingById.values()],[parkingById]);
  const parkingLabels=useMemo(()=>new Map(parkingStands.map(s=>[s.label.trim().toUpperCase(),s.id])),[parkingStands]);
- const gateFeatureId=(f:any)=>f&&["gate","parking_position"].includes(f.kind)?parkingById.has(f.id)?f.id:parkingLabels.get(String(f.ref||f.name||"").trim().toUpperCase()):null;
+ const gateFeatureId=(f:any)=>f&&["gate","parking_position"].includes(f.kind)?parkingById.has(f.id)?f.id:f.simulationStandId&&parkingById.has(f.simulationStandId)?f.simulationStandId:parkingLabels.get(String(f.ref||f.name||"").trim().toUpperCase()):null;
  const gateUnconnected=new Set(gateSelection?.unconnected||[]);
  const plan=useMemo(()=>{if(!planning||network||(partial?!route.handoffNodeId:!route.standId)||!route.runwayId||(partial?route.runwayNodeId==null:!route.runwayEnd&&route.runwayNodeId==null))return {path:null,error:""};try{return {path:!partial&&route.runwayEnd?automaticTaxiPath(data,route,parkingById.get(route.standId),profile,airport.id):computeTaxiRoute(data,route),error:""};}catch(e){return {path:null,error:e instanceof Error?e.message:String(e)};}},[planning,route,data,network,partial,parkingById,profile?.airportPreferences,airport.id]);
  const pathSegments=useMemo(()=>(plan.path?.edges||[]).map((e,index)=>({a:projectedPoint(data.graph.nodes[e.from],airport),b:projectedPoint(data.graph.nodes[e.to],airport),index,wayId:e.wayId})),[plan.path,data,airport]);
