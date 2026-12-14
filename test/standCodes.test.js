@@ -23,3 +23,19 @@ test("class bulk editor matches wingspan classes and preserves mixed individual 
  assert.deepEqual(commonGateSelection(e,[{modelId:"e1",standIds:["way/1","way/2"]},{modelId:"e2",standIds:["way/2","way/1"]}]),{mixed:false,ids:["way/1","way/2"]});
  assert.deepEqual(commonGateSelection(e,[{modelId:"e1",standIds:[]},{modelId:"e2",standIds:[]}]),{mixed:false,ids:[]});
 });
+
+test("manual size correction updates route eligibility and reset restores original source",async()=>{
+ const {gateFilterModels,gateFilterRows}=await import("../src/gatePickerFilters.js");
+ const stand={id:"way/1",label:"26",standCode:"C",capacitySource:"published-pack",maxWingspanM:null,parkingVersion:2,position:{lat:1,lng:1},accessPath:[1,2]};
+ const p={fleet:[]},airportId=5,models=gateFilterModels(["a350-900"]);
+ const edited=changeAirportPreference(p,{type:"setStandCode",airportId,featureId:stand.id,code:"E"});
+ const [corrected]=applyStandCodeOverrides([stand],edited,airportId);
+ assert.equal(gateFilterRows([stand],p,airportId,models)[0].eligible,false);
+ assert.equal(gateFilterRows([corrected],edited,airportId,models)[0].eligible,true);
+ assert.equal(corrected.capacitySource,"manual");
+ const reset=changeAirportPreference(edited,{type:"setStandCode",airportId,featureId:stand.id,code:null});
+ assert.deepEqual(applyStandCodeOverrides([stand],reset,airportId),[stand]);
+ assert.equal(gateFilterRows([{...corrected,maxWingspanM:40}],edited,airportId,models)[0].eligible,false);
+ assert.equal(gateFilterRows([{...corrected,accessPath:[]}],edited,airportId,models)[0].eligible,false);
+ assert.equal(stand.standCode,"C");
+});

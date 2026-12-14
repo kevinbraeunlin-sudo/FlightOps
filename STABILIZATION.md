@@ -104,3 +104,6 @@ v109 Pages 49234577296 failed after 820/820 tests and startup checks because the
 
 ## v112 — route gate filter
 Route custom gates now filter by actual scheduled aircraft class/type and gate label with stable map and synchronized selections. Unknown small-aircraft capacity remains provisional per existing engine; unconnected stands cannot be newly selected for route preference. Shared compatibility workspace uses class quick buttons, counts and search. No new capacity claims or global edits from route filters. Unit regression added; CI and owner MMMX/iPhone verification pending.
+
+## v113 — manual stand size workspace
+Expose existing airport-scoped manual code override as Gate sizes on same airport map, with list search and downloaded/reference comparison. Explicit physical ID or existing simulation connector alias only for map edits. Reset restores original code; independent span and lead-in requirements remain. No geometry, engine or save-schema changes. Added regression, CI pending.
