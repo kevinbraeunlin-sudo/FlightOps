@@ -11,3 +11,12 @@ export function routeProfitability(records,{from=-Infinity,to=Infinity}={}){
  }
  return [...groups.values()].map(g=>({...g,loadFactor:g.seats?g.passengers/g.seats:null,margin:g.revenue?g.net/g.revenue:null,averageNet:g.net/g.flights})).sort((a,b)=>b.net-a.net||a.key.localeCompare(b.key));
 }
+
+// Distinguish an unavailable ledger from a real zero in the active ledger.
+// Read only; never book estimated revenue or synthesize missing history.
+export function financeLedgerStatus(runtime,poeSelected=false){
+ const active=runtime?.economyVersion!=null;
+ const records=Object.values(runtime?.lifecycle?.records??{});
+ const completed=records.filter(r=>r.actual?.IN!=null);
+ return {active,mode:active?"active":runtime?"initializing":poeSelected?"not-started":"legacy",settled:completed.filter(r=>!!r.settlement).length,untracked:completed.filter(r=>!r.settlement).length,inProgress:records.filter(r=>r.actual?.OUT!=null&&r.actual?.IN==null).length,asOf:runtime?.lifecycle?.cursor??null};
+}

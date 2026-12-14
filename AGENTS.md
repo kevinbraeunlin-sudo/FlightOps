@@ -12,3 +12,5 @@
 - Developer airport test map is always live POE; no engine or map source selection. Legacy/scripted are regression fixtures only. Do not silently substitute other states. Share initial parking allocation, never boot legacy dispatcher for POE.
 
 - Owner product decision: scheduled passenger flights are assigned dynamically by the dispatcher from permitted aircraft types, never pinned to a registration by the player. Registration calendars are read-only inspections. Optimize feasible on-time allocation and linked rotations first, then balanced utilization among equivalent candidates; preserve committed duties and deterministic replay. Do not introduce a fixed-tail scheduling mode without a new explicit owner decision.
+
+- Current milestone: playable baseline stabilization. Defer feature expansion (competition, additional management systems, optional extras) until owner acceptance. Prioritize reproducible end-to-end flight operations, actual IN financial settlements, save/reload, and iPhone usability; fix observed blockers before adding features. Never reset or silently migrate the owner's existing airline.

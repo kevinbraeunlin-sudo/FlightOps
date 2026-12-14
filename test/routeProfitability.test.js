@@ -11,3 +11,14 @@ test("directional route results aggregate actual settlements only and reconcile 
  assert.equal(routeProfitability(records,{from:t+day,to:t+2*day})[0].net,-200);
  assert.equal(routeProfitability(records,{from:t+2*day}).length,0);
 });
+
+test("finance state distinguishes unavailable, empty, in-progress and settled ledgers",async()=>{
+ const {financeLedgerStatus}=await import("../src/routeProfitability.js");
+ assert.equal(financeLedgerStatus(null).mode,"legacy");
+ assert.equal(financeLedgerStatus(null,true).mode,"not-started");
+ assert.equal(financeLedgerStatus({lifecycle:{cursor:t,records:{}}},true).mode,"initializing");
+ const empty={economyVersion:1,lifecycle:{cursor:t,records:{}}};
+ assert.deepEqual(financeLedgerStatus(empty,true),{active:true,mode:"active",settled:0,untracked:0,inProgress:0,asOf:t});
+ const state={...empty,lifecycle:{cursor:t+day,records:{a:row(1,2,t,1000,800,10,20),b:{actual:{OUT:t}},c:{actual:{OUT:t,IN:t+1}},d:{actual:{}}}}};
+ assert.deepEqual(financeLedgerStatus(state,true),{active:true,mode:"active",settled:1,untracked:1,inProgress:1,asOf:t+day});
+});

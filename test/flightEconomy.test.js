@@ -41,3 +41,20 @@ test("booked flight retains original prices; low-demand completed flight can los
  assert.equal(validateFleetBalance(100,100+loss.net,[],loss.net),100+loss.net);
  assert.throws(()=>validateFleetBalance(100,-10,[]),/Invalid airline finances/);
 });
+
+test("unlimited test funds preserve actual IN settlements and reconcile cash exactly once",()=>{
+ const testProfile={...profile,unlimitedTestFunds:true},initial={...runtime,scenario:{...runtime.scenario,profile:testProfile}};
+ const started=reconcileEconomy(initial),old=started.lifecycle.records[key];
+ const airborne={...started,lifecycle:{cursor:r.actual.ON,records:{[key]:{...old,actual:{OUT:r.actual.OUT,OFF:r.actual.OFF,ON:r.actual.ON},booking:{booked:classes,transported:null}}}}};
+ const pending=reconcileEconomy(airborne,started);
+ assert.equal(pending.lifecycle.records[key].settlement,undefined);
+ assert.equal(applyEconomyProfile(testProfile,pending).profile.balance,testProfile.balance);
+ const finished={...pending,lifecycle:{cursor:r.actual.IN,records:{[key]:{...pending.lifecycle.records[key],...r}}}};
+ const done=reconcileEconomy(finished,pending),settlement=done.lifecycle.records[key].settlement;
+ assert.ok(settlement.revenue>0);assert.ok(Object.values(settlement.costs).every(n=>n>0));
+ const applied=applyEconomyProfile(testProfile,done);
+ assert.equal(applied.profile.unlimitedTestFunds,true);assert.equal(applied.profile.balance,testProfile.balance+settlement.net);
+ assert.equal(applied.profile.operatingNetUsd,settlement.net);
+ assert.deepEqual(applyEconomyProfile(applied.profile,applied.runtime),applied);
+ assert.deepEqual(restoreEconomy(applied.runtime,applied.runtime),applied.runtime);
+});

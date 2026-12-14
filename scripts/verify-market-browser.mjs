@@ -160,6 +160,8 @@ try{
  await nav.getByRole("button",{name:"More",exact:true}).click();
  await page.locator(".more-menu").getByRole("button",{name:/^Finance/}).click();
  await page.getByRole("heading",{name:"Financial overview"}).waitFor();
+ await page.getByLabel("Operating ledger status",{exact:true}).waitFor();
+ await page.getByText(/Legacy operations · no operating ledger|POE selected · operations not started/).waitFor();
  await page.getByText("No active POE operating ledger",{exact:false}).waitFor();
  await nav.getByRole("button",{name:"Flights",exact:true}).click();
  await page.getByRole("button",{name:"Network",exact:true}).click();
