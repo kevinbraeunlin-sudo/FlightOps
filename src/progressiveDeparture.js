@@ -44,13 +44,14 @@ export function stepDeparture(departure,pose,modelId,at,command=null){
  const destination=departure.destination;
  let waypointProgress=departure.waypointProgress??null;
  const previousProgress=waypointProgress;
- if(waypointProgress&&pose.aglFt>=DEPARTURE_TURN_AGL_FT)waypointProgress=advanceWaypointProgress(waypointProgress,pose,departure.lastAt);
+ const vector=Number.isFinite(command?.headingDeg)&&pose.aglFt>=DEPARTURE_TURN_AGL_FT;
+ if(!vector&&waypointProgress&&pose.aglFt>=DEPARTURE_TURN_AGL_FT)waypointProgress=advanceWaypointProgress(waypointProgress,pose,departure.lastAt);
  const leg=nextWaypoint(waypointProgress),target=leg?.point??destination,remaining=target?distance(pose,target):Infinity;
  const canTurn=!!target&&pose.aglFt>=DEPARTURE_TURN_AGL_FT&&remaining>(leg?WAYPOINT_CAPTURE_NM:DEPARTURE_NEAR_DEST_NM);
- const targetHeading=canTurn?bearing(pose,target):pose.heading;
+ const targetHeading=vector?norm(command.headingDeg):canTurn?bearing(pose,target):pose.heading;
  const error=departureHeadingError(pose.heading,targetHeading),turn=departureTurnProfile(modelId);
  if(!turn)throw Error("Missing Departure turn profile");
- const turning=canTurn&&Math.abs(error)>5;
+ const turning=(vector||canTurn)&&Math.abs(error)>5;
  const initialIas=tasToCas(departure.initialPose.groundSpeedKt,departure.initialPose.altitudeFt);
  let desired=departureClimbTas(p,altitudeFt,departure.fieldFt,initialIas);
  if(turning)desired=Math.min(desired,casToTas(turn.turnIasKt,altitudeFt));
@@ -63,9 +64,9 @@ export function stepDeparture(departure,pose,modelId,at,command=null){
  const point=offset(pose,norm(pose.heading+change*.5),meanSpeed*dt/3600);
  const nextPose={...point,heading,groundSpeedKt:speed,iasKt:tasToCas(speed,altitudeFt),altitudeFt,aglFt:altitudeFt-departure.fieldFt,airborne:true};
  if(!finitePose(nextPose)||!Number.isFinite(nextPose.iasKt))throw Error("Invalid Departure computed pose");
- if(waypointProgress&&previousProgress===waypointProgress&&nextPose.aglFt>=DEPARTURE_TURN_AGL_FT)waypointProgress=advanceWaypointProgress(waypointProgress,nextPose,at);
+ if(!vector&&waypointProgress&&previousProgress===waypointProgress&&nextPose.aglFt>=DEPARTURE_TURN_AGL_FT)waypointProgress=advanceWaypointProgress(waypointProgress,nextPose,at);
  const nextLeg=nextWaypoint(waypointProgress),near=!nextLeg&&!!destination&&distance(nextPose,destination)<=DEPARTURE_NEAR_DEST_NM;
- const complete=near||altitudeFt>=departure.targetAltitudeFt;
- const navigation=!target?"Straight-out":near?"Destination vicinity":!canTurn?"Runway heading":leg?"Direct to "+leg.fixIdent:turning?"Turning direct":"Direct to destination";
+ const complete=!vector&&(near||altitudeFt>=departure.targetAltitudeFt);
+ const navigation=vector?"ATC departure vector":!target?"Straight-out":near?"Destination vicinity":!canTurn?"Runway heading":leg?"Direct to "+leg.fixIdent:turning?"Turning direct":"Direct to destination";
  return {pose:nextPose,departure:{...departure,waypointProgress,lastAt:at,navigation,targetHeading,turnRateDegS:change/dt,stage:complete?"Complete":"Climb",...(complete?{completedAt:at,completionReason:near?"Destination vicinity":"Initial altitude"}:{})}};
 }

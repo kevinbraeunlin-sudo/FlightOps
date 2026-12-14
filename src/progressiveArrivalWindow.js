@@ -3,8 +3,8 @@ import {distance} from "./runwayPlanning.js";
 import {casToTas} from "./flightPerformance.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {liveShapesConflict} from "./liveAircraftGround.js";
-import {approachActive,finalCoordinates} from "./progressiveApproach.js";
-import {wakeCategory,wakeSeconds} from "./progressiveTower.js";
+import {approachActive,finalCoordinates,stepMissedApproach} from "./progressiveApproach.js";
+import {wakeCategory,wakeSeconds,towerClimbPose} from "./progressiveTower.js";
 export const ARRIVAL_WINDOW_BUFFER_S=30,ARRIVAL_WINDOW_BOUNDARY_NM=3;
 export const LINE_UP_FINAL_GATE_NM=5;
 const UNKNOWN_ARRIVAL_BOUNDARY_NM=10;
@@ -50,6 +50,27 @@ export function finalSlotDeadline(runway,pose,now,vappIasKt=null){
 export function fitsArrivalSlot(clearAt,deadline){
  return Number.isFinite(clearAt)&&Number.isFinite(deadline)&&clearAt<deadline;
 }
+// Predict concurrent low-altitude motion before granting a different
+// runway's departure. The same runway is held independently of this probe.
+// Only the fixed modeled missed segment is forecast; rejoin turns remain
+// subject to the live airborne controllers. Game-only thresholds.
+export function parallelMissedConflict(runway,fieldFt,modelId,pose,plan,now,clearAt){
+ if(!modelId||!runway?.opposite||!plan?.rotation||!plan.perf||!Number.isFinite(plan.handoffSeconds)||![fieldFt,pose?.altitudeFt,pose?.heading,pose?.groundSpeedKt,clearAt].every(Number.isFinite))return false;
+ const offAt=clearAt-plan.handoffSeconds*1000;
+ if(offAt<now||offAt-now>180000)return false;
+ let p=pose,done=false;
+ for(let at=now;at<=clearAt;){
+  if(at>=offAt){
+   const dep=towerClimbPose(plan,(at-offAt)/1000);
+   if(distance(dep,p)<3&&Math.abs(dep.altitudeFt-p.altitudeFt)<1000)return true;
+  }
+  if(done||at===clearAt)break;
+  const nextAt=Math.min(clearAt,at+5000,at<offAt?offAt:Infinity);
+  const step=stepMissedApproach(runway,fieldFt,modelId,p,(nextAt-at)/1000);
+  p=step.pose;done=step.complete;at=nextAt;
+ }
+ return false;
+}
 export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barriers=[],phase="takeoff"){
  let earliest=null,otherId=null,source=null,arrivalRunway=null;
  const finalSlots=[],deferredArrivals=[];
@@ -63,6 +84,15 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
   const intent=g?.arrivalIntent;
   const assigned=intent&&now-intent.checkedAt<=30000&&g.center?.stage!=="Complete"?intent.runway:null;
   const rw=l?.plan??a?.runway??assigned;
+  const missed=l?.stage==="Go-around"||l?.stage==="Missed approach pending"||!l&&a?.stage==="Go-around";
+  if(missed&&rw&&phase!=="rollout"){
+   const foreign=barriers.filter(b=>b.key===physicalRunway(rw.ident)).map(b=>b.shape);
+   const sameOrIntersecting=physicalRunway(rw.ident)===plan.key||!!(foreign.length&&plan.shapes?.length&&liveShapesConflict(plan.shapes,foreign));
+   if(sameOrIntersecting||parallelMissedConflict(rw,l?.plan.fieldFt??a?.fieldFt,t.modelId,g?.pose,plan,now,clearAt)){
+    earliest=now;otherId=t.id;source="Missed approach corridor";arrivalRunway=rw.ident;break;
+   }
+   if(foreign.length&&plan.shapes?.length){deferredArrivals.push({id:t.id,stage:"Go-around",runway:rw.ident});continue;}
+  }
   if(rw&&physicalRunway(rw.ident)!==plan.key){
    const foreign=barriers.filter(b=>b.key===physicalRunway(rw.ident)).map(b=>b.shape);
    if(foreign.length&&plan.shapes?.length&&!liveShapesConflict(plan.shapes,foreign))continue;

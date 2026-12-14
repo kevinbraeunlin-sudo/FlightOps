@@ -11,6 +11,9 @@ on:
       - 'src/finalSpeed.js'
       - 'src/progressiveApproach.js'
       - 'src/progressiveLiveLab.js'
+      - 'src/progressiveDeparture.js'
+      - 'src/progressiveDepartureControl.js'
+      - 'src/progressiveArrivalWindow.js'
   workflow_dispatch:
 permissions:
   contents: read

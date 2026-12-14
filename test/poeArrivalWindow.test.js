@@ -85,3 +85,18 @@ test("known pre-final stages do not impose a departure holding point veto",()=>{
  delete g.arrivalIntent;
  assert.equal(arrivalWindow(s,airport,plan,1,0,180000,[],"lineup").allowed,false);
 });
+
+test("active missed approach blocks same runway even beyond far end until rejoin, independently of final slot",()=>{
+ const rw={...northRunway,opposite:offset(threshold,80,2)};
+ const plan={key:"08L/26R",ident:"08L",heading:80,shapes:[]};
+ const g={pose:{...offset(rw.opposite,80,3),heading:80,groundSpeedKt:220,altitudeFt:5000,airborne:true},landing:{stage:"Go-around",plan:rw}};
+ const s={tails:[{id:2,phase:"Airborne",flightKey:"a",modelId:"a320neo"}],records:{a:{destinationId:1,groundPreview:g}}};
+ for(const phase of ["lineup","takeoff"]){
+  const w=arrivalWindow(s,airport,plan,1,1000,90000,[],phase);
+  assert.equal(w.allowed,false);assert.equal(w.source,"Missed approach corridor");assert.deepEqual(w.finalSlots,[]);
+ }
+ delete g.landing;g.approach={stage:"Go-around",runway:rw,fieldFt:1000};
+ assert.equal(arrivalWindow(s,airport,plan,1,1000,90000).source,"Missed approach corridor");
+ g.approach.stage="Downwind";g.approach.runwayUnavailable=false;
+ assert.equal(arrivalWindow(s,airport,plan,1,1000,90000).allowed,true);
+});

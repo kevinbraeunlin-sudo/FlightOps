@@ -36,3 +36,35 @@ test("handoff is a pending immutable pose snapshot, not an invented arrival or a
  assert.deepEqual(handoff.pose,f.pose);assert.notEqual(handoff.pose,f.pose);assert.equal(record.actual.ON,undefined);
  assert.throws(()=>makeCenterHandoff({tail,record,departure,pose:f.pose,at:2000}));
 });
+
+import {fixedMissedConflicts} from "../src/progressiveDepartureControl.js";
+test("missed traffic has fixed priority and heading vector is a continuous departure command",()=>{
+ const departure=a(2,0,4100,270,{runwayHeading:90,runwayIdent:"09"});
+ const missed=a(1,3.3,4100,200,{fixed:true,missed:true,runwayHeading:90,climbFpm:1800,targetAltitudeFt:5200});
+ assert.ok(departureConflict(departure,missed));
+ const out=coordinateDepartures([departure,missed],1000);
+ assert.equal(out.length,1);assert.equal(out[0].id,2);
+ assert.deepEqual(coordinateDepartures([missed,departure],1000),out);
+ const d=beginDeparture(departure.pose,departure.modelId,0,offset(o,90,100));
+ const n=stepDeparture(d,departure.pose,departure.modelId,1000,{headingDeg:135});
+ assert.ok(n.pose.heading>90&&n.pose.heading<=93);assert.equal(n.departure.navigation,"ATC departure vector");assert.ok(distance(n.pose,departure.pose)>0);
+ const low=a(3,0,2400,160);
+ const early=stepDeparture(beginDeparture(low.pose,low.modelId,0,offset(o,90,100)),low.pose,low.modelId,1000,{headingDeg:135});
+ assert.equal(early.pose.heading,90);
+ const tower={...departure,fixed:true,fixedTower:true,climbFpm:1800};
+ assert.ok(fixedMissedConflicts([tower,missed]).get(2)?.unresolved);
+ assert.equal(fixedMissedConflicts([tower]).size,0);
+});
+test("heading vector can reduce a closing missed-approach prediction without a turn below the floor",()=>{
+ const follower=a(2,0,3200,300,{runwayHeading:90,runwayIdent:"09R"});
+ const missed=a(1,3.2,3200,180,{fixed:true,missed:true,runwayHeading:90,climbFpm:1800,targetAltitudeFt:5200});
+ const straight=departureConflict(follower,missed);
+ assert.ok(straight);
+ const vector=departureConflict(follower,missed,{headingDeg:150});
+ assert.ok(!vector||vector.samples<=straight.samples);
+ const out=coordinateDepartures([follower,missed],1000)[0];
+ assert.ok(out.conflicts.reduce((n,x)=>n+x.samples,0)<=straight.samples);
+ const low={...follower,pose:{...follower.pose,altitudeFt:2400,aglFt:1200}};
+ const cmd=coordinateDepartures([low,{...missed,pose:{...missed.pose,altitudeFt:2400,aglFt:1200}}],1000)[0].command;
+ assert.equal(cmd?.headingDeg,undefined);
+});
