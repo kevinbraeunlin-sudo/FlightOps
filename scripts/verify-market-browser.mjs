@@ -174,8 +174,11 @@ try{
  await page.locator(".flight-aircraft-card").first().waitFor();
  await page.locator(".flight-aircraft-card").first().getByRole("button",{name:/View .* aircraft & calendars/}).click();
  await page.locator(".flight-aircraft-tail").first().getByRole("button",{name:"Calendar →",exact:true}).click();
- await page.getByRole("heading",{name:"Aircraft Duty Board",exact:true}).waitFor();
+ await page.getByRole("heading",{name:"Aircraft week · UTC",exact:true}).waitFor();
  await page.getByRole("button",{name:"← Flight editor",exact:true}).click();
+ await page.getByRole("button",{name:"Continue →",exact:true}).click();
+ await page.getByText("Weekly schedule preview",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"← Back",exact:true}).click();
  await page.getByRole("button",{name:"← Back",exact:true}).click();
  await page.getByRole("button",{name:"← Back",exact:true}).click();
  await page.getByRole("button",{name:"← Back",exact:true}).click();

@@ -86,3 +86,6 @@ v104 Pages 49223792612 succeeded. Separate opened route pair metadata from execu
 
 ## v106 — aircraft planning UX
 v105 Pages 49226965350 failed in Chromium market navigation on obsolete route planner button label; deploy skipped. Updated test to current label and added actual flight wizard/aircraft calendar navigation coverage. New searchable fleet cards and calendar links share existing data; no assignment or finance logic changes. POE weekly view flight intervals only, partial coverage clearly marked. CI pending.
+
+## v107 — schedule preview and demand UX
+v106 Pages 49232415561 failed on a wrong calendar heading in the POE browser fixture after 815/815 unit tests. Updated selector and added schedule preview smoke step. Added read-only proposed vs known duty overlap preview and compact demand detail; no assignment or economic engine changes. Partial known coverage, estimated turnaround and no guaranteed availability explicitly labeled. CI pending.
