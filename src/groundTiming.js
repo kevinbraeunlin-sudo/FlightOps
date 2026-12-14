@@ -67,6 +67,18 @@ export function validateGroundProfile(value){
  if(by.checks.start<Math.max(...tasks.filter(t=>t.id!=="checks"&&t.duration>0).map(t=>t.start+t.duration)))throw Error("Final checks must follow all servicing tasks");
  return {modelId:model.id,tasks};
 }
+// Scale the existing validated task timeline, not a second turnaround field.
+// Rounding shared endpoints preserves ordering; validation rejects impossible
+// durations or dependencies instead of silently clamping the target.
+export function resizeGroundProfile(profile,minutes){
+ const base=validateGroundProfile(profile),old=groundProfileStats(base).minutes;
+ if(!Number.isInteger(minutes)||minutes<1||minutes>720||old<1)throw Error("Choose a valid turnaround in minutes");
+ if(minutes===old)return base;
+ const at=n=>Math.round(n*minutes/old);
+ const scaled=validateGroundProfile({...base,tasks:base.tasks.map(t=>({id:t.id,start:at(t.start),duration:at(t.start+t.duration)-at(t.start)}))});
+ if(groundProfileStats(scaled).minutes!==minutes)throw Error("Turnaround cannot be represented by this task profile");
+ return scaled;
+}
 export function validateGroundProfiles(value,fleet=[]){
  if(value==null)return [];
  if(!Array.isArray(value)||value.length>100)throw Error("Invalid ground profiles");

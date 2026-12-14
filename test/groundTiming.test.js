@@ -13,3 +13,17 @@ test("return uses type-dependent ground allowance",()=>{const p={operationsMode:
 test("flight phase validation preserves chronology, delays and boarding",()=>{const h=recordCompletedBlock({},sample(0)).blockHistory;const p=flightPhaseMinutes(h[0]);assert.equal(p.taxiOut,15);assert.equal(p.airborne,40);assert.equal(p.taxiIn,10);assert.equal(p.block,65);assert.equal(p.groundTime,140);assert.equal(p.serviceTime,110);assert.equal(p.boarding,45);assert.equal(p.departureDeviation,5);assert.equal(p.arrivalDeviation,10);assert.equal(h[0].delayCauses[0],"ATC");assert.throws(()=>validateBlockHistory([sample(0,{offAt:t-1})]));assert.throws(()=>validateBlockHistory([sample(0,{groundReadyAt:t+1})]));});
 test("airport-specific taxi and readiness learning uses completed observations, not idle time",()=>{let p={};for(let i=0;i<3;i++)p=recordCompletedBlock(p,sample(i));const h=p.blockHistory,v=learnedFlightPhases(h,2,1,"a350-900");assert.equal(v.taxiOut.minutes,15);assert.equal(v.taxiIn.minutes,10);assert.equal(v.airborne.minutes,40);assert.equal(learnedTurnaroundMinutes(h,2,"a350-900").minutes,110);assert.equal(turnaroundPrediction(2,["a350-900"],h).minutes,110);assert.equal(continuationDraft({...p,operationsMode:"point",routes:[r]},r,"return",t).departure,"11:50");assert.equal(learnedTurnaroundMinutes(h,1,"a350-900"),null);});
 test("old records and incomplete phases remain valid without inventing timestamps",()=>{const x=sample(0);const h=validateBlockHistory([{flightId:x.flightId,originAirportId:2,destinationAirportId:1,modelId:x.modelId,source:x.source,outAt:x.outAt,inAt:x.inAt}]);assert.equal(flightPhaseMinutes(h[0]).taxiOut,null);assert.equal(learnedTurnaroundMinutes(h,2,x.modelId),null);});
+
+import {defaultGroundProfile,groundProfileStats,resizeGroundProfile,validateGroundProfile,saveGroundProfile} from "../src/groundTiming.js";
+test("type turnaround uses the existing task profile and no second setting",()=>{
+ for(const id of ["a320neo","a380-800","747-8","777f"]){
+  const base=defaultGroundProfile(id),copy=JSON.stringify(base),target=groundProfileStats(base).minutes+15;
+  const next=resizeGroundProfile(base,target);
+  assert.equal(groundProfileStats(next).minutes,target);
+  assert.deepEqual(validateGroundProfile(next),next);
+  assert.equal(JSON.stringify(base),copy);
+  const p=saveGroundProfile({fleet:[{modelId:id}],groundProfiles:[]},next);
+  assert.equal(turnaroundPrediction(1,[id],[],p.groundProfiles).minutes,target);
+  assert.throws(()=>resizeGroundProfile(base,1));assert.throws(()=>resizeGroundProfile(base,721));
+ }
+});
