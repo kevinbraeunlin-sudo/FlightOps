@@ -5,6 +5,7 @@ import {getAircraft} from "./aircraft.js";
 import {selectStand,validateStand,standTypeCompatibility} from "./gatePlanning.js";
 import {standRoutingSource} from "./standLeadIn.js";
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
+import {routeArrivalGateRestricted} from "./airportPreferences.js";
 import {operatingStandIds} from "./airportOperatingProfiles.js";
 import {distance} from "./runwayPlanning.js";
 import {liveShape,liveShapesConflict,liveStoppingShapes,liveRunwayIntrusion} from "./liveAircraftGround.js";
@@ -78,7 +79,7 @@ export function reserveArrivalStand(ctx,state,tail,record,at,barriers,vehicles=[
    }catch{}
   }
  }
- return {...base,status:"Pending",stand:null,reason:pool?"No compatible available stand with mapped arrival access":"Destination ground package unavailable",retryAt:at+ARRIVAL_STAND_RETRY_MS};
+ return {...base,status:"Pending",stand:null,reason:pool?(routeArrivalGateRestricted(ctx.profile,airportId,record.routeId)?"No selected arrival gate is compatible, available and reachable":"No compatible available stand with mapped arrival access"):"Destination ground package unavailable",retryAt:at+ARRIVAL_STAND_RETRY_MS};
 }
 export function groundArrivalReservation(record,tail,stand,at){
  const old=record.arrivalStand;

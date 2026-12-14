@@ -3,7 +3,7 @@ import {flightKey} from "./dispatchConstants.js";
 import {departuresBetween} from "./scheduledFlights.js";
 // Operational inputs only. Fare/livery edits cannot invalidate a valid tail
 // assignment, but changes to time basis, service or stand policy can.
-export const assignmentSignature=p=>JSON.stringify(["assignment-v2",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.origin.zone,r.destination.zone,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId,r.timeBasis,r.rotationTurnaroundMinutes,r.operationsMode,r.departureStandIds,r.arrivalStandIds,r.departureGateProfile,r.arrivalGateProfile]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt]),p.groundProfiles||[],p.airportPreferences||[],p.operationsMode??null]);
+export const assignmentSignature=p=>JSON.stringify(["assignment-v2",(p.routes||[]).map(r=>[r.id,r.configuredAt,r.enabled,r.origin.id,r.destination.id,r.origin.zone,r.destination.zone,r.departure,r.days,r.modelIds,r.flightNumber,r.blockMinutes,r.motionMode,r.returnOfId,r.predecessorId,r.timeBasis,r.rotationTurnaroundMinutes,r.operationsMode,r.departureStandIds,r.arrivalStandIds,r.departureGateProfile,r.arrivalGateProfile,r.arrivalGateRestricted]),(p.fleet||[]).map(a=>[a.id,a.modelId,a.acquiredAt]),p.groundProfiles||[],p.airportPreferences||[],p.operationsMode??null]);
 export const MAX_ASSIGNMENT_SIGNATURE=500000;
 function plannedForRoute(f,r){return !!r&&r.enabled&&r.flightNumber===f.number&&r.origin.id===f.origin.id&&r.destination.id===f.destination.id&&departuresBetween([r],f.scheduled-1,f.scheduled).length>0;}
 export function savedAssignments(profile,now,signature=null){

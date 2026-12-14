@@ -41,6 +41,10 @@ export function validateAircraftGateRule(rule){
 }
 export function aircraftGateRule(profile,airportId,modelId){return airportPreference(profile,airportId).aircraftGateRules?.find(r=>r.modelId===modelId)||null;}
 export function aircraftStandAllowed(profile,airportId,modelId,standId){const rule=aircraftGateRule(profile,airportId,modelId);return !rule||rule.standIds.includes(standId);}
+export function routeArrivalGateRestricted(profile,airportId,routeId){
+ const route=(profile?.routes||[]).find(r=>r.id===routeId);
+ return route?.destination?.id===airportId&&route.arrivalGateRestricted===true;
+}
 export function gateProfileStands(profile,airportId,routeId,direction){
  if(routeId==null)return [];
  const route=(profile?.routes||[]).find(r=>r.id===routeId);

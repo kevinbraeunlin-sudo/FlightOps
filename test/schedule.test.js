@@ -68,3 +68,12 @@ test("mixed aircraft rotation keeps each turnaround independent and preserves se
  const ret=continuationDraft(p,out,"return",t);
  assert.equal(validateReturnTiming(p,out,ret,t).ready,nextOccurrence(out,t).departure+195*60000);
 });
+
+test("arrival gate restriction round trips and cannot be saved without a gate selection",()=>{
+ const strict=validateSchedule({...raw,arrivalStandIds:["way/123"],arrivalGateRestricted:true});
+ assert.equal(validateSchedule(JSON.parse(JSON.stringify(strict))).arrivalGateRestricted,true);
+ assert.equal(validateSchedule({...raw,arrivalGateProfile:"Terminal 2",arrivalGateRestricted:true}).arrivalGateRestricted,true);
+ assert.equal(validateSchedule({...raw,arrivalStandIds:["way/123"]}).arrivalGateRestricted,undefined);
+ assert.throws(()=>validateSchedule({...raw,arrivalGateRestricted:true}),/Select at least one/);
+ assert.throws(()=>validateSchedule({...raw,arrivalStandIds:["way/123"],arrivalGateRestricted:"true"}),/Invalid arrival gate restriction/);
+});

@@ -7,7 +7,7 @@ import {sceneryStandCapacity} from "./standReference.js";
 import {bearing} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {adjacentStandConflict} from "./standConflicts.js";
-import {airportPreference,isPreferredStand,standDeparturePreference,gateProfileStands,aircraftStandAllowed,aircraftGateRule} from "./airportPreferences.js";
+import {airportPreference,isPreferredStand,standDeparturePreference,gateProfileStands,routeArrivalGateRestricted,aircraftStandAllowed,aircraftGateRule} from "./airportPreferences.js";
 import {MIN,flightKey as key} from "./dispatchConstants.js";
 const LEAD=20*MIN,BUFFER=2*MIN;
 const validId=n=>Number.isSafeInteger(n)&&n>0;
@@ -138,10 +138,11 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
  const aircraft=profile.fleet.find(a=>a.id===aircraftId),model=getAircraft(aircraft?.modelId),allowUnknown=true,pref=airportPreference(profile,airportId);
  if(!model)return null;
  const preferred=new Set(gateProfileStands(profile,airportId,routeId,"arrival")),flowPreferred=new Set(operatingStands),following=new Set(linkedDepartureStands(profile,airportId,routeId,aircraft.modelId,eta));
+ const restricted=routeArrivalGateRestricted(profile,airportId,routeId);
  const seed=airportId+":"+aircraftId+":"+(allocationKey??flightKey??(routeId==null?aircraft.acquiredAt:routeId+":"+eta));
  const modelFor=o=>getAircraft(profile.fleet.find(a=>a.id===o.aircraftId)?.modelId);
  const available=s=>!adjacentStandConflict(s,model,reservations,airportId,modelFor,r=>key(r)===flightKey)&&!adjacentStandConflict(s,model,occupied,airportId,modelFor,o=>o.aircraftId===aircraftId||departures.some(f=>f.aircraftId===o.aircraftId&&f.origin.id===airportId&&f.departure>=now&&f.departure+BUFFER<=eta));
- return (stands||[]).filter(s=>standTypeCompatibility(profile,airportId,aircraft.modelId,s,allowUnknown).ok&&(s.parkingVersion!==2||!!s.position)&&available(s)).sort((a,b)=>Number(preferred.has(b.id))-Number(preferred.has(a.id))||Number(following.has(b.id))-Number(following.has(a.id))||Number(flowPreferred.has(b.id))-Number(flowPreferred.has(a.id))||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||compareStandLottery(a,b,seed))[0]||null;
+ return (stands||[]).filter(s=>(!restricted||preferred.has(s.id))&&standTypeCompatibility(profile,airportId,aircraft.modelId,s,allowUnknown).ok&&(s.parkingVersion!==2||!!s.position)&&available(s)).sort((a,b)=>Number(preferred.has(b.id))-Number(preferred.has(a.id))||Number(following.has(b.id))-Number(following.has(a.id))||Number(flowPreferred.has(b.id))-Number(flowPreferred.has(a.id))||Number(isPreferredStand(profile,airportId,b.id,pref))-Number(isPreferredStand(profile,airportId,a.id,pref))||Number(b.terminalNear===true)-Number(a.terminalNear===true)||Number(a.remote)-Number(b.remote)||compareStandLottery(a,b,seed))[0]||null;
 }
 export function initialStandOrientation(profile,airportId,stand){if(!stand?.requiresPushback&&stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
 // Shared initial parking allocation. No flight prediction or movement authority.

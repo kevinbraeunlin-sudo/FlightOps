@@ -55,7 +55,9 @@ export function validateSchedule(raw){
   if(!Array.isArray(ids)||ids.length>2000||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=="string"||!/^(node|way)\/[1-9][0-9]{0,15}$/.test(id)))throw Error("Invalid flight stand selection");
   if(ids.length){if(gateNames[nameKey])throw Error("Choose either individual gates or a saved group");gateSelections[idsKey]=[...ids];}
  }
- return {id:raw.id,...(raw.fares!=null?{fares:validateFares(raw.fares)}:{}),...gateNames,...gateSelections,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+ if(raw.arrivalGateRestricted!=null&&typeof raw.arrivalGateRestricted!=="boolean")throw Error("Invalid arrival gate restriction");
+ if(raw.arrivalGateRestricted===true&&!gateNames.arrivalGateProfile&&!gateSelections.arrivalStandIds?.length)throw Error("Select at least one arrival gate or group for a restricted arrival");
+ return {id:raw.id,...(raw.arrivalGateRestricted===true?{arrivalGateRestricted:true}:{}),...(raw.fares!=null?{fares:validateFares(raw.fares)}:{}),...gateNames,...gateSelections,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
 }
 export function validateSchedules(value){
  if(value==null)return [];

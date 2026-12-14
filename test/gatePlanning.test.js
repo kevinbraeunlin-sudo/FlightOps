@@ -127,3 +127,19 @@ test("Berlin named stop nodes use existing taxilane spurs, with the original sta
  const f=d.features.find(x=>x.ref==="D01"&&x.kind==="parking_position"),bad={...d,graph:{...d.graph,edges:d.graph.edges.map(e=>e.from===f.nodeIds[0]||e.to===f.nodeIds[0]?{...e,oneway:"yes"}:e)}};
  assert.equal(standCatalog(bad,"EDDB").find(x=>x.label==="D01").position,undefined);
 });
+
+test("route-specific strict arrival gates never fall back to another terminal",()=>{
+ const route={id:9,origin:b,destination:a,arrivalStandIds:[h.id],arrivalGateRestricted:true};
+ const profile={...p,routes:[route]};
+ const pick=(pr,stands,occ=[],reservations=[])=>selectStand(pr,1,2,t,stands,occ,reservations,[],null,t,9);
+ assert.equal(pick(profile,[g,h]),h);
+ assert.equal(pick(profile,[g,h],[{airportId:1,aircraftId:1,stand:h}]),null);
+ assert.equal(pick(profile,[g,h],[],[{airportId:1,stand:h,routeId:22,scheduled:t}]),null);
+ assert.equal(pick(profile,[g,{...h,maxWingspanM:10}]),null);
+ assert.equal(pick({...profile,routes:[{...route,arrivalGateRestricted:false}]},[g]),g);
+ assert.equal(pick({...profile,routes:[{...route,arrivalStandIds:undefined,arrivalGateProfile:"Missing"}]},[g,h]),null);
+ const grouped={...profile,routes:[{...route,arrivalStandIds:undefined,arrivalGateProfile:"Terminal 2"}],airportPreferences:[{airportId:1,stands:[],taxiRoutes:[],gateProfiles:[{name:"Terminal 2",standIds:[h.id]}]}]};
+ assert.equal(pick(grouped,[g,h]),h);
+ assert.equal(pick(grouped,[g]),null);
+ assert.equal(pick({...grouped,airportPreferences:[{...grouped.airportPreferences[0],aircraftGateRules:[{modelId:"a318-100",standIds:[g.id]}]}]},[g,h]),null);
+});
