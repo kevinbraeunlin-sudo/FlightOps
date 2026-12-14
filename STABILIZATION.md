@@ -98,3 +98,6 @@ v108 Pages 49233695217 failed after 819/819 unit tests in Chromium due to two Sc
 
 ## v110 — follow camera and UI
 Manual zoom now owns camera until pinch/animation finishes; the follow loop retries skipped centers and respects selected zoom. Offline, vector and raster paths updated, single-finger pan still cancels following. Unit interaction coverage added; touch hardware and online map verification pending. Scoped management UI consistency pass; no changes to simulation, demand or gate configuration. CI pending.
+
+## v111 — navigation regression and stationary follow
+v109 Pages 49234577296 failed after 820/820 tests and startup checks because the subnavigation changed to a nav element and inherited the global fixed bottom nav styling; the primary nav intercepted Aircraft market. Reverted to the previous in-flow div role=navigation. Follow revision now invalidates cached center on manual zoom even when stationary and ending at original zoom. CI pending.

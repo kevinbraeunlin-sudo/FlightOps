@@ -20,15 +20,16 @@ export function offlineFollowCamera(camera,pose,offsetY,width,height){
 // Keep pinch ownership until ALL fingers are lifted; the last finger is not
 // a new pan. Use an injectable clock for deterministic tests.
 export function createFollowInteraction(clock=Date.now){
- let count=0,pinch=false,until=0,zooming=false;
+ let count=0,pinch=false,until=0,zooming=false,revision=0;
  const hold=(ms=180)=>{until=Math.max(until,clock()+ms);};
  return {
-  touch(n){const was=count;count=Math.max(0,n);if(count>=2)pinch=true;if(was&&count===0){if(pinch)hold();pinch=false;}},
-  manualZoom(ms=400){hold(ms);},
-  zoomStart(){zooming=true;},
+  touch(n){const was=count;count=Math.max(0,n);if(count>=2&&!pinch){pinch=true;revision++;}if(was&&count===0){if(pinch)hold();pinch=false;}},
+  manualZoom(ms=400){revision++;hold(ms);},
+  zoomStart(){if(!zooming)revision++;zooming=true;},
   zoomEnd(){zooming=false;hold(100);},
+  revision(){return revision;},
   canCenter(){return count===0&&!zooming&&clock()>=until;},
   canPan(){return !pinch&&count<2;},
-  reset(){count=0;pinch=false;zooming=false;until=0;}
+  reset(){count=0;pinch=false;zooming=false;until=0;revision++;}
  };
 }

@@ -30,3 +30,11 @@ test("follow camera yields during pinch, wheel and animated button zoom, then re
  g.manualZoom(300);assert.equal(g.canCenter(),false);now+=301;assert.equal(g.canCenter(),true);
  g.touch(2);g.reset();assert.equal(g.canCenter(),true);
 });
+
+test("manual zoom increments follow revision even if the final zoom level is unchanged",async()=>{
+ const {createFollowInteraction}=await import("../src/aircraftFollowCamera.js");
+ const g=createFollowInteraction(()=>0);const initial=g.revision();
+ g.touch(1);g.touch(2);assert.ok(g.revision()>initial);
+ const pinch=g.revision();g.touch(1);g.touch(0);assert.equal(g.revision(),pinch);
+ g.manualZoom();assert.ok(g.revision()>pinch);
+});
