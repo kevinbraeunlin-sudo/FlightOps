@@ -1,13 +1,12 @@
 // Experimental full-day lab only. Prospective time-space separation, not live ATC.
 // Preserve committed trajectory times. Straight swept rectangles; turns use
 // conservative full-radius bounds. Existing runway/corridor/stand checks remain.
-import {aircraftFootprint,footprintsOverlap} from "./aircraftFootprints.js";
+import {aircraftFootprint,projectAirportMetres as project,protectedFootprintsOverlap} from "./aircraftFootprints.js";
 import {getAircraft} from "./aircraft.js";
 import {gameTugForAircraft} from "./groundVehicles.js";
 import {buildGroundPlan} from "./groundMovement.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 
-const project=(p,data)=>({x:(p.lng-data.lng)*111195*Math.cos(data.lat*Math.PI/180),y:(p.lat-data.lat)*111195});
 const cache=new WeakMap(),STEP=2000;
 export function groundFootprintWindows(g,data,arrival,includeDepartureTug=false){
  if(!g||g.blocked||!Number.isFinite(g.durationMs)||!Number.isFinite(data?.lat)||!Number.isFinite(data?.lng))return null;
@@ -55,8 +54,7 @@ export function footprintWindowConflict(a,at,b,bt){
  while(i<a.length&&j<b.length){
   const x=a[i],y=b[j],xs=x.start+at,xe=x.end+at,ys=y.start+bt,ye=y.end+bt;
   if(xs<ye&&ys<xe){
-   const dx=x.shape.x-y.shape.x,dy=x.shape.y-y.shape.y,r=Math.hypot(x.shape.halfLength,x.shape.halfWidth)+Math.hypot(y.shape.halfLength,y.shape.halfWidth);
-   if(dx*dx+dy*dy<=r*r&&footprintsOverlap(x.shape,y.shape)){
+   if(protectedFootprintsOverlap(x.shape,y.shape)){
     const overlapStart=Math.max(xs,ys);
     if(first&&overlapStart>lastOverlapEnd+1e-5)return first;
     if(!first)first={candidate:{start:xs,end:xe},committed:{start:ys,end:ye}};

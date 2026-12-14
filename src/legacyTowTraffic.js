@@ -4,10 +4,9 @@
 import {groundFootprintWindows} from "./footprintReservations.js";
 import {liveSweep,liveShape,createGroundShapeIndex} from "./liveAircraftGround.js";
 import {getAircraft} from "./aircraft.js";
-import {aircraftFootprint} from "./aircraftFootprints.js";
+import {aircraftFootprint,projectAirportMetres as project} from "./aircraftFootprints.js";
 const cache=new WeakMap();
 const finitePoint=p=>Number.isFinite(p?.lat)&&Number.isFinite(p?.lng);
-const project=(p,o)=>({x:(p.lng-o.lng)*111195*Math.cos(o.lat*Math.PI/180),y:(p.lat-o.lat)*111195});
 function corridor(plan,origin){
  if(!plan?.paths?.length||!finitePoint(origin))return null;
  const key=origin.lat+":"+origin.lng,old=cache.get(plan);if(old?.key===key)return old.index;

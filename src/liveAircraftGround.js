@@ -2,7 +2,7 @@
 // Local metre envelopes retain the accepted 5m/side aircraft dimensions.
 // No future taxiway time reservation. A short physical stopping horizon is
 // protected at each simultaneous step; aircraft can follow as space opens.
-import {aircraftFootprint,footprintsOverlap} from "./aircraftFootprints.js";
+import {aircraftFootprint,projectAirportMetres as project,footprintRadius as radius,protectedFootprintsOverlap as intersects,protectedFootprintSetsOverlap as hit} from "./aircraftFootprints.js";
 import {getAircraft} from "./aircraft.js";
 import {getGroundVehicle,gameTugForAircraft} from "./groundVehicles.js";
 import {taxiDynamics} from "./taxiDynamics.js";
@@ -11,7 +11,6 @@ import {physicalRunway} from "./runwayIdentity.js";
 import {stoppedWaitCycles} from "./groundDeadlock.js";
 export const LIVE_STEP_MS=1000;
 const KT=.514444,EPS=1e-6,angle=(a,b)=>Math.abs((a-b+540)%360-180);
-const project=(p,o)=>({x:(p.lng-o.lng)*111195*Math.cos(o.lat*Math.PI/180),y:(p.lat-o.lat)*111195});
 export function liveGroundPath(points,modelId,speedKt,reverse=false,towGeometry=false,maxTaxiSpeedKt=null){
  const plan=buildSmoothGroundPlan(points,speedKt,modelId,false,reverse?"reverse":"forward",1,1,null,towGeometry);
  let length=0;
@@ -97,9 +96,6 @@ export function liveSweep(path,from,to,origin,stable=false,towAttached=false){
  result.push(liveShape(livePose(path,lo),path.modelId,origin,towAttached),liveShape(livePose(path,hi),path.modelId,origin,towAttached));
  return result;
 }
-const radius=r=>Math.hypot(r.halfLength,r.halfWidth);
-const intersects=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2<=(radius(a)+radius(b))**2&&footprintsOverlap(a,b);
-const hit=(a,b)=>a.some(x=>b.some(y=>intersects(x,y)));
 // Game-only apron towing clearance: 5m combined between rectangular
 // envelopes of the tow and a verified stationary parked aircraft.
 // All moving traffic, runway protection and unclassified obstacles retain
@@ -390,10 +386,10 @@ function alignedTrailing(a,b,origin){
  const own=liveShape(a.pose,a.modelId,origin,a.towAttached===true),other=liveShape(b.pose,b.modelId,origin,b.towAttached===true),d=delta2(other,own);
  return dot2(d,own.u)<-1&&Math.abs(dot2(d,own.v))<Math.min(own.halfWidth,other.halfWidth);
 }
-function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
+function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[],currentEnvelopes=null){
  const index=spatialIndex(),priority=[],result=[],byId=new Map(vehicles.map(v=>[v.id,v]));
  const {holds,coordinated}=crossingLimits(vehicles,origin,recovery);
- for(const a of vehicles)index.add(a.id,stoppingSweep(a,origin),[],a.parked===true&&!a.path);
+ for(const a of vehicles)index.add(a.id,currentEnvelopes?.get(a.id)??stoppingSweep(a,origin),[],a.parked===true&&!a.path);
  // Only the specifically admitted departure can share a future airborne
  // final reservation. Actual aircraft stopping envelopes above have no exemption.
  for(const c of protectedCorridors)index.add(c.id,c.shapes,c.admittedIds??[]);
@@ -453,7 +449,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
    if(!low.ok){
     if(v>EPS){
      const other=byId.get(low.blocker),corridor=protectedCorridors.find(c=>c.id===low.blocker);
-     const diagnostics={pose:a.pose,modelId:a.modelId,other:other?{id:other.id,modelId:other.modelId,pose:other.pose,s:other.s,v:other.v,end:other.end,hasPath:!!other.path}:null,corridor: corridor?{id:corridor.id,stage:corridor.stage,key:corridor.key}:null,overlapsCurrentEnvelope:!!(other&&low.shapes&&hit(low.shapes,stoppingSweep(other,origin)))};
+     const diagnostics={pose:a.pose,modelId:a.modelId,other:other?{id:other.id,modelId:other.modelId,pose:other.pose,s:other.s,v:other.v,end:other.end,hasPath:!!other.path}:null,corridor: corridor?{id:corridor.id,stage:corridor.stage,key:corridor.key}:null,overlapsCurrentEnvelope:!!(other&&low.shapes&&hit(low.shapes,currentEnvelopes?.get(other.id)??stoppingSweep(other,origin)))};
      throw Error("Braking envelope invariant failed for aircraft "+a.id+" ("+low.reason+", blocker "+low.blocker+", s "+s+", v "+v+", hold "+crossing?.holdAt+", cap "+low.cap+", stop "+low.stop+", end "+end+") "+JSON.stringify(diagnostics));
     }
     // Initial parked box overlaps are diagnostics, not permission to move.
@@ -474,10 +470,10 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[]){
 
 // Full current stopping envelopes remain the physical authority, even in a
 // recovery trial. No teleport, reverse motion, or removal of mandatory holds.
-export function recoveryCorridorClear(vehicle,vehicles,origin,to,protectedCorridors=[]){
+export function recoveryCorridorClear(vehicle,vehicles,origin,to,protectedCorridors=[],currentEnvelopes=null){
  if(!vehicle.path||!Number.isFinite(to)||to<=vehicle.s||to>vehicle.end+EPS)return false;
  const shapes=paddedSweep(vehicle.path,vehicle.s,to,origin,vehicle.towAttached===true);
- return vehicles.every(v=>v.id===vehicle.id||!hit(shapes,stoppingSweep(v,origin)))&&
+ return vehicles.every(v=>v.id===vehicle.id||!hit(shapes,currentEnvelopes?.get(v.id)??stoppingSweep(v,origin)))&&
   protectedCorridors.every(c=>c.id===vehicle.id||c.admittedIds?.includes(vehicle.id)||!hit(shapes,c.shapes));
 }
 export function groundStepCycles(choices){
@@ -486,7 +482,10 @@ export function groundStepCycles(choices){
 export function stepLiveGround(vehicles,origin,protectedCorridors=[]){
  // Transient trial diagnostics are not input policy, even for direct callers.
  vehicles=vehicles.map(({deadlockRecovery,recoveryMembers,...v})=>v);
- const baseline=stepWithPolicy(vehicles,origin,null,protectedCorridors),cycles=groundStepCycles(baseline);
+ // One immutable set of actual braking envelopes per input tick. Recovery
+ // trials change priority only, never the input poses, paths or speeds.
+ const currentEnvelopes=new Map(vehicles.map(v=>[v.id,stoppingSweep(v,origin)]));
+ const baseline=stepWithPolicy(vehicles,origin,null,protectedCorridors,currentEnvelopes),cycles=groundStepCycles(baseline);
  if(!cycles.length)return baseline;
  const candidates=[...vehicles].sort((a,b)=>(a.priority??Infinity)-(b.priority??Infinity)||a.id-b.id);
  // At most one successful recovery per second; cap trial count even at hubs.
@@ -498,9 +497,9 @@ export function stepLiveGround(vehicles,origin,protectedCorridors=[]){
   for(const a of candidates){
    if(!members.has(a.id)||attempts>=4)continue;
    const until=Math.min(a.end,a.s+Math.max(60,2*radius(liveShape(a.pose,a.modelId,origin,a.towAttached===true))));
-   if(!recoveryCorridorClear(a,vehicles,origin,until,protectedCorridors))continue;
+   if(!recoveryCorridorClear(a,vehicles,origin,until,protectedCorridors,currentEnvelopes))continue;
    attempts++;
-   const retry=stepWithPolicy(vehicles,origin,{members,leader:a.id},protectedCorridors);
+   const retry=stepWithPolicy(vehicles,origin,{members,leader:a.id},protectedCorridors,currentEnvelopes);
    const moved=retry.find(v=>v.id===a.id);
    if(moved?.movedM>.02&&!groundStepCycles(retry).some(c=>c.includes(a.id))){
     return retry.map(v=>v.id===a.id?{...v,deadlockRecovery:"priority",recoveryMembers:cycle}:v);

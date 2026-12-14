@@ -1,6 +1,9 @@
 // GO-12: simulation-only oriented rectangular protection envelopes.
 // Local metres; heading clockwise from north. Not a surveyed silhouette.
 const dot=(a,b)=>a.x*b.x+a.y*b.y;
+// Airport-local metric projection used by both ground authorities and diagnostics.
+export const projectAirportMetres=(p,o)=>({x:(p.lng-o.lng)*111195*Math.cos(o.lat*Math.PI/180),y:(p.lat-o.lat)*111195});
+export const footprintRadius=r=>Math.hypot(r.halfLength,r.halfWidth);
 export function aircraftFootprint(p,bufferM=5){
  if(![p?.x,p?.y,p?.heading,p?.lengthM,p?.wingspanM,bufferM].every(Number.isFinite)||p.lengthM<=0||p.wingspanM<=0||bufferM<0)throw Error("Invalid aircraft footprint");
  const h=p.heading*Math.PI/180,u={x:Math.sin(h),y:Math.cos(h)},v={x:Math.cos(h),y:-Math.sin(h)};
@@ -18,6 +21,13 @@ export function footprintsOverlap(a,b){
  }
  return true;
 }
+// Preserve the existing conservative broad phase and exact separating axes.
+// Optional radii are only for callers with immutable current geometry.
+export function protectedFootprintsOverlap(a,b,ar=footprintRadius(a),br=footprintRadius(b)){
+ const dx=a.x-b.x,dy=a.y-b.y,r=ar+br;
+ return dx*dx+dy*dy<=r*r&&footprintsOverlap(a,b);
+}
+export function protectedFootprintSetsOverlap(a,b){return a.some(x=>b.some(y=>protectedFootprintsOverlap(x,y)));}
 export function straightSweep(r,travelM){
  if(!Number.isFinite(travelM)||travelM<0)throw Error("Invalid travel");
  return {...r,x:r.x+r.u.x*travelM/2,y:r.y+r.u.y*travelM/2,halfLength:r.halfLength+travelM/2};
