@@ -1,13 +1,13 @@
 // POE authoritative towing lifecycle. No separate ground simulation.
 // Keep both stands claimed until the stationary uncoupling completes.
-import {prepareGroundTow,revalidateTowPlan,TOW_VERSION,TOW_MAX_KT,configuredTowCapacity} from "./groundTow.js";
+import {prepareGroundTow,revalidateTowPlan,TOW_VERSION,TOW_MAX_KT,configuredTowCapacity,towGroundVehicle,towLegProgress,towMovingStage,towServiceActive,TUG_COUPLING_MS,TUG_UNCOUPLING_MS} from "./groundTow.js";
 import {livePose,liveRunwayIntrusion,runwayBarriers} from "./liveAircraftGround.js";
 import {validateStand} from "./gatePlanning.js";
 import {distance} from "./runwayPlanning.js";
 import {assignTug,releaseTug,validateTugPool} from "./tugDispatcher.js";
 const copy=x=>JSON.parse(JSON.stringify(x)),KT=.514444,EPS=1e-6;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-export const TUG_COUPLING_MS=60000,TUG_UNCOUPLING_MS=60000;
+export {TUG_COUPLING_MS,TUG_UNCOUPLING_MS} from "./groundTow.js";
 export const activeGroundTows=s=>Object.values(s.groundTows??{});
 export const towAvailable=(s,t)=>t?.phase==="Parked"&&t.airportId!=null&&!t.flightKey&&!t.arrivalServiceKey&&!t.tasks?.some(x=>x.status!=="complete")&&!t.duties?.slice(t.nextIndex).length&&!s.groundTows?.[t.id]&&!!(s.parkedStands??s.initialStands)?.[t.id]?.position;
 export function towReservations(s,airportId=null,exclude=null){
@@ -40,15 +40,14 @@ export function requestPoeGroundTow(runtime,environment,action){
 }
 export function towVehicle(s,t){
  const j=s.groundTows?.[t.id];if(!j)return null;
- const path=j.plan.paths[j.leg],moving=j.stage!=="Coupling tug"&&j.stage!=="Disconnecting tug";
- return {id:t.id,modelId:t.modelId,pose:j.pose,towAttached:true,priority:j.requestedAt,...(moving?{path,s:j.s,v:j.v,end:path.length,crossingYields:j.crossingYields??[]}:{})};
+ return towGroundVehicle(j);
 }
 // A single call per airport per simulation second before movement proposals.
 export function updateTowService(s,airportId,at){
  for(const j of activeGroundTows(s)){
   if(j.airportId!==airportId||j.until==null||at<j.until)continue;
   const t=s.tails.find(x=>x.id===j.aircraftId);
-  if(j.stage==="Coupling tug"){j.stage=j.plan.paths[0].reverse?"Pushback":"Under tow";delete j.until;continue;}
+  if(j.stage==="Coupling tug"){j.stage=towMovingStage(j.plan.paths[0]);delete j.until;continue;}
   if(j.stage!=="Disconnecting tug")throw Error("Invalid tow service");
   s.parkedStands[t.id]={...j.plan.target,position:{lat:j.pose.lat,lng:j.pose.lng},heading:j.pose.heading};
   // Historical arrival claims must not retain an occupied source after transfer.
@@ -64,18 +63,17 @@ export function applyTowGroundChoice(s,x,origin,barriers,end){
  if(!x.path)return true;
  const path=j.plan.paths[j.leg];
  if(x.path!==path||x.s<j.s-EPS||x.s>path.length+EPS||x.v<0||x.v>TOW_MAX_KT*KT+EPS||liveRunwayIntrusion(x.pose,path.modelId,origin,barriers,true).length)throw Error("Invalid tow ground result");
- j.s=x.s;j.v=x.v;j.pose=x.pose;j.blocker=x.blocker??null;j.crossingYields=x.complete?[]:x.crossingYields??[];
- if(!x.complete){j.stage=x.blocker!=null&&x.v<.01?"Holding":path.reverse?"Pushback":"Under tow";return true;}
- if(x.v>EPS||Math.abs(x.s-path.length)>EPS)throw Error("Tow leg has not stopped");
- if(j.leg+1<j.plan.paths.length){j.leg++;j.s=0;j.v=0;j.pose=livePose(j.plan.paths[j.leg],0);j.stage="Under tow";j.blocker=null;}
- else {j.stage="Disconnecting tug";j.until=end+TUG_UNCOUPLING_MS;j.blocker=null;}
+ if(x.complete&&(x.v>EPS||Math.abs(x.s-path.length)>EPS))throw Error("Tow leg has not stopped");
+ const next=towLegProgress(j.plan,j.leg,x);
+ Object.assign(j,next);
+ if(next.stage==="Complete"){j.stage="Disconnecting tug";j.until=end+TUG_UNCOUPLING_MS;}
  return true;
 }
 export function validateTowLifecycle(s){
  const rows=activeGroundTows(s),phase="Ground movement";
  if(s.groundTows!=null&&(typeof s.groundTows!=="object"||Array.isArray(s.groundTows))||rows.length>s.tails.length||s.tails.some(t=>(t.phase===phase)!==!!s.groundTows?.[t.id]))throw Error("Invalid ground movement state");
  for(const [key,j] of Object.entries(s.groundTows??{})){
-  const t=s.tails.find(t=>t.id===j.aircraftId),p=j.plan,path=p?.paths?.[j.leg],service=["Coupling tug","Disconnecting tug"].includes(j.stage);
+  const t=s.tails.find(t=>t.id===j.aircraftId),p=j.plan,path=p?.paths?.[j.leg],service=towServiceActive(j.stage);
   if(String(j.aircraftId)!==key||!t||t.airportId!==j.airportId||t.flightKey||t.arrivalServiceKey||t.duties.slice(t.nextIndex).length||t.tasks.some(x=>x.status!=="complete")||j.version!==TOW_VERSION||p?.version!==TOW_VERSION||p.modelId!==t.modelId||!Array.isArray(p.paths)||p.paths.length<1||p.paths.length>2||!Number.isInteger(j.leg)||!path||!Array.isArray(path.parts)||!path.parts.length||path.parts.length>40000||!Number.isFinite(path.length)||path.length<=0||!Number.isFinite(j.s)||j.s<0||j.s>path.length+EPS||!Number.isFinite(j.v)||j.v<0||j.v>(path.reverse?4:TOW_MAX_KT)*KT+EPS||!["Coupling tug","Pushback","Under tow","Holding","Disconnecting tug"].includes(j.stage)||!Number.isSafeInteger(j.requestedAt)||j.requestedAt>s.cursor||service&&(!Number.isSafeInteger(j.until)||j.until<s.cursor||j.v!==0)||!service&&j.until!=null)throw Error("Invalid saved tow");
   validateStand(p.source);validateStand(p.target);
   const source=(s.parkedStands??s.initialStands)?.[t.id];

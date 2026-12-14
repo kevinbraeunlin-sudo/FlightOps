@@ -9,6 +9,23 @@ import {computeStandTransferRoutes} from "./taxiRouting.js";
 import {bearing,distance,interpolate} from "./runwayPlanning.js";
 import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from "./liveAircraftGround.js";
 export const TOW_VERSION=1,TOW_MAX_KT=15,TOW_PARKING_KT=5;
+export const TUG_COUPLING_MS=60000,TUG_UNCOUPLING_MS=60000;
+export const towMovingStage=path=>path.reverse?"Pushback":"Under tow";
+export const towServiceActive=stage=>stage==="Coupling tug"||stage==="Disconnecting tug";
+// Map a committed tow job to the existing shared ground controller. The caller
+// explicitly supplies its existing parked-clearance policy and service state.
+export function towGroundVehicle(job,{moving=!towServiceActive(job.stage),parkedClearance=false}={}){
+ const path=job.plan.paths[job.leg];
+ return {id:job.aircraftId,modelId:job.plan.modelId,pose:job.pose,towAttached:true,priority:job.requestedAt,...(parkedClearance?{towParkedClearance:true}:{}),...(moving?{path,s:job.s,v:job.v,end:path.length,crossingYields:job.crossingYields??[]}:{})};
+}
+// Pure leg progression. No gate release, tug allocation, or clock mutation.
+// Adapters validate the controller result before applying this transition.
+export function towLegProgress(plan,leg,result){
+ if(!result.complete)return {leg,stage:result.blocker!=null&&result.v<.01?"Holding":towMovingStage(result.path),s:result.s,v:result.v,pose:result.pose,blocker:result.blocker??null,crossingYields:result.crossingYields??[]};
+ const next=plan.paths[leg+1];
+ if(next)return {leg:leg+1,stage:"Under tow",s:0,v:0,pose:livePose(next,0),blocker:null,crossingYields:[]};
+ return {leg,stage:"Complete",s:result.s,v:result.v,pose:result.pose,blocker:null,crossingYields:[]};
+}
 const KT=.514444,metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((b-a+540)%360-180);
 const validPoint=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
 const near=(a,b)=>validPoint(a)&&validPoint(b)&&metres(a,b)<.2;
@@ -178,14 +195,14 @@ export function prepareGroundTow({data,airportId,profile,aircraftId,targetStandI
 export function beginGroundTow(preview,priority=0){
  if(preview?.status!=="Planned"||preview.plan?.version!==TOW_VERSION)throw Error("Invalid tow preview");
  const {plan,aircraftId,airportId}=preview,path=plan.paths[0];
- return {version:TOW_VERSION,airportId,aircraftId,plan,leg:0,stage:path.reverse?"Pushback":"Under tow",vehicle:{id:aircraftId,modelId:plan.modelId,towAttached:true,path,s:0,v:0,end:path.length,pose:livePose(path,0),priority}};
+ return {version:TOW_VERSION,airportId,aircraftId,plan,leg:0,stage:towMovingStage(path),vehicle:{id:aircraftId,modelId:plan.modelId,towAttached:true,path,s:0,v:0,end:path.length,pose:livePose(path,0),priority}};
 }
 export function advanceGroundTow(tow,result){
  if(tow.stage==="Complete")return tow;
  if(!result||result.id!==tow.aircraftId||result.path!==tow.vehicle.path||result.s<tow.vehicle.s||result.s>result.end+1e-6||result.v<0||result.v>TOW_MAX_KT*KT+1e-6)throw Error("Invalid shared ground-controller result");
- if(!result.complete)return {...tow,vehicle:result,stage:result.blocker!=null&&result.v<.01?"Holding":result.path.reverse?"Pushback":"Under tow"};
- if(result.v>1e-6||Math.abs(result.s-result.end)>1e-6)throw Error("Tow leg has not stopped");
- const leg=tow.leg+1,path=tow.plan.paths[leg];
- if(!path)return {...tow,vehicle:result,stage:"Complete"};
- return {...tow,leg,stage:"Under tow",vehicle:{id:result.id,modelId:result.modelId,towAttached:true,path,s:0,v:0,end:path.length,pose:livePose(path,0),priority:result.priority}};
+ if(result.complete&&(result.v>1e-6||Math.abs(result.s-result.end)>1e-6))throw Error("Tow leg has not stopped");
+ const next=towLegProgress(tow.plan,tow.leg,result);
+ if(next.leg===tow.leg)return {...tow,vehicle:result,stage:next.stage};
+ const path=tow.plan.paths[next.leg];
+ return {...tow,leg:next.leg,stage:next.stage,vehicle:{id:result.id,modelId:result.modelId,towAttached:true,path,s:next.s,v:next.v,end:path.length,pose:next.pose,priority:result.priority}};
 }

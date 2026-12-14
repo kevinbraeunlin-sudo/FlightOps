@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {liveGroundPath,livePose} from "../src/liveAircraftGround.js";
+import {towGroundVehicle,towLegProgress,beginGroundTow,advanceGroundTow,TUG_COUPLING_MS,TUG_UNCOUPLING_MS} from "../src/groundTow.js";
+import {towVehicle,applyTowGroundChoice} from "../src/poeGroundTow.js";
+const a={lat:48.35,lng:11.78},b={lat:48.3504,lng:11.78},c={lat:48.35,lng:11.7804};
+const modelId="a320neo";
+const reverse=liveGroundPath([a,b],modelId,22.5,true,true),forward=liveGroundPath([b,c],modelId,22.5,false,true);
+const plan={version:1,modelId,paths:[reverse,forward]};
+const job={aircraftId:1,airportId:1,requestedAt:1000,leg:0,stage:"Pushback",plan,s:0,v:0,pose:livePose(reverse,0)};
+test("both adapters share moving vehicles and coupling while retaining existing clearance policy",()=>{
+ const s={groundTows:{1:job}},poe=towVehicle(s,{id:1,modelId});
+ assert.deepEqual(poe,towGroundVehicle(job));
+ assert.deepEqual(towGroundVehicle(job,{parkedClearance:true}),{...poe,towParkedClearance:true});
+ const stationary=towGroundVehicle({...job,stage:"Coupling tug"});
+ assert.equal(stationary.path,undefined);assert.equal(stationary.towAttached,true);
+ assert.equal(TUG_COUPLING_MS,60000);assert.equal(TUG_UNCOUPLING_MS,60000);
+});
+test("shared leg transitions preserve hold, crossing yields and exact next-leg pose",()=>{
+ const vehicle=towGroundVehicle(job),hold={...vehicle,blocker:2,crossingYields:[{id:2}],complete:false};
+ const result=towLegProgress(plan,0,hold);
+ assert.equal(result.stage,"Holding");assert.deepEqual(result.crossingYields,hold.crossingYields);
+ const finish={...vehicle,s:reverse.length,v:0,pose:livePose(reverse,reverse.length),complete:true};
+ const state=towLegProgress(plan,0,finish);
+ assert.equal(state.leg,1);assert.equal(state.stage,"Under tow");assert.deepEqual(state.pose,livePose(forward,0));assert.deepEqual(state.crossingYields,[]);
+ const legacy=advanceGroundTow(beginGroundTow({status:"Planned",plan,aircraftId:1,airportId:1},1000),finish);
+ assert.equal(legacy.leg,state.leg);assert.deepEqual(legacy.vehicle.pose,state.pose);
+ const s={groundTows:{1:{...job}}};
+ assert.equal(applyTowGroundChoice(s,finish,a,[],2000),true);
+ assert.equal(s.groundTows[1].leg,state.leg);assert.deepEqual(s.groundTows[1].pose,state.pose);
+ const last={...towGroundVehicle(s.groundTows[1]),s:forward.length,v:0,pose:livePose(forward,forward.length),complete:true};
+ assert.equal(towLegProgress(plan,1,last).stage,"Complete");
+ assert.equal(applyTowGroundChoice(s,last,a,[],3000),true);
+ assert.equal(s.groundTows[1].stage,"Disconnecting tug");assert.equal(s.groundTows[1].until,63000);
+ assert.equal(job.leg,0);
+});
