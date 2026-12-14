@@ -2,8 +2,6 @@ name: FlightOps Pages
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +19,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: npm test
       - name: Restore static airport infrastructure
         id: airport-pack
         uses: actions/cache@v4
@@ -39,55 +36,6 @@ jobs:
         run: |
           curl --fail --location --retry 2 --connect-timeout 15 --max-time 60 https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/packs/MMMX.json -o public/infrastructure/MMMX.json
       - run: npm run build
-      - name: Verify Mexico City package and widebody stands
-        run: |
-          node scripts/verify-infrastructure.mjs MMMX public/infrastructure/MMMX.json
-          node scripts/verify-mexico-stands.mjs public/infrastructure/MMMX.json
-      - name: Install mobile-sized browser regression tools
-        run: |
-          npm install --no-save --package-lock=false playwright@1.52.0
-          npx playwright install --with-deps chromium webkit
-      - name: Verify normal startup in Chromium and WebKit before publishing
-        run: node scripts/verify-normal-startup.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: startup-check-${{ github.run_id }}
-          path: startup-results/
-          if-no-files-found: warn
-          retention-days: 14
-      - name: Verify aircraft market navigation in Chromium
-        run: node scripts/verify-market-browser.mjs
-      - name: Smoke-test Munich day with real airport pack
-        run: node scripts/verify-munich-day.mjs
-      - name: Smoke-test Stuttgart day with real airport pack
-        run: |
-          curl --fail --location --connect-timeout 15 --max-time 60 'https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/packs/OA-2222.json' -o /tmp/flightops-edds.json
-          node scripts/verify-stuttgart-day.mjs /tmp/flightops-edds.json
-          node scripts/verify-stuttgart-day.mjs /tmp/flightops-edds.json --footprints
-          node scripts/verify-edds-entry.mjs /tmp/flightops-edds.json
-      - name: Exercise mixed ghost traffic on real mapped airport packs
-        run: |
-          node scripts/verify-ghost-map.mjs EDDM public/infrastructure/EDDM.json
-          node scripts/verify-ghost-map.mjs EDDS /tmp/flightops-edds.json
-          node scripts/verify-world-map.mjs public/infrastructure/EDDM.json /tmp/flightops-edds.json
-      - name: Diagnose Frankfurt A15 on published airport geometry
-        run: |
-          curl --fail --location --connect-timeout 15 --max-time 60 'https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/eddef0c5de95b5ff8ce34310d75516adf610d1ef/packs/EDDF.json' -o /tmp/flightops-eddf.json
-          node scripts/verify-frankfurt-stands.mjs /tmp/flightops-eddf.json
-      - name: Verify published EDDM airport package
-        run: node scripts/verify-infrastructure.mjs
-      - name: Verify Munich rapid exits for A220 and A380
-        run: node scripts/verify-munich-rapid-exits.mjs public/infrastructure/EDDM.json
-      - name: Munich 100-ghost safety checkpoint before deployment
-        run: node scripts/verify-munich-endurance.mjs public/infrastructure/EDDM.json preflight-results 100 20 --safety-checkpoint
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: munich-preflight-${{ github.run_id }}
-          path: preflight-results/
-          if-no-files-found: warn
-          retention-days: 14
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'
         with:

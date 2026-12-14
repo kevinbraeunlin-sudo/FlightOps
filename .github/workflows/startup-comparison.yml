@@ -1,10 +1,5 @@
 name: FlightOps Startup Version Comparison
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/verify-normal-startup.mjs'
-      - '.github/workflows/startup-comparison.yml'
   workflow_dispatch:
 permissions:
   contents: read

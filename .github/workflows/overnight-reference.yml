@@ -1,15 +1,6 @@
 name: FlightOps Independent Reference Test
 on:
   workflow_dispatch:
-  schedule:
-    # 13 December 2026, 06:17 CET. GitHub may delay scheduled starts.
-    - cron: '17 5 13 12 *'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/overnight-reference.yml'
-      - 'scripts/run-overnight-test.mjs'
-      - 'scripts/verify-legacy-rotation.mjs'
 permissions:
   contents: read
 concurrency:

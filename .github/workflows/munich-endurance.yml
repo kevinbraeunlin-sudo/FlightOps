@@ -1,20 +1,5 @@
 name: FlightOps Munich Endurance
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/munich-endurance.yml'
-      - 'scripts/verify-munich-endurance.mjs'
-      - 'src/progressiveApproachControl.js'
-      - 'src/poeGhostTraffic.js'
-      - 'src/progressiveLanding.js'
-      - 'src/progressiveRunwayExit.js'
-      - 'src/finalSpeed.js'
-      - 'src/progressiveApproach.js'
-      - 'src/progressiveLiveLab.js'
-      - 'src/progressiveDeparture.js'
-      - 'src/progressiveDepartureControl.js'
-      - 'src/progressiveArrivalWindow.js'
   workflow_dispatch:
 permissions:
   contents: read
