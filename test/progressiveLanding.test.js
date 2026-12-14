@@ -108,3 +108,25 @@ test("Tower executes 180 until 5 then 160 until 3 and touches down continuously"
  }
  assert.ok(seen180&&seen160&&seenRelease&&touched,JSON.stringify(l));
 });
+
+import {finalCoordinates,MISSED_STRAIGHT_NM,rejoinMissedApproach,stepApproach} from "../src/progressiveApproach.js";
+test("missed landing keeps runway heading, climbs, then releases beyond five NM without touchdown",()=>{
+ let l={...beginLanding(handoff,plan,0),stage:"Go-around",goAroundAt:0},p=pose;
+ for(let at=1000;at<600000&&l.stage==="Go-around";at+=1000){
+  const before=p,n=stepLanding(l,p,at);l=n.landing;p=n.pose;
+  assert.ok(p.altitudeFt>=before.altitudeFt);assert.ok(Math.abs(p.heading-runway.heading)<.01);
+  assert.ok(distance(before,p)*1852<160);assert.equal(n.touchdown,undefined);assert.equal(p.airborne,true);
+ }
+ assert.equal(l.stage,"Missed approach pending");assert.ok(-finalCoordinates(runway,p).alongNm-distance(runway.threshold,runway.opposite)>=MISSED_STRAIGHT_NM-1e-6);
+ assert.ok(p.aglFt>=3999);
+ const a=rejoinMissedApproach({runway:{...runway,ident:"09L"},fieldFt:1000,modelId:"a320neo",destinationId:2,goAroundCount:1},p,l.lastAt);
+ assert.equal(a.stage,"Entry");assert.equal(a.points.side,-1);assert.deepEqual(a.initialPose,p);
+ const n=stepApproach(a,p,l.lastAt+1000);assert.ok(distance(n.pose,p)>0);assert.ok(n.pose.airborne);
+});
+test("Tower missed approach releases runway ownership after passing far end",()=>{
+ const l={...beginLanding(handoff,plan,0),stage:"Go-around",goAroundAt:0};
+ const state={records:{x:{aircraftId:1,groundPreview:{landing:l,pose}}}};
+ assert.equal(landingOwners(state,2).length,1);
+ state.records.x.groundPreview.pose={...pose,...offset(runway.opposite,90,1)};
+ assert.equal(landingOwners(state,2).length,0);
+});

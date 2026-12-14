@@ -23,7 +23,7 @@ export function finalTrafficGap(state,airportId,runway,pose,modelId,excludeId=nu
   const rw=l?.stage==="Final"||l?.stage==="Go-around"?l.plan:approachActive(a)?a.runway:null;
   if(!rw||physicalRunway(rw.ident)!==key)continue;
   if(rw.ident!==runway.ident)return {id:t.id,reason:"Opposite-direction arrival"};
-  if(l?.stage!=="Final"&&a?.stage!=="Final"&&l?.stage!=="Go-around")continue;
+  if(l?.stage!=="Final"&&a?.stage!=="Final"&&l?.stage!=="Go-around"&&a?.stage!=="Go-around")continue;
   const other=finalCoordinates(runway,p);
   if(!Number.isFinite(other.alongNm)||Math.abs(other.crossNm)>.5)continue;
   const ahead=other.alongNm<=own.alongNm;
@@ -40,7 +40,7 @@ export function finalTrafficGap(state,airportId,runway,pose,modelId,excludeId=nu
 export function ghostHandoffWait(state,airportId,runway,pose,modelId,at){
  const eta=at+Math.max(0,finalCoordinates(runway,pose).alongNm-APPROACH_TOWER_NM)*3600000/Math.max(150,pose.groundSpeedKt);
  for(const r of Object.values(state.records)){
-  const h=r.groundPreview?.landingHandoff;
+  const h=r.groundPreview?.landingHandoff??r.groundPreview?.lastMissedHandoff;
   if(h&&h.destinationId===airportId&&physicalRunway(h.runway?.ident)===physicalRunway(runway.ident)&&eta<h.at+1000*wakeSeconds(wakeCategory(h.modelId),wakeCategory(modelId)))return true;
  }
  return false;
@@ -69,7 +69,7 @@ export function predictApproachProximity(a,b){
 export function coordinateApproaches(traffic,history,owners,at){
  const groups=new Map(),results=[];
  for(const a of traffic){
-  if(!approachActive(a.approach))continue;
+  if(!approachActive(a.approach)||a.approach.stage==="Go-around")continue;
   const key=approachRunwayKey(a.approach);if(!key)continue;
   const row={...a,key,remainingNm:remaining(a.approach,a.pose)};
   row.etaSeconds=row.remainingNm/Math.max(150,a.pose.groundSpeedKt)*3600;
@@ -147,4 +147,13 @@ export function coordinateFinalSpeeds(state){
   }
  }
  return commands;
+}
+
+// A projected loss that can still be resolved by speed is not a missed
+// approach. Only the following final receives the instruction.
+export function finalGoAroundReason(command){
+ if(command?.leaderId==null)return null;
+ if(command.gapNm<command.requiredNm-.001)return "Final wake spacing below minimum";
+ if(command.projectedGapNm<command.requiredNm&&!command.recoverable)return "Final spacing cannot be recovered by speed";
+ return null;
 }

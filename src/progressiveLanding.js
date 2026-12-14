@@ -3,7 +3,7 @@ import {distance,bearing,offset} from "./runwayPlanning.js";
 import {performanceProfile,casToTas,tasToCas} from "./flightPerformance.js";
 import {finalSpeedTarget} from "./finalSpeed.js";
 import {departureHeadingError,departureTurnProfile,departureTurnRate} from "./progressiveDeparture.js";
-import {finalCoordinates} from "./progressiveApproach.js";
+import {finalCoordinates,stepMissedApproach} from "./progressiveApproach.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {getAircraft} from "./aircraft.js";
 import {liveShape,liveShapesConflict,liveStoppingShapes} from "./liveAircraftGround.js";
@@ -36,10 +36,14 @@ export function landingPlan(h,modelId,origin=null,barriers=[],condition=null){
 }
 export function landingOwners(state,airportId=null,origin=null){
  return Object.values(state.records).flatMap(r=>{
-  const l=r.groundPreview?.landing;
+  const l=r.groundPreview?.landing,a=r.groundPreview?.approach,pose=r.groundPreview?.pose;
+  if(!l&&a?.stage==="Go-around"&&pose?.airborne&&(airportId==null||a.destinationId===airportId)&&-finalCoordinates(a.runway,pose).alongNm<distance(a.runway.threshold,a.runway.opposite)+.1){
+   return [{id:r.aircraftId,key:physicalRunway(a.runway.ident),ident:a.runway.ident,airportId:a.destinationId,stage:"Go-around",shapes:[],fullShapes:[],grantedAt:a.goAroundAt}];
+  }
+  if(l?.stage==="Go-around"&&pose?.airborne&&-finalCoordinates(l.plan,pose).alongNm>=distance(l.plan.threshold,l.plan.opposite)+.1)return [];
   const clear=l?.stage==="Runway clear"&&origin&&origin.id===l.plan.airportId;
   if(!landingOwnsRunway(l)&&!clear||airportId!=null&&l.plan.airportId!==airportId)return [];
-  const exit=l.exit,pose=r.groundPreview.pose,verified=!!(exit&&origin&&origin.id===l.plan.airportId&&(l.stage==="Landing roll"||l.stage==="Runway exit"));
+  const exit=l.exit,verified=!!(exit&&origin&&origin.id===l.plan.airportId&&(l.stage==="Landing roll"||l.stage==="Runway exit"));
   const elapsed=l.lastAt-(exit?.startedAt??l.touchdownAt);
   if(clear){const shapes=exitRemainingShapes(exit,pose,elapsed,origin);return [{id:r.aircraftId,...l.plan,key:null,stage:"Exit corridor",shapes,fullShapes:shapes,grantedAt:l.grantedAt}];}
   const shapes=verified?exitRemainingShapes(exit,pose,elapsed,origin):l.plan.shapes;
@@ -76,11 +80,14 @@ export function stepLanding(l,pose,at,command=null){
   const stage=overrun?"Rollout unresolved":stopped?"Awaiting runway exit":"Landing roll";
   return {pose:nextPose,landing:{...l,stage,lastAt:at,stopBrake:brake,stopBrakeStartedAt:startedAt,brakeDeceleration:after.deceleration,rollM:(l.rollM??0)+m,remainingRunwayM:remaining,...(stopped?{stoppedAt:at}:{}),...(overrun?{reason:"Runway-end margin exceeded"}:{})}};
  }
- const go=l.stage==="Go-around";
- const look=go?offset(pose,p.heading,3):offset(p.threshold,p.heading+180,Math.max(-1,coords.alongNm-1.2));
+ if(l.stage==="Go-around"){
+  const n=stepMissedApproach(p,p.fieldFt,l.modelId,pose,dt);
+  return {pose:n.pose,landing:{...l,lastAt:at,targetIasKt:220,missedBeyondNm:n.beyondNm,verticalRateFpm:n.verticalRateFpm,stage:n.complete?"Missed approach pending":"Go-around",...(n.complete?{completedAt:at}:{})}};
+ }
+ const look=offset(p.threshold,p.heading+180,Math.max(-1,coords.alongNm-1.2));
  const targetHeading=bearing(pose,look),error=departureHeadingError(pose.heading,targetHeading);
  const nominal=coords.alongNm>4?Math.min(180,p.vappIasKt+20):coords.alongNm>2?p.vappIasKt+8:p.vappIasKt;
- const targetIas=go?220:finalSpeedTarget(p.vappIasKt,coords.alongNm,pose,nominal,command);
+ const targetIas=finalSpeedTarget(p.vappIasKt,coords.alongNm,pose,nominal,command);
  const desired=casToTas(targetIas,pose.altitudeFt),speed=pose.groundSpeedKt+clamp(desired-pose.groundSpeedKt,-1.5*dt,1.5*dt),mean=(pose.groundSpeedKt+speed)/2;
  const delta=clamp(error,-departureTurnRate(mean,turn.bankDeg)*dt,departureTurnRate(mean,turn.bankDeg)*dt),heading=norm(pose.heading+delta),point=offset(pose,norm(pose.heading+delta/2),mean*dt/3600),c=finalCoordinates(p,point);
  const distanceToTouchdown=c.alongNm+LANDING_TOUCHDOWN_M/1852;
@@ -88,13 +95,9 @@ export function stepLanding(l,pose,at,command=null){
  const oldAgl=pose.altitudeFt-p.fieldFt;
  // Near the threshold blend to a shallow flare, still use actual movement.
  const descentLimit=oldAgl<60?600:1200;
- const agl=go?Math.min(3000,oldAgl+1800*dt/60):Math.max(0,Math.min(oldAgl,Math.max(targetAgl,oldAgl-descentLimit*dt/60)));
+ const agl=Math.max(0,Math.min(oldAgl,Math.max(targetAgl,oldAgl-descentLimit*dt/60)));
  const ias=tasToCas(speed,p.fieldFt+agl);
  const nextPose={...point,heading,groundSpeedKt:speed,iasKt:ias,altitudeFt:p.fieldFt+agl,aglFt:agl,airborne:true};
- if(go){
-  const clear=agl>=3000&&c.alongNm*1852<-p.lengthM-100;
-  return {pose:nextPose,landing:{...l,lastAt:at,stage:clear?"Missed approach pending":"Go-around",...(clear?{completedAt:at}: {})}};
- }
  const positionM=-c.alongNm*1852,remaining=p.lengthM-positionM;
  const needed=stoppingDistanceM(speed,p.braking??landingBrakeProfile(l.modelId))+getAircraft(l.modelId).lengthM/2+10;
  const stable=Math.abs(c.crossNm)*1852<=12&&Math.abs(departureHeadingError(heading,p.heading))<=5&&ias>=p.vappIasKt-10&&ias<=p.vappIasKt+10;

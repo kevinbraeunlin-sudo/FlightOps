@@ -9,10 +9,37 @@ const valid=p=>p&&Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p
 const validPose=p=>valid(p)&&p.airborne===true&&[p.altitudeFt,p.heading,p.groundSpeedKt].every(Number.isFinite)&&p.groundSpeedKt>0;
 const copy=x=>JSON.parse(JSON.stringify(x));
 export const APPROACH_TOWER_NM=8,APPROACH_MIN_INTERCEPT_NM=6;
-export const approachActive=a=>!!a&&["Entry","Downwind","Base","Final","Hold"].includes(a.stage);
+export const approachActive=a=>!!a&&["Entry","Downwind","Base","Final","Hold","Go-around"].includes(a.stage);
 export function finalCoordinates(runway,pose){
  const angle=departureHeadingError(runway.heading+180,bearing(runway.threshold,pose))*RAD,nm=distance(runway.threshold,pose);
  return {alongNm:nm*Math.cos(angle),crossNm:nm*Math.sin(angle)};
+}
+// Simulator-only missed approach: runway track until 5 NM beyond the far end,
+// with a bounded climb and no descent if already above the circuit altitude.
+export const MISSED_STRAIGHT_NM=5,MISSED_CIRCUIT_AGL_FT=4000;
+export function stepMissedApproach(runway,fieldFt,modelId,pose,dt){
+ const turn=departureTurnProfile(modelId),targetAltitude=fieldFt+MISSED_CIRCUIT_AGL_FT;
+ const altitudeFt=Math.max(pose.altitudeFt,Math.min(targetAltitude,pose.altitudeFt+1800*dt/60));
+ const desired=casToTas(220,altitudeFt),speed=pose.groundSpeedKt+clamp(desired-pose.groundSpeedKt,-1.5*dt,1.5*dt),mean=(pose.groundSpeedKt+speed)/2;
+ const delta=clamp(departureHeadingError(pose.heading,runway.heading),-departureTurnRate(mean,turn.bankDeg)*dt,departureTurnRate(mean,turn.bankDeg)*dt);
+ const heading=norm(pose.heading+delta),point=offset(pose,norm(pose.heading+delta/2),mean*dt/3600);
+ const nextPose={...pose,...point,heading,groundSpeedKt:speed,iasKt:tasToCas(speed,altitudeFt),altitudeFt,aglFt:altitudeFt-fieldFt,airborne:true};
+ const coords=finalCoordinates(runway,nextPose),beyondNm=-coords.alongNm-distance(runway.threshold,runway.opposite);
+ return {pose:nextPose,beyondNm,verticalRateFpm:(altitudeFt-pose.altitudeFt)*60/dt,complete:beyondNm>=MISSED_STRAIGHT_NM&&altitudeFt>=targetAltitude-1};
+}
+// Crosswind entry fix is ahead of the actual missed-approach release point.
+// Prefer outward turns at parallel runways. The existing bank-limited
+// Entry -> Downwind -> Base -> Final guidance flies the rest of the circuit.
+export function rejoinMissedApproach(a,pose,at){
+ const rw=a.runway,side=rw.ident.endsWith("L")?-1:rw.ident.endsWith("R")?1:approachPoints(rw,pose).side;
+ const along=Math.max(distance(rw.threshold,rw.opposite)+MISSED_STRAIGHT_NM,-finalCoordinates(rw,pose).alongNm);
+ const start=offset(offset(rw.threshold,rw.heading,along+1.5),rw.heading+side*90,5);
+ const base=offset(offset(rw.threshold,rw.heading+180,13),rw.heading+side*90,5),intercept=offset(rw.threshold,rw.heading+180,13);
+ const {completedAt,reason,sequence,speedInstruction,holdTurnDeg,holdStartedAt,...rest}=a;
+ return {...rest,stage:"Entry",points:{start,base,intercept,side},initialPose:{...pose},startedAt:at,lastAt:at,legStartedAt:at,runwaySelectedAt:at,runwayCheckedAt:at,holdCount:0,runwayUnavailable:false,aligned:false,stabilized:false,missedRejoinAt:at,verticalRateFpm:0};
+}
+export function beginApproachGoAround(a,reason){
+ return {...a,stage:"Go-around",goAroundAt:a.lastAt,goAroundCount:(a.goAroundCount??0)+1,goAroundReason:reason,sequence:null,speedInstruction:null,aligned:false,stabilized:false};
 }
 function choosePattern(runway,pose,field){
  const coords=finalCoordinates(runway,pose),error=Math.abs(departureHeadingError(pose.heading,runway.heading));
@@ -83,6 +110,11 @@ export function stepApproach(a,pose,at,command=null){
  const p=performanceProfile(a.modelId),turn=departureTurnProfile(a.modelId),dt=(at-a.lastAt)/1000;
  if(!p||!turn||!validPose(pose)||!Number.isFinite(dt)||dt<=0||dt>1)throw Error("Invalid Approach motion step");
  let stage=a.stage,legStartedAt=a.legStartedAt;
+ if(stage==="Final"&&command?.goAroundReason){a=beginApproachGoAround(a,command.goAroundReason);stage=a.stage;}
+ if(stage==="Go-around"){
+  const n=stepMissedApproach(a.runway,a.fieldFt,a.modelId,pose,dt),next={...a,lastAt:at,missedBeyondNm:n.beyondNm,verticalRateFpm:n.verticalRateFpm};
+  return {pose:n.pose,approach:n.complete?rejoinMissedApproach(next,n.pose,at):next};
+ }
  // A denied merge is a moving, bank-limited orbit, not an airborne stop.
  // Rejoin a new synthetic pattern from the actual pose after a full orbit.
  if(command?.hold&&stage!=="Hold"){

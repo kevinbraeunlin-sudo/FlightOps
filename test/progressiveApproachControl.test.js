@@ -124,3 +124,18 @@ test("controller selects 200, 190, 170 or 160 for an already fast leader as dist
   assert.ok(commands.get(2).speedIasKt<ias);
  }
 });
+
+import {finalGoAroundReason} from "../src/progressiveApproachControl.js";
+test("only unrecoverable final follower spacing triggers missed approach",()=>{
+ assert.equal(finalGoAroundReason({leaderId:1,gapNm:4.5,requiredNm:4,projectedGapNm:3.9,recoverable:true}),null);
+ assert.ok(finalGoAroundReason({leaderId:1,gapNm:3.8,requiredNm:4,projectedGapNm:3.7,recoverable:false}));
+ assert.ok(finalGoAroundReason({leaderId:1,gapNm:4.2,requiredNm:4,projectedGapNm:3.7,recoverable:false}));
+ assert.equal(finalGoAroundReason({followerId:2}),null);
+ const a=aircraft(2,9);
+ let s=a.approach,p=a.pose;
+ ({approach:s,pose:p}=stepApproach(s,p,1000,{goAroundReason:"Spacing"}));
+ assert.equal(s.stage,"Go-around");assert.equal(s.goAroundCount,1);assert.ok(p.altitudeFt>a.pose.altitudeFt);
+ for(let at=2000;at<600000&&s.stage==="Go-around";at+=1000)({approach:s,pose:p}=stepApproach(s,p,at));
+ assert.equal(s.stage,"Entry");assert.equal(s.goAroundCount,1);assert.ok(p.airborne);
+ assert.ok(coordinateApproaches([{...a,approach:{...a.approach,stage:"Go-around"}}],[],[],0).length===0);
+});
