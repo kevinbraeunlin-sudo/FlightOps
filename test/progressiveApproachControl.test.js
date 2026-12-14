@@ -99,10 +99,10 @@ test("final leader not delayed by follower behind it; admission still protects f
 import {coordinateFinalSpeeds} from "../src/progressiveApproachControl.js";
 import {casToTas} from "../src/flightPerformance.js";
 test("speed coordination includes Tower and Approach finals; only same runway and airport",()=>{
- const a=aircraft(1,5),b=aircraft(2,9.3),other=aircraft(3,8);
+ const a=aircraft(1,5.5),b=aircraft(2,9.8),other=aircraft(3,8);
  a.pose.groundSpeedKt=casToTas(180,a.pose.altitudeFt);b.pose.groundSpeedKt=casToTas(195,b.pose.altitudeFt);
  const s={tails:[{id:1,modelId:a.modelId,flightKey:"a"},{id:2,modelId:b.modelId,flightKey:"b"},{id:3,modelId:other.modelId,flightKey:"c"}],records:{a:{destinationId:2,groundPreview:{pose:a.pose,landing:{stage:"Final",plan:a.approach.runway}}},b:{destinationId:2,groundPreview:{pose:b.pose,approach:b.approach}},c:{destinationId:3,groundPreview:{pose:other.pose,approach:other.approach}}}};
- const cmd=coordinateFinalSpeeds(s);assert.equal(cmd.get(1).speedIasKt,180);assert.equal(cmd.get(1).untilNm,3);assert.equal(cmd.get(2).leaderId,1);assert.ok(cmd.get(2).speedIasKt<170);assert.equal(cmd.has(3),false);
+ const cmd=coordinateFinalSpeeds(s);assert.equal(cmd.get(1).speedIasKt,180);assert.equal(cmd.get(1).untilNm,5);assert.equal(cmd.get(2).leaderId,1);assert.ok(cmd.get(2).speedIasKt<170);assert.equal(cmd.has(3),false);
  const next=stepApproach(b.approach,b.pose,1000,{...cmd.get(2),allowHandoff:true});
  assert.ok(next.pose.groundSpeedKt<b.pose.groundSpeedKt);assert.ok(b.pose.groundSpeedKt-next.pose.groundSpeedKt<=1.5+1e-8);
  assert.deepEqual(coordinateFinalSpeeds(JSON.parse(JSON.stringify(s))),cmd);
@@ -112,4 +112,15 @@ test("speed reduction can hand off at model landing speed rather than hard 160 k
  a.pose.groundSpeedKt=casToTas(145,a.pose.altitudeFt);
  const n=stepApproach(a.approach,a.pose,1000,{speedIasKt:145,allowHandoff:true});
  assert.equal(n.approach.stage,"Complete");assert.ok(n.approach.stabilized);
+});
+
+test("controller selects 200, 190, 170 or 160 for an already fast leader as distance permits",()=>{
+ for(const [nm,ias,until] of [[9,200,8],[7,190,6],[4.5,170,4],[3.5,160,3]]){
+  const a=aircraft(1,nm),b=aircraft(2,nm+4.3);
+  a.pose.groundSpeedKt=casToTas(ias,a.pose.altitudeFt);b.pose.groundSpeedKt=casToTas(210,b.pose.altitudeFt);
+  const state={tails:[{id:1,modelId:a.modelId,flightKey:"a"},{id:2,modelId:b.modelId,flightKey:"b"}],records:{a:{destinationId:2,groundPreview:{pose:a.pose,landing:{stage:"Final",plan:a.approach.runway}}},b:{destinationId:2,groundPreview:{pose:b.pose,approach:b.approach}}}};
+  const commands=coordinateFinalSpeeds(state);
+  assert.equal(commands.get(1).speedIasKt,ias);assert.equal(commands.get(1).untilNm,until);
+  assert.ok(commands.get(2).speedIasKt<ias);
+ }
 });

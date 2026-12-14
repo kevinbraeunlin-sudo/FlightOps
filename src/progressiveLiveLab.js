@@ -24,6 +24,7 @@ import {beginCenter,stepCenter,makeApproachHandoff} from "./progressiveCenter.js
 import {coordinateCenters,CENTER_CONTROL_INTERVAL_MS} from "./progressiveCenterControl.js";
 import {beginApproach,stepApproach,approachActive,makeLandingHandoff,reassessApproachRunway,APPROACH_RUNWAY_RECHECK_MS,finalCoordinates} from "./progressiveApproach.js";
 import {coordinateApproaches,approachRunwayKey,finalTrafficGap,coordinateFinalSpeeds} from "./progressiveApproachControl.js";
+import {retainFinalSpeedInstruction,finalSpeedGate} from "./finalSpeed.js";
 import {landingPlan,beginLanding,stepLanding,landingActive,landingOwners,landingOwnsRunway,canReserveLanding,landingConflictOwners} from "./progressiveLanding.js";
 import {progressiveExitCandidates,exitPose,exitRemainingShapes,lineUpBehindExit} from "./progressiveRunwayExit.js";
 import {rolloutTraffic,rolloutUrgent,chooseRollout} from "./progressiveRolloutControl.js";
@@ -226,7 +227,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(l.stage==="Final"&&finalCoordinates(l.plan,g.pose).alongNm<=ARRIVAL_WINDOW_BOUNDARY_NM&&!canReserveLanding(l.plan,id,landingConflictOwners(l.plan,mappedLanding?localOwners():landingOwners(s,l.plan.airportId)),mappedLanding?localVehicles():[],mappedLanding?origin:null)){
     l.stage="Go-around";l.goAroundAt=l.lastAt;l.reason="Runway not clear at final decision gate";
    }
-   const speedCommand=l.stage==="Final"?speedCommands.get(id)??null:null;
+   const speedCommand=l.stage==="Final"&&ctx.approachControlEnabled!==false?speedCommands.get(id)??retainFinalSpeedInstruction(l.speedInstruction??g.approach?.speedInstruction):null;
    const next=stepLanding(l,g.pose,at,speedCommand);g.landing={...next.landing,...(speedCommand?{speedInstruction:speedCommand}:{speedInstruction:null})};g.pose=next.pose;g.stage=next.landing.stage==="Final"?"Tower final":next.landing.stage;
    if(next.touchdown){
     event(id,"ON",at,{airportId:r.destinationId});
@@ -265,10 +266,12 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    updateArrivalStand(t,r,at,"Approach",a.runway);
    const sequence=commands.get(t.id)??null,key=approachRunwayKey(a);
    let command=sequence?{...sequence.command,allowHandoff:sequence.command.allowHandoff&&!granted.has(key)}:null;
-   const speedCommand=speedCommands.get(t.id)??null;
-   if(a.stage==="Final"&&speedCommand){
+   const speedCommand=a.stage==="Final"&&ctx.approachControlEnabled!==false?speedCommands.get(t.id)??retainFinalSpeedInstruction(a.speedInstruction):null;
+   if(speedCommand){
     const canAvoidHold=speedCommand.recoverable&&!sequence?.currentLoss&&!sequence?.wakeWait&&!a.runwayUnavailable;
-    command={...command,speedIasKt:speedCommand.speedIasKt,...(canAvoidHold?{hold:false}:{})};
+    const restricted=sequence?.currentLoss||sequence?.wakeWait||a.runwayUnavailable;
+    const speedIasKt=restricted&&Number.isFinite(command?.speedIasKt)?Math.min(command.speedIasKt,speedCommand.speedIasKt):speedCommand.speedIasKt;
+    command={...command,speedIasKt,untilNm:speedIasKt===speedCommand.speedIasKt?speedCommand.untilNm:finalSpeedGate(speedIasKt),...(canAvoidHold?{hold:false}:{})};
    }
    let plan=null;
    if(landingEnabled){
@@ -292,12 +295,17 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
        // runway now. Maintain the actual inbound gap; at 3 NM and until
        // touchdown recheck physical occupants, crossings and go-around.
        const gap=finalTrafficGap(s,a.destinationId,a.runway,g.pose,t.modelId,t.id);
-       if(gap&&!(speedCommand?.leaderId===gap.id&&speedCommand.recoverable))command={...command,allowHandoff:false,hold:!!command?.hold||(a.alongNm??0)>=8.5&&(a.alongNm??Infinity)<=10,speedIasKt:Math.min(170,speedCommand?.speedIasKt??170)};
+       if(gap&&!(speedCommand?.leaderId===gap.id&&speedCommand.recoverable)){
+        const speedIasKt=Math.min(170,command?.speedIasKt??170);
+        command={...command,allowHandoff:false,hold:!!command?.hold||(a.alongNm??0)>=8.5&&(a.alongNm??Infinity)<=10,speedIasKt,untilNm:finalSpeedGate(speedIasKt)};
+       }
       }else if(!free)command={...command,allowHandoff:false,hold:!!command?.hold};
      });
     }
    }
-   const next=stepApproach(a,g.pose,at,command);g.approach={...next.approach,sequence,speedInstruction:speedCommand};g.pose=next.pose;
+   const next=stepApproach(a,g.pose,at,command);
+   const appliedSpeed=Number.isFinite(command?.speedIasKt)&&(next.approach.stage==="Final"||next.approach.stage==="Complete")?{...speedCommand,speedIasKt:command.speedIasKt,untilNm:command.untilNm??finalSpeedGate(command.speedIasKt)}:null;
+   g.approach={...next.approach,sequence,speedInstruction:appliedSpeed};g.pose=next.pose;
    if(g.approach.stage==="Complete"){granted.add(key);g.landingHandoff=makeLandingHandoff(g.approach,g.pose,at);g.stage="Awaiting Tower landing";if(landingEnabled&&plan){g.landing=beginLanding(g.landingHandoff,plan,at);g.stage="Tower final";}}
    else g.stage="Approach "+g.approach.stage.toLowerCase();
   }

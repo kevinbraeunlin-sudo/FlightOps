@@ -1,7 +1,7 @@
 // POE-06 Approach II: per-airport physical-runway sequencing, game-only parameters.
 import {distance,offset} from "./runwayPlanning.js";
 import {performanceProfile,casToTas,tasToCas} from "./flightPerformance.js";
-import {finalSpeedTarget,FINAL_SPEED_RELEASE_NM,FINAL_SPEED_RATE_KT_S} from "./finalSpeed.js";
+import {finalSpeedTarget,selectFinalSpeedInstruction,FINAL_SPEED_RELEASE_NM,FINAL_SPEED_RATE_KT_S} from "./finalSpeed.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {wakeCategory,wakeSeconds} from "./progressiveTower.js";
 import {approachActive,finalCoordinates,APPROACH_TOWER_NM} from "./progressiveApproach.js";
@@ -131,18 +131,18 @@ export function coordinateFinalSpeeds(state){
    const horizon=Math.min(90,b.nm*3600/Math.max(120,vb)),closing=Math.max(0,va-vb);
    const projectedGap=gap-closing*horizon/3600;
    if(gap>required+1&&projectedGap>=required+.5)continue;
-   const cap=tasToCas(vb,a.pose.altitudeFt),ias=Math.max(a.vapp,Math.min(170,Math.floor(cap-5)));
-   const speedIasKt=gap<required+.5?a.vapp:ias;
-   const target=finalSpeedTarget(a.vapp,a.nm,a.pose,180,{speedIasKt});
+   const cap=tasToCas(vb,a.pose.altitudeFt),currentIas=tasToCas(va,a.pose.altitudeFt);
+   const instruction=selectFinalSpeedInstruction(a.vapp,a.nm,currentIas,gap<required+.5?a.vapp:cap-5);
+   const target=finalSpeedTarget(a.vapp,a.nm,a.pose,180,instruction);
    const vt=casToTas(target,a.pose.altitudeFt);
    const ramp=Math.max(0,va-vt)/FINAL_SPEED_RATE_KT_S;
    const rampTime=Math.min(horizon,ramp);
    const loss=(Math.max(0,closing*rampTime-.5*FINAL_SPEED_RATE_KT_S*rampTime*rampTime)+Math.max(0,vt-vb)*Math.max(0,horizon-rampTime))/3600;
    const recoverable=gap>=required+.05&&gap-loss>=required;
-   commands.set(a.id,{speedIasKt,leaderId:b.id,gapNm:gap,requiredNm:required,projectedGapNm:projectedGap,recoverable,reason:"Reduce for preceding arrival"});
-   const leadIas=tasToCas(vb,b.pose.altitudeFt);
-   if(b.nm>FINAL_SPEED_RELEASE_NM&&leadIas>=175&&b.vapp<=180&&!commands.has(b.id)){
-    commands.set(b.id,{speedIasKt:180,untilNm:FINAL_SPEED_RELEASE_NM,reason:"Maintain speed until 3 NM",followerId:a.id});
+   commands.set(a.id,{...instruction,leaderId:b.id,gapNm:gap,requiredNm:required,projectedGapNm:projectedGap,recoverable,reason:"Reduce for preceding arrival"});
+   const leadIas=tasToCas(vb,b.pose.altitudeFt),leadInstruction=selectFinalSpeedInstruction(b.vapp,b.nm,leadIas);
+   if(b.nm>FINAL_SPEED_RELEASE_NM&&leadInstruction.speedIasKt>b.vapp&&!commands.has(b.id)){
+    commands.set(b.id,{...leadInstruction,reason:"Maintain speed until "+leadInstruction.untilNm+" NM",followerId:a.id});
    }
   }
  }

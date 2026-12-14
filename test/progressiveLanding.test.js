@@ -64,7 +64,7 @@ test("airborne same-direction final is not a physical blocker for landing, but r
  for(const owner of [rollout,opposite,go])assert.equal(canReserveLanding(plan,1,landingConflictOwners(plan,[airborne,owner])),false);
 });
 
-import {finalSpeedTarget} from "../src/finalSpeed.js";
+import {finalSpeedTarget,selectFinalSpeedInstruction,retainFinalSpeedInstruction} from "../src/finalSpeed.js";
 test("Tower maintains high speed outside 3 NM then returns to modeled VAPP continuously",()=>{
  let l=beginLanding(handoff,plan,0),p=pose,seenFast=false,seenRelease=false,touched=false;
  for(let at=1000;at<600000&&l.stage==="Final";at+=1000){
@@ -75,6 +75,36 @@ test("Tower maintains high speed outside 3 NM then returns to modeled VAPP conti
   if(n.touchdown)touched=true;
  }
  assert.ok(seenFast&&seenRelease&&touched,JSON.stringify(l));
- assert.equal(finalSpeedTarget(145,6,{...pose,groundSpeedKt:casToTas(145,3500)},180,{speedIasKt:180}),145);
+ assert.ok(Math.abs(finalSpeedTarget(145,6,{...pose,groundSpeedKt:casToTas(145,3500)},180,{speedIasKt:180})-145)<1e-8);
  assert.equal(finalSpeedTarget(145,2,pose,170,{speedIasKt:180}),145);
+});
+
+test("flexible final speed gates: 200/190/180/170/160 and early model VAPP",()=>{
+ const fast={...pose,groundSpeedKt:casToTas(205,3500)};
+ for(const [speedIasKt,untilNm] of [[200,8],[190,6],[180,5],[170,4],[160,3]]){
+  const cmd=selectFinalSpeedInstruction(145,untilNm+.3,205,speedIasKt);
+  assert.deepEqual(cmd,{speedIasKt,untilNm});
+  assert.ok(Math.abs(finalSpeedTarget(145,untilNm+.3,fast,180,cmd)-speedIasKt)<1e-8);
+  assert.ok(finalSpeedTarget(145,untilNm-.1,fast,180,cmd)<speedIasKt);
+ }
+ assert.deepEqual(selectFinalSpeedInstruction(145,7,205,150),{speedIasKt:145,untilNm:3});
+ assert.equal(selectFinalSpeedInstruction(165,4.5,200,160).speedIasKt,165);
+ assert.equal(finalSpeedTarget(145,2.9,fast,180,{speedIasKt:200,untilNm:1}),145);
+ const slowed={...pose,groundSpeedKt:casToTas(150,3500)};
+ assert.ok(finalSpeedTarget(145,6,slowed,180,{speedIasKt:180,untilNm:5})<=150+1e-8);
+ const saved=retainFinalSpeedInstruction({speedIasKt:170,untilNm:4,recoverable:true,leaderId:3});
+ assert.equal(saved.recoverable,undefined);assert.equal(saved.leaderId,undefined);assert.equal(saved.untilNm,4);
+});
+test("Tower executes 180 until 5 then 160 until 3 and touches down continuously",()=>{
+ let l=beginLanding(handoff,plan,0),p=pose,seen180=false,seen160=false,seenRelease=false,touched=false;
+ for(let at=1000;at<600000&&l.stage==="Final";at+=1000){
+  const cmd=(l.alongNm??7.5)>5?{speedIasKt:180,untilNm:5}:{speedIasKt:160,untilNm:3};
+  const prev=p,n=stepLanding(l,p,at,cmd);l=n.landing;p=n.pose;
+  assert.ok(Math.abs(p.groundSpeedKt-prev.groundSpeedKt)<=1.5+1e-8);
+  if(l.alongNm>5.1&&l.targetIasKt>175)seen180=true;
+  if(l.alongNm<4.8&&l.alongNm>3.1&&Math.abs(l.targetIasKt-160)<1e-8)seen160=true;
+  if(l.alongNm<2.8&&l.stage==="Final"&&l.targetIasKt<=plan.vappIasKt)seenRelease=true;
+  if(n.touchdown)touched=true;
+ }
+ assert.ok(seen180&&seen160&&seenRelease&&touched,JSON.stringify(l));
 });
