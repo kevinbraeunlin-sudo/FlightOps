@@ -5,6 +5,9 @@ import {cacheMatches,evictionKeys} from "./airportInfrastructure.js";
 const DB="flightops-infrastructure",STORE="airports",memory=new Map();
 let active=null,lastRequest=0,nextAllowed=0;
 let protectedIds=[];
+const infrastructureListeners=new Set();
+export function subscribeInfrastructureChanges(fn){infrastructureListeners.add(fn);return ()=>{infrastructureListeners.delete(fn);};}
+function notifyInfrastructureChanged(id){for(const fn of infrastructureListeners)try{fn(id);}catch{}}
 export function protectNetworkAirports(ids){protectedIds=[...new Set(ids.filter(id=>Number.isSafeInteger(id)&&id>0))];}
 export function infrastructureWaitMs(){return Math.max(0,Math.max(nextAllowed,lastRequest+10000)-Date.now());}
 const connection=createDatabaseConnection({name:DB,version:1,upgrade:db=>{if(!db.objectStoreNames.contains(STORE))db.createObjectStore(STORE,{keyPath:"airportId"});}});
@@ -18,5 +21,5 @@ export async function downloadInfrastructure(a,onProgress=()=>{}){
  lastRequest=Date.now();
  const promise=(async()=>{const result=await new Promise((resolve,reject)=>{const w=new Worker(new URL("./infrastructureWorker.js",import.meta.url),{type:"module"});const finish=(error,data)=>{clearTimeout(timer);w.terminate();error?reject(error):resolve(data);};const timer=setTimeout(()=>finish(Error("Infrastructure request timed out")),65000);w.onmessage=({data})=>{if(typeof data.progress==="string"){onProgress(data.progress);return;}if(data.ok)finish(null,data.result);else{if(!data.unavailable)nextAllowed=Math.max(nextAllowed,Date.now()+Math.max(30000,Number(data.cooldownMs)||0));finish(Object.assign(Error(data.error),{unavailable:!!data.unavailable,cooldownMs:Number(data.cooldownMs)||0}));}};w.onerror=e=>finish(Error(e.message||"Infrastructure worker failed"));w.onmessageerror=()=>finish(Error("Infrastructure response could not be decoded"));w.postMessage({id:a.id,lat:a.lat,lng:a.lng,type:a.type,icao:a.icao,ident:a.ident,gps:a.gps,baseURL:new URL(import.meta.env.BASE_URL,document.baseURI).href});});
  try{await persist(result);memory.delete(result.airportId);return {data:result,persistent:true};}catch{remember(result);return {data:result,persistent:false};}})();
- active={id:a.id,promise};try{return await promise;}catch(e){if(!e?.unavailable)nextAllowed=Math.max(nextAllowed,Date.now()+30000);throw e;}finally{if(active?.promise===promise)active=null;}
+ active={id:a.id,promise};try{const result=await promise;notifyInfrastructureChanged(a.id);return result;}catch(e){if(!e?.unavailable)nextAllowed=Math.max(nextAllowed,Date.now()+30000);throw e;}finally{if(active?.promise===promise)active=null;}
 }
