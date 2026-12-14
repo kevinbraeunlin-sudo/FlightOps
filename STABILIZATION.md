@@ -116,3 +116,6 @@ v114 run 49236549241 failed at npm test (826 passed, 1 failed): rotationPresenta
 
 ## v116 — playable baseline and finance diagnostics
 v115 published successfully, run 49237399970 (827/827 tests). BASE06 10/10 actual completed flights, 1,542 passengers, +59,047 USD operating net, four backup restores over three simulated days with two aircraft at EDDM/EDDS; Phase 8 4/4 flights, +38,667 USD. Owner requests feature freeze and actual playable acceptance. Finance uses existing POE ledger, not legacy; test funds exempt aircraft purchases but do not switch off flight settlement. UI now distinguishes unavailable ledger and actual zero, shows checkpoint and in-progress/settled/untracked counts. Added unit and browser regression; no economic engine or save changes, owner device acceptance and new CI pending.
+
+## Owner acceptance update — 2026-12-14
+Owner reports successful MUC–STR flights including CRJ and earlier A318; second recent type unclear, no Dash 8 verification claimed. Finance, return rotation, reload and broader airport/device acceptance still open. Deferred aircraft-specific ledger view and fuel inventory/cash-vs-consumption design documented in backlog. No runtime or version change; stabilization remains priority.
