@@ -100,3 +100,11 @@ test("active missed approach blocks same runway even beyond far end until rejoin
  g.approach.stage="Downwind";g.approach.runwayUnavailable=false;
  assert.equal(arrivalWindow(s,airport,plan,1,1000,90000).allowed,true);
 });
+
+import {rolloutFinalDeadline} from "../src/progressiveArrivalWindow.js";
+test("rollout deadline uses 200 ft AGL but departure deadline remains conservative",()=>{
+ const rw={ident:"09",heading:90,threshold:{lat:48.69,lng:9.22}},pose={...offset(rw.threshold,270,3),heading:90,groundSpeedKt:160,altitudeFt:2100,aglFt:1100};
+ assert.ok(finalSlotDeadline(rw,pose,1000,145)<=1000+1);
+ assert.ok(rolloutFinalDeadline(rw,pose,1000,145,1000)>1000+40000);
+ assert.equal(rolloutFinalDeadline(rw,{...pose,altitudeFt:1200,aglFt:200},1000,145,1000),1000);
+});

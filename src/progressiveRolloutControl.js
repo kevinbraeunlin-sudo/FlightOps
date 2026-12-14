@@ -25,7 +25,12 @@ export function chooseRollout(candidates,traffic,at,stand=null,gateDistance=()=>
  // First physically feasible rapid exit along the runway is preferred,
  // independent of an arbitrary time penalty relative to a 90° exit.
  // A concrete conflicting arrival deadline still takes precedence.
- const rapid=sorted.filter(e=>e.highSpeed&&(traffic.nextArrivalAt==null||at+e.clearMs+5000<traffic.nextArrivalAt)).sort((a,b)=>a.rolloutM-b.rolloutM||a.clearMs-b.clearMs||a.durationMs-b.durationMs||a.node-b.node)[0];
+ const rapidCandidates=sorted.filter(e=>e.highSpeed).sort((a,b)=>(a.entryAlongM??a.rolloutM)-(b.entryAlongM??b.rolloutM)||a.clearMs-b.clearMs||a.durationMs-b.durationMs||a.node-b.node);
+ const fits=e=>traffic.nextArrivalAt==null||at+e.clearMs+5000<traffic.nextArrivalAt;
+ // A 90° exit may override rapid priority only when it actually makes
+ // a concrete deadline that no verified rapid exit can make. If all
+ // miss, the follower needs further sequencing or a missed approach.
+ const rapid=rapidCandidates.find(fits)??(!sorted.some(fits)?rapidCandidates[0]:null);
  let selected=rapid??first,mode=urgent?"Expedite Vacate":"Normal Rollout",reason=rapid?"Preferred verified high-speed exit":urgent?"Following traffic requires earliest verified clearance":"Earliest verified exit";
  let taxiM=null;
  if(stand&&!rapid){
@@ -43,5 +48,5 @@ export function chooseRollout(candidates,traffic,at,stand=null,gateDistance=()=>
   }
   taxiM=ranked.find(x=>x.e===selected)?.m??null;
  }
- return {exit:{...selected,startedAt:at},decision:{version:1,mode,reason,at,exitNode:selected.node,standId:stand?.id??null,standLabel:stand?.label??null,taxiM,predictedClearAt:at+selected.clearMs,predictedReleaseAt:at+selected.durationMs,...traffic,brakeMode:selected.brake?.mode??null,candidateCount:sorted.length,highSpeed:!!selected.highSpeed,entrySpeedKt:selected.entrySpeedKt??null}};
+ return {exit:{...selected,startedAt:at},decision:{version:1,mode,reason,at,exitNode:selected.node,standId:stand?.id??null,standLabel:stand?.label??null,taxiM,predictedClearAt:at+selected.clearMs,predictedReleaseAt:at+selected.durationMs,...traffic,brakeMode:selected.brake?.mode??null,candidateCount:sorted.length,rapidCandidateCount:rapidCandidates.length,exitRef:selected.exitRef??null,highSpeed:!!selected.highSpeed,entrySpeedKt:selected.entrySpeedKt??null}};
 }

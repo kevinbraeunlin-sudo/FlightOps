@@ -11,13 +11,16 @@ import {finalCoordinates} from "./progressiveApproach.js";
 import {taxiDynamics} from "./taxiDynamics.js";
 const KT=.514444,metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((b-a+540)%360-180);
 const coord=n=>({lat:n.lat,lng:n.lon});
-const LEAD_M=220,MAX_NODES=7,MAX_CANDIDATES=64;
+// Munich's curved rapid exits can have >7 surveyed nodes before the
+// complete widebody footprint is clear. Bound by physical distance AND
+// expansions, not the former short node count alone.
+const LEAD_M=220,MAX_NODES=32,MAX_CANDIDATES=64,MAX_EXPANSIONS=384,MAX_EXIT_DISTANCE_M=1000;
 function pathOf(smooth,modelId){
  let length=0;const parts=[...new Set(smooth.segments.map(s=>s.p))].map(p=>{const row={p,start:length,end:length+p.length};length=row.end;return row;});
  return {parts,length,modelId,reverse:false};
 }
 function adjacency(data){
- const m=new Map(),add=(a,b,e)=>{if(!m.has(a))m.set(a,[]);m.get(a).push({to:b,wayId:e.wayId});};
+ const m=new Map(),add=(a,b,e)=>{if(!m.has(a))m.set(a,[]);m.get(a).push({to:b,wayId:e.wayId,ref:e.ref??null});};
  for(const e of data.graph.edges){
   if(!["taxiway","taxilane"].includes(e.kind)||!data.graph.nodes[e.from]||!data.graph.nodes[e.to])continue;
   const dir=String(e.oneway||"").toLowerCase();if(!["","no","0","false","yes","1","true","-1"].includes(dir))continue;
@@ -47,14 +50,18 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
    if(!stopped&&metres(pose,start)<1||turn(heading,pose.heading)>2)continue;
    // Bound search per connection, so a complex earlier junction cannot
    // exhaust the budget for every later exit on the runway.
-   const queue=[[node]];let attempts=0;
-   while(queue.length&&attempts<MAX_CANDIDATES){
+   const queue=[[node]];let attempts=0,expanded=0;
+   while(queue.length&&attempts<MAX_CANDIDATES&&expanded++<MAX_EXPANSIONS){
     const chain=queue.shift(),last=chain.at(-1),q=coord(nodes[last]);
-    if(chain.length>1&&metres(entry,q)>60){
+    // Do not spend a geometry/braking candidate on a centreline point
+    // whose full model-specific footprint is still on the runway.
+    const lastHeading=chain.length>1?bearing(coord(nodes[chain.at(-2)]),q):heading;
+    if(chain.length>1&&metres(entry,q)>60&&!liveRunwayIntrusion({...q,heading:lastHeading},landing.modelId,origin,barriers).length){
      attempts++;
      const candidate=(()=>{try{
       const points=[start,...chain.map(i=>coord(nodes[i]))];
       const exitAngle=turn(heading,bearing(entry,points[2])),highSpeed=exitAngle<=45;
+      const exitRef=adj.get(node)?.find(e=>e.to===chain[1])?.ref??null;
       if(exitAngle>105)return null;
       // Forward taxi mode starts from zero speed without tug pushback.
       const smooth=stopped?buildSmoothGroundPlan(points,20,landing.modelId,false,"forward",3,1):buildSmoothGroundPlan(points,highSpeed?35:25,landing.modelId,true,null,3,1,null,false,highSpeed,true),path=pathOf(smooth,landing.modelId);
@@ -70,13 +77,17 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       let clear=false,returns=false;
       for(let s=0;s<=path.length;s+=2){const on=liveShapesConflict(liveSweep(path,s,Math.min(path.length,s+2),origin),own.map(b=>b.shape));if(!on)clear=true;else if(clear)returns=true;}
       if(returns)return null;
-      return {node,runwayId:rw.id,releaseNodeId:last,chain:[...chain],entry,points,heading,start:brakeTarget,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,brakeTarget),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:stopped?0:smooth.entrySpeedKt,exitAngle,highSpeed:!stopped&&highSpeed,shapes,modelId:landing.modelId};
+      return {node,runwayId:rw.id,releaseNodeId:last,chain:[...chain],entry,points,heading,start:brakeTarget,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,brakeTarget),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:stopped?0:smooth.entrySpeedKt,exitAngle,exitRef,entryAlongM:entryM,highSpeed:!stopped&&highSpeed,shapes,modelId:landing.modelId};
      }catch{return null;}})();
      if(candidate){candidates.push(candidate);continue;}
     }
-    if(chain.length<MAX_NODES)for(const e of adj.get(last)||[]){
+    // Prefer continuing the same mapped taxiway through its dense
+    // curved nodes before exploring branches at later intersections.
+    const priorWay=chain.length>1?adj.get(chain.at(-2))?.find(e=>e.to===last)?.wayId:null;
+    const links=[...(adj.get(last)||[])].sort((a,b)=>Number(b.wayId===priorWay)-Number(a.wayId===priorWay)||a.to-b.to);
+    if(chain.length<MAX_NODES)for(const e of links){
      if(chain.includes(e.to)||runwayNodes.has(e.to))continue;
-     const b=coord(nodes[e.to]);if(metres(entry,b)>1000)continue;
+     const b=coord(nodes[e.to]);if(metres(entry,b)>MAX_EXIT_DISTANCE_M)continue;
      if(chain.length===1&&turn(heading,bearing(entry,b))>105)continue;
      queue.push([...chain,e.to]);if(queue.length>100)break;
     }

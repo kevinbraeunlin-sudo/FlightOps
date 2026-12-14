@@ -5,6 +5,7 @@ import {physicalRunway} from "./runwayIdentity.js";
 import {liveShapesConflict} from "./liveAircraftGround.js";
 import {approachActive,finalCoordinates,stepMissedApproach} from "./progressiveApproach.js";
 import {wakeCategory,wakeSeconds,towerClimbPose} from "./progressiveTower.js";
+import {LANDING_DECISION_AGL_FT,LANDING_DECISION_ALONG_NM} from "./finalDecision.js";
 export const ARRIVAL_WINDOW_BUFFER_S=30,ARRIVAL_WINDOW_BOUNDARY_NM=3;
 export const LINE_UP_FINAL_GATE_NM=5;
 const UNKNOWN_ARRIVAL_BOUNDARY_NM=10;
@@ -46,6 +47,17 @@ export function finalSlotDeadline(runway,pose,now,vappIasKt=null){
  // The departure must clear before 3 NM AND at least 30s before
  // the threshold. Do not count the same margin twice.
  return Math.min(gateAt,thresholdAt-ARRIVAL_WINDOW_BUFFER_S*1000);
+}
+// A landing already on the pavement can use the time until the next
+// final's actual decision height. This is NOT a new takeoff slot.
+export function rolloutFinalDeadline(runway,pose,now,vappIasKt=null,fieldFt=null){
+ if(finalSlotDeadline(runway,pose,now,vappIasKt)==null)return null;
+ const c=finalCoordinates(runway,pose);
+ const agl=Number.isFinite(fieldFt)&&Number.isFinite(pose.altitudeFt)?pose.altitudeFt-fieldFt:pose.aglFt;
+ if(Number.isFinite(agl)&&agl<=LANDING_DECISION_AGL_FT)return now;
+ const tas=Number.isFinite(vappIasKt)&&Number.isFinite(pose.altitudeFt)?casToTas(Math.min(180,vappIasKt+20),pose.altitudeFt):220;
+ const speed=Math.max(pose.groundSpeedKt,Number.isFinite(tas)?tas:220,180);
+ return now+Math.max(0,c.alongNm-LANDING_DECISION_ALONG_NM)/speed*3600000;
 }
 export function fitsArrivalSlot(clearAt,deadline){
  return Number.isFinite(clearAt)&&Number.isFinite(deadline)&&clearAt<deadline;
@@ -105,7 +117,7 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
   const preFinal=!l&&sameDirection&&(a?["Entry","Downwind","Base","Hold"].includes(a.stage)&&!a.runwayUnavailable&&(a.stage!=="Hold"||Number.isFinite(a.holdTurnDeg)):!!assigned&&g.center?.stage==="Descent");
   if(phase!=="rollout"&&preFinal){deferredArrivals.push({id:t.id,stage:a?.stage??"Center descent",runway:rw.ident});continue;}
   const knownPattern=sameDirection&&a&&approachActive(a)&&a.stage!=="Final";
-  const finalDeadline=sameDirection&&(l?.stage==="Final"||!l&&a?.stage==="Final")?finalSlotDeadline(rw,p,now,l?.plan?.vappIasKt):null;
+  const finalDeadline=sameDirection&&(l?.stage==="Final"||!l&&a?.stage==="Final")?(phase==="rollout"?rolloutFinalDeadline(rw,p,now,l?.plan?.vappIasKt,l?.plan?.fieldFt??a?.fieldFt):finalSlotDeadline(rw,p,now,l?.plan?.vappIasKt)):null;
   const boundary=knownPattern?ARRIVAL_WINDOW_BOUNDARY_NM:UNKNOWN_ARRIVAL_BOUNDARY_NM;
   const routed=!l&&a?arrivalBoundaryDistance(a,p,boundary):null;
   const nm=routed??Math.max(0,distance(p,rw?.threshold??airport)-boundary);
@@ -124,7 +136,7 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
   if(earliest===null||eta<earliest){earliest=eta;otherId=t.id;source=l?"Tower landing":a?"Approach "+a.stage:assigned?"Center assigned runway":"Unassigned inbound";arrivalRunway=rw?.ident??null;}
  }
  const allowed=earliest===null||fitsArrivalSlot(clearAt,earliest);
- return {allowed,earliest,otherId,clearAt,source,arrivalRunway,finalSlots:allowed?finalSlots:[],deferredArrivals,bufferSeconds:ARRIVAL_WINDOW_BUFFER_S,decisionGateNm:ARRIVAL_WINDOW_BOUNDARY_NM,lineUpGateNm:LINE_UP_FINAL_GATE_NM,slackSeconds:earliest===null?null:(earliest-clearAt)/1000};
+ return {allowed,earliest,otherId,clearAt,source,arrivalRunway,finalSlots:allowed?finalSlots:[],deferredArrivals,bufferSeconds:ARRIVAL_WINDOW_BUFFER_S,decisionGateNm:phase==="rollout"?LANDING_DECISION_ALONG_NM:ARRIVAL_WINDOW_BOUNDARY_NM,lineUpGateNm:LINE_UP_FINAL_GATE_NM,slackSeconds:earliest===null?null:(earliest-clearAt)/1000};
 }
 export function arrivalWakeUntil(state,airportId,plan,modelId){
  let at=0;

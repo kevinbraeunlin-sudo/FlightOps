@@ -9,8 +9,9 @@ import {getAircraft} from "./aircraft.js";
 import {liveShape,liveShapesConflict,liveStoppingShapes} from "./liveAircraftGround.js";
 import {exitRemainingShapes} from "./progressiveRunwayExit.js";
 import {landingBrakeProfile,stoppingBrakePlan,stoppingDistanceM,progressiveBrakeAt} from "./progressiveLandingBrake.js";
+import {LANDING_DECISION_AGL_FT,FINAL_GLIDE_FT_PER_NM,MODELED_TOUCHDOWN_M} from "./finalDecision.js";
 const KT=.514444,clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),norm=h=>((h%360)+360)%360;
-export const LANDING_TOUCHDOWN_M=300,LANDING_BRAKE_M_S2=2.5;
+export const LANDING_TOUCHDOWN_M=MODELED_TOUCHDOWN_M,LANDING_BRAKE_M_S2=2.5;
 export const landingActive=l=>!!l&&["Final","Landing roll","Runway exit","Runway clear","Go-around"].includes(l.stage);
 export const landingOwnsRunway=l=>!!l&&["Final","Landing roll","Runway exit","Awaiting runway exit","Go-around","Rollout unresolved"].includes(l.stage);
 const validPose=p=>p&&[p.lat,p.lng,p.heading,p.altitudeFt,p.groundSpeedKt].every(Number.isFinite)&&p.groundSpeedKt>=0;
@@ -96,7 +97,7 @@ export function stepLanding(l,pose,at,command=null){
  const desired=casToTas(targetIas,pose.altitudeFt),speed=pose.groundSpeedKt+clamp(desired-pose.groundSpeedKt,-1.5*dt,1.5*dt),mean=(pose.groundSpeedKt+speed)/2;
  const delta=clamp(error,-departureTurnRate(mean,turn.bankDeg)*dt,departureTurnRate(mean,turn.bankDeg)*dt),heading=norm(pose.heading+delta),point=offset(pose,norm(pose.heading+delta/2),mean*dt/3600),c=finalCoordinates(p,point);
  const distanceToTouchdown=c.alongNm+LANDING_TOUCHDOWN_M/1852;
- const targetAgl=Math.max(0,318*distanceToTouchdown);
+ const targetAgl=Math.max(0,FINAL_GLIDE_FT_PER_NM*distanceToTouchdown);
  const oldAgl=pose.altitudeFt-p.fieldFt;
  // Near the threshold blend to a shallow flare, still use actual movement.
  const descentLimit=oldAgl<60?600:1200;
@@ -106,6 +107,13 @@ export function stepLanding(l,pose,at,command=null){
  const positionM=-c.alongNm*1852,remaining=p.lengthM-positionM;
  const needed=stoppingDistanceM(speed,p.braking??landingBrakeProfile(l.modelId))+getAircraft(l.modelId).lengthM/2+10;
  const stable=Math.abs(c.crossNm)*1852<=12&&Math.abs(departureHeadingError(heading,p.heading))<=5&&ias>=p.vappIasKt-10&&ias<=p.vappIasKt+10;
+ // Runway clearance is rechecked by live Tower every second. If it
+ // is still withheld when crossing the 200ft AGL gate, do not descend
+ // into a touchdown. Continue to recheck even after a granted gate.
+ // Standalone kinematic/legacy fixtures without a clearance remain valid.
+ if(l.clearance?.granted===false&&agl<=LANDING_DECISION_AGL_FT){
+  return {pose:{...nextPose,altitudeFt:Math.max(p.fieldFt+1,nextPose.altitudeFt),aglFt:Math.max(1,agl)},landing:{...l,stage:"Go-around",lastAt:at,goAroundAt:at,decisionAglFt:agl,reason:l.clearance.reason+" at/below "+LANDING_DECISION_AGL_FT+" ft AGL"}};
+ }
  const touchdown=agl<=1e-6&&positionM>=LANDING_TOUCHDOWN_M-1&&positionM<=700&&stable&&remaining>=needed;
  if(touchdown)return {pose:{...nextPose,altitudeFt:p.fieldFt,aglFt:0,airborne:false},landing:{...l,stage:"Landing roll",lastAt:at,touchdownAt:at,touchdownPose:{...nextPose,altitudeFt:p.fieldFt,aglFt:0,airborne:false},rollM:0,remainingRunwayM:remaining},touchdown:true};
  const failed=positionM>700||agl<=1e-6||at-l.startedAt>8*60000;

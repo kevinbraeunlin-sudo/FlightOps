@@ -142,3 +142,23 @@ test("landing clearance waits for runway occupancy and preceding final, not rele
  s.records.leader.groundPreview.landing.stage="Runway clear";
  assert.equal(landingClearance(s,plan,1,pose,[{...intent,key:null,stage:"Exit corridor"}]).granted,true);
 });
+
+import {LANDING_DECISION_AGL_FT} from "../src/finalDecision.js";
+test("occupied runway delays final clearance until 200 ft AGL, not three miles",()=>{
+ let l={...beginLanding(handoff,plan,0),clearance:{granted:false,reason:"Runway occupied"}},p=pose,decision=null;
+ for(let at=1000;at<600000&&l.stage==="Final";at+=1000){
+  const n=stepLanding(l,p,at);assert.equal(n.touchdown,undefined);
+  if(n.landing.stage==="Go-around"){decision=n;assert.ok(p.aglFt>LANDING_DECISION_AGL_FT);break;}
+  l=n.landing;p=n.pose;
+ }
+ assert.ok(decision);assert.ok(decision.pose.aglFt<=200&&decision.pose.aglFt>=180);assert.equal(decision.pose.airborne,true);
+ const next=stepLanding(decision.landing,decision.pose,decision.landing.lastAt+1000);
+ assert.ok(next.pose.altitudeFt>decision.pose.altitudeFt);
+ const allowed={...l,clearance:{granted:true,reason:"Runway clear"}};
+ assert.equal(run(allowed,p,l.lastAt+300000).touches,1);
+});
+test("withdrawn clearance below decision height still prevents touchdown",()=>{
+ const p={...offset(threshold,270,.1),heading:90,groundSpeedKt:casToTas(plan.vappIasKt,1080),altitudeFt:1080,aglFt:80,airborne:true};
+ const l={...beginLanding({...handoff,pose:p},plan,0),clearance:{granted:false,reason:"Runway occupied"}};
+ const n=stepLanding(l,p,1000);assert.equal(n.landing.stage,"Go-around");assert.equal(n.touchdown,undefined);
+});

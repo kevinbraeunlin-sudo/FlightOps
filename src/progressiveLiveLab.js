@@ -30,7 +30,7 @@ import {progressiveExitCandidates,exitPose,exitRemainingShapes,lineUpBehindExit,
 import {rolloutTraffic,rolloutUrgent,chooseRollout} from "./progressiveRolloutControl.js";
 import {progressiveBrakeAt} from "./progressiveLandingBrake.js";
 import {liveGroundPreviewPath} from "./liveGroundPreviewPath.js";
-import {arrivalWindow,arrivalWakeUntil,finalSlotDeadline,fitsArrivalSlot,ARRIVAL_WINDOW_BOUNDARY_NM} from "./progressiveArrivalWindow.js";
+import {arrivalWindow,arrivalWakeUntil,finalSlotDeadline,fitsArrivalSlot} from "./progressiveArrivalWindow.js";
 import {prepareProgressiveTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTaxiDistance} from "./progressiveTaxiIn.js";
 import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand} from "./progressiveArrivalStand.js";
 import {distance} from "./runwayPlanning.js";
@@ -283,9 +283,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(l.stage==="Final"){
     const clearance=landingClearance(s,l.plan,id,g.pose,mappedLanding?localOwners():landingOwners(s,l.plan.airportId),mappedLanding?localVehicles():[],mappedLanding?origin:null);
     l.clearance={...clearance,at:l.clearance?.granted===clearance.granted&&l.clearance?.reason===clearance.reason?l.clearance.at:l.lastAt};
-    if(!clearance.granted&&finalCoordinates(l.plan,g.pose).alongNm<=ARRIVAL_WINDOW_BOUNDARY_NM){
-     l.stage="Go-around";l.goAroundAt=l.lastAt;l.reason=clearance.reason+" at final decision gate";
-    }
+    // stepLanding checks the actual 200ft AGL crossing; no automatic
+    // go-around merely for occupancy at the earlier departure slot gate.
    }
    const speedCommand=l.stage==="Final"&&ctx.approachControlEnabled!==false?speedCommands.get(id)??retainFinalSpeedInstruction(l.speedInstruction??g.approach?.speedInstruction):null;
    const next=stepLanding(l,g.pose,at,speedCommand);g.landing={...next.landing,...(speedCommand?{speedInstruction:speedCommand}:{speedInstruction:null})};g.pose=next.pose;g.stage=next.landing.stage==="Final"?"Tower final":next.landing.stage;
@@ -353,8 +352,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
       const free=canReserveLanding(plan,t.id,owners.filter(o=>!sharing.includes(o.id)),ground.filter(v=>!sharing.includes(v.id)),sameAirport?origin:null);
       if(a.stage==="Final"&&plan){
        // Do not orbit solely because an earlier final/rollout owns the
-       // runway now. Maintain the actual inbound gap; at 3 NM and until
-       // touchdown recheck physical occupants, crossings and go-around.
+       // runway now. Maintain the actual inbound gap; at 200ft AGL and
+       // until touchdown recheck physical occupants and crossings.
        const gap=finalTrafficGap(s,a.destinationId,a.runway,g.pose,t.modelId,t.id);
        if(gap&&!(speedCommand?.leaderId===gap.id&&(speedCommand.recoverable||speedCommand.conflictInSeconds>30))){
         const speedIasKt=Math.min(170,command?.speedIasKt??170);

@@ -77,6 +77,8 @@ jobs:
           node scripts/verify-frankfurt-stands.mjs /tmp/flightops-eddf.json
       - name: Verify published EDDM airport package
         run: node scripts/verify-infrastructure.mjs
+      - name: Verify Munich rapid exits for A220 and A380
+        run: node scripts/verify-munich-rapid-exits.mjs public/infrastructure/EDDM.json
       - name: Munich 100-ghost safety checkpoint before deployment
         run: node scripts/verify-munich-endurance.mjs public/infrastructure/EDDM.json preflight-results 100 20 --safety-checkpoint
       - uses: actions/upload-artifact@v4

@@ -178,3 +178,20 @@ test("fixed exit reservation and shared Ground use identical stable curve bins",
   assert.deepEqual(exitRemainingShapes(e,q,at,o),liveSweep(e.path,s,e.path.length,o,true));
  }
 });
+
+test("densely sampled shallow runway exit can clear beyond seven mapped nodes",()=>{
+ const chain=Array.from({length:12},(_,i)=>p(94+i*2,35,p(90,0,node)));
+ // Build the gradual curve cumulatively from the actual runway node.
+ let previous=node;for(let i=0;i<chain.length;i++){chain[i]=p(94+i*2,35,previous);previous=chain[i];}
+ const ids=chain.map((_,i)=>10+i),nodes={...data.graph.nodes,...Object.fromEntries(chain.map((q,i)=>[ids[i],{lat:q.lat,lon:q.lng}]))};
+ const edges=ids.map((to,i)=>({from:i?ids[i-1]:2,to,kind:"taxiway",lengthM:35,oneway:"yes",wayId:123,ref:"Rapid"}));
+ const dense={...data,graph:{nodes,edges}};
+ const candidates=progressiveExitCandidates(dense,o,barriers,landing,pose,[],[],1);
+ assert.ok(candidates.some(e=>e.highSpeed&&e.chain.length>7),JSON.stringify(candidates.map(e=>({chain:e.chain,angle:e.exitAngle}))));
+ const result=chooseRollout(candidates,{nextArrivalAt:null,nextArrivalId:null,waitingDepartures:[]},0);
+ assert.equal(result.exit.exitRef,"Rapid");assert.equal(result.exit.highSpeed,true);
+});
+test("an impossible deadline does not demote a feasible rapid exit when neither exit can meet it",()=>{
+ const right={node:1,rolloutM:900,clearMs:40000,durationMs:60000},rapid={node:2,rolloutM:1500,clearMs:50000,durationMs:70000,highSpeed:true};
+ assert.equal(chooseRollout([right,rapid],{nextArrivalAt:30000,nextArrivalId:5,waitingDepartures:[]},0).exit.node,2);
+});
