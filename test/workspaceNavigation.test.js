@@ -37,3 +37,9 @@ test("management shortcuts and search resolve active pages without inventing fea
  assert.equal(menuMatches({id:"Ground Movements",description:"Aircraft towing"},"Finance"),false);
  assert.equal(menuMatches({id:"Routes",description:"Open routes"},"  "),true);
 });
+
+test("legacy overview opens canonical finance only after founding",()=>{
+ assert.equal(permittedPage("Overview",{founded:true}),"Finance");
+ assert.equal(permittedPage("Overview",{founded:false}),"Overview");
+ assert.ok(!MORE_GROUPS.some(g=>g.ids.includes("Overview")));
+});
