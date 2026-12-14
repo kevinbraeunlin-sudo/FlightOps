@@ -22,3 +22,16 @@ test("finance state distinguishes unavailable, empty, in-progress and settled le
  const state={...empty,lifecycle:{cursor:t+day,records:{a:row(1,2,t,1000,800,10,20),b:{actual:{OUT:t}},c:{actual:{OUT:t,IN:t+1}},d:{actual:{}}}}};
  assert.deepEqual(financeLedgerStatus(state,true),{active:true,mode:"active",settled:1,untracked:1,inProgress:1,asOf:t+day});
 });
+
+test("POE display clock changes only catch-up flags and keeps committed projections",async()=>{
+ const {poeViewAt}=await import("../src/poeOperations.js");
+ const view={active:true,at:t,rewound:false,catchingUp:false,markers:[{id:1}],flights:[{routeId:1}],tails:[{id:1}],gateState:{occupied:[],reservations:[]}};
+ assert.strictEqual(poeViewAt(view,t+59999),view);
+ for(const [now,rewound,catchingUp] of [[t-1,true,false],[t+60000,false,true],[t,false,false]]){
+  const next=poeViewAt(view,now);
+  assert.equal(next.rewound,rewound);assert.equal(next.catchingUp,catchingUp);
+  for(const key of ["markers","flights","tails","gateState"])assert.strictEqual(next[key],view[key]);
+ }
+ assert.equal(view.rewound,false);assert.equal(view.catchingUp,false);
+ assert.equal(poeViewAt(null,t),null);
+});

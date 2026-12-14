@@ -1,7 +1,7 @@
 import RouteFinancePage from "./RouteFinancePage";
 import {POE_LIVE_EDITS} from "./poeNetworkEdits.js";
 import PoeOperationsPage from "./PoeOperationsPage";
-import {canSelectPoe,poeOperationsView} from "./poeOperations.js";
+import {canSelectPoe,poeOperationsView,poeViewAt} from "./poeOperations.js";
 import {displayMotionClock,replayPriority} from "./dispatchPresentation.js";
 import {cachedRunwayGeometry} from "./runwayMapGeometry.js";
 import {cachedTaxiwayGeoJSON} from "./osmMap.js";
@@ -150,7 +150,9 @@ function App(){
  const preparation=nearCurrent?currentRows(nearProjection):cachedAssignments.filter(f=>f.departure<=now+30*60000);
  const forecast=fullForecast?(fullCurrent?currentRows(longProjection):cachedAssignments):EMPTY_FORECAST;
  const boardForecast=useMemo(()=>{if(!fullForecast)return EMPTY_FORECAST;const keys=new Set(forecast.map(f=>f.routeId+":"+f.scheduled));return [...forecast,...preparation.filter(f=>!keys.has(f.routeId+":"+f.scheduled))];},[fullForecast,forecast,preparation]);
- const dispatch=useMemo(()=>{if(!s?.airlineProfile)return null;if(poeMode&&poeRuntime)return poeOperationsView(poeRuntime,second);if(poeMode&&!checkpoint)return poeOperationsView(null,now);const view=dispatchView(s.airlineProfile,poeMode?checkpoint.cursor:displayTime,checkpoint,poeMode?[]:preparation,getAirline(s.airlineProfile.airlineIcao)?.iata||s.airlineProfile.airlineIcao);return {...view,groundTraffic:view.active&&!view.rewound&&!view.catchingUp?groundOccupancy(view.markers,flightEnvironment().ground,view.at):null};},[s?.airlineProfile,displayTime,checkpoint,preparation,weatherRevision,poeMode,poeRuntime,second]);
+ // Only committed POE checkpoints alter physical markers, records and stands.
+ const poeSnapshot=useMemo(()=>poeRuntime?poeOperationsView(poeRuntime,poeRuntime.lifecycle.cursor):null,[poeRuntime]);
+ const dispatch=useMemo(()=>{if(!s?.airlineProfile)return null;if(poeMode&&poeSnapshot)return poeViewAt(poeSnapshot,second);if(poeMode&&!checkpoint)return poeOperationsView(null,now);const view=dispatchView(s.airlineProfile,poeMode?checkpoint.cursor:displayTime,checkpoint,poeMode?[]:preparation,getAirline(s.airlineProfile.airlineIcao)?.iata||s.airlineProfile.airlineIcao);return {...view,groundTraffic:view.active&&!view.rewound&&!view.catchingUp?groundOccupancy(view.markers,flightEnvironment().ground,view.at):null};},[s?.airlineProfile,displayTime,checkpoint,preparation,weatherRevision,poeMode,poeSnapshot,second]);
  const testRecorder=useTestRecorder(s,dispatch,now,wall,error,appVersion);
  const cachedTaxiways=useMemo(()=>cachedTaxiwayGeoJSON(flightEnvironment().ground),[weatherRevision]);
  const cachedRunways=useMemo(()=>{const e=flightEnvironment();return cachedRunwayGeometry(e.ground,e.runways);},[weatherRevision]);

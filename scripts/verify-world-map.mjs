@@ -280,6 +280,7 @@ economic=transition(economic,{type:"selectDraftHomebase",homebase:{...munich,zon
 economic=transition(economic,{type:"foundAirline"},DAY_START);
 economic=transition(economic,{type:"selectPoeEngine",enabled:true,confirmed:true},DAY_START);
 const initialCash=economic.airlineProfile.balance;
+const unlimitedSeed=transition(economic,{type:"setUnlimitedTestFunds",enabled:true},DAY_START);
 economic=transition(economic,{type:"purchaseAircraft",modelId:"a320neo",registration:"D-ECOA",liveryId:null,deliveryStandIds:[chosen.id]},DAY_START,actualEnv);
 const firstCost=economic.airlineProfile.fleet[0].pricePaid;
 assert.equal(economic.airlineProfile.balance,initialCash-firstCost);
@@ -313,6 +314,39 @@ assert.equal(reinvested.airlineProfile.balance,cash-reinvested.airlineProfile.fl
 assert.equal(reinvested.airlineProfile.operatingNetUsd,eNet);
 assert.deepEqual(routeProfitability(Object.values(reinvested.poeOperations.lifecycle.records)),routeProfitability(economicRows));
 console.log("Finite cash playable economy loop passed",JSON.stringify({initialCash,firstCost,net:eNet,cash,reinvestment:reinvested.airlineProfile.fleet.at(-1).pricePaid,remaining:reinvested.airlineProfile.balance,results:routeProfitability(economicRows)}));
+
+// Actual operations with the owner's test budget setting, not a synthetic
+// settlement alone. Replay from the same established mapped rotation.
+let unlimited=transition(unlimitedSeed,{type:"purchaseAircraft",modelId:"a320neo",registration:"D-ECOA",liveryId:null,deliveryStandIds:[chosen.id]},DAY_START,actualEnv);
+assert.equal(unlimited.airlineProfile.balance,initialCash);
+assert.equal(unlimited.airlineProfile.fleet[0].testFunded,true);
+unlimited=transition(unlimited,{type:"saveSchedule",route:{...normalRoute(legs[0]),fares:flatFare(1)},returnRoute:{...normalRoute(legs[1])}},DAY_START,actualEnv);
+unlimited=validateState(transition(unlimited,{type:"startPoeOperations",confirmed:true},DAY_START,actualEnv));
+for(let minute=60;minute<=360;minute+=60){
+ const wall=DAY_START+minute*MIN;
+ unlimited=validateState(runSimulationJob({type:"action",state:unlimited,action:{type:"syncDispatcher"},wall},actualEnv));
+ if(minute===120)unlimited=readExport(JSON.parse(JSON.stringify(makeExport(unlimited,wall))),wall,unlimited.revision);
+}
+const unlimitedRows=Object.values(unlimited.poeOperations.lifecycle.records),unlimitedNet=operatingNet(unlimited.poeOperations);
+assert.equal(unlimitedRows.length,2);
+assert.ok(unlimitedRows.every(r=>r.actual.IN!=null&&r.settlement?.revenue>0&&Object.values(r.settlement.costs).every(n=>n>0)));
+assert.equal(unlimited.airlineProfile.unlimitedTestFunds,true);
+assert.equal(unlimited.airlineProfile.balance,initialCash+unlimitedNet);
+assert.equal(unlimited.airlineProfile.operatingNetUsd,unlimitedNet);
+assert.equal(routeProfitability(unlimitedRows).reduce((n,r)=>n+r.net,0),unlimitedNet);
+const unlimitedReload=readExport(JSON.parse(JSON.stringify(makeExport(unlimited,endEconomic))),endEconomic,unlimited.revision);
+assert.deepEqual(unlimitedReload.poeOperations,unlimited.poeOperations);
+const unlimitedReplay=validateState(runSimulationJob({type:"action",state:unlimitedReload,action:{type:"syncDispatcher"},wall:endEconomic},actualEnv));
+assert.equal(unlimitedReplay.airlineProfile.balance,unlimited.airlineProfile.balance);
+assert.deepEqual(Object.values(unlimitedReplay.poeOperations.lifecycle.records).map(r=>r.settlement),unlimitedRows.map(r=>r.settlement));
+const {poeViewAt}=await import("../src/poeOperations.js");
+const stableView=poeOperationsView(unlimited.poeOperations,unlimited.poeOperations.lifecycle.cursor);
+const laggedView=poeViewAt(stableView,stableView.at+60000);
+assert.equal(laggedView.catchingUp,true);
+assert.strictEqual(laggedView.markers,stableView.markers);
+assert.strictEqual(laggedView.flights,stableView.flights);
+assert.deepEqual(laggedView,poeOperationsView(unlimited.poeOperations,stableView.at+60000));
+console.log("UNLIMITED FUNDS BASELINE ACCEPTANCE",JSON.stringify({passed:true,completed:unlimitedRows.length,revenue:unlimitedRows.reduce((n,r)=>n+r.settlement.revenue,0),costs:unlimitedRows.reduce((n,r)=>n+Object.values(r.settlement.costs).reduce((a,b)=>a+b,0),0),net:unlimitedNet,cash:unlimited.airlineProfile.balance,restores:2,scope:"published MUC/STR, actual IN, test-funded purchase and replay"}));
 
 // Pricing is in the authoritative booking path, not only a UI calculator.
 import {flightBooking as pricedBooking,bookingTotals as priceTotals} from "../src/passengerBookings.js";
