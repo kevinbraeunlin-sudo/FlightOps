@@ -2,17 +2,27 @@ import React,{useEffect,useRef,useState} from "react";
 import {flightEnvironment} from "./flightEnvironment.js";
 import {searchAirportsAsync,airportDetailsAsync,airportDetailsByIcaosAsync} from "./airportClient.js";
 import {readInfrastructure} from "./infrastructureClient.js";
+import {createMunichTestClock,munichTestTarget,setMunichTestClock,readMunichTestRecipe,MUNICH_TEST_RATES} from "./munichTestClock.js";
+import {DAY_START,DAY_END} from "./airportLabScenario.js";
+const RECIPE_KEY="flightops:munich-day-test:v1";
+const clockText=(at:number)=>at>=DAY_END?"24:00:00":new Date(at).toISOString().slice(11,19);
 // Deliberately lazy: no ground-stress module or new saved fields at startup.
 export function useMainMapGhostStress(profile:any,real:any[],now:number,paused:boolean,visible:boolean){
+ const [testRate,setTestRate]=useState(10),[testRunning,setTestRunning]=useState(false);
  const [mode,setMode]=useState("day"),[count,setCount]=useState(20),[markers,setMarkers]=useState<any[]>([]),[report,setReport]=useState<any>(null),[error,setError]=useState(""),[loading,setLoading]=useState(false);
  const runtime=useRef<any>(null),dayWorker=useRef<Worker|null>(null),token=useRef(0),latest=useRef({profile,real,now,paused,visible});latest.current={profile,real,now,paused,visible};
- const stop=()=>{token.current++;dayWorker.current?.terminate();dayWorker.current=null;runtime.current=null;setMarkers([]);setReport(null);setLoading(false);setError("");};
  const owner=profile?.createdAt+":"+profile?.homebase?.id;
- useEffect(()=>{stop();return()=>{token.current++;dayWorker.current?.terminate();dayWorker.current=null;runtime.current=null;};},[owner]);
- async function start(){
+ const store=(r:any)=>{try{localStorage.setItem(RECIPE_KEY,JSON.stringify({version:1,owner,count:r.count,clock:r.clock}));}catch{/* optional restore recipe; active session still works */}};
+ const clearRecipe=()=>{try{localStorage.removeItem(RECIPE_KEY);}catch{}};
+ const stop=()=>{clearRecipe();token.current++;dayWorker.current?.terminate();dayWorker.current=null;runtime.current=null;setMarkers([]);setReport(null);setLoading(false);setError("");setTestRunning(false);};
+ useEffect(()=>{let saved=null;try{saved=readMunichTestRecipe(localStorage.getItem(RECIPE_KEY),owner);}catch{}if(saved&&profile?.homebase){setMode("day");setCount(saved.count);setTestRate(saved.clock.rate);void start("day",saved.count,saved.clock);}else stop();
+ return()=>{token.current++;dayWorker.current?.terminate();dayWorker.current=null;runtime.current=null;};},[owner]);
+ async function start(selectedMode=mode,selectedCount=count,savedClock:any=null){
+  if(!savedClock)clearRecipe();
+  setTestRunning(false);
   const id=++token.current;dayWorker.current?.terminate();dayWorker.current=null;runtime.current=null;setMarkers([]);setReport(null);setLoading(true);setError("");
   try{
-   if(mode==="day"){
+   if(selectedMode==="day"){
     const {labDestinationIcaos}=await import("./airportLabScenario.js");
     const result=await searchAirportsAsync("EDDM",{},10),airport=result.airports.find((a:any)=>a.icao==="EDDM"||a.ident==="EDDM");
     if(!airport)throw Error("Munich missing from airport catalog");
@@ -20,28 +30,26 @@ export function useMainMapGhostStress(profile:any,real:any[],now:number,paused:b
     if(id!==token.current)return;
     if(!details?.runways?.length)throw Error("Munich runway catalog unavailable");
     const w=new Worker(new URL("./mainMapMunichDayWorker.js",import.meta.url),{type:"module"});dayWorker.current=w;
-    runtime.current={mode:"day",pending:true,cursor:null,lastNow:latest.current.now,target:null};
-    const fail=(message:string)=>{if(id!==token.current)return;w.terminate();dayWorker.current=null;runtime.current=null;setLoading(false);setMarkers([]);setReport(null);setError(message);};
+    runtime.current={mode:"day",pending:true,cursor:null,count:selectedCount,clock:savedClock,rate:savedClock?.rate??testRate};
+    const fail=(message:string)=>{if(id!==token.current)return;w.terminate();dayWorker.current=null;runtime.current=null;setLoading(false);setMarkers([]);setReport(null);setTestRunning(false);setError(message);};
     w.onerror=e=>fail(e.message||"Munich day worker failed");
-    w.onmessage=({data:m})=>{if(id!==token.current||!runtime.current)return;if(!m.ok){fail(m.error);return;}const r=runtime.current;r.pending=false;r.cursor=m.cursor;r.target??=m.cursor;setMarkers(m.markers);setReport({...m.report,lagSeconds:Math.max(0,Math.floor((r.target-m.cursor)/1000))});setLoading(false);};
-    w.postMessage({type:"init",airport,runways:details.runways,cached:cached.data,catalog,count,baseURL:new URL(import.meta.env.BASE_URL,document.baseURI).href});return;
+    w.onmessage=({data:m})=>{if(id!==token.current||!runtime.current)return;if(!m.ok){fail(m.error);return;}const r=runtime.current;r.pending=false;r.cursor=m.cursor;if(!r.clock){r.clock=createMunichTestClock(Date.now(),r.rate);store(r);}const target=munichTestTarget(r.clock,Date.now());setTestRunning(r.clock.running&&target<DAY_END);setMarkers(m.markers);setReport({...m.report,targetClock:clockText(target),lagSeconds:Math.floor(Math.abs(target-m.cursor)/1000),seeking:target<m.cursor});setLoading(false);};
+    w.postMessage({type:"init",airport,runways:details.runways,cached:cached.data,catalog,count:selectedCount,baseURL:new URL(import.meta.env.BASE_URL,document.baseURI).href});return;
    }
    const api=await import("./mainMapGhostStress.js");if(id!==token.current)return;
    const {profile,now}=latest.current,hub=profile?.homebase;
-   const s=api.createGhostStress(flightEnvironment().ground[hub?.id],hub,count,now);
+   const s=api.createGhostStress(flightEnvironment().ground[hub?.id],hub,selectedCount,now);
    runtime.current={api,s};setReport(api.ghostStressReport(s,now));
   }catch(e){if(id===token.current)setError(String(e));}finally{if(id===token.current&&!dayWorker.current)setLoading(false);}
  }
  useEffect(()=>{
-  if(!report)return;
   const timer=window.setInterval(()=>{
    const r=runtime.current;if(!r)return;
    const {now,paused,visible,real}=latest.current;
    if(r.mode==="day"){
-    const delta=now-r.lastNow;r.lastNow=now;
-    if(!visible||paused||delta<0||delta>120000||r.cursor==null||report.done)return;
-    r.target+=delta;
-    if(!r.pending&&r.target-r.cursor>=1000){r.pending=true;dayWorker.current?.postMessage({type:"step",target:Math.floor(r.target/1000)*1000});}
+    if(!r.clock||r.cursor==null)return;
+    const target=Math.floor(munichTestTarget(r.clock,Date.now())/1000)*1000;
+    if(!r.pending&&target!==r.cursor){r.pending=true;dayWorker.current?.postMessage({type:"step",target});}
     return;
    }
    if(!visible||paused){r.s.at=Math.floor(now/1000)*1000;return;}
@@ -55,10 +63,11 @@ export function useMainMapGhostStress(profile:any,real:any[],now:number,paused:b
    }catch(e){runtime.current=null;setMarkers([]);setReport(null);setError("Ghost test stopped: "+String(e));}
   },100);
   return()=>window.clearInterval(timer);
- },[!!report,report?.done]);
- return {mode,setMode,count,setCount,markers,report,error,loading,start,stop};
+ },[]);
+ const changeTestClock=(patch:any)=>{const r=runtime.current;if(r?.mode!=="day"||!r.clock)return;r.clock=setMunichTestClock(r.clock,Date.now(),patch);store(r);setTestRate(r.clock.rate);setTestRunning(r.clock.running&&munichTestTarget(r.clock,Date.now())<DAY_END);setReport((old:any)=>old?{...old,targetClock:clockText(munichTestTarget(r.clock,Date.now())),seeking:munichTestTarget(r.clock,Date.now())<r.cursor}:old);};
+ return {mode,setMode,count,setCount,markers,report,error,loading,start:()=>start(),stop,testRate,testRunning,changeTestClock};
 }
 export function GhostStressPanel({test,close}:{test:ReturnType<typeof useMainMapGhostStress>;close:()=>void}){
  const r=test.report;
- return <div className="sim-clock-sheet" role="dialog" aria-label="Ghost traffic"><div className="compact-title"><strong>Ghost traffic test</strong><button aria-label="Close ghost traffic" onClick={close}>×</button></div><label>Test mode<select value={test.mode} disabled={test.loading||!!r} onChange={e=>test.setMode(e.target.value)}><option value="day">Munich · full 24h operations</option><option value="ground">Hub · taxiway stress</option></select></label><small>{test.mode==="day"?"Fictional 24h POE traffic day on the main map. Separate ATC world; real and ghost aircraft do not coordinate with each other. Remote airports use existing lab boundaries.":"Hub taxiways · ghosts yield to real ground traffic; real flights do not yield to ghosts."} No airline save or finance changes.</small><label>Aircraft count · {test.count}<input aria-label="Ghost aircraft count" type="range" min="1" max="100" step="1" value={test.count} onChange={e=>test.setCount(Number(e.target.value))}/></label><div style={{display:"flex",gap:8}}><button className="primary" disabled={test.loading} onClick={test.start}>{test.loading?"Preparing…":r?"Restart / apply":"Start ghost test"}</button><button disabled={!r&&!test.loading} onClick={test.stop}>Stop &amp; clear</button></div>{r&&<><strong>{r.active} visible / {r.requested} aircraft {r.mode==="day"?"· "+r.clock+" UTC":""}</strong>{r.mode==="day"?<small>Landings: {r.landings} · On-block: {r.completed} · Takeoffs: {r.departures} · Next departures: {r.turnarounds} · Holding: {r.holding} · Blocked: {r.blocked} · Runway intrusions: {r.runwayIntrusions}{r.done?" · Day completed":""}</small>:<small>Completed: {r.completed} · Yielded to real traffic: {r.yielded}</small>}<small>Worker/step batch: {r.lastMs.toFixed(1)} ms · Peak: {r.maxMs.toFixed(1)} ms · Backlog: {r.lagSeconds}s. Follows the game clock and pause.</small></>}{test.error&&<small role="alert">{test.error}</small>}</div>;
+ return <div className="sim-clock-sheet" role="dialog" aria-label="Ghost traffic"><div className="compact-title"><strong>Ghost traffic test</strong><button aria-label="Close ghost traffic" onClick={close}>×</button></div><label>Test mode<select value={test.mode} disabled={test.loading||!!r} onChange={e=>test.setMode(e.target.value)}><option value="day">Munich · full 24h operations</option><option value="ground">Hub · taxiway stress</option></select></label><small>{test.mode==="day"?"Continuous fictional 24h POE stress day, preflight prepared before midnight. Independent test clock. Separate ATC world; real and ghost aircraft do not coordinate with each other. Remote airports use existing lab boundaries.":"Hub taxiways · ghosts yield to real ground traffic; real flights do not yield to ghosts."} No airline save or finance changes.</small><label>Aircraft count · {test.count}<input aria-label="Ghost aircraft count" type="range" min="1" max="100" step="1" value={test.count} onChange={e=>test.setCount(Number(e.target.value))}/></label><div style={{display:"flex",gap:8}}><button className="primary" disabled={test.loading} onClick={test.start}>{test.loading?"Preparing…":r?"Restart / apply":"Start ghost test"}</button><button disabled={!r&&!test.loading} onClick={test.stop}>Stop &amp; clear</button></div>{r&&<><strong>{r.active} visible / {r.requested} aircraft {r.mode==="day"?"· "+r.clock+" UTC":""}</strong>{r.mode==="day"?<><small>{r.moving} moving / airborne · {r.scheduled} scheduled legs · Target {r.targetClock} UTC</small><div className="traffic-lab-controls"><button onClick={()=>test.changeTestClock({running:!test.testRunning})}>{test.testRunning?"Pause test":"Play test"}</button><select aria-label="Ghost test speed" value={test.testRate} onChange={e=>test.changeTestClock({rate:Number(e.target.value)})}>{MUNICH_TEST_RATES.map(n=><option key={n} value={n}>{n}×</option>)}</select><button onClick={()=>test.changeTestClock({delta:-3600000})}>−1 h</button><button onClick={()=>test.changeTestClock({delta:3600000})}>+1 h</button></div><small>{r.seeking?"Restoring earlier checkpoint and replaying. ":""}Independent of game pause; catches up elapsed time when the browser resumes. Closing/reloading reconstructs the test from its saved clock recipe, not a saved physics snapshot.</small><small>Landings: {r.landings} · On-block: {r.completed} · Takeoffs: {r.departures} · Next departures: {r.turnarounds} · Holding: {r.holding} · Blocked: {r.blocked} · Runway intrusions: {r.runwayIntrusions}{r.done&&!r.seeking?" · Day completed":""}</small></>:<small>Completed: {r.completed} · Yielded to real traffic: {r.yielded}</small>}<small>Worker/step batch: {r.lastMs.toFixed(1)} ms · Peak: {r.maxMs.toFixed(1)} ms · {r.seeking?"Replay distance":"Backlog"}: {r.lagSeconds}s. {r.mode==="day"?"Test clock only.":"Follows the game clock and pause."}</small></>}{test.error&&<small role="alert">{test.error}</small>}</div>;
 }
