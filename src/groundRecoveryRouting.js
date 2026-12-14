@@ -2,6 +2,7 @@ import {forwardRecoveryAnchor,planProgressiveRecovery} from "./progressiveGround
 import {liveGroundPath,livePose,liveShape,liveSweep,liveRunwayLimit,recoveryCorridorClear} from "./liveAircraftGround.js";
 import {footprintsOverlap} from "./aircraftFootprints.js";
 import {distance} from "./runwayPlanning.js";
+import {planTaxiInRecovery} from "./progressiveTaxiIn.js";
 const EPS=1e-6,turn=(a,b)=>Math.abs((a-b+540)%360-180);
 // Identify blocked directed edges of the original mapped route using the
 // existing physical footprint sweep. No graph edits or guessed connectors.
@@ -28,7 +29,8 @@ export function tryGroundRecoveryRoute(ctx,route,t,g,vehicle,vehicles,cycle,barr
  try{
   const taxi=planProgressiveRecovery(ctx,route,t.modelId,g,at,anchor,blocked);
   if(!taxi)return null;
-  const path=liveGroundPath(taxi.points,t.modelId,taxi.speedKt),start=livePose(path,0);
+  if(g.taxi.maxTaxiSpeedKt!=null)taxi.maxTaxiSpeedKt=g.taxi.maxTaxiSpeedKt;
+  const path=liveGroundPath(taxi.points,t.modelId,taxi.speedKt,false,false,taxi.maxTaxiSpeedKt??null),start=livePose(path,0);
   // The actual pose is authoritative. Never reorient a stopped aircraft.
   if(distance(start,g.pose)*1852>.001||turn(start.heading,g.pose.heading)>.1)return null;
   const limit=liveRunwayLimit(path,barriers,origin,taxi.runwayEnd);
@@ -40,5 +42,16 @@ export function tryGroundRecoveryRoute(ctx,route,t,g,vehicle,vehicles,cycle,barr
   if(!recoveryCorridorClear(escape,vehicles,origin,extent)||
      !recoveryCorridorClear(escape,peers,origin,limit.distance))return null;
   return {taxi,path,motion:{s:0,v:0,end:limit.distance,kind:limit.kind,complete:false}};
+ }catch{return null;}
+}
+
+export function tryArrivalRecoveryRoute(ctx,t,g,vehicle,vehicles,cycle,barriers){
+ if(g.stage!=="Taxi-in"||g.motion?.v>EPS||!g.taxiIn?.route?.directedEdges?.length)return null;
+ const origin=ctx.profile.homebase,peers=vehicles.filter(v=>v.id!==t.id&&cycle.includes(v.id));if(!peers.length||peers.some(v=>v.v>EPS))return null;
+ const blocked=recoveryBlockedEdges(ctx.data,g.taxiIn.route.directedEdges,vehicle,peers,origin);
+ try{const next=planTaxiInRecovery(ctx,t,g,barriers,blocked);if(!next)return null;
+ const {path,limit,...taxiIn}=next,escape={...vehicle,path,s:0,v:0,end:limit.distance};
+ if(!recoveryCorridorClear(escape,vehicles,origin,Math.min(limit.distance,100))||!recoveryCorridorClear(escape,peers,origin,limit.distance))return null;
+ return {taxiIn,path,motion:{s:0,v:0,end:limit.distance,kind:limit.kind,complete:false}};
  }catch{return null;}
 }

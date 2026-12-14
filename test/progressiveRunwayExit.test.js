@@ -125,3 +125,10 @@ test("verified exit progress transfers to common Ground solver without teleporta
   assert.ok(distance(next.pose,q)*1852<20);
  }
 });
+
+test("high-speed exit gets bounded priority, but urgent traffic can choose closer exit",()=>{
+ const slow={node:1,clearMs:40000,durationMs:60000,rolloutM:900},rapid={node:2,clearMs:50000,durationMs:65000,rolloutM:1200,highSpeed:true,entrySpeedKt:33};
+ const free={nextArrivalAt:null,nextArrivalId:null,waitingDepartures:[]};
+ assert.equal(chooseRollout([slow,rapid],free,0).exit.node,2);
+ assert.equal(chooseRollout([slow,rapid],{...free,waitingDepartures:[3]},0).exit.node,1);
+});

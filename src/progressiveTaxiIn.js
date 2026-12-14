@@ -9,6 +9,7 @@ import {computeTaxiRoute,computeTaxiRouteFromArrivalRelease,taxiPreferenceOption
 import {liveGroundPath,livePose,liveShape,liveRunwayLimit,liveShapesConflict} from "./liveAircraftGround.js";
 import {taxiRouteInfo} from "./groundTraffic.js";
 import {arrivalStandPool} from "./progressiveArrivalStand.js";
+import {forwardRecoveryAnchor} from "./progressiveGround.js";
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((b-a+540)%360-180),point=n=>({lat:n.lat,lng:n.lon});
 export const TAXI_IN_RETRY_MS=30000;
 export function taxiInLimit(path,barriers,origin,from=0){
@@ -23,13 +24,13 @@ function releaseNode(data,e,pose){
  const matches=Object.entries(data.graph.nodes).filter(([id,n])=>metres(point(n),pose)<.01).map(([id])=>Number(id));
  return matches.length===1?matches[0]:null;
 }
-function planToStand(ctx,tail,g,stand,origin,barriers,release){
+function planToStand(ctx,tail,g,stand,origin,barriers,release,extraBlocked=[],maxTaxiSpeedKt=null){
  const data=ctx.data,e=g.landing.exit,runway=g.landing.plan,pose=g.pose,source=standRoutingSource(data,stand,"arrival");
  const access=stand.driveThrough?stand.arrivalAccessPath:stand.accessPath,anchor=stand.driveThrough?stand.arrivalNodeId:stand.nodeId;
  if(!access?.length||!data.graph.nodes[anchor]||metres(point(data.graph.nodes[anchor]),access.at(-1))>.2)return null;
  const request={direction:"arrival",modelId:tail.modelId,runwayId:e.runwayId,runwayEnd:runway.ident,runwayNodeId:e.node,standId:stand.id,routeId:g.landing.routeId};
  const options=mergeOperatingTaxiOptions(taxiPreferenceOptions(airportPreference(ctx.profile,origin.id).taxiRoutes||[],request),operatingTaxiOptions(ctx.profile,origin.id,"arrival",runway,stand.id,tail.modelId));
- const blockedEdges=new Set(data.graph.edges.filter(x=>x.kind==="runway").flatMap(x=>[x.from+":"+x.to,x.to+":"+x.from]));
+ const blockedEdges=new Set([...extraBlocked,...data.graph.edges.filter(x=>x.kind==="runway").flatMap(x=>[x.from+":"+x.to,x.to+":"+x.from])]);
  // At a stopped node, do not rotate in place or reverse. The first segment
  // must continue the actual final exit tangent; subsequent turns are rounded.
  for(const x of data.graph.edges){
@@ -40,12 +41,12 @@ function planToStand(ctx,tail,g,stand,origin,barriers,release){
   if(nodes[0]!==release||nodes.at(-1)!==anchor||new Set(nodes).size!==nodes.length)return null;
   const points=[{lat:pose.lat,lng:pose.lng},...nodes.slice(1).map(n=>point(data.graph.nodes[n])),...access.slice(0,-1).reverse()];
   if(points.length<2||metres(points[0],points[1])<1||turn(pose.heading,bearing(points[0],points[1]))>5)return null;
-  const path=liveGroundPath(points,tail.modelId,option.speedKt,false),end=livePose(path,path.length);
+  const path=liveGroundPath(points,tail.modelId,option.speedKt,false,false,maxTaxiSpeedKt),end=livePose(path,path.length);
   if(metres(end,stand.position)>.1||turn(end.heading,stand.heading)>5)return null;
   if(liveShapesConflict([liveShape(end,tail.modelId,origin)],barriers.map(b=>b.shape)))return null;
   const limit=taxiInLimit(path,barriers,origin);
   if(limit.distance<.1||!["on-block","runway crossing required"].includes(limit.kind))return null;
-  return {stand,points,speedKt:option.speedKt,route:info,releaseNodeId:release,runwayEnd:runway.ident,limit,path,initialPose:{...pose}};
+  return {stand,points,speedKt:option.speedKt,...(maxTaxiSpeedKt!=null?{maxTaxiSpeedKt}:{}),route:info,releaseNodeId:release,runwayEnd:runway.ident,limit,path,initialPose:{...pose}};
  };
  // Prefer the actual chosen exit's full published/programmed preference if
  // its already-flown ground prefix matches. Never drive back to satisfy it.
@@ -89,7 +90,7 @@ export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehic
   remaining=remaining.filter(s=>s.id!==stand.id);
   try{
    const candidate=validateStand(stand);
-   const plan=planToStand(ctx,tail,g,candidate,origin,barriers,release);if(plan)return plan;
+   const plan=planToStand(ctx,tail,g,candidate,origin,barriers,release,[],ctx.profile.fleet?.find(a=>a.id===tail.id)?.maxTaxiSpeedKt??null);if(plan)return plan;
   }catch{}
  }
  return null;
@@ -105,4 +106,15 @@ export function predictedArrivalTaxiDistance(ctx,tail,record,exit,releasePose,ba
   const path=planToStand(ctx,tail,g,stand,ctx.profile.homebase,barriers,exit.releaseNodeId);
   return path?.path.length??null;
  }catch{return null;}
+}
+
+export function planTaxiInRecovery(ctx,tail,g,barriers,blockedEdges){
+ const anchor=forwardRecoveryAnchor(ctx.data,g.taxiIn?.route?.directedEdges,g.pose);
+ if(!anchor||!blockedEdges.length)return null;
+ const node=ctx.data.graph.nodes[anchor.nodeId],origin=ctx.profile.homebase;if(!node)return null;
+ const seed={...g,pose:{...g.pose,lat:node.lat,lng:node.lon},landing:{...g.landing,exit:{...g.landing.exit,releaseNodeId:anchor.nodeId,chain:[anchor.nodeId]}}};
+ const plan=planToStand(ctx,tail,seed,g.taxiIn.stand,origin,barriers,anchor.nodeId,blockedEdges,g.taxiIn.maxTaxiSpeedKt??null);if(!plan)return null;
+ const points=[...anchor.prefix.slice(0,-1),...plan.points],path=liveGroundPath(points,tail.modelId,plan.speedKt,false,false,plan.maxTaxiSpeedKt??null),limit=taxiInLimit(path,barriers,origin),start=livePose(path,0);
+ if(metres(start,g.pose)>.001||turn(start.heading,g.pose.heading)>.1||limit.distance<10||!["on-block","runway crossing required"].includes(limit.kind))return null;
+ return {...plan,points,path,limit,initialPose:{...g.pose},route:{...plan.route,status:"traffic-alternative"}};
 }

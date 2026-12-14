@@ -22,9 +22,10 @@ export function chooseRollout(candidates,traffic,at,stand=null,gateDistance=()=>
  const sorted=[...candidates].filter(e=>Number.isFinite(e.clearMs)&&Number.isFinite(e.durationMs)&&e.clearMs<=e.durationMs).sort((a,b)=>a.clearMs-b.clearMs||a.durationMs-b.durationMs||a.node-b.node);
  if(!sorted.length)return null;
  const first=sorted[0],urgent=forceUrgent||rolloutUrgent(traffic,at,first.clearMs);
- let selected=first,mode=urgent?"Expedite Vacate":"Normal Rollout",reason=urgent?"Following traffic requires earliest verified clearance":"Earliest verified exit";
+ const rapid=sorted.find(e=>e.highSpeed&&e.clearMs<=first.clearMs+(urgent?5000:15000)&&(traffic.nextArrivalAt==null||at+e.clearMs<traffic.nextArrivalAt));
+ let selected=rapid??first,mode=urgent?"Expedite Vacate":"Normal Rollout",reason=rapid?"Preferred verified high-speed exit":urgent?"Following traffic requires earliest verified clearance":"Earliest verified exit";
  let taxiM=null;
- if(stand){
+ if(stand&&!rapid){
   const ranked=sorted.map(e=>({e,m:gateDistance(e)})).filter(x=>Number.isFinite(x.m)&&x.m>=0);
   const baseline=ranked.find(x=>x.e===first);
   if(!urgent&&baseline){
@@ -39,5 +40,5 @@ export function chooseRollout(candidates,traffic,at,stand=null,gateDistance=()=>
   }
   taxiM=ranked.find(x=>x.e===selected)?.m??null;
  }
- return {exit:{...selected,startedAt:at},decision:{version:1,mode,reason,at,exitNode:selected.node,standId:stand?.id??null,standLabel:stand?.label??null,taxiM,predictedClearAt:at+selected.clearMs,predictedReleaseAt:at+selected.durationMs,...traffic,brakeMode:selected.brake?.mode??null,candidateCount:sorted.length}};
+ return {exit:{...selected,startedAt:at},decision:{version:1,mode,reason,at,exitNode:selected.node,standId:stand?.id??null,standLabel:stand?.label??null,taxiM,predictedClearAt:at+selected.clearMs,predictedReleaseAt:at+selected.durationMs,...traffic,brakeMode:selected.brake?.mode??null,candidateCount:sorted.length,highSpeed:!!selected.highSpeed,entrySpeedKt:selected.entrySpeedKt??null}};
 }

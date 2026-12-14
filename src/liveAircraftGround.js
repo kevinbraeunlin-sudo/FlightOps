@@ -12,11 +12,20 @@ import {stoppedWaitCycles} from "./groundDeadlock.js";
 export const LIVE_STEP_MS=1000;
 const KT=.514444,EPS=1e-6,angle=(a,b)=>Math.abs((a-b+540)%360-180);
 const project=(p,o)=>({x:(p.lng-o.lng)*111195*Math.cos(o.lat*Math.PI/180),y:(p.lat-o.lat)*111195});
-export function liveGroundPath(points,modelId,speedKt,reverse=false,towGeometry=false){
+export function liveGroundPath(points,modelId,speedKt,reverse=false,towGeometry=false,maxTaxiSpeedKt=null){
  const plan=buildSmoothGroundPlan(points,speedKt,modelId,false,reverse?"reverse":"forward",1,1,null,towGeometry);
  let length=0;
  const parts=(towGeometry?plan.parts:[...new Set(plan.segments.map(s=>s.p))]).map(p=>{const row={p,start:length,end:length+p.length};length=row.end;return row;});
- return {parts,length,reverse,modelId,kin:taxiDynamics(modelId,reverse?0:1)};
+ const kin=taxiDynamics(modelId,reverse?0:1);
+ if(!reverse&&Number.isInteger(maxTaxiSpeedKt)&&maxTaxiSpeedKt>=10&&maxTaxiSpeedKt<=35){
+  const max=maxTaxiSpeedKt*KT;
+  for(let i=0;i<parts.length;i++){
+   const row=parts[i],primitive=row.p,straight=!primitive.control&&i<parts.length-1&&primitive.phase==="Taxi-out"&&primitive.cap>=Math.min(speedKt,kin.straightKt)*KT-1e-6;
+   row.p={...primitive,cap:straight?max:Math.min(max,primitive.cap)};
+  }
+  return {parts,length,reverse,modelId,kin:{...kin,straightKt:maxTaxiSpeedKt}};
+ }
+ return {parts,length,reverse,modelId,kin};
 }
 // Uncoupled GSE path: same swept-box controller, distinct model namespace and provisional kinetics.
 export function liveGsePath(points,vehicleId){

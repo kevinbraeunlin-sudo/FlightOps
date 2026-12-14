@@ -23,12 +23,12 @@ export function groundPrimitivePosition(p,m){
  const h=u<1e-6?p.h0:u>1-1e-6?p.h1:heading(curvePoint(p.a,p.control,p.b,Math.max(0,u-.0001)),curvePoint(p.a,p.control,p.b,Math.min(1,u+.0001)));
  return {...pos,heading:h};
 }
-export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,departureMode=null,arrivalVersion=1,dynamicsVersion=0,hold=null,liveOnly=false){
+export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,departureMode=null,arrivalVersion=1,dynamicsVersion=0,hold=null,liveOnly=false,rapidExit=false){
  // Explicit tug pushback retains its existing calibration.
  const dynamics=taxiDynamics(modelId,departureMode==="reverse"?0:dynamicsVersion),ACC=dynamics.acceleration,DEC=dynamics.deceleration;
  if(modelId!==null&&!groundSpeedProfile(modelId))throw Error("Unknown ground speed profile");
- if(!Array.isArray(points)||points.length<(departureMode?2:3)||points.length>(liveOnly?20001:2001)||points.some(p=>!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)||Math.abs(p.lat)>90||Math.abs(p.lng)>180)||!Number.isFinite(speedKt)||speedKt<20||speedKt>25)throw Error("Invalid smooth ground path");
- const straightKt=Math.min(speedKt,dynamics.straightKt);
+ if(!Array.isArray(points)||points.length<(departureMode?2:3)||points.length>(liveOnly?20001:2001)||points.some(p=>!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lng)||Math.abs(p.lat)>90||Math.abs(p.lng)>180)||!Number.isFinite(speedKt)||speedKt<20||speedKt>(rapidExit?35:25))throw Error("Invalid smooth ground path");
+ const straightKt=Math.min(speedKt,dynamics.straightKt),exitKt=rapidExit?speedKt:30;
  const lens=points.slice(1).map((b,i)=>metres(points[i],b));
  if(lens.some(m=>m<.05||!Number.isFinite(m)||!liveOnly&&m>10000)||!liveOnly&&lens.reduce((a,b)=>a+b,0)>50000||lens[0]<1)throw Error("Invalid ground geometry");
  const parts=[];let cursor=points[0];
@@ -39,13 +39,14 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
  for(let i=1;i<points.length-1;i++){
   const a=points[i-1],b=points[i],c=points[i+1],angle=Math.abs(delta(heading(a,b),heading(b,c))),last=i===points.length-2;
   if(angle>135)throw Error("Ground route requires a reversal");
-  if(angle<.5){add(cursor,b,taxiPhase,arrival&&i===1&&arrivalVersion>=2?30:straightKt);cursor=b;continue;}
-  const cut=Math.min(last?35:25,lens[i-1]*.35,lens[i]*.35),enter=interpolate(b,a,cut/lens[i-1]),exit=interpolate(b,c,cut/lens[i]);
-  add(cursor,enter,taxiPhase,arrival&&i===1?(arrivalVersion>=2?30:20):straightKt);
+  if(angle<.5){add(cursor,b,taxiPhase,arrival&&i===1&&arrivalVersion>=2?exitKt:straightKt);cursor=b;continue;}
+  const rapid=rapidExit&&arrival&&i===1&&angle<=45;
+  const cut=Math.min(rapid?120:last?35:25,lens[i-1]*(rapid ? .65 : .35),lens[i]*(rapid ? .65 : .35)),enter=interpolate(b,a,cut/lens[i-1]),exit=interpolate(b,c,cut/lens[i]);
+  add(cursor,enter,taxiPhase,arrival&&i===1?(arrivalVersion>=2?exitKt:20):straightKt);
   const rad=angle*Math.PI/180,approxRadius=cut/Math.max(.05,Math.tan(rad/2));
   // Minimum radius of the equal-tangent quadratic at its midpoint.
   const radiusM=cut*Math.cos(rad/2)**2/Math.max(1e-6,Math.sin(rad/2));
-  const curveCap=modelId===null?Math.min(speedKt,angle<15?speedKt:angle<45?15:angle<90?10:5,Math.sqrt(Math.max(.1,approxRadius)*.7)/KT):Math.min(straightKt,groundCurveSpeed(modelId,angle,radiusM,speedKt));
+  const curveCap=modelId===null?Math.min(speedKt,angle<15?speedKt:angle<45?15:angle<90?10:5,Math.sqrt(Math.max(.1,approxRadius)*.7)/KT):Math.min(rapid?exitKt:straightKt,groundCurveSpeed(modelId,angle,radiusM,rapid?exitKt:Math.min(25,speedKt)));
   add(enter,exit,reverse?"Pushback":arrival?"Taxi-in":last?"Line-up":"Taxi-out",curveCap,b);cursor=exit;
  }
  add(cursor,points.at(-1),reverse?"Pushback":arrival?"Taxi-in":"Line-up",arrival?5:8);
@@ -71,7 +72,7 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
   parts.splice(0,parts.length,...split);
  }
  const v=Array(parts.length+1).fill(0);
- if(arrival)v[0]=Math.min((arrivalVersion>=2?30:12)*KT,parts[0].cap);
+ if(arrival)v[0]=Math.min((arrivalVersion>=2?exitKt:12)*KT,parts[0].cap);
  for(let i=1;i<parts.length;i++)v[i]=parts[i-1].phase==="Pushback"&&!reverse?0:Math.min(parts[i-1].cap,parts[i].cap);
  for(const i of stops.keys())v[i]=0;
  for(let i=0;i<parts.length;i++)v[i+1]=Math.min(v[i+1],Math.sqrt(v[i]**2+2*ACC*parts[i].length));

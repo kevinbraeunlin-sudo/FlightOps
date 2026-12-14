@@ -12,7 +12,7 @@ import {liveShapesConflict,liveGroundPath,livePose,liveRunwayLimit,runwayBarrier
 import {getAircraft} from "./aircraft.js";
 import {stoppedWaitCycles,recoverySignature} from "./groundDeadlock.js";
 import {groundStepCycles} from "./liveAircraftGround.js";
-import {tryGroundRecoveryRoute} from "./groundRecoveryRouting.js";
+import {tryGroundRecoveryRoute,tryArrivalRecoveryRoute} from "./groundRecoveryRouting.js";
 import {towerPlan,towerQueue,towerCanLineUp,towerTakeoffWait,towerWakeUntil,towerRollPose,towerClimbPose,towerOwners} from "./progressiveTower.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {crossingPlan,crossingCanGrant} from "./progressiveRunwayCrossing.js";
@@ -434,7 +434,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const reverse=g.stage==="Pushback",points=reverse?g.reverse:g.taxi?.points;
   if(!points)return;
   try{
-   const path=liveGroundPath(points,t.modelId,reverse?g.speedKt:g.taxi.speedKt,reverse),limit=liveRunwayLimit(path,barriers,origin,reverse?null:g.taxi.runwayEnd);
+   if(!reverse){const max=ctx.profile.fleet?.find(a=>a.id===t.id)?.maxTaxiSpeedKt;if(max!=null)g.taxi.maxTaxiSpeedKt=max;}
+   const path=liveGroundPath(points,t.modelId,reverse?g.speedKt:g.taxi.speedKt,reverse,false,g.taxi?.maxTaxiSpeedKt??null),limit=liveRunwayLimit(path,barriers,origin,reverse?null:g.taxi.runwayEnd);
    g.live=true;g.pose=livePose(path,0);g.motion={s:0,v:0,end:limit.distance,kind:limit.kind,complete:false};g.blocker=null;g.crossingYields=[];
    if(limit.distance<.1||reverse&&limit.kind!=="pushback complete"){g.stage="Blocked";g.reason=limit.kind;delete g.motion;return;}
    paths.set(t.id,{stage:g.stage,path});
@@ -443,8 +444,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  function ensurePath(t,g){
   const old=paths.get(t.id);if(old&&old.stage===g.stage)return old.path;
   if(g.motion?.kind==="exit ground"){const path=exitGroundPath(g.landing.exit);paths.set(t.id,{stage:g.stage,path});return path;}
-  if(g.taxiIn){const path=liveGroundPath(g.taxiIn.points,t.modelId,g.taxiIn.speedKt,false);paths.set(t.id,{stage:g.stage,path});return path;}
-  const reverse=g.stage==="Pushback",path=liveGroundPath(reverse?g.reverse:g.taxi.points,t.modelId,reverse?g.speedKt:g.taxi.speedKt,reverse);
+  if(g.taxiIn){const path=liveGroundPath(g.taxiIn.points,t.modelId,g.taxiIn.speedKt,false,false,g.taxiIn.maxTaxiSpeedKt??null);paths.set(t.id,{stage:g.stage,path});return path;}
+  const reverse=g.stage==="Pushback",path=liveGroundPath(reverse?g.reverse:g.taxi.points,t.modelId,reverse?g.speedKt:g.taxi.speedKt,reverse,false,g.taxi?.maxTaxiSpeedKt??null);
   paths.set(t.id,{stage:g.stage,path});return path;
  }
  function prepareGround(now){
@@ -570,7 +571,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(applyTowGroundChoice(s,x,origin,barriers,end))continue;
    if(!x.path)continue;
    const t=s.tails.find(t=>t.id===x.id),r=record(t),g=r.groundPreview;
-   if(x.movedM>EPS&&r.actual.OUT==null&&!g.taxiIn)event(t.id,"OUT",now,{mode:g.mode});
+   if(x.movedM>EPS&&r.actual.OUT==null&&!g.taxiIn&&g.motion?.kind!=="exit ground")event(t.id,"OUT",now,{mode:g.mode});
    const current=record(s.tails.find(t=>t.id===x.id)).groundPreview;
    if(current.stage==="Pushback"&&x.movedM>EPS&&current.actualStartedAt==null)current.actualStartedAt=now;
    current.pose=current.taxiIn||current.motion?.kind==="exit ground"?{...x.pose,airborne:false,aglFt:0,altitudeFt:current.landing.plan.fieldFt}:x.pose;current.lastStepM=x.movedM;current.lastStepAt=end;current.runwayIntrusion=liveRunwayIntrusion(x.pose,t.modelId,origin,barriers).filter(k=>!(current.tower?.stage==="Line-up"&&k===current.tower.plan.key)&&!(current.stage==="Runway crossing"&&k===current.crossing?.plan.key));
@@ -654,11 +655,11 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    const signature=recoverySignature(cycle,choices);
    for(const id of cycle){
     const t=s.tails.find(x=>x.id===id),r=t&&record(t),g=r?.groundPreview,v=byId.get(id);
-    if(!g||!v||g.recoveryAttempt===signature||(g.recoveryReroutes||0)>=2||(g.recoveryAttempts||0)>=8||g.taxiIn||g.stage!=="Taxi-out"&&g.stage!=="Taxi route ready")continue;
+    if(!g||!v||g.recoveryAttempt===signature||(g.recoveryReroutes||0)>=2||(g.recoveryAttempts||0)>=8||!["Taxi-in","Taxi-out","Taxi route ready"].includes(g.stage))continue;
     g.recoveryAttempt=signature;g.recoveryAttempts=(g.recoveryAttempts||0)+1;s.groundRecovery.attempts++;
-    const next=tryGroundRecoveryRoute(ctx,route(r),t,g,v,choices,cycle,barriers,end);
+    const next=g.taxiIn?tryArrivalRecoveryRoute(ctx,t,g,v,choices,cycle,barriers):tryGroundRecoveryRoute(ctx,route(r),t,g,v,choices,cycle,barriers,end);
     if(!next)continue;
-    g.taxi=next.taxi;g.motion=next.motion;g.crossingYields=[];g.blocker=null;g.reason=null;
+    if(next.taxiIn)g.taxiIn=next.taxiIn;else g.taxi=next.taxi;g.motion=next.motion;g.crossingYields=[];g.blocker=null;g.reason=null;
     g.recoveryReroutes=(g.recoveryReroutes||0)+1;g.lastRecovery={kind:"reroute",at:end,members:cycle};
     paths.set(id,{stage:g.stage,path:next.path});s.groundRecovery.reroutes++;rerouted=true;break;
    }

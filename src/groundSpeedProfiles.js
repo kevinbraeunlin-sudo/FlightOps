@@ -10,7 +10,7 @@ export const GROUND_SPEED_PROFILES=Object.freeze(Object.fromEntries([...rows,...
 export function groundSpeedProfile(modelId){return Object.hasOwn(GROUND_SPEED_PROFILES,modelId)?GROUND_SPEED_PROFILES[modelId]:null;}
 export function groundCurveSpeed(modelId,angleDeg,radiusM,straightKt=22.5){
  const p=groundSpeedProfile(modelId);
- if(!p||!Number.isFinite(angleDeg)||angleDeg<0||angleDeg>180||!Number.isFinite(radiusM)||radiusM<=0||!Number.isFinite(straightKt)||straightKt<20||straightKt>25)throw Error("Invalid ground speed inputs");
+ if(!p||!Number.isFinite(angleDeg)||angleDeg<0||angleDeg>180||!Number.isFinite(radiusM)||radiusM<=0||!Number.isFinite(straightKt)||straightKt<20||straightKt>35)throw Error("Invalid ground speed inputs");
  const a=angleDeg,base=p.turn90Kt;
  // Continuous angular cap, plus square-root scaling for geometric curvature.
  // The radius reference is a game calibration; do not infer real operating limits.

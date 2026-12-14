@@ -36,7 +36,8 @@ export function validateFleet(value,airline){
   if(!location||a.status!=="parked"||a.ownership!=="owned")throw Error("Invalid aircraft location or status");
   let order={};if(a.options!=null||a.purchaseBreakdown!=null){const options=validateOptions(model.id,a.options),b=a.purchaseBreakdown;if(!b||![b.base,b.equipment,b.cabin,b.total].every(v=>Number.isSafeInteger(v)&&v>=0)||b.base+b.equipment+b.cabin!==b.total||b.total!==a.pricePaid)throw Error("Invalid purchase breakdown");order={options,purchaseBreakdown:{base:b.base,equipment:b.equipment,cabin:b.cabin,total:b.total}};}
   ids.add(a.id);regs.add(key);
-  return {id:a.id,modelId:model.id,registration,liveryId,location,status:"parked",ownership:"owned",acquiredAt:a.acquiredAt,pricePaid:a.pricePaid,cabin:a.cabin==null?null:a.cabinVersion===2?validateStoredCabin(model,a.cabin):migrateCabin(model,a.cabin),cabinVersion:2,...(a.testFunded===true?{testFunded:true}:{}),...order};
+  if(a.maxTaxiSpeedKt!=null&&(!Number.isInteger(a.maxTaxiSpeedKt)||a.maxTaxiSpeedKt<10||a.maxTaxiSpeedKt>35))throw Error("Invalid maximum taxi speed");
+  return {id:a.id,modelId:model.id,registration,liveryId,location,status:"parked",ownership:"owned",acquiredAt:a.acquiredAt,pricePaid:a.pricePaid,...(a.maxTaxiSpeedKt!=null?{maxTaxiSpeedKt:a.maxTaxiSpeedKt}:{}),cabin:a.cabin==null?null:a.cabinVersion===2?validateStoredCabin(model,a.cabin):migrateCabin(model,a.cabin),cabinVersion:2,...(a.testFunded===true?{testFunded:true}:{}),...order};
  });
 }
 export function fleetInvestment(fleet){
@@ -88,3 +89,5 @@ export function purchaseAircraftBatch(profile,action,now){
  if(!Array.isArray(action.registrations)||action.registrations.length<1||action.registrations.length>50)throw Error("Choose 1–50 unique registrations");
  let next=profile;for(const registration of action.registrations)next=purchaseAircraft(next,{...action,registration},now);return next;
 }
+
+export function changeAircraftTaxiSpeed(profile,action){const fleet=validateFleet(profile.fleet,profile.airlineIcao);if(!fleet.some(a=>a.id===action.id)||!Number.isInteger(action.speedKt)||action.speedKt<10||action.speedKt>35)throw Error("Choose an owned aircraft and taxi speed of 10–35 kt");return {...profile,fleet:fleet.map(a=>a.id===action.id?{...a,maxTaxiSpeedKt:action.speedKt}:a)};}
