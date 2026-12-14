@@ -1,13 +1,11 @@
-import {createAirportDay,DAY_START,DAY_END,enrichLabDestinations,createAirportLabEnvironment} from "./airportLabScenario.js";
+import {createAirportDay,DAY_START,DAY_END,labWind,createAirportLabEnvironment} from "./airportLabScenario.js";
 import {getAircraft} from "./aircraft.js";
-import {initialPoeStandOccupancy,advancePoeAirportLab} from "./poeAirportLab.js";
+import {advancePoeAirportLab} from "./poeAirportLab.js";
 import {initLiveProgressiveDayFromOccupancy,liveLabMarkers,liveLabReport} from "./progressiveLiveLab.js";
-import {advanceLifecycle} from "./progressiveLifecycle.js";
-import {getGroundProfile,turnaroundPrediction} from "./groundTiming.js";
-import {MIN} from "./dispatchConstants.js";
+import {turnaroundPrediction} from "./groundTiming.js";
+import {MIN,flightKey} from "./dispatchConstants.js";
 import {LIVE_STEP_MS} from "./liveAircraftGround.js";
 import {spawnGhost} from "./poeGhostTraffic.js";
-import {flightKey} from "./dispatchConstants.js";
 // Keep whole tail rotations. Alternate initial outbound and inbound aircraft
 // instead of selecting only the first (home-based) fleet entries.
 export function selectMunichDayFleet(scenario,count){

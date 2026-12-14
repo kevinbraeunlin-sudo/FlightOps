@@ -137,3 +137,6 @@ v118 CI 49254564735: 832 passed, one new coverage test caught an empty scheduled
 
 ## v120 — Munich local recycling stress
 Owner v119 screenshot at 02:48:28 test UTC: 63 visible/100, 10 moving/airborne, 21 takeoffs, 0 landings/on-block, 2 holding, 0 blocked/intrusions, 16ms last batch, 281ms peak, 0s backlog. Owner observed remote airports without packs strand aircraft. Replace only main-map day runtime with local bounded POE ghost pool: prepared departures at startup, spaced final injections, linked outbound duty after actual IN/service, retirement at existing 10NM departure boundary, replenish free slots. No remote data/catalogue dependency; retain counters and prune retired local routes/tails, snapshot mutable scenario/counters on rewind. New recipe key deliberately restarts old test sessions, not airline saves. Unit tests and mapped 20min smoke added; CI and owner 100-aircraft endurance test pending. No claim of uninterrupted movement, throughput or background execution.
+
+## v121 — publication blocker
+v120 CI 49260798972 failed at npm test (834 passed, 1 failed): local injection called labWind without importing it. Import existing wind function and remove unused imports left by scheduled-test replacement. Keep all regression and mapped-smoke assertions. No change to airline runtime or save. CI pending.
