@@ -15,6 +15,19 @@ const coord=n=>({lat:n.lat,lng:n.lon});
 // complete widebody footprint is clear. Bound by physical distance AND
 // expansions, not the former short node count alone.
 const LEAD_M=220,MAX_NODES=32,MAX_CANDIDATES=64,MAX_EXPANSIONS=384,MAX_EXIT_DISTANCE_M=1000;
+// Exit graph geometry and the catalogue runway are separate data sources.
+// Orient the mapped axis to the assigned landing direction; do not snap
+// or move the actual aircraft pose or replace the landing threshold.
+function mappedExitAxis(rw,plan,pose){
+ const geometry=rw.geometry;
+ if(!Array.isArray(geometry)||geometry.length<2)return null;
+ let threshold=coord(geometry[0]),opposite=coord(geometry.at(-1)),heading=bearing(threshold,opposite);
+ if(turn(heading,plan.heading)>90){[threshold,opposite]=[opposite,threshold];heading=bearing(threshold,opposite);}
+ const axis={threshold,opposite,heading},lengthM=metres(threshold,opposite);
+ const q=finalCoordinates(axis,pose);
+ if(!Number.isFinite(lengthM)||lengthM<100||turn(heading,plan.heading)>2||Math.abs(q.crossNm)*1852>15)return null;
+ return axis;
+}
 function pathOf(smooth,modelId){
  let length=0;const parts=[...new Set(smooth.segments.map(s=>s.p))].map(p=>{const row={p,start:length,end:length+p.length};length=row.end;return row;});
  return {parts,length,modelId,reverse:false};
@@ -41,11 +54,12 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
  const other=owners.filter(o=>o.id!==id&&!(o.key===plan.key&&["Landing final","Go-around"].includes(o.stage))).flatMap(o=>["Line-up","Line-up ready"].includes(o.stage)?o.shapes||[]:o.fullShapes||o.shapes||[]);
  const startM=-finalCoordinates(plan,pose).alongNm*1852,candidates=[];
  for(const rw of data.features.filter(f=>f.kind==="runway"&&!f.area&&String(f.ref||"").split(/[\s/;,]+/).some(x=>physicalRunway(x)===plan.key))){
+  const axis=mappedExitAxis(rw,plan,pose);if(!axis)continue;
   for(const node of runwayConnections(data,rw.id)){
    const n=nodes[node];if(!n)continue;const entry=coord(n),c=finalCoordinates(plan,entry),entryM=-c.alongNm*1852;
    // A stationary aircraft can taxi to the next forward connection
    // directly from its actual position; no 220 m high-speed lead needed.
-   if(entryM<=startM+(stopped?5:LEAD_M)||entryM>=plan.lengthM||Math.abs(c.crossNm)*1852>3||turn(pose.heading,bearing(pose,entry))>2)continue;
+   if(entryM<=startM+(stopped?5:LEAD_M)||entryM>=plan.lengthM||Math.abs(finalCoordinates(axis,entry).crossNm)*1852>3||turn(pose.heading,bearing(pose,entry))>2)continue;
    const d=metres(pose,entry),start=stopped?{lat:pose.lat,lng:pose.lng}:interpolate(pose,entry,1-LEAD_M/d),heading=bearing(pose,entry);
    if(!stopped&&metres(pose,start)<1||turn(heading,pose.heading)>2)continue;
    // Bound search per connection, so a complex earlier junction cannot
