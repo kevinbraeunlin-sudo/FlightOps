@@ -27,7 +27,7 @@ export function continuousMunichSchedule(base){
   const first=original.find(r=>r.origin.id===a.location.id);
   if(!first)throw Error("Missing initial lab duty");
   const back=original.find(r=>r.origin.id===first.destination.id&&r.destination.id===first.origin.id)??{...first,origin:first.destination,destination:first.origin};
-  let minute=Math.floor(i*120/fleet.length),leg=0;
+  let minute=Math.floor(i*360/fleet.length),leg=0;
   while(minute<1440){
    const template=leg%2?back:first,id=routes.length+1;
    routes.push({...template,id,flightNumber:String(1000+id),departure:String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0"),days:[0],configuredAt:DAY_START-86400000});
