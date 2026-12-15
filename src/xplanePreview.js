@@ -49,8 +49,19 @@ export function previewMMMX(a,airportId){
   const ox=-dy/d*w/2/x,oy=dx/d*w/2/y,coords=[[p[0]+ox,p[1]+oy],[q[0]+ox,q[1]+oy],[q[0]-ox,q[1]-oy],[p[0]-ox,p[1]-oy],[p[0]+ox,p[1]+oy]];
   return {type:"Feature",properties:{airportId,id:"xp-rwy-"+i,widthM:w,source:"xplane"},geometry:{type:"Polygon",coordinates:[coords]}};
  });
- const stands=a.stands.map((s,i)=>{if(!validCoord(s.coordinates)||typeof s.name!=="string")throw Error("Invalid MMMX stand");return {airportId,id:"xp-stand-"+i,label:s.name,standCode:s.maxCode,position:{lng:s.coordinates[0],lat:s.coordinates[1]},previewOnly:true};});
- return {airportId,taxi,runways,stands,counts:{runways:runways.length,edges:taxi.length,stands:stands.length,issues:a.issues?.length??0}};
+ // Display-only pavement polygons. Curved boundary vertices are chord approximations;
+ // never use these simplified polygons to authorize live aircraft movements.
+ const pavement=[];
+ for(const [i,p] of (Array.isArray(a.pavement)?a.pavement:[]).entries()){
+  if(p.kind!=="pavement"||!Array.isArray(p.vertices)||p.vertices.length>30000)continue;
+  const rings=[];let ring=[];
+  function close(){if(ring.length>=3&&ring.every(validCoord))rings.push([...ring,ring[0]]);ring=[];}
+  for(const v of p.vertices){if(!validCoord(v.coordinates)){ring=[];break;}ring.push(v.coordinates);if([113,114,115,116].includes(v.code))close();}
+  if(ring.length)close();
+  if(rings.length)pavement.push({type:"Feature",properties:{airportId,id:"xp-pavement-"+i,source:"xplane",previewKind:"pavement"},geometry:{type:"Polygon",coordinates:rings}});
+ }
+ const stands=a.stands.map((s,i)=>{if(!validCoord(s.coordinates)||typeof s.name!=="string")throw Error("Invalid MMMX stand");return {airportId,id:"xp-stand-"+i,label:s.name+(s.maxCode?" · "+s.maxCode:""),standCode:s.maxCode,position:{lng:s.coordinates[0],lat:s.coordinates[1]},previewOnly:true};});
+ return {airportId,taxi,runways,pavement,stands,counts:{runways:runways.length,edges:taxi.length,stands:stands.length,issues:a.issues?.length??0}};
 }
 export function replacePreviewFeatures(base,airportId,features){
  return {type:"FeatureCollection",features:[...(base?.features||[]).filter(f=>Number(f.properties?.airportId)!==airportId),...features]};
