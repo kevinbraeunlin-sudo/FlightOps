@@ -9,7 +9,7 @@ export function routeCycle(profile,from,to,model){
  const h=profile.blockHistory||[],g=profile.groundProfiles||[];
  const out=blockTimePrediction(from,to,[model.id],h).minutes,back=blockTimePrediction(to,from,[model.id],h).minutes;
  const spoke=turnaroundPrediction(to.id,[model.id],h,g).minutes,hub=turnaroundPrediction(from.id,[model.id],h,g).minutes;
- return {out,back,spoke,hub,returnOffset:Math.ceil(out+spoke),cycleMinutes:Math.ceil(out+spoke+back+hub)};
+ return {out,back,spoke,hub,returnOffset:Math.ceil(out+spoke),cycleMinutes:Math.ceil(out+spoke)+Math.ceil(back+hub)};
 }
 export function cyclicFleetRequirement(starts,cycleMinutes){
  if(!starts.length)return 0;

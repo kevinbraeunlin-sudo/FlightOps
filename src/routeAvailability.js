@@ -21,13 +21,17 @@ export function routeAvailabilitySource(profile,view,now,{excludeIds=[],extend=f
    const projected=projectedTrialTails({cursor:view.at??now,tails:source.tails,records});
    const from=source.until,to=Math.min(now+WEEK+2*DAY,from+WEEK);
    const plan=planProgressiveRotations(profile,{cursor:from,flights:source.records},from,to,{projectedTails:projected,allowProjectedDelay:true,strictHub:true});
-   return {...source,records:[...source.records,...plan.rows.map(r=>({...r,actual:{},availabilityProjection:true}))],until:to,observedUntil:source.until,projectedIds:new Set(projected.map(t=>t.id)),projected:true};
+   return {...source,records:[...source.records,...plan.rows.map(r=>({...r,actual:{},availabilityProjection:true}))],until:to,observedUntil:source.until,projectedIds:new Set(projected.map(t=>t.id)),projectionIncomplete:projected.length<source.tails.length,projected:true};
   }catch{return source;}
  }
  if(!(profile.routes||[]).some(r=>r.enabled))return {active:false,records:[],tails:[],until:now+WEEK,uncertain:false};
  try{
   const result=planProgressiveRotations({...profile,routes:(profile.routes||[]).filter(r=>!excludeIds.includes(r.id))},null,now,now+WEEK,{strictHub:true,allowProjectedDelay:true});
-  return {active:false,records:result.rows,tails:[],until:result.to,uncertain:false};
+  if(!extend)return {active:false,records:result.rows,tails:[],until:result.to,uncertain:false};
+  const tailLast=new Map();for(const row of result.rows)if(row.aircraftId!=null)tailLast.set(row.aircraftId,row);
+  const projectedTails=(profile.fleet||[]).map(a=>{const last=tailLast.get(a.id);return {id:a.id,airportId:last?.destinationId??a.location?.id,readyAt:Math.max(result.to,a.acquiredAt??now,last?.estimatedReady??now),previousRoute:last?.routeId??null,previousScheduled:last?.scheduled??null};});
+  const next=planProgressiveRotations({...profile,routes:(profile.routes||[]).filter(r=>!excludeIds.includes(r.id))},{cursor:result.to,flights:result.rows},result.to,result.to+2*DAY,{projectedTails,strictHub:true,allowProjectedDelay:true});
+  return {active:false,records:[...result.rows,...next.rows.map(r=>({...r,availabilityProjection:true}))],tails:[],until:next.to,uncertain:false,projected:true};
  }catch{return {active:false,records:[],tails:[],until:now,uncertain:true};}
 }
 export function aircraftHubWindows(profile,source,model,cabin,hub,now,end){

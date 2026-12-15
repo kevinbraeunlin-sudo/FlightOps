@@ -20,13 +20,14 @@ export function networkConflictReview(profile,source,from,to=from+7*DAY){
   if(record?.actual?.IN!=null){covered.add(key);continue;}
   if(hub&&!pair){emit(r,scheduled,"rotation","No unique linked outbound and return for this date.",record);continue;}
   if(!record){emit(r,scheduled,"unknown",source.uncertain||scheduled>=source.until?"Outside reliable planning horizon.":"No dated planning record available.",null,pair);continue;}
-  if(record.aircraftId==null){emit(r,scheduled,"aircraft",record.reason??"No aircraft assigned at the scheduled time.",record,pair);continue;}
+  if(record.aircraftId==null){const unknown=source.uncertain||record.availabilityProjection&&source.projectionIncomplete;emit(r,scheduled,unknown?"unknown":"aircraft",unknown?"Aircraft projection incomplete.":record.reason??"No aircraft assigned at the scheduled time.",record,pair);continue;}
   if(record.status==="blocked"||record.status==="Ground issue"||record.status==="Rotation blocked"||record.groundPreview?.stage==="Blocked"){emit(r,scheduled,"ground",record.reason??"Assigned aircraft has a ground or rotation blocker.",record,pair);continue;}
   const required=record.requiredModelId??requiredWeekdayType(pair?.outbound??r,pair?.outScheduled??scheduled);
   const a=fleet.get(record.aircraftId);
   if(!a||required&&a.modelId!==required||!r.modelIds.includes(a.modelId)){emit(r,scheduled,"type","Assigned aircraft does not match the permitted type.",record,pair);continue;}
   if(pair){
    const otherKey=key===pair.outKey?pair.returnKey:pair.outKey,other=records.get(otherKey);
+   if(other&&other.aircraftId==null){const unknown=source.uncertain||other.availabilityProjection&&source.projectionIncomplete;emit(r,scheduled,unknown?"unknown":"aircraft",unknown?"Linked aircraft projection incomplete.":"Linked leg has no assigned aircraft.",record,pair);continue;}
    if(other&&other.aircraftId!==record.aircraftId){emit(r,scheduled,"rotation","Linked leg does not use the same aircraft.",record,pair);continue;}
    if(!other){emit(r,scheduled,"unknown","Linked leg is not in the available forecast.",record,pair);continue;}
   }
@@ -55,5 +56,5 @@ export function networkConflictReview(profile,source,from,to=from+7*DAY){
   }
  }
  issues.sort((a,b)=>a.scheduled-b.scheduled||a.routeId-b.routeId||a.kind.localeCompare(b.kind));
- return {from,to,requested:events.length,covered:covered.size,issues,unknown:issues.filter(x=>x.kind==="unknown").length,projected:!source.active||!!source.projected,uncertain:!!source.uncertain||source.until<to};
+ return {from,to,requested:events.length,covered:covered.size,issues,unknown:issues.filter(x=>x.kind==="unknown").length,projected:!source.active||!!source.projected,uncertain:!!source.uncertain||source.until<to||!!source.projectionIncomplete};
 }

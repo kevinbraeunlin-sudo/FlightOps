@@ -63,7 +63,7 @@ export function guidedProposal(profile,hub,spoke,now,{departureMinute=540,models
 // hypothetical hub windows, not actual aircraft. Unknown availability does
 // not justify a purchase except a structural fleet-count deficit.
 export function guidedCoverage(profile,source,proposal,hub,now,queued=[]){
- const rows=proposal.rows.map(r=>{let shift=0;while(r.departure+shift<now)shift+=WEEK;return {...r,departure:r.departure+shift,returnDeparture:r.returnDeparture+shift,ready:r.ready+shift,variants:[{modelId:r.modelId,ready:r.ready+shift,outboundBlock:r.outboundBlock,inboundBlock:r.inboundBlock}]};}).sort((a,b)=>a.departure-b.departure);
+ const rows=proposal.rows.map(r=>{let shift=0;while(r.departure+shift<=now)shift+=WEEK;return {...r,departure:r.departure+shift,returnDeparture:r.returnDeparture+shift,ready:r.ready+shift,variants:[{modelId:r.modelId,ready:r.ready+shift,outboundBlock:r.outboundBlock,inboundBlock:r.inboundBlock}]};}).sort((a,b)=>a.departure-b.departure);
  const end=Math.max(now+WEEK,...rows.map(r=>r.ready)),ids=[...new Set(rows.map(r=>r.modelId))],models=ids.map(getAircraft),pools=typePools(profile,source,models,hub.id,now,end);
  const actual=assignTypeRotations(rows,pools);
  const virtualPools=pools.map(p=>{const added=queued.filter(q=>q.modelId===p.modelId);return {...p,matching:p.matching+added.length,windows:[...p.windows,...added.map((q,i)=>({id:-(queued.indexOf(q)+1),start:now,end}))]};});
@@ -102,7 +102,7 @@ export function guidedSchedulePairs(profile,hub,spoke,rows){
  return pairs;
 }
 export function saveGuidedWeek(profile,action,revision,now){
- if(action.confirmed!==true||!Array.isArray(action.rows)||action.rows.some(r=>r.departure<now||r.departure>=now+WEEK+MIN))throw Error("Confirm a current weekly route proposal");
+ if(action.confirmed!==true||!Array.isArray(action.rows)||action.rows.some(r=>r.departure<=now||r.departure>=now+WEEK+MIN))throw Error("Confirm a current weekly route proposal");
  const pairs=guidedSchedulePairs(profile,action.hub,action.spoke,action.rows);
  let next=openRoutePair(profile,action.hub,action.spoke);
  for(const pair of pairs){validateOwnedSchedule(next,pair.route);validateOwnedSchedule(next,pair.returnRoute);next=saveSchedule(next,pair,revision,now);const id=next.routes.at(-1).id;next={...next,routes:next.routes.map(r=>r.id===id?{...r,configuredAt:pair.firstReturn}:r)};}
