@@ -93,7 +93,7 @@ export function draftTypeAvailability(profile,source,legs,modelIds,now,end){
 // Price each individual dated leg against the one shared directional daily
 // class pool. Never sum two independent route forecasts for a mixed fleet.
 // One daily directional market pool across all proposed departures.
-function legEstimate(tail,from,to,at,minutes,prices,pool){
+export function legEstimate(tail,from,to,at,minutes,prices,pool){
  const model=getAircraft(tail.modelId),seatsByClass=aircraftSeatCapacity(tail),nm=distanceNm(from,to),reference=suggestedFares(nm),fares=prices??reference;
  const booking=flightBooking({scheduled:at,actual:{},aircraftId:tail.id,demand:{scenarioRequests:sumClasses(pool),scenarioByClass:pool,seatsByClass},pricing:{version:1,reference},fares},at,-1);
  const booked=bookingTotals(booking).booked,c=estimateFlightCosts(model,nm,minutes/60,Math.max(0,minutes-25)/60,booked);

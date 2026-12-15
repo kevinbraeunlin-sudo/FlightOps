@@ -19,10 +19,18 @@ import {AircraftCart} from "./AircraftCart";
 import {mixedFleetWeek} from "./typeRotationPlanning.js";
 import {scheduleWeekday} from "./schedule.js";
 import TypeWeekSummary from "./TypeWeekSummary";
+import GuidedRoutePlanner from "./GuidedRoutePlanner";
+import {isNewHubRoute} from "./guidedRoutePlanning.js";
 const num=(n:number)=>Math.round(n).toLocaleString("en-US");
 const pct=(n:number|null)=>n==null?"—":Math.round(n*100)+"%";
 type Mode="schedule"|"frequency"|"aircraft"|"auto";
-export default function RoutePlanner({profile,origin,destination,legs,onBack,now,draft=false,onApplyTypes,allowedModelIds,view,busy,act,go}:{busy:boolean;act:(a:any)=>Promise<boolean>;go:(id:string)=>void;view?:any;now:number;profile:Profile;origin:Homebase;destination:Homebase;legs:any[];onBack:()=>void;draft?:boolean;onApplyTypes?:(modelIds:string[],weekdayTypes?:Record<string,string>)=>void;allowedModelIds?:string[]}){
+type PlannerProps={busy:boolean;act:(a:any)=>Promise<boolean>;go:(id:string)=>void;view?:any;now:number;profile:Profile;origin:Homebase;destination:Homebase;legs:any[];onBack:()=>void;draft?:boolean;onApplyTypes?:(modelIds:string[],weekdayTypes?:Record<string,string>)=>void;allowedModelIds?:string[];onComplete?:()=>void};
+export default function RoutePlanner(props:PlannerProps){
+ const [advanced,setAdvanced]=useState(false);
+ if(!props.draft&&!advanced&&isNewHubRoute(props.profile,props.origin,props.destination))return <GuidedRoutePlanner {...props} onAdvanced={()=>setAdvanced(true)} onComplete={props.onComplete??props.onBack}/>;
+ return <AdvancedRoutePlanner {...props} onBack={advanced?()=>setAdvanced(false):props.onBack}/>;
+}
+function AdvancedRoutePlanner({profile,origin,destination,legs,onBack,now,draft=false,onApplyTypes,allowedModelIds,view,busy,act,go}:PlannerProps){
  const owned=new Set((profile.fleet||[]).map(a=>a.modelId));
  const [reverse,setReverse]=useState(false),[mode,setMode]=useState<Mode>("auto"),[frequency,setFrequency]=useState(1),[onlyOwned,setOnlyOwned]=useState(draft&&owned.size>0);
  const [selected,setSelected]=useState(""),[allowed,setAllowed]=useState<string[]|null>(allowedModelIds??null),[choice,setChoice]=useState<Record<string,string>>({}),[optimize,setOptimize]=useState(false),[unit,setUnit]=useState<"week"|"day">("week"),[fleetLimit,setFleetLimit]=useState(0),[purchase,setPurchase]=useState<{modelId:string;cabin:any;quantity:number}|null>(null),[preferred,setPreferred]=useState(()=>legs.find(r=>r.origin?.id===profile.homebase?.id&&r.timeBasis==="utc"&&/^\d{2}:\d{2}$/.test(r.departure))?.departure??"09:00");
