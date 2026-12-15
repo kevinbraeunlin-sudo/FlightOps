@@ -1,7 +1,8 @@
 import {towAvailable,towReservations,activeGroundTows} from "./poeGroundTow.js";
 import {preparePublishedFares,reconcileEconomy,restoreEconomy,operatingNet} from "./flightEconomy.js";
 import {reconcilePassengerBookings,restorePassengerBookings,BOOKING_VERSION,bookingTotals} from "./passengerBookings.js";
-import {attachPassengerDemand,validateFlightDemand,DEMAND_VERSION} from "./passengerDemand.js";
+import {attachPassengerDemand,validateFlightDemand,DEMAND_VERSION,aircraftSeatCapacity} from "./passengerDemand.js";
+import {repairFutureUnassigned} from "./rollingAirlineTrial.js";
 // Opt-in authoritative POE operations. The rolling runtime is reused, but
 // there is no second dispatcher for this airline once operations start.
 import {startSavedAirlineTrial,advanceSavedAirlineTrial,restoreSavedAirlineTrial} from "./savedAirlineTrial.js";
@@ -16,18 +17,36 @@ export function startPoeOperations(profile,environment,at){
  if(!canSelectPoe(profile))throw Error("Existing flight operations require a verified migration");
  const runtime=startSavedAirlineTrial(profile,environment,at,{initialOccupied:profile.dispatch?.gateState?.occupied??[]});
  if(runtime.lifecycle.tails.some(t=>!runtime.lifecycle.initialStands[t.id]?.position))throw Error("Every aircraft needs a verified compatible parking position before starting POE");
- return reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(attachPassengerDemand(runtime))));
+ return {...reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(attachPassengerDemand(runtime)))),rotationPlanningVersion:1};
 }
 export function advancePoeOperations(runtime,environment,at){
  if(runtime.demandVersion!==DEMAND_VERSION)runtime=attachPassengerDemand(runtime);
  if(runtime.bookingVersion!==BOOKING_VERSION)runtime=reconcilePassengerBookings(runtime,null,{migrate:true});
  if(runtime.economyVersion==null)runtime=reconcileEconomy(runtime);
+ // Existing saves keep their actual and assigned history. Reconsider only
+ // future unassigned flights once on the new planner; preserve market pools
+ // and published prices, update newly available seats before advancing time.
+ if(runtime.rotationPlanningVersion!==1){
+  const before=runtime,repaired=repairFutureUnassigned(runtime);
+  if(repaired!==runtime){
+   const fleet=new Map(runtime.scenario.profile.fleet.map(a=>[a.id,a])),records={...repaired.lifecycle.records};
+   for(const [key,r] of Object.entries(records)){
+    if(r.aircraftId==null||before.lifecycle.records[key]?.aircraftId!=null)continue;
+    const d=r.demand,seatsByClass=aircraftSeatCapacity(fleet.get(r.aircraftId)),seats=Object.values(seatsByClass).reduce((a,b)=>a+b,0);
+    records[key]={...r,demand:{...d,seatsByClass,seats,potentialServed:Math.min(d.scenarioRequests,seats),potentialUnserved:Math.max(0,d.scenarioRequests-seats)}};
+   }
+   runtime=reconcilePassengerBookings({...repaired,lifecycle:{...repaired.lifecycle,records}},before);
+  }
+  runtime={...runtime,rotationPlanningVersion:1};
+ }
  const next=advanceSavedAirlineTrial(runtime,environment,at);
  const demand=next.scenario.to!==runtime.scenario.to?attachPassengerDemand(next,runtime):next;
  return reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(demand,runtime),runtime),runtime);
 }
 export function restorePoeOperations(raw,profile,validateProfile){
  const r=restoreSavedAirlineTrial(raw,validateProfile),p=r.scenario.profile;
+ if(raw.rotationPlanningVersion!=null&&raw.rotationPlanningVersion!==1)throw Error("Unsupported rotation planning version");
+ if(raw.rotationPlanningVersion===1)r.rotationPlanningVersion=1;
  if(!profile||profile.dispatch||p.airlineIcao!==profile.airlineIcao||p.createdAt!==profile.createdAt||["fleet","routes","groundProfiles","homebase","operationsMode"].some(k=>JSON.stringify(p[k])!==JSON.stringify(profile[k])))throw Error("POE operations and airline configuration disagree");
  if(raw.demandVersion!=null){if(raw.demandVersion!==DEMAND_VERSION)throw Error("Unsupported passenger demand version");for(const f of Object.values(r.lifecycle.records))validateFlightDemand(f.demand,f);const restored=restoreEconomy(raw,restorePassengerBookings(raw,{...r,demandVersion:DEMAND_VERSION}));if(operatingNet(restored)!==(profile.operatingNetUsd??0)||(restored.scenario.profile.operatingNetUsd??0)!==(profile.operatingNetUsd??0)||restored.scenario.profile.balance!==profile.balance)throw Error("Operating ledger does not match balance");return restored;}
  if(raw.bookingVersion!=null)throw Error("Booking snapshot requires passenger demand");
@@ -40,8 +59,10 @@ export function poeOperationsView(runtime,now){
  const liveTailById=new Map(s.tails.map(t=>[t.id,t]));
  const records=Object.values(s.records).map(r=>{
   const route=r.historicalRoute??routes.get(r.routeId),candidate=liveTailById.get(r.aircraftId),t=candidate?.flightKey===flightKey(r)?candidate:undefined,g=r.groundPreview;
+  const prior=r.plannedPredecessorKey?s.records[r.plannedPredecessorKey]:null;
+  const expectedDeparture=Math.max(r.scheduled,r.estimatedDeparture??r.scheduled,r.turnaround?.plannedReadyAt??r.scheduled);
   const phase=r.actual.IN!=null?"Arrived":r.aircraftId==null?"No aircraft":r.status==="blocked"||g?.stage==="Blocked"?"Ground issue":g?.tugService?.stage==="Coupling tug"||g?.tugService?.stage==="Disconnecting tug"?g.tugService.stage:r.actual.OUT!=null?t?.phase??"Active":t?.phase==="Parked"?"Planned":t?.phase??"Planned";
-  return {...r,passengers:bookingTotals(r.booking),origin:route?.origin,destination:route?.destination,status:phase,phase,reason:r.activationWait??g?.reason??r.reason??null,registration:fleet.get(r.aircraftId)?.registration??null,modelId:fleet.get(r.aircraftId)?.modelId??null,departure:r.actual.OUT??null,arrival:r.actual.IN??null,scheduledArrival:r.estimatedArrival??null,gate:r.arrivalStand?.stand?.label??r.departureStand?.label??null};
+  return {...r,expectedDeparture,plannedInbound:prior?{number:prior.number,scheduled:prior.scheduled,arrival:prior.actual.IN??prior.estimatedArrival,arrived:prior.actual.IN!=null}:null,passengers:bookingTotals(r.booking),origin:route?.origin,destination:route?.destination,status:phase,phase,reason:r.activationWait??g?.reason??r.reason??null,registration:fleet.get(r.aircraftId)?.registration??null,modelId:fleet.get(r.aircraftId)?.modelId??null,departure:r.actual.OUT??null,arrival:r.actual.IN??null,scheduledArrival:r.estimatedArrival??null,gate:r.arrivalStand?.stand?.label??r.departureStand?.label??null};
  });
  const byKey=new Map(records.map(r=>[flightKey(r),r])),occupied=[],reservations=towReservations(s);
  const tails=s.tails.map(t=>{

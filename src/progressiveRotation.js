@@ -8,7 +8,9 @@ import {getAircraft} from "./aircraft.js";
 import {distanceNm,blockTimePrediction} from "./schedule.js";
 import {turnaroundPrediction} from "./groundTiming.js";
 export const ROTATION_PLAN_VERSION=1;
-export function planProgressiveRotations(profile,checkpoint,from,to,{previous=[],fixedAssignments=null,projectedTails=null}={}){
+// A bounded estimated delay, not permission to move or cancel a flight.
+export const MAX_PROJECTED_CONNECTION_DELAY=6*60*MIN;
+export function planProgressiveRotations(profile,checkpoint,from,to,{previous=[],fixedAssignments=null,projectedTails=null,allowProjectedDelay=false,onlyFlightKeys=null}={}){
  if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||to<=from||to-from>7*DAY||checkpoint&&from<checkpoint.cursor)throw Error("Invalid rotation horizon");
  const fleet=profile.fleet||[],actual=new Map((checkpoint?.tails||[]).map(t=>[t.id,t]));
  const committed=new Set((checkpoint?.flights||[]).filter(f=>f.aircraftId!=null).map(flightKey));
@@ -18,24 +20,30 @@ export function planProgressiveRotations(profile,checkpoint,from,to,{previous=[]
  const tails=fleet.flatMap(a=>{
   const model=getAircraft(a.modelId),t=actual.get(a.id);
   if(!model||t?.last?.groundArrival?.blocked)return [];
-  if(projected){const x=projected.get(a.id);return x&&Number.isFinite(x.readyAt)&&x.airportId!=null?[{a,model,airportId:x.airportId,ready:Math.max(from,a.acquiredAt,x.readyAt),previousRoute:x.previousRoute??null}]:[];}
+  if(projected){const x=projected.get(a.id);return x&&Number.isFinite(x.readyAt)&&x.airportId!=null?[{a,model,airportId:x.airportId,ready:Math.max(from,a.acquiredAt,x.readyAt),previousRoute:x.previousRoute??null,previousScheduled:x.previousScheduled??null}]:[];}
   // Legacy snapshot's location is the destination of an in-progress leg.
   // Never reuse it until actual estimated arrival plus full applicable service.
   const ready=Math.max(from,a.acquiredAt,t?.readyAt??from,t?.last?.arrival??from,
    t?.service?t.readyAt+t.service.preparationMinutes*MIN:from);
-  return [{a,model,airportId:(t?.location||a.location).id,ready,previousRoute:t?.last?.routeId??null}];
+  return [{a,model,airportId:(t?.location||a.location).id,ready,previousRoute:t?.last?.routeId??null,previousScheduled:t?.last?.scheduled??null}];
  });
  const rows=[];
  const events=departuresBetween(profile.routes,from-1,to-1);
  for(const [index,{r,scheduled}] of events.entries()){
   const key=flightKey({routeId:r.id,scheduled});
-  if(committed.has(key)||r.configuredAt>scheduled)continue;
+  if(committed.has(key)||r.configuredAt>scheduled||onlyFlightKeys&&!onlyFlightKeys.has(key))continue;
   const old=byPrevious.get(key),linked=linkedPredecessor(r);
   const distance=distanceNm(r.origin,r.destination),fixed=fixedAssignments?.[r.id];
-  const options=tails.filter(t=>t.airportId===r.origin.id&&t.ready<=scheduled&&aircraftFitsRoute(r,t.a.modelId,t.model,distance)&&(fixed==null||fixed===t.a.id));
+  const compatible=tails.filter(t=>t.airportId===r.origin.id&&aircraftFitsRoute(r,t.a.modelId,t.model,distance)&&(fixed==null||fixed===t.a.id));
+  const onTime=compatible.filter(t=>t.ready<=scheduled);
+  // Only a preceding dated duty can supply a predicted late connection.
+  // Never borrow a tail from a different airport, a later rotation, or an
+  // unknown/blocked projection. On-time alternatives always take priority.
+  const delayed=!onTime.length&&allowProjectedDelay&&!fixedAssignments;
+  const options=onTime.length?onTime:delayed?compatible.filter(t=>Number.isFinite(t.previousScheduled)&&t.previousScheduled<scheduled&&scheduled-t.previousScheduled<=DAY&&t.ready<=scheduled+MAX_PROJECTED_CONNECTION_DELAY):[];
   const preferred=old?.number===r.flightNumber&&old.originId===r.origin.id&&old.destinationId===r.destination.id?old.aircraftId:null;
   const coverage=new Map();
-  if(!fixedAssignments&&new Set(options.map(t=>t.a.modelId)).size>1){
+  if(!delayed&&!fixedAssignments&&new Set(options.map(t=>t.a.modelId)).size>1){
    const remaining=[];
    for(let i=index+1;i<events.length&&events[i].scheduled<=scheduled+90*MIN&&remaining.length<64;i++){
     const {r:q,scheduled:at}=events[i];
@@ -46,15 +54,17 @@ export function planProgressiveRotations(profile,checkpoint,from,to,{previous=[]
    }
    for(const t of options)coverage.set(t.a.id,remainingDepartureCoverage(remaining,t.a.id));
   }
-  options.sort(assignmentComparator({id:t=>t.a.id,ready:t=>t.ready,coverage,preferredId:preferred,linkedRoute:linked,previousRoute:t=>t.previousRoute}));
+  options.sort(assignmentComparator({id:t=>t.a.id,ready:t=>t.ready,coverage,preferredId:preferred,linkedRoute:linked,previousRoute:t=>t.previousRoute,readyFirst:delayed}));
   const t=options[0],row={routeId:r.id,number:r.flightNumber,scheduled,originId:r.origin.id,destinationId:r.destination.id,aircraftId:t?.a.id??null,status:t?"planned":"unassigned"};
   if(t){
    const block=r.blockMinutes??blockTimePrediction(r.origin,r.destination,[t.a.modelId],profile.blockHistory||[]).minutes;
    const turn=turnaroundPrediction(r.destination.id,[t.a.modelId],profile.blockHistory||[],profile.groundProfiles||[]).minutes;
    if(!Number.isFinite(block)||block<=0||!Number.isFinite(turn)||turn<0)throw Error("Invalid planning estimate");
-   row.estimatedArrival=scheduled+Math.round(block*MIN);
+   const estimatedDeparture=Math.max(scheduled,t.ready);
+   if(allowProjectedDelay){row.estimatedDeparture=estimatedDeparture;if(t.previousRoute!=null&&Number.isFinite(t.previousScheduled))row.plannedPredecessorKey=flightKey({routeId:t.previousRoute,scheduled:t.previousScheduled});}
+   row.estimatedArrival=estimatedDeparture+Math.round(block*MIN);
    row.estimatedReady=row.estimatedArrival+Math.round(turn*MIN);
-   t.airportId=r.destination.id;t.ready=row.estimatedReady;t.previousRoute=r.id;
+   t.airportId=r.destination.id;t.ready=row.estimatedReady;t.previousRoute=r.id;t.previousScheduled=scheduled;
   }else row.reason="No compatible tail ready at scheduled origin";
   rows.push(row);
  }

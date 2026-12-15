@@ -21,3 +21,35 @@ test("POE planning reserves three A320neo for restricted flights when a flexible
  assert.deepEqual(plan.rows.slice(1).map(r=>r.aircraftId).sort(),[1,2,3]);
  assert.deepEqual(plan,planProgressiveRotations(profile,null,day,day+D));
 });
+
+import {repairFutureUnassigned} from "../src/rollingAirlineTrial.js";
+import {createLifecycle,ACTUAL_TURNAROUND} from "../src/progressiveLifecycle.js";
+test("late incoming aircraft supplies a delayed return without double-booking or changing STD",()=>{
+ const profile={fleet:[fleet[0]],routes:[route(1,a,b,"06:00"),route(2,b,a,"07:30",{returnOfId:1}),route(3,a,b,"10:00"),route(4,b,a,"10:05")]};
+ const plan=planProgressiveRotations(profile,null,day,day+D,{allowProjectedDelay:true});
+ assert.deepEqual(plan.rows.map(r=>r.aircraftId),[1,1,1,1]);
+ assert.equal(plan.rows[1].scheduled,day+450*M);
+ assert.equal(plan.rows[1].estimatedDeparture,day+480*M);
+ assert.equal(plan.rows[1].plannedPredecessorKey,"1:"+(day+360*M));
+ assert.ok(plan.rows[2].estimatedDeparture>=plan.rows[1].estimatedReady);
+ assert.ok(plan.rows[3].estimatedDeparture>=plan.rows[2].estimatedReady);
+ assert.equal(planProgressiveRotations(profile,null,day,day+D).rows[1].aircraftId,null);
+});
+test("on-time aircraft wins over late incoming, and no arrival is fabricated",()=>{
+ const profile={fleet:[fleet[0],{...fleet[1],location:b}],routes:[route(1,a,b,"06:00"),route(2,b,a,"07:30",{returnOfId:1}),route(3,b,a,"07:31")]};
+ const plan=planProgressiveRotations(profile,null,day,day+D,{allowProjectedDelay:true});
+ assert.deepEqual(plan.rows.map(r=>r.aircraftId),[1,2,1]);
+ assert.equal(plan.rows[1].estimatedDeparture,plan.rows[1].scheduled);
+ assert.ok(plan.rows[2].estimatedDeparture>=plan.rows[0].estimatedReady);
+ assert.ok(plan.rows.every(r=>!r.actual));
+});
+test("upgrade can append a missing future connection without modifying actual history or existing duty",()=>{
+ const profile={fleet:[fleet[0]],routes:[route(1,a,b,"06:00"),route(2,b,a,"07:30",{returnOfId:1})]};
+ const plan=planProgressiveRotations(profile,null,day,day+D),lifecycle=createLifecycle(profile,plan,day);lifecycle.turnaroundMode=ACTUAL_TURNAROUND;
+ const runtime={scenario:{profile,from:day,to:day+D},lifecycle},before=JSON.stringify(runtime),fixed=repairFutureUnassigned(runtime);
+ assert.equal(fixed.lifecycle.records["2:"+(day+450*M)].aircraftId,1);
+ assert.equal(fixed.lifecycle.tails[0].duties.length,2);
+ assert.deepEqual(fixed.lifecycle.records["1:"+(day+360*M)],lifecycle.records["1:"+(day+360*M)]);
+ assert.equal(JSON.stringify(runtime),before);
+ assert.equal(repairFutureUnassigned(fixed),fixed);
+});

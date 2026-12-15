@@ -15,13 +15,13 @@ export function projectedTrialTails(state){
    const r=state.records[flightKey(last)];
    if(!r||!Number.isFinite(r.estimatedReady))return [];
    // Carry known delay forward; an overdue active leg is still occupied.
-   const late=current?Math.max(0,(current.actual.OUT??state.cursor)-current.scheduled):0;
+   const late=current?Math.max(0,(current.actual.OUT??Math.max(state.cursor,current.turnaround?.plannedReadyAt??state.cursor))-(current.estimatedDeparture??current.scheduled)):0;
    const occupied=current?.actual.OUT!=null&&current.actual.IN==null?state.cursor+turnMinutes(t)*MIN:state.cursor;
-   return [{id:t.id,airportId:last.destinationId,readyAt:Math.max(r.estimatedReady+late,occupied),previousRoute:last.routeId}];
+   return [{id:t.id,airportId:last.destinationId,readyAt:Math.max(r.estimatedReady+late,occupied),previousRoute:last.routeId,previousScheduled:last.scheduled}];
   }
   if(t.airportId==null)return [];
   const previous=t.nextIndex>0?state.records[flightKey(t.duties[t.nextIndex-1])]:null;
-  return [{id:t.id,airportId:t.airportId,readyAt:Math.max(state.cursor,previous?.actual.IN!=null?t.onBlockAt+turnMinutes(t)*MIN:state.cursor),previousRoute:previous?.routeId??null}];
+  return [{id:t.id,airportId:t.airportId,readyAt:Math.max(state.cursor,previous?.actual.IN!=null?t.onBlockAt+turnMinutes(t)*MIN:state.cursor),previousRoute:previous?.routeId??null,previousScheduled:previous?.scheduled??null}];
  });
 }
 export function extendTrialHorizon(trial){
@@ -30,7 +30,23 @@ export function extendTrialHorizon(trial){
  const mapped=new Set(scenario.mappedAirports.map(a=>a.id));
  const missing=scenario.profile.routes.filter(r=>r.enabled).flatMap(r=>[r.origin,r.destination]).find(a=>!mapped.has(a.id));
  if(missing)throw Error("Earlier trial lacks mapped airport "+(missing.icao||missing.ident)+"; restart with all timetable airports downloaded");
- const plan=planProgressiveRotations(scenario.profile,null,from,to,{projectedTails:projectedTrialTails(lifecycle)});
+ const plan=planProgressiveRotations(scenario.profile,null,from,to,{projectedTails:projectedTrialTails(lifecycle),allowProjectedDelay:scenario.pilotVersion!=null&&!scenario.assignments});
  if(Object.keys(lifecycle.records).length+plan.rows.length>MAX_TRIAL_RECORDS)throw Error("Trial record limit reached; keep this backup or start a new trial");
  return {...trial,scenario:{...scenario,to},lifecycle:appendLifecyclePlan(lifecycle,plan)};
+}
+
+// Conservative upgrade of previously unassigned future rows only. Preserve
+// all committed duties (including future assignments), actual history,
+// physical poses, task queues and the original dated flight identities.
+// A new duty may only append after the tail's existing projected chain.
+export function repairFutureUnassigned(trial){
+ const {scenario,lifecycle}=trial,from=lifecycle.cursor+1,to=scenario.to;
+ const keys=new Set(Object.entries(lifecycle.records).filter(([k,r])=>r.scheduled>=from&&r.scheduled<to&&r.aircraftId==null&&r.status==="unassigned"&&r.actual.OUT==null&&!r.historicalRoute).map(([k])=>k));
+ if(!keys.size||from>=to)return trial;
+ const plan=planProgressiveRotations(scenario.profile,{cursor:lifecycle.cursor,flights:Object.values(lifecycle.records)},from,to,{projectedTails:projectedTrialTails(lifecycle),allowProjectedDelay:true,onlyFlightKeys:keys});
+ const rows=plan.rows.filter(r=>r.aircraftId!=null&&keys.has(flightKey(r)));
+ if(!rows.length)return trial;
+ const records={...lifecycle.records};
+ for(const row of rows){const key=flightKey(row),prior=records[key];const {reason,...preserved}=prior;Object.assign(row,{...preserved,...row,status:"planned"});delete records[key];}
+ return {...trial,lifecycle:appendLifecyclePlan({...lifecycle,records},{...plan,rows})};
 }

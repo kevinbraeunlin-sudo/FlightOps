@@ -72,7 +72,7 @@ export function updatePoeNetwork(runtime,profile,environment,action){
  const from=at+1,to=scenario.to;
  if(from<to){
   const previous=Object.values(old.records).filter(r=>r.scheduled>at);
-  const plan=planProgressiveRotations(profile,{cursor:at,flights:Object.values(s.records)},from,to,{projectedTails:projectedTrialTails(s),previous});
+  const plan=planProgressiveRotations(profile,{cursor:at,flights:Object.values(s.records)},from,to,{projectedTails:projectedTrialTails(s),previous,allowProjectedDelay:true});
   // Previously unassigned past flights are history. Current unassigned
   // entries at the checkpoint are not backdated or falsely operated.
   plan.rows=plan.rows.filter(r=>!s.records[flightKey(r)]);
