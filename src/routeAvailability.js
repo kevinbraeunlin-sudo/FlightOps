@@ -1,6 +1,7 @@
 // Advisory availability only. Preserve every committed POE duty; do not
 // pin registrations, write schedules, or dispatch aircraft from this module.
 import {planProgressiveRotations} from "./progressiveRotation.js";
+import {projectedTrialTails} from "./rollingAirlineTrial.js";
 import {turnaroundPrediction} from "./groundTiming.js";
 import {sameCabin} from "./airlineCabins.js";
 import {defaultCabin} from "./cabin.js";
@@ -11,16 +12,26 @@ const turn=(p,id,m)=>turnaroundPrediction(id,[m],p.blockHistory||[],p.groundProf
 const typeRoutes=(p,id)=>(p.routes||[]).filter(r=>r.enabled&&r.modelIds.includes(id));
 // Use POE's existing planner for an airline not yet operating. Never
 // substitute legacy dispatch or overwrite an active checkpoint.
-export function routeAvailabilitySource(profile,view,now){
- if(view?.active)return {active:true,records:view.flights||[],tails:view.tails||[],until:view.plannedUntil??now,uncertain:!!(view.rewound||view.catchingUp)};
+export function routeAvailabilitySource(profile,view,now,{excludeIds=[],extend=false}={}){
+ if(view?.active){
+  const source={active:true,records:view.flights||[],tails:view.tails||[],until:view.plannedUntil??now,uncertain:!!(view.rewound||view.catchingUp)};
+  if(!extend||source.uncertain||source.until>=now+WEEK||source.until<now)return source;
+  try{
+   const records=Object.fromEntries(source.records.map(r=>[r.routeId+":"+r.scheduled,r]));
+   const projected=projectedTrialTails({cursor:view.at??now,tails:source.tails,records});
+   const from=source.until,to=Math.min(now+WEEK+2*DAY,from+WEEK);
+   const plan=planProgressiveRotations(profile,{cursor:from,flights:source.records},from,to,{projectedTails:projected,allowProjectedDelay:true,strictHub:true});
+   return {...source,records:[...source.records,...plan.rows.map(r=>({...r,actual:{},availabilityProjection:true}))],until:to,observedUntil:source.until,projectedIds:new Set(projected.map(t=>t.id)),projected:true};
+  }catch{return source;}
+ }
  if(!(profile.routes||[]).some(r=>r.enabled)||!(profile.fleet||[]).length)return {active:false,records:[],tails:[],until:now+WEEK,uncertain:false};
  try{
-  const result=planProgressiveRotations(profile,null,now,now+WEEK,{strictHub:true,allowProjectedDelay:true});
+  const result=planProgressiveRotations({...profile,routes:(profile.routes||[]).filter(r=>!excludeIds.includes(r.id))},null,now,now+WEEK,{strictHub:true,allowProjectedDelay:true});
   return {active:false,records:result.rows,tails:[],until:result.to,uncertain:false};
  }catch{return {active:false,records:[],tails:[],until:now,uncertain:true};}
 }
 export function aircraftHubWindows(profile,source,model,cabin,hub,now,end){
- const matching=(profile.fleet||[]).filter(a=>a.modelId===model.id&&sameCabin(a.cabin??defaultCabin(model),cabin));
+ const matching=(profile.fleet||[]).filter(a=>a.modelId===model.id&&(cabin==null||sameCabin(a.cabin??defaultCabin(model),cabin)));
  const routes=typeRoutes(profile,model.id),routeIds=new Set(routes.map(r=>r.id));
  const horizon=routes.length?Math.min(end,source.until):end;
  const unassigned=source.records.some(r=>routeIds.has(r.routeId)&&r.scheduled>=now&&r.scheduled<end&&r.aircraftId==null);
@@ -28,6 +39,8 @@ export function aircraftHubWindows(profile,source,model,cabin,hub,now,end){
  const windows=[];
  for(const a of matching){
   const t=source.tails.find(x=>x.id===a.id);
+  const tailHorizon=source.projectedIds&&!source.projectedIds.has(a.id)?Math.min(horizon,source.observedUntil):horizon;
+  if(tailHorizon<horizon)complete=false;
   if(source.uncertain||source.active&&(!t||t.phase==="Rotation blocked"||t.phase==="Ground movement"||t.tow)){complete=false;continue;}
   let airport=source.active?t.airportId:a.location?.id,ready=Math.max(now,a.acquiredAt??now),valid=true;
   const records=source.records.filter(r=>r.aircraftId===a.id);
@@ -49,12 +62,12 @@ export function aircraftHubWindows(profile,source,model,cabin,hub,now,end){
     if(finish<=now){valid=false;break;}
    }else{
     if(start<ready||airport!==d.originId){valid=false;break;}
-    if(airport===hub&&start>ready)local.push({id:a.id,start:ready,end:Math.min(start,horizon)});
+    if(airport===hub&&start>ready)local.push({id:a.id,start:ready,end:Math.min(start,tailHorizon)});
    }
    airport=d.destinationId;ready=Math.max(ready,finish);
   }
   if(!valid){complete=false;continue;}
-  if(airport===hub&&ready<horizon)local.push({id:a.id,start:ready,end:horizon});
+  if(airport===hub&&ready<tailHorizon)local.push({id:a.id,start:ready,end:tailHorizon});
   windows.push(...local.filter(w=>w.end>w.start));
  }
  return {windows,matching:matching.length,complete,horizon};
