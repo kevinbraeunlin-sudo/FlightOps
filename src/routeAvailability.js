@@ -14,7 +14,7 @@ const typeRoutes=(p,id)=>(p.routes||[]).filter(r=>r.enabled&&r.modelIds.includes
 // substitute legacy dispatch or overwrite an active checkpoint.
 export function routeAvailabilitySource(profile,view,now,{excludeIds=[],extend=false}={}){
  if(view?.active){
-  const source={active:true,records:view.flights||[],tails:view.tails||[],until:view.plannedUntil??now,uncertain:!!(view.rewound||view.catchingUp)};
+  const source={active:true,records:view.flights||[],tails:view.tails||[],until:view.plannedUntil??now,startedAt:view.startedAt,uncertain:!!(view.rewound||view.catchingUp)};
   if(!extend||source.uncertain||source.until>=now+WEEK||source.until<now)return source;
   try{
    const records=Object.fromEntries(source.records.map(r=>[r.routeId+":"+r.scheduled,r]));

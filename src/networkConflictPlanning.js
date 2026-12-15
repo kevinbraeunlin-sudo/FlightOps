@@ -1,14 +1,14 @@
 // Airline-wide read-only review of the SAME dated plan used by POE.
 // Do not create a second dispatcher, move aircraft, or modify reservations.
 import {departuresBetween} from "./scheduledFlights.js";
-import {hubRotationPairs,isHubDuty} from "./hubRotationPairs.js";
+import {hubRotationPairs,isHubDuty,startupReturnGap} from "./hubRotationPairs.js";
 import {flightKey,DAY} from "./dispatchConstants.js";
 import {requiredWeekdayType} from "./schedule.js";
 const finite=Number.isFinite;
 export function networkConflictReview(profile,source,from,to=from+7*DAY){
  const events=departuresBetween(profile.routes||[],from-1,to-1).filter(({r,scheduled})=>!(r.configuredAt>scheduled));
  const records=new Map((source.records||[]).map(r=>[flightKey(r),r])),routes=new Map((profile.routes||[]).map(r=>[r.id,r])),fleet=new Map((profile.fleet||[]).map(a=>[a.id,a]));
- const pairs=hubRotationPairs(profile,from,to),issues=[],seen=new Set(),covered=new Set();
+ const pairs=hubRotationPairs(profile,from,to),startupPairs=hubRotationPairs(profile,from,to,{ignoreConfiguredAt:true}),issues=[],seen=new Set(),covered=new Set();
  const emit=(r,scheduled,kind,reason,record,pair)=>{
   const key=flightKey({routeId:r.id,scheduled}),root=pair?.outKey??key,dedup=root+":"+kind;
   if(seen.has(dedup))return;seen.add(dedup);
@@ -18,7 +18,7 @@ export function networkConflictReview(profile,source,from,to=from+7*DAY){
  for(const {r,scheduled} of events){
   const key=flightKey({routeId:r.id,scheduled}),record=records.get(key),hub=isHubDuty(profile,r),pair=hub?(pairs.outbound.get(key)??pairs.returns.get(key)):null;
   if(record?.actual?.IN!=null){covered.add(key);continue;}
-  if(hub&&!pair){emit(r,scheduled,"rotation","No unique linked outbound and return for this date.",record);continue;}
+  if(hub&&!pair){if(record&&startupReturnGap(record,pair,startupPairs.returns.get(key),source.startedAt,records))continue;emit(r,scheduled,"rotation","No unique linked outbound and return for this date.",record);continue;}
   if(!record){emit(r,scheduled,"unknown",source.uncertain||scheduled>=source.until?"Outside reliable planning horizon.":"No dated planning record available.",null,pair);continue;}
   if(record.aircraftId==null){const unknown=source.uncertain||record.availabilityProjection&&source.projectionIncomplete;emit(r,scheduled,unknown?"unknown":"aircraft",unknown?"Aircraft projection incomplete.":record.reason??"No aircraft assigned at the scheduled time.",record,pair);continue;}
   if(record.status==="blocked"||record.status==="Ground issue"||record.status==="Rotation blocked"||record.groundPreview?.stage==="Blocked"){emit(r,scheduled,"ground",record.reason??"Assigned aircraft has a ground or rotation blocker.",record,pair);continue;}

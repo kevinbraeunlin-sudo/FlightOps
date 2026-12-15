@@ -1,8 +1,8 @@
 // Presentation only. Do not recalculate bookings, change reservations or
 // imply a tail is assigned simply because its timetable is linked.
 import {DAY,flightKey} from "./dispatchConstants.js";
-import {hubRotationPairs} from "./hubRotationPairs.js";
-export const flightHasIssue=r=>["No aircraft","Ground issue","Rotation blocked"].includes(r.status);
+import {hubRotationPairs,startupReturnGap} from "./hubRotationPairs.js";
+export const flightHasIssue=(r,startupGap=false)=>startupGap!==true&&["No aircraft","Ground issue","Rotation blocked"].includes(r.status);
 export const flightIsActive=r=>r.actual.IN==null&&(r.actual.OUT!=null||r.aircraftId!=null&&!["Planned","Parked","No aircraft","Arrived"].includes(r.status));
 export function flightPassengerSummary(r,at){
  const d=r.demand,p=r.passengers;
@@ -13,7 +13,8 @@ export function flightPassengerSummary(r,at){
 }
 export function boardRotationIndex(profile,flights,from,to,{plannedUntil=null,startedAt=null}={}){
  const byKey=new Map(flights.map(r=>[flightKey(r),r])),pairs=hubRotationPairs(profile,from,to);
- return {byKey,pairs,plannedUntil,startedAt,routes:new Map((profile.routes||[]).map(r=>[r.id,r]))};
+ const startupPairs=hubRotationPairs(profile,from,to,{ignoreConfiguredAt:true});
+ return {byKey,pairs,startupPairs,plannedUntil,startedAt,routes:new Map((profile.routes||[]).map(r=>[r.id,r]))};
 }
 export function boardRotation(r,index){
  const key=flightKey(r),pair=index.pairs.outbound.get(key)??index.pairs.returns.get(key);
@@ -32,3 +33,6 @@ export function datedFlightTime(at,zone="UTC"){
  if(!Number.isFinite(at))return "—";
  try{return new Intl.DateTimeFormat("en-GB",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(at);}catch{return "—";}
 }
+
+export function boardStartupReturn(r,index){const key=flightKey(r);return startupReturnGap(r,index.pairs.returns.get(key),index.startupPairs?.returns.get(key),index.startedAt,index.byKey);}
+export function boardMissingInbound(r,index){return r.aircraftId==null&&!r.historicalRoute&&index.routes?.get(r.routeId)?.returnOfId!=null&&!r.hubOutboundKey&&!index.pairs.returns.has(flightKey(r));}

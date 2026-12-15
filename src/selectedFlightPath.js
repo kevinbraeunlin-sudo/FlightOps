@@ -1,5 +1,5 @@
 import {flightMotionPlan} from "./flightPerformance.js";
-import {airTrackPosition} from "./airborneTrack.js";
+import {airTrackPosition,roundedAirTrackV4} from "./airborneTrack.js";
 import {distance,interpolate} from "./runwayPlanning.js";
 export const emptyFlightPath={type:"FeatureCollection",features:[]};
 export const flightPhaseColor=phase=>({Takeoff:"#ffd34f",Climb:"#ffd34f",Cruise:"#b5a0ff","En route":"#b5a0ff",Descent:"#68d9f9",Approach:"#68d9f9",Downwind:"#68d9f9",Base:"#68d9f9",Final:"#66e5ac",Landing:"#66e5ac"})[phase]??"#b5a0ff";
@@ -44,10 +44,43 @@ export function recordedFlightPath(f){
  const result={type:"FeatureCollection",features:groups.map((g,i)=>feature(g.phase,g.points,i)).filter(Boolean)};
  cache.set(f,result);return result;
 }
-export function controllerFlightPath(intent){
+// Sample each actual controller leg along its great circle. Terminal
+// fly-by corners are an intent preview using shared rounded geometry,
+// not a promise of future heading commands or actual flown positions.
+function denseControllerPoints(points){
+ const dense=[];
+ for(const p of points||[]){
+  if(!Number.isFinite(p?.lat)||!Number.isFinite(p?.lng))continue;
+  const a=dense.at(-1);
+  if(a){const n=Math.min(500,Math.max(1,Math.ceil(distance(a,p)/15)));for(let j=1;j<n;j++)dense.push(interpolate(a,p,j/n));}
+  dense.push(p);
+ }
+ return dense;
+}
+export function controllerFlightPath(intent,modelId){
  if(!intent)return emptyFlightPath;
- return {type:"FeatureCollection",features:intent.map((g,i)=>feature(g.phase,g.points,i,true)).filter(Boolean)};
+ const features=[],terminal=new Set(["Approach","Downwind","Base","Final"]);
+ for(let i=0;i<intent.length;){
+  const g=intent[i];
+  if(terminal.has(g.phase)&&g.points?.length===2){
+   const group=[g];let j=i+1;
+   while(j<intent.length&&terminal.has(intent[j].phase)&&intent[j].points?.length===2&&distance(group.at(-1).points[1],intent[j].points[0])<.001)group.push(intent[j++]);
+   const points=[group[0].points[0],...group.map(x=>x.points[1])];
+   if(group.length>1&&points.every((p,k)=>!k||distance(points[k-1],p)>.001)){
+    const rounded=roundedAirTrackV4(points,modelId);
+    if(rounded.marks.length===points.length){
+     for(let k=0;k<group.length;k++){
+      const lo=rounded.marks[k],hi=rounded.marks[k+1],segment=[airTrackPosition(rounded,lo),...rounded.nodes.filter(n=>n.nm>lo&&n.nm<hi),airTrackPosition(rounded,hi)];
+      features.push(feature(group[k].phase,denseControllerPoints(segment),i+k,true));
+     }
+     i=j;continue;
+    }
+   }
+  }
+  features.push(feature(g.phase,denseControllerPoints(g.points),i,true));i++;
+ }
+ return {type:"FeatureCollection",features:features.filter(Boolean)};
 }
 export function selectedFlightPath(marker){
- return marker?.motionFlight?recordedFlightPath(marker.motionFlight):controllerFlightPath(marker?.flightIntent);
+ return marker?.motionFlight?recordedFlightPath(marker.motionFlight):controllerFlightPath(marker?.flightIntent,marker?.modelId);
 }
