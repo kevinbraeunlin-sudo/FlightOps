@@ -74,7 +74,7 @@ export default function OnlineMap(props:Props){
      if(!e){const el=document.createElement("button");el.type="button";el.className="stand-map-pin";el.addEventListener("pointerdown",ev=>ev.stopPropagation());el.addEventListener("click",ev=>{ev.stopPropagation();const current=(latest.current.stands||[]).find(x=>key(x)===id);if(current)latest.current.onStand?.(current);});
       const marker=kind==="vector"?new lib.Marker({element:el,anchor:"center"}).setLngLat([p.lng,p.lat]).addTo(m):lib.marker([p.lat,p.lng],{icon:lib.divIcon({className:"stand-leaflet-pin",html:el,iconSize:[24,18],iconAnchor:[12,9]}),keyboard:false,zIndexOffset:80}).addTo(m);e={el,marker};entries.set(id,e);}
      if(e.lat!==p.lat||e.lng!==p.lng){if(kind==="vector")e.marker.setLngLat([p.lng,p.lat]);else e.marker.setLatLng([p.lat,p.lng]);e.lat=p.lat;e.lng=p.lng;}
-     const label=standMapLabel(s)||"",state=!s.position?"unknown":s.occupied!=null?"occupied":s.reserved!=null?"reserved":s.adjacentConflict?"reserved":"free";if(e.el.textContent!==label){e.el.textContent=label;e.el.title="Stand "+(label==="?"?"Unnumbered":label);}if(e.el.dataset.state!==state)e.el.dataset.state=state;
+     const label=s.previewOnly&&z<16?"•":standMapLabel(s)||"",state=!s.position?"unknown":s.occupied!=null?"occupied":s.reserved!=null?"reserved":s.adjacentConflict?"reserved":"free";if(e.el.textContent!==label){e.el.textContent=label;e.el.title=s.fullLabel||"Stand "+(label==="?"?"Unnumbered":label);}if(e.el.dataset.state!==state)e.el.dataset.state=state;if(s.previewOnly){e.el.style.fontSize=z<16?"10px":"11px";e.el.style.padding=z<16?"0 3px":"1px 3px";e.el.setAttribute("aria-label",s.fullLabel||s.label);}
     }
    };
    refreshStands.current=update;m.on("moveend",update);m.on("zoom",update);update();
@@ -168,7 +168,7 @@ export default function OnlineMap(props:Props){
     m.setLayoutProperty(rw,"visibility",latest.current.prefs.runways?"visible":"none");
     const data=latest.current.cachedTaxiways||{type:"FeatureCollection",features:[]};
     if(m.getSource(id))m.getSource(id).setData(data);
-    else{m.addSource(id,{type:"geojson",data});m.addLayer({id,type:"line",source:id,minzoom:12,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":"#e6b34f","line-width":["interpolate",["linear"],["zoom"],12,1.3,15,2.4,18,3.8],"line-opacity":.98}});}
+    else{m.addSource(id,{type:"geojson",data});m.addLayer({id,type:"line",source:id,minzoom:12,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":["case",["==",["get","previewKind"],"painted-centerline"],"#6fe0b0","#e6b34f"],"line-width":["case",["==",["get","previewKind"],"painted-centerline"],1.2,["interpolate",["linear"],["zoom"],12,1.3,15,2.4,18,3.8]],"line-opacity":.98}});}
     m.setLayoutProperty(id,"visibility",latest.current.prefs.taxiways?"visible":"none");
    }catch(e){console.warn("Cached taxiways",e);}};
    refreshCachedTaxi.current();
