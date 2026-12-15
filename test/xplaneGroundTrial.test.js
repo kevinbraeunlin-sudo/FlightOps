@@ -57,3 +57,5 @@ test("MMMX ghost departure continues from completed pushback without a pose jump
  }
  assert.equal(xpDepartureMarker(g,100000).done,true);
 });
+
+test("T2 Gate 62 faces northwest after pushback and has forward taxi continuation",()=>{const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);const a=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),g=previewMMMX(a,42).pushbackTrials.find(c=>c.name==="T2 Gate 62");assert.ok(Math.abs(g.aligned.taxiHeading-310.12)<1);assert.ok(g.taxiOut.length>500);});
