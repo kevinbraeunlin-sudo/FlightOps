@@ -18,7 +18,7 @@ test("MMMX rounded reverse paths and coupled TLD marker stay isolated",async()=>
  const {groundVehicleMarker}=await import("../src/groundVehicleMap.js");
  const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
  const a=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),p=previewMMMX(a,42);
- assert.equal(p.pushbackTrials.filter(c=>c.aligned).length,55);
+ assert.equal(p.pushbackTrials.filter(c=>c.aligned).length,53);
  const c=p.pushbackTrials.find(c=>c.name==="T1 Gate 5"),g=p.pushbackTrials.find(c=>c.name==="T1 Gate 26");
  assert.ok(c.aligned);assert.equal(g.aligned,null);
  for(const candidate of [c,g]){
@@ -40,7 +40,7 @@ test("MMMX ghost departure continues from completed pushback without a pose jump
  const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
  const a=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),before=JSON.stringify(a),p=previewMMMX(a,42);
  assert.equal(JSON.stringify(a),before);
- assert.equal(p.pushbackTrials.filter(c=>c.taxiOut).length,53);
+ assert.equal(p.pushbackTrials.filter(c=>c.taxiOut).length,52);
  const c=p.pushbackTrials.find(c=>c.name==="T1 Gate 5"),g=p.pushbackTrials.find(c=>c.name==="T1 Gate 26");
  assert.ok(c.taxiOut);assert.equal(g.taxiOut,null);
  for(const candidate of p.pushbackTrials.filter(c=>c.taxiOut)){
@@ -59,3 +59,5 @@ test("MMMX ghost departure continues from completed pushback without a pose jump
 });
 
 test("T2 Gate 62 faces northwest after pushback and has forward taxi continuation",()=>{const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);const a=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),g=previewMMMX(a,42).pushbackTrials.find(c=>c.name==="T2 Gate 62");assert.ok(Math.abs(g.aligned.taxiHeading-310.12)<1);assert.ok(g.taxiOut.length>500);});
+
+test("southern T2 candidates never align toward the dead end",()=>{const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);const a=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200);const p=previewMMMX(a,42);for(const c of p.pushbackTrials.filter(c=>/^T2 (Gate|Spot) (6[2-9]|7[0-9]|8[01])$/.test(c.name))){if(c.aligned){assert.ok(c.aligned.taxiHeading>=270&&c.aligned.taxiHeading<=360);assert.ok(c.taxiOut);}}for(const name of ["T2 Gate 63","T2 Gate 69"])assert.equal(p.pushbackTrials.find(c=>c.name===name).aligned,null);});
