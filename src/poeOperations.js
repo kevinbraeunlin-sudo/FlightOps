@@ -2,12 +2,12 @@ import {towAvailable,towReservations,activeGroundTows} from "./poeGroundTow.js";
 import {preparePublishedFares,reconcileEconomy,restoreEconomy,operatingNet} from "./flightEconomy.js";
 import {reconcilePassengerBookings,restorePassengerBookings,BOOKING_VERSION,bookingTotals} from "./passengerBookings.js";
 import {attachPassengerDemand,validateFlightDemand,DEMAND_VERSION,aircraftSeatCapacity} from "./passengerDemand.js";
-import {repairFutureUnassigned,extendTrialHorizon} from "./rollingAirlineTrial.js";
+import {repairFutureUnassigned} from "./rollingAirlineTrial.js";
 import {DAY} from "./dispatchConstants.js";
 export const POE_PLANNING_LEAD=2*DAY;
 // Opt-in authoritative POE operations. The rolling runtime is reused, but
 // there is no second dispatcher for this airline once operations start.
-import {startSavedAirlineTrial,advanceSavedAirlineTrial,restoreSavedAirlineTrial} from "./savedAirlineTrial.js";
+import {startSavedAirlineTrial,advanceSavedAirlineTrial,restoreSavedAirlineTrial,ensureTrialPlanningLead} from "./savedAirlineTrial.js";
 import {liveLabMarkers} from "./progressiveLiveLab.js";
 import {getAircraft} from "./aircraft.js";
 import {flightKey} from "./dispatchConstants.js";
@@ -20,7 +20,7 @@ export function startPoeOperations(profile,environment,at){
  let runtime=startSavedAirlineTrial(profile,environment,at,{initialOccupied:profile.dispatch?.gateState?.occupied??[]});
  // Commit the overnight return before bookings are first published. Extend
  // through the existing rolling planner; no extra physical simulation.
- while(runtime.scenario.to-runtime.lifecycle.cursor<=POE_PLANNING_LEAD)runtime=extendTrialHorizon(runtime);
+ runtime=ensureTrialPlanningLead(runtime,POE_PLANNING_LEAD);
  if(runtime.lifecycle.tails.some(t=>!runtime.lifecycle.initialStands[t.id]?.position))throw Error("Every aircraft needs a verified compatible parking position before starting POE");
  return {...reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(attachPassengerDemand(runtime)))),rotationPlanningVersion:2};
 }

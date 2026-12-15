@@ -189,3 +189,19 @@ test("live timetable edit preserves attached flight, replans later duties and re
  assert.equal(removed.lifecycle.tails[0].duties.length,1);
  assert.deepEqual(removed.lifecycle.records[key],rt.lifecycle.records[key]);
 });
+
+import {ensureTrialPlanningLead,advanceSavedAirlineTrial} from "../src/savedAirlineTrial.js";
+test("old 24-hour saved horizon expands to a strictly future 48-hour planning boundary without rewinding",()=>{
+ const at=Date.UTC(2026,11,14,12),p={...profile,routes:[leg(112,a,b,"23:30",{days:[0,1]}),leg(113,b,a,"02:30",{days:[1,2],returnOfId:112})]};
+ let trial=rollingFixture(p,at);trial={...trial,lifecycle:advanceLifecycle(trial.lifecycle,at+60*M)};
+ const cursor=trial.lifecycle.cursor,before=JSON.stringify(trial);
+ const next=ensureTrialPlanningLead(trial,2*DAY);
+ assert.equal(next.scenario.to,at+3*DAY);assert.ok(next.scenario.to-2*DAY>cursor);
+ assert.equal(next.lifecycle.cursor,cursor);assert.equal(JSON.stringify(trial),before);
+ for(const [key,r] of Object.entries(trial.lifecycle.records))assert.deepEqual(next.lifecycle.records[key],r);
+ assert.equal(ensureTrialPlanningLead(next,2*DAY),next);
+ const env={ground:Object.fromEntries(trial.scenario.mappedAirports.map(a=>[a.id,{features:[],nodes:[],edges:[],graph:{nodes:{},edges:[]}}])),runways:Object.fromEntries(trial.scenario.mappedAirports.map(a=>[a.id,[{}]]))};
+ trial={...trial,environmentSignature:trialEnvironmentSignature(trial.scenario,env)};
+ const restored=advanceSavedAirlineTrial(trial,env,cursor,{planningLeadMs:2*DAY});
+ assert.equal(restored.lifecycle.cursor,cursor);assert.equal(restored.scenario.to,at+3*DAY);
+});
