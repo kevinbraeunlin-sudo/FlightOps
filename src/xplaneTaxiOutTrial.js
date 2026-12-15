@@ -47,8 +47,12 @@ export function attachXpTaxiOut(candidates,a,pavement,runways){
 }
 export function xpDepartureMarker(c,elapsed){
  const base=xpAlignedPushbackMarker(c,elapsed);if(!c.taxiOut||!base.done)return base;
- const taxi=c.taxiOut,t=Math.max(0,elapsed-24-c.aligned.length/1.5),s=Math.min(taxi.length,t*3),done=s>=taxi.length;
+ const taxi=c.taxiOut,t=Math.max(0,elapsed-24-c.aligned.length/1.5);
+ // Independent geometry trial: accelerate and brake over three simulated seconds.
+ const v=Math.min(3,Math.sqrt(taxi.length)),ramp=v,cruise=Math.max(0,(taxi.length-v*v)/v),end=2*ramp+cruise,done=t>=end;
+ const s=done?taxi.length:t<ramp?t*t/2:t<ramp+cruise?v*v/2+(t-ramp)*v:taxi.length-(end-t)**2/2;
+ const speed=done?0:Math.min(t,v,end-t);
  let lo=0,hi=taxi.samples.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(taxi.samples[m].s<=s)lo=m;else hi=m;}
  const a=taxi.samples[lo],b=taxi.samples[hi],f=Math.max(0,Math.min(1,(s-a.s)/(b.s-a.s||1))),p=mix(a.coordinates,b.coordinates,f);
- return {...base,lng:p[0],lat:p[1],heading:(a.heading+((b.heading-a.heading+540)%360-180)*f+360)%360,phase:done?"Test complete":"Taxi-out",groundTowActive:false,towEngagement:0,groundSpeedKt:done?0:5.8,done};
+ return {...base,lng:p[0],lat:p[1],heading:(a.heading+((b.heading-a.heading+540)%360-180)*f+360)%360,phase:done?"Test complete":"Taxi-out",groundTowActive:false,towEngagement:0,groundSpeedKt:speed/0.514444,done};
 }
