@@ -1,3 +1,5 @@
+import {getAircraft} from "./aircraft.js";
+import {aircraftCode,CODE_LIMITS} from "./standCodes.js";
 // Reviewed, airport-scoped simulation restrictions. Preferences never
 // override these rules. No taxiway clearance is inferred from OSM width or
 // a similarly named way. Current NOTAM-to-OSM crosswalk is still incomplete.
@@ -33,5 +35,11 @@ export function surfaceEdgeRulesAllow(rules,edge,modelId,movement="taxi"){
  return true;
 }
 export function surfaceEdgeAllowed(data,edge,modelId,movement="taxi"){
+ if(data?.source==="x-plane-apt.dat"){
+  const feature=data.features?.find(f=>f.id===edge.wayId);
+  const limit=feature?.xpMaxCode,code=aircraftCode(getAircraft(modelId)?.wingspanM);
+  // Unknown source clearance is not permission. Apply equally to taxi and tow.
+  if(!Object.hasOwn(CODE_LIMITS,limit)||!code||CODE_LIMITS[code]>CODE_LIMITS[limit])return false;
+ }
  return surfaceEdgeRulesAllow(airportSurfacePolicy(data)?.edges,edge,modelId,movement);
 }
