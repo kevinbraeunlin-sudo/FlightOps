@@ -89,25 +89,8 @@ export function operatingStandRank(profile,airportId,operation,runway,standId,mo
  return rules.some(r=>r.standIds.includes(standId))?2:rules.some(r=>!r.standIds.length)?1:0;
 }
 export function operatingTaxiOptions(profile,airportId,operation,runway,standId,modelId=null){
- const rules=operatingRulesForRunway(profile,airportId,operation,runway).filter(r=>(!r.modelIds?.length||r.modelIds.includes(modelId))&&(!r.standIds.length||r.standIds.includes(standId)));
- const result=[];
- for(const r of rules){
-  // Within airport operating profiles, explicit aircraft types take priority over generic rules.
-  // Flight-specific overrides still rank higher; stand-specific matching rules rank within each group.
-  const rank=(r.standIds.length?75:65)+(r.modelIds?.length?20:0);
-  const variants=programmedVariants(r);
-  if(variants.length){
-   for(const segment of variants)result.push({mode:"full",wayIds:[],programmedSegment:segment,speedKt:22.5,rank,preferredWayIds:[],preferenceName:r.name});
-   continue;
-  }
-  const collectors=collectionWayIds(r);
-  for(const id of collectors.length?collectors:[null]){
-   const ways=id?(operation==="departure"?[id,...r.wayIds]:[...r.wayIds,id]):r.wayIds;
-   result.push({mode:"full",wayIds:ways,speedKt:22.5,rank,preferredWayIds:[...collectors,...r.wayIds],operatingNetwork:[...collectors,...r.wayIds],preferenceName:r.name});
-   if(id&&r.wayIds.length)result.push({mode:"full",wayIds:[id],speedKt:22.5,rank:rank-1,preferredWayIds:[...collectors,...r.wayIds],preferenceName:r.name});
-  }
- }
- return result.sort((a,b)=>b.rank-a.rank);
+ // During airport source migration, retain stand and runway preferences but ignore legacy path geometry.
+ return [];
 }
 export function mergeOperatingTaxiOptions(ordinary,operating){
  return [...ordinary,...operating].sort((a,b)=>b.rank-a.rank);
