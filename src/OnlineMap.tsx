@@ -168,7 +168,7 @@ export default function OnlineMap(props:Props){
     m.setLayoutProperty(rw,"visibility",latest.current.prefs.runways?"visible":"none");
     const data=latest.current.cachedTaxiways||{type:"FeatureCollection",features:[]};
     if(m.getSource(id))m.getSource(id).setData(data);
-    else{m.addSource(id,{type:"geojson",data});m.addLayer({id,type:"line",source:id,minzoom:12,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":["case",["==",["get","previewKind"],"painted-centerline"],"#6fe0b0","#e6b34f"],"line-width":["case",["==",["get","previewKind"],"painted-centerline"],1.2,["interpolate",["linear"],["zoom"],12,1.3,15,2.4,18,3.8]],"line-opacity":.98}});}
+    else{m.addSource(id,{type:"geojson",data});m.addLayer({id,type:"line",source:id,minzoom:12,layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":["case",["==",["get","previewKind"],"painted-centerline"],"#6fe0b0","#e6b34f"],"line-width":["interpolate",["linear"],["zoom"],12,["case",["==",["get","previewKind"],"painted-centerline"],0.7,1.3],15,["case",["==",["get","previewKind"],"painted-centerline"],1.1,2.4],18,["case",["==",["get","previewKind"],"painted-centerline"],1.5,3.8]],"line-opacity":.98}});}
     m.setLayoutProperty(id,"visibility",latest.current.prefs.taxiways?"visible":"none");
    }catch(e){console.warn("Cached taxiways",e);}};
    refreshCachedTaxi.current();
