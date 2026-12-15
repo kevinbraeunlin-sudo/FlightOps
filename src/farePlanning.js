@@ -9,6 +9,7 @@ export function fareScenario({model,seatsByClass,nm,blockMinutes,dailyDemand,dai
  const seats=Object.values(seatsByClass).reduce((a,b)=>a+b,0);
  const perFlight=Math.floor(dailyDemand/departures),extra=dailyDemand%departures;
  let requested=0,booked=0,revenue=0,costs=0;
+ const bookedByClass=Object.fromEntries(FARE_CLASSES.map(k=>[k,0])),requestedByClass={...bookedByClass};
  // Group identical per-flight class allocations; no duplicated daily demand.
  const groups=new Map();
  if(dailyClasses!=null){if(!validClassPool(dailyClasses,dailyDemand))throw Error("Invalid daily class demand");
@@ -23,10 +24,11 @@ export function fareScenario({model,seatsByClass,nm,blockMinutes,dailyDemand,dai
   const b=flightBooking(r,0,-1),tot=bookingTotals(b);
   const c=estimateFlightCosts(model,nm,blockMinutes/60,Math.max(0,blockMinutes-25)/60,tot.booked);
   requested+=count*tot.requested;booked+=count*tot.booked;
+  for(const k of FARE_CLASSES){bookedByClass[k]+=count*b.booked[k];requestedByClass[k]+=count*b.requested[k];}
   revenue+=count*FARE_CLASSES.reduce((n,k)=>n+b.booked[k]*fares[k],0);
   costs+=count*Object.values(c.costs).reduce((n,k)=>n+k,0);
  }
- return {fares,multiplier,requested,booked,seats:seats*departures,revenue,costs,net:revenue-costs,loadFactor:seats?booked/(seats*departures):null};
+ return {fares,multiplier,requested,booked,bookedByClass,requestedByClass,seats:seats*departures,revenue,costs,net:revenue-costs,loadFactor:seats?booked/(seats*departures):null};
 }
 export function recommendFares(input){
  const candidates=Array.from({length:25},(_,i)=>fareScenario({...input,multiplier:(50+5*i)/100,fares:undefined})).filter(Boolean);

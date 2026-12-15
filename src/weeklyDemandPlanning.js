@@ -25,10 +25,12 @@ export function weeklyAircraftPreview(profile,from,to,market,model,cabin,frequen
   const departures=frequency==null?d.scheduled:frequency;
   if(!Number.isSafeInteger(departures)||departures<0)throw Error("Invalid daily frequency");
   const x=fareScenario({model,seatsByClass,nm,blockMinutes,dailyDemand:d.expected,dailyClasses:d.expectedByClass,departures:Math.max(1,departures),multiplier,fares});
-  return {...d,departures,requested:departures?x.requested:0,booked:departures?x.booked:0,seats:departures?x.seats:0,revenue:departures?x.revenue:0,costs:departures?x.costs:0,net:departures?x.net:0,fares:x.fares};
+  const classCounts=field=>Object.fromEntries(CABIN_CLASSES.map(({id})=>[id,departures?x[field][id]:0]));
+  return {...d,departures,requested:departures?x.requested:0,booked:departures?x.booked:0,bookedByClass:classCounts("bookedByClass"),requestedByClass:classCounts("requestedByClass"),seats:departures?x.seats:0,revenue:departures?x.revenue:0,costs:departures?x.costs:0,net:departures?x.net:0,fares:x.fares};
  });
  const total=Object.fromEntries(["expected","scheduled","departures","requested","booked","seats","revenue","costs","net"].map(k=>[k,days.reduce((n,d)=>n+d[k],0)]));
- return {...total,days,fares:days[0].fares,loadFactor:total.seats?total.booked/total.seats:null,marketTotal:total.expected,airlineDemand:total.requested,coverage:total.expected?Math.min(1,total.booked/total.expected):1,unserved:Math.max(0,total.expected-total.booked),airlineUnserved:Math.max(0,total.requested-total.booked),seatsPerFlight:seats,blockMinutes};
+ const classTotals=field=>Object.fromEntries(CABIN_CLASSES.map(({id})=>[id,days.reduce((n,d)=>n+d[field][id],0)]));
+ return {...total,days,bookedByClass:classTotals("bookedByClass"),requestedByClass:classTotals("requestedByClass"),fares:days[0].fares,loadFactor:total.seats?total.booked/total.seats:null,marketTotal:total.expected,airlineDemand:total.requested,coverage:total.expected?Math.min(1,total.booked/total.expected):1,unserved:Math.max(0,total.expected-total.booked),airlineUnserved:Math.max(0,total.requested-total.booked),seatsPerFlight:seats,blockMinutes};
 }
 // Daily evenly repeated round trips: a lower bound, not a dated tail assignment.
 export function minimumDailyFleet(frequency,cycleMinutes){
