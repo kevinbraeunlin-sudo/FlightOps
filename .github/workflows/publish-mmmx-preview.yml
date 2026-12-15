@@ -1,0 +1,54 @@
+name: Publish isolated MMMX preview source
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-mmmx-preview.yml'
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: mmmx-preview-source
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: mmmx-xplane-preview
+          run-id: 49569173426
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/mmmx-preview-source
+      - name: Validate exact source and current parser
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/mmmx-preview-source"
+          echo "eaacca727b64e77725e6ba30a56e73f3b14957f3fffb4eb3880c352c7023830a  $dir/MMMX.dat" | sha256sum --check
+          grep -Eiq 'GNU GENERAL PUBLIC LICENSE' "$dir/LICENSE-upstream.md"
+          grep -Eiq 'Version 2, June 1991' "$dir/LICENSE-upstream.md"
+          node --test test/xplanePreview.test.js
+          node --input-type=module -e 'import fs from "node:fs";import assert from "node:assert/strict";import {readMMMX,previewMMMX} from "./src/xplanePreview.js";const a=await readMMMX(new File([fs.readFileSync(process.env.RUNNER_TEMP+"/mmmx-preview-source/MMMX.dat")],"MMMX.dat"));const p=previewMMMX(a,1);assert.equal(p.counts.stands,205);assert.equal(p.counts.edges,304);assert.equal(p.counts.runways,2);assert.equal(p.pavement.length,96);console.log(JSON.stringify({counts:p.counts,pavement:p.pavement.length,audit:a.audit}));'
+      - name: Publish only independently licensed preview source
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/mmmx-preview-source"
+          git pull --ff-only origin main
+          mkdir -p public/xplane-preview
+          cp "$dir/MMMX.dat" "$dir/COPYING" "$dir/LICENSE-upstream.md" "$dir/README.txt" "$dir/source-audit.json" "$dir/source-url.txt" "$dir/source-header.txt" public/xplane-preview/
+          git add public/xplane-preview
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'data: publish isolated GPL MMMX X-Plane preview source'
+          git push origin HEAD:main
