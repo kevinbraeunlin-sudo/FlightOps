@@ -1,50 +1,6 @@
 name: FlightOps Regional Airport Data
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/regional-airports.yml'
-      - 'scripts/plan-regional-infrastructure.py'
-      - 'scripts/prepare-regional-infrastructure.py'
-      - 'scripts/prune-airport-infrastructure.py'
-      - 'scripts/index-infrastructure.py'
-      - 'scripts/audit-scheduled-infrastructure.mjs'
-      - 'scripts/infrastructure-quality.mjs'
-      - 'test/infrastructure-quality.test.js'
-      - 'scripts/verify-regional-infrastructure.mjs'
-      - 'scripts/test-airport-scope.py'
-      - 'scripts/regional-source-policy.py'
-      - 'scripts/record-region-attempt.py'
-      - 'scripts/test-regional-source-policy.py'
-  schedule:
-    - cron: '25 * * * *'
   workflow_dispatch:
-    inputs:
-      region:
-        description: auto or exact region ID from Geofabrik index-v1.json
-        type: string
-        default: auto
-      airport:
-        description: Optional ICAO or OA-ID to publish first (auto region supported)
-        type: string
-        default: ''
-      repair:
-        description: Re-extract the specified airport only; replace only when verified quality improves
-        type: boolean
-        default: false
-      scope:
-        description: Scheduled-service airports only (including regional scheduled airports)
-        type: choice
-        options: [scheduled]
-        default: scheduled
-      batches:
-        description: Regional batches per automatic run (1-5)
-        type: number
-        default: 5
-      limit:
-        description: Maximum unpublished scheduled airports per batch (1-300)
-        type: number
-        default: 300
 permissions:
   contents: write
 concurrency:
@@ -52,6 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
