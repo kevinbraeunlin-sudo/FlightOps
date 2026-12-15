@@ -1,5 +1,7 @@
 import {expandProgrammedEdges} from "./standConnectionRepairs.js";
 import {validateProgrammedSegment,programmedSegmentNodes} from "./programmedTaxi.js";
+import {smartTaxiProfile,smartTaxiEdgeCost,estimatedTaxiSeconds} from "./smartTaxiCost.js";
+import {surfaceEdgeAllowed} from "./airportSurfacePolicy.js";
 // Simulation-only routes on shared OSM nodes. Never infer geometric links.
 export const DEFAULT_TAXI_SPEED=22.5;
 export function taxiMinutes(distanceM,speedKt=DEFAULT_TAXI_SPEED){
@@ -111,14 +113,18 @@ function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null,arrivalRel
  const standNodes=partial?[route.handoffNodeId]:[...new Set((data.graph.positions.find(p=>p.featureId===stand.id)?.connectedNodeIds||[]).filter(n=>nodes.has(n)))];
  if(!standNodes.length)throw Error("This stand has no shared mapped taxiway node; no connection is assumed.");
  const starts=route.direction==="arrival"?[exit]:standNodes,targets=new Set(route.direction==="arrival"?standNodes:[exit]);
- const key=(node,i)=>node+":"+i,dist=new Map(),prev=new Map(),heap=[];
- for(const node of starts){if(blockedNodes.has(node)||fixed&&fixedNodes.has(node)&&node!==fixed[0].from)continue;const k=key(node,0);dist.set(k,0);heapPush(heap,{node,i:0,cost:0,k});}
+ // Keep incoming edge in the search state only for ordinary automatic routing.
+ // Explicit saved corridors retain their existing priority and semantics.
+ const smart=route.routeMode==="network"&&!selected.length&&!fixed&&!corridor?smartTaxiProfile(route.modelId,route.speedKt):null;
+ const runwayNodes=smart?new Set(data.features.filter(f=>f.kind==="runway"&&!f.area).flatMap(f=>f.nodeIds||[])):null;
+ const key=(node,i,previous)=>node+":"+i+(smart?":"+(previous?.from??"start"):""),dist=new Map(),prev=new Map(),heap=[];
+ for(const node of starts){if(blockedNodes.has(node)||fixed&&fixedNodes.has(node)&&node!==fixed[0].from)continue;const k=key(node,0,null);dist.set(k,0);heapPush(heap,{node,i:0,cost:0,k,incoming:null});}
  let end=null,visited=0;
  while(heap.length){const cur=heapPop(heap);if(cur.cost!==dist.get(cur.k))continue;
  if(++visited>200000)throw Error("Route search limit reached. Select fewer preferred taxiways.");
  if(targets.has(cur.node)&&(fixed?cur.i===fixed.length:corridor?cur.i>0:cur.i===vias.length)){end=cur;break;}
  for(const e of adj.get(cur.node)||[]){
- if(blocked.has(e.wayId)||blockedNodes.has(e.to)||blockedEdges.has(e.from+":"+e.to))continue;
+ if(blocked.has(e.wayId)||blockedNodes.has(e.to)||blockedEdges.has(e.from+":"+e.to)||!surfaceEdgeAllowed(data,e,route.modelId))continue;
  // Between ordered handoffs, do not leave a connected selected corridor merely to shorten the route.
  if(strictCorridor&&cur.i>0&&cur.i<vias.length&&!preferred.has(e.wayId))continue;
  if(runwayCorridor&&((route.direction==="departure"&&cur.i===vias.length)||(route.direction==="arrival"&&cur.i===0))&&!runwayCorridor.has(e.wayId))continue;
@@ -144,9 +150,10 @@ function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null,arrivalRel
  }
  // A partial route must arrive at the handoff along its final specified taxiway.
  if(partial&&e.to===route.handoffNodeId&&(i!==vias.length||e.wayId!==route.handoffWayId))continue;
- const k=key(e.to,i),cost=cur.cost+e.lengthM*(preferred.size&&!preferred.has(e.wayId)?8:1);
- if(cost>800000||cost>=(dist.get(k)??Infinity))continue;
- dist.set(k,cost);prev.set(k,{key:cur.k,edge:e});heapPush(heap,{node:e.to,i,cost,k});
+ const edgeCost=smart?smartTaxiEdgeCost(smart,data.graph.nodes,cur.incoming,e,runwayNodes.has(e.to)&&!targets.has(e.to)):e.lengthM*(preferred.size&&!preferred.has(e.wayId)?8:1);
+ const k=key(e.to,i,e),cost=cur.cost+edgeCost;
+ if(!Number.isFinite(cost)||cost>800000||cost>=(dist.get(k)??Infinity))continue;
+ dist.set(k,cost);prev.set(k,{key:cur.k,edge:e});heapPush(heap,{node:e.to,i,cost,k,incoming:smart?e:null});
  }}
  if(!end)throw Error("No connected taxi route satisfies this selection and mapped directions.");
  const edges=[];let k=end.k;while(prev.has(k)){const p=prev.get(k);edges.push(p.edge);k=p.key;}edges.reverse();
@@ -154,7 +161,7 @@ function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null,arrivalRel
  const path=[edges[0].from,...edges.map(e=>e.to)];
  if(new Set(path).size!==path.length)throw Error("Preferred taxiways require a loop; change their order or selection.");
  const distanceM=edges.reduce((s,e)=>s+e.lengthM,0);
- return {nodes:path,edges,distanceM,minutes:taxiMinutes(distanceM,route.speedKt),...((network||preferred.size)?{routingCost:end.cost,preferredDistanceM:edges.filter(e=>preferred.has(e.wayId)).reduce((sum,e)=>sum+e.lengthM,0)}:{})};
+ return {nodes:path,edges,distanceM,minutes:taxiMinutes(distanceM,route.speedKt),...(smart?{estimatedTaxiSeconds:estimatedTaxiSeconds(smart,end.cost),smartRouting:true}:{}),...((network||preferred.size)?{routingCost:end.cost,preferredDistanceM:edges.filter(e=>preferred.has(e.wayId)).reduce((sum,e)=>sum+e.lengthM,0)}:{})};
 }
 
 // Resolve the best available profile; exact runway end and type override generic preferences.
@@ -280,12 +287,12 @@ export function computeTaxiRouteFromArrivalRelease(data,request,releaseNodeId){
 // Same directed taxiway adjacency as normal taxi routing; no runway traversal.
 // Bounded alternative search per first edge, retaining incoming edge in the
 // search state so a shorter but impossible reversal cannot suppress a route.
-export function computeStandTransferRoutes(data,start,target,canTurn=()=>true){
+export function computeStandTransferRoutes(data,start,target,canTurn=()=>true,modelId=null){
  if(start===target)return [];
  const adj=adjacency(data),blocked=new Set((data.features||[]).filter(f=>f.kind==="runway").flatMap(f=>f.nodeIds||[]));
  if(blocked.has(start)||blocked.has(target))return [];
  const results=[];
- for(const first of (adj.get(start)||[]).filter(e=>!blocked.has(e.to)).sort((a,b)=>a.to-b.to)){
+ for(const first of (adj.get(start)||[]).filter(e=>!blocked.has(e.to)&&surfaceEdgeAllowed(data,e,modelId,"tow")).sort((a,b)=>a.to-b.to)){
   const heap=[],best=new Map(),initial={node:first.to,previous:start,cost:first.lengthM,edges:[first],nodes:[start,first.to]};
   heapPush(heap,initial);best.set(start+":"+first.to,first.lengthM);
   // Positive-cost directed edge states give a finite graph search; no distance cutoff.
@@ -294,7 +301,7 @@ export function computeStandTransferRoutes(data,start,target,canTurn=()=>true){
    if(cur.cost!==best.get(key))continue;
    if(cur.node===target){if(canTurn(cur.previous,cur.node,null)){results.push({nodes:cur.nodes,edges:cur.edges,distanceM:cur.cost});break;}continue;}
    for(const e of adj.get(cur.node)||[]){
-    if(blocked.has(e.to)||cur.nodes.includes(e.to)||!canTurn(cur.previous,cur.node,e.to))continue;
+    if(blocked.has(e.to)||cur.nodes.includes(e.to)||!canTurn(cur.previous,cur.node,e.to)||!surfaceEdgeAllowed(data,e,modelId,"tow"))continue;
     const cost=cur.cost+e.lengthM,k=cur.node+":"+e.to;
     if(!Number.isFinite(cost)||cost>=(best.get(k)??Infinity))continue;
     best.set(k,cost);heapPush(heap,{node:e.to,previous:cur.node,cost,edges:[...cur.edges,e],nodes:[...cur.nodes,e.to]});

@@ -1,5 +1,6 @@
 // Versioned stand departure, simulation only. Reverse movement follows mapped two-way taxi edges.
 import {getAircraft} from "./aircraft.js";
+import {surfaceEdgeAllowed} from "./airportSurfacePolicy.js";
 import {isMunichD3Stand} from "./standLeadIn.js";
 import {bearing,distance,interpolate} from "./runwayPlanning.js";
 import {buildSmoothGroundPlan,smoothGroundPosition,groundPrimitivePosition} from "./smoothGroundMotion.js";
@@ -20,7 +21,9 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
  const nose=bearing(stand.accessPath[0],stand.accessPath[1])+180;
  const required=config.directions.find(d=>d.runwayEnd===runwayEnd)?.side;
  const adj=new Map(),add=(a,b)=>{if(!adj.has(a))adj.set(a,[]);if(!adj.get(a).includes(b))adj.get(a).push(b);};
- for(const e of data.graph.edges){if(!["taxiway","taxilane"].includes(e.kind)||!["","no","0","false"].includes(String(e.oneway||"").toLowerCase())||!nodes[e.from]||!nodes[e.to])continue;add(e.from,e.to);add(e.to,e.from);}
+ for(const e of data.graph.edges){if(!["taxiway","taxilane"].includes(e.kind)||!["","no","0","false"].includes(String(e.oneway||"").toLowerCase())||!nodes[e.from]||!nodes[e.to])continue;const reverse={...e,from:e.to,to:e.from};if(!surfaceEdgeAllowed(data,e,modelId,"tow")||!surfaceEdgeAllowed(data,reverse,modelId,"tow"))continue;
+ // A pushback continuation is also the first forward path after release.
+ const mode=config.towGeometry?"tow":"taxi";if(surfaceEdgeAllowed(data,e,modelId,mode)&&surfaceEdgeAllowed(data,reverse,modelId,mode)){add(e.from,e.to);add(e.to,e.from);}}
  const runwayNodes=new Set(data.features.filter(f=>f.kind==="runway").flatMap(f=>f.nodeIds||[]));
  // Prefer a short aligned pushback; a mapped dead-end can require a longer tug reposition.
  // Never infer a missing link, use runway nodes, or reverse along one-way taxi edges.

@@ -78,7 +78,7 @@ export function previewAirportTaxi({profile,airport,stand,modelId,direction,flow
   if(start.stage==="Blocked")throw Error(start.reason);
   const done=start.stage==="Pushback"?finishProgressivePushback(ctx,route,modelId,start,start.endsAt):start;
   if(!done.taxi)throw Error(done.reason||"No verified taxi-out route");
-  return {runwayEnd:done.runwayEnd,flow:runway.operatingFlow??selection.flow,standId:stand.id,points:done.taxi.points,pushback:start.reverse||[],exit:[],distanceM:done.taxi.distanceM,info:done.taxi.route,scenario:"Unoccupied stand and taxiways · verified pushback/release planning"};
+  return {runwayEnd:done.runwayEnd,flow:runway.operatingFlow??selection.flow,standId:stand.id,points:done.taxi.points,pushback:start.reverse||[],exit:[],distanceM:done.taxi.distanceM,info:done.taxi.route,scenario:"Unoccupied stand and taxiways · automatic time-aware routing where no preference is selected · verified pushback/release planning"};
  }
  const barriers=runwayBarriers(data,airport),plan=landingPlan({runway,fieldFt:airport.elevationFt??0,destinationId:airport.id},modelId,airport,barriers);
  if(!plan)throw Error("No verified runway landing geometry for this aircraft");

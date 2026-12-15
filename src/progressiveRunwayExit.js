@@ -3,6 +3,7 @@
 import {bearing,distance,interpolate,offset} from "./runwayPlanning.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {runwayConnections} from "./taxiRouting.js";
+import {surfaceEdgeAllowed} from "./airportSurfacePolicy.js";
 import {buildSmoothGroundPlan,smoothGroundPosition,groundPrimitivePosition} from "./smoothGroundMotion.js";
 import {landingBrakeProfile,progressiveExitBrakePlan,progressiveBrakeAt} from "./progressiveLandingBrake.js";
 import {liveShape,liveSweep,liveShapesConflict,liveStoppingShapes,liveRunwayIntrusion} from "./liveAircraftGround.js";
@@ -32,12 +33,12 @@ function pathOf(smooth,modelId){
  let length=0;const parts=[...new Set(smooth.segments.map(s=>s.p))].map(p=>{const row={p,start:length,end:length+p.length};length=row.end;return row;});
  return {parts,length,modelId,reverse:false};
 }
-function adjacency(data){
+function adjacency(data,modelId){
  const m=new Map(),add=(a,b,e)=>{if(!m.has(a))m.set(a,[]);m.get(a).push({to:b,wayId:e.wayId,ref:e.ref??null});};
  for(const e of data.graph.edges){
   if(!["taxiway","taxilane"].includes(e.kind)||!data.graph.nodes[e.from]||!data.graph.nodes[e.to])continue;
   const dir=String(e.oneway||"").toLowerCase();if(!["","no","0","false","yes","1","true","-1"].includes(dir))continue;
-  if(dir!=="-1")add(e.from,e.to,e);if(!["yes","1","true"].includes(dir))add(e.to,e.from,e);
+  if(dir!=="-1"&&surfaceEdgeAllowed(data,e,modelId))add(e.from,e.to,e);if(!["yes","1","true"].includes(dir)&&surfaceEdgeAllowed(data,{...e,from:e.to,to:e.from},modelId))add(e.to,e.from,e);
  }
  for(const v of m.values())v.sort((a,b)=>a.to-b.to);return m;
 }
@@ -46,7 +47,7 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
  if(!data?.graph?.nodes||!Array.isArray(data.graph.edges)||landing.plan.airportId!==origin.id||pose.airborne||!stopped&&pose.groundSpeedKt<=30)return [];
  const plan=landing.plan,own=barriers.filter(b=>b.key===plan.key),foreign=barriers.filter(b=>b.key!==plan.key);
  if(!own.length)return [];
- const adj=adjacency(data),nodes=data.graph.nodes,runwayNodes=new Set(data.features.filter(f=>f.kind==="runway"&&!f.area).flatMap(f=>f.nodeIds||[])),occupied=vehicles.filter(v=>v.id!==id).flatMap(v=>liveStoppingShapes(v,origin));
+ const adj=adjacency(data,landing.modelId),nodes=data.graph.nodes,runwayNodes=new Set(data.features.filter(f=>f.kind==="runway"&&!f.area).flatMap(f=>f.nodeIds||[])),occupied=vehicles.filter(v=>v.id!==id).flatMap(v=>liveStoppingShapes(v,origin));
  // Airborne arrivals are sequencing intents, not obstacles to a landing
  // already on the pavement. A lined-up departure cannot begin its roll
  // until this aircraft clears; only its actual line-up/standing sweep

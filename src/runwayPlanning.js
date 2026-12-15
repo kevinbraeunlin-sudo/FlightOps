@@ -1,5 +1,6 @@
 // Simplified FlightOps simulation geometry only — not operational navigation.
 import {flowAt} from "./runwayFlowPlan.js";
+import {surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
 import {operatingRunwaySelection} from "./airportOperatingProfiles.js";
 const R=3440.065,rad=Math.PI/180,deg=180/Math.PI,MIN=60000;
 const wrap=n=>((n+540)%360+360)%360-180;
@@ -28,6 +29,7 @@ export function parseMetar(raw,icao,wall){
 // Airport-scoped simulator runway direction restrictions, independent of wind ranking.
 export function runwayAllowed(airport,ident,operation,modelId=null){
  const code=String(airport?.icao||airport?.ident||airport||"").toUpperCase();
+ if(!surfaceRunwayAllowed(airport,ident,modelId))return false;
  if(code!=="EDDF")return true;
  if(ident==="36")return false;
  if(ident==="18")return operation!=="arrival";

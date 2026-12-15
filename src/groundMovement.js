@@ -17,6 +17,7 @@ import {computeTaxiRoute,runwayConnections,taxiPreferenceOptions,DEFAULT_TAXI_SP
 import {operatingTaxiOptions,mergeOperatingTaxiOptions} from "./airportOperatingProfiles.js";
 import {airportPreference} from "./airportPreferences.js";
 import {createGroundPlanCache} from "./groundPlanCache.js";
+import {surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
 const KT=.514444,ACC=.45,DEC=.65,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const point=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs(((b-a+540)%360)-180);
@@ -82,7 +83,7 @@ function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,reques
  return best;
 }
 function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,trafficBlocks=[],dynamicsVersion=0,release=null){
- if(!data||!stand||!runway)return null;
+ if(!data||!stand||!runway||!surfaceRunwayAllowed(data,runway.ident,modelId))return null;
  // New EDDF V departures require a resolved forward exit. Do not silently
  // push back an old parked V snapshot; the owner may reposition it explicitly.
  if(data.standConnectionRevision>=2&&/^V\s*\d+[A-Z]?$/i.test(stand.label||"")){

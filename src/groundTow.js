@@ -132,7 +132,7 @@ function planTowRouteCore(data,modelId,source,target,origin,allowUnknown){
  // Without mapped runway protection do not authorize a path.
  if(!barriers.length)return [];
  const canTurn=(prev,cur,next)=>turn(bearing(at(prev),at(cur)),bearing(at(cur),next==null?b.path.at(-2):at(next)))<=135;
- const options=computeStandTransferRoutes(data,a.node,b.node,canTurn);
+ const options=computeStandTransferRoutes(data,a.node,b.node,canTurn,modelId);
  const plans=[];
  for(const route of options){
   try{
