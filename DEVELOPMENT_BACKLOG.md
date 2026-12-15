@@ -1878,3 +1878,6 @@ Suggested next implementation order: confirm latest combined CI and deployment f
 
 ### XP stand capacity staging
 - Populate existing standCapacities contract from source A–F ramp metadata using CODE_LIMITS. Unknown remains unknown. Stage review records for exact MMMX T1 Gate 26/34A names where present, not automatic capacity upgrades. Source Gate 26 reports C; owner reports F. 34A exact source name not found in inspected ramp records; resolve identity before correction. No live activation, stable ID migration, taxi edge size enforcement or correction overlay yet. CI not verified; no runtime version bump.
+
+### Global correction overlay v1
+- Added airport-scoped stand-code overlay with exact name, coordinates, heading and original code fingerprint. MMMX T1 Gate 26 owner-reported C→F applied to staged capacity only; original source unchanged. Mismatches reported as conflicts. Gate 34A unresolved. No live clearance or stand access changes. Other correction types and automated regression verification pending.
