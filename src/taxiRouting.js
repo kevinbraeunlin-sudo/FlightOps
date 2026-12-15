@@ -180,9 +180,8 @@ export function computePreferredTaxiRoute(data,preferences,request){
 // Preferences are ranked suggestions, never mandatory operating restrictions.
 // Always try a completely unrestricted mapped path after preferences fail.
 export function taxiPreferenceOptions(preferences,request){
- const matches=(preferences||[]).filter(p=>(p.routeId==null||p.routeId===request.routeId)&&p.direction===request.direction&&(!p.modelId||p.modelId===request.modelId)&&(!p.runwayId||p.runwayId===request.runwayId)&&(!p.runwayEnd||p.runwayEnd===request.runwayEnd)&&(p.routeMode==="network"||p.routeMode!=="partial"&&p.standId===request.standId&&p.runwayNodeId===request.runwayNodeId));
- const rank=p=>(p.routeId!=null?100:0)+(p.modelId?16:0)+(p.routeMode==="network"?0:8)+(p.runwayEnd?4:0)+(p.runwayId?2:0)+1;
- return [...matches.sort((a,b)=>rank(b)-rank(a)).map(p=>({mode:p.routeMode==="network"?"network":"full",wayIds:p.wayIds,speedKt:p.speedKt,rank:rank(p)})),{mode:"network",wayIds:[],speedKt:DEFAULT_TAXI_SPEED,rank:0}];
+ // Legacy route preferences remain stored for later rebuilding, but are not used in automatic taxi planning.
+ return [{mode:"network",wayIds:[],speedKt:DEFAULT_TAXI_SPEED,rank:0}];
 }
 
 // Match only the selected runway's real graph connections. Named taxiways
