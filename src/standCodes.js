@@ -8,7 +8,7 @@ export function standCapacity(airport,ref,span,entry=null){
  const reported=(ident==="EDDS"&&key==="9A"||ident==="EDDF"&&["A62","A69"].includes(key))?"E":null;
  const code=entry?.code||reported;
  const exact=[span,entry?.maxWingspanM].filter(v=>Number.isFinite(v)&&v>0);
- return {maxWingspanM:exact.length?Math.min(...exact):null,...(code?{standCode:code,capacitySource:entry?.code?(entry.sourceType==="scenery-reference"?"scenery-reference":"published-pack"):"owner-reported"}:{}),...(entry?.source?{capacityReference:entry.source}:{}),...(code||exact.length?{capacityCatalog:true}:{})};
+ return {maxWingspanM:exact.length?Math.min(...exact):null,...(code?{standCode:code,capacitySource:entry?.code?(["scenery-reference","ifatc-simulation"].includes(entry.sourceType)?entry.sourceType:"published-pack"):"owner-reported"}:{}),...(entry?.source?{capacityReference:entry.source}:{}),...(code||exact.length?{capacityCatalog:true}:{})};
 }
 // Optional supplemental facts in a prepared package. Match actual physical feature IDs,
 // never guess based on a terminal label. License is documented by the package maintainer.
