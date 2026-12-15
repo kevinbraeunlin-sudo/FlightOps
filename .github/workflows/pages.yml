@@ -22,7 +22,7 @@ jobs:
       - name: Build without legacy OSM bootstrap downloads
         run: mkdir -p public/infrastructure
       - name: Validate isolated MMMX preview and ground trial
-        run: node --test test/xplanePreview.test.js test/xplaneGroundTrial.test.js
+        run: node --test test/xplanePreview.test.js test/xplaneGroundTrial.test.js test/xplaneInfrastructureAdapter.test.js
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'
