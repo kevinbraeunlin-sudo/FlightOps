@@ -320,3 +320,46 @@ nav.floating-dock button{flex:1;min-width:0;margin:0}
 .gate-filter{display:grid;gap:6px;padding:8px 0}.gate-code-buttons{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.gate-code-buttons button{padding:5px 2px;margin:0;min-width:0;min-height:44px;font-size:.86rem}.gate-code-buttons button[aria-pressed=true]{border-color:#66d5b3}.gate-filter label{margin:4px 0}.gate-filter-result{margin:6px 0}.gate-filter-legend{display:flex;flex-wrap:wrap;gap:4px 10px;margin:6px 0}.gate-filter-legend small{display:flex;align-items:center;gap:4px}.gate-filter-legend i{width:9px;height:9px;border-radius:50%;display:inline-block}.flight-gate-list .airport-check>span{display:grid;gap:2px;min-width:0}.flight-gate-list .airport-check>span>small{font-size:.7rem;overflow-wrap:anywhere}.flight-gate-picker>details>button{margin:3px 4px 3px 0}@media(max-width:420px){.flight-gate-map svg{height:clamp(240px,40dvh,330px)}.gate-code-buttons{gap:3px}}
 
 .stand-size-editor{display:grid;gap:8px;padding:8px 0}.stand-size-stats{display:flex;flex-wrap:wrap;gap:8px}.stand-size-detail{display:grid;gap:7px;border:1px solid #40566d;border-radius:10px;padding:10px}.stand-size-set{grid-template-columns:repeat(6,minmax(0,1fr))}.stand-size-list{display:grid;gap:4px;max-height:300px;overflow:auto}.stand-size-list button{display:grid;grid-template-columns:1fr auto minmax(65px,auto);align-items:center;text-align:left;gap:6px;margin:0;padding:8px;min-height:44px}.stand-size-list button.primary small{color:inherit}.stand-size-editor label{margin:4px 0}
+
+/* POE daily flight board: scoped mobile-first layout. No global summary overrides. */
+.management-shell .poe-day-board{padding:10px;margin-bottom:8px}
+.poe-day-board,.poe-board-actions{min-width:0}
+.poe-date-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center;margin:10px 0}
+.poe-date-nav button{margin:0;min-height:44px;padding:5px}
+.poe-date-nav .poe-date-label{display:grid;gap:2px;justify-items:center;border:0;background:transparent;color:inherit;font-weight:700}
+.poe-date-label small{font-weight:400;font-size:11px}
+.poe-day-kpis,.poe-passenger-grid,.poe-time-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:6px 0 10px}
+.poe-day-kpis>div,.poe-passenger-grid>div,.poe-time-grid>div{display:grid;gap:3px;min-width:0;padding:7px 5px;background:#20334b;border-radius:7px}
+.poe-day-kpis>div{text-align:center}.poe-day-kpis strong{font-size:19px}
+.poe-day-kpis small,.poe-passenger-grid small,.poe-time-grid small{font-size:11px;line-height:1.3}
+.poe-flight-card{margin:7px 0;border:1px solid #40566d;border-radius:10px;background:#1a2b3f;overflow:hidden}
+.poe-flight-card.problem{border-left:3px solid #ee9b82}.poe-flight-card.late{border-left:3px solid #e8ba70}
+.poe-flight-card>summary{display:grid!important;grid-template-columns:minmax(0,1fr);gap:6px;padding:10px;list-style:none;min-height:44px;font-weight:400;line-height:1.35;color:#e8eff8}
+.poe-flight-card>summary::-webkit-details-marker{display:none}
+.poe-flight-head{display:grid;grid-template-columns:56px minmax(0,1fr) 15px;align-items:start;gap:8px}
+.poe-flight-time,.poe-flight-route{display:grid;gap:3px;min-width:0}
+.poe-flight-time>strong{font-size:19px;line-height:1.1;font-variant-numeric:tabular-nums}
+.poe-flight-route>strong{font-size:15px;line-height:1.25}.poe-flight-route small{font-size:12px;line-height:1.3}
+.poe-flight-chevron{color:#aabbd0;text-align:center;font-size:17px}
+.poe-flight-card[open] .poe-flight-chevron{transform:rotate(180deg)}
+.poe-flight-meta,.poe-load,.poe-rotation-note,.poe-line{display:flex;align-items:baseline;justify-content:space-between;gap:6px 10px;flex-wrap:wrap;font-size:12px;min-width:0}
+.poe-flight-state{color:#a8d7f0;font-weight:600}.poe-flight-state.complete{color:#66d5b3}.poe-flight-state.problem,.poe-delay{color:#f3bd83!important}.poe-flight-state.late{color:#f3bd83}
+.poe-load{font-size:13px;font-variant-numeric:tabular-nums}.poe-flight-card progress{display:block;width:100%;height:6px;accent-color:#66d5b3;margin:0}
+.poe-demand-line small{font-size:11px}.poe-demand-line strong{color:#e8eff8}
+.poe-rotation-note{border-top:1px solid #40566d80;padding-top:5px;font-size:11px;color:#aabbd0}.poe-rotation-note strong{font-weight:600}
+.poe-flight-detail{padding:10px;border-top:1px solid #40566d;display:grid;gap:8px}
+.poe-passenger-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin:6px 0}
+.poe-passenger-grid>div{padding:9px}.poe-passenger-grid strong{font-size:20px;font-variant-numeric:tabular-nums}
+.poe-pax-details{display:grid;gap:7px}.poe-pax-details h4{margin:4px 0 0;font-size:14px}
+.poe-line{padding:3px 0}.poe-line>span{color:#b4c5d7}.poe-line>strong{text-align:right;font-variant-numeric:tabular-nums}
+.poe-problem-note{display:grid;gap:4px;padding:8px;background:#6c472d33;border-radius:7px;color:#f3bd83}
+.poe-extra{border-top:1px solid #40566d80;margin:2px 0}.poe-extra>summary{padding:8px 0;font-size:13px;min-height:40px}
+.poe-extra>p{font-size:12px;line-height:1.5;margin:4px 0 8px}
+.poe-cabin-table{border-collapse:collapse;width:100%;font-size:12px;table-layout:auto;font-variant-numeric:tabular-nums}
+.poe-cabin-table th,.poe-cabin-table td{padding:7px 3px;border-bottom:1px solid #40566d80;text-align:right}
+.poe-cabin-table th:first-child{text-align:left}.poe-cabin-table thead th{color:#aabbd0;font-size:10px;font-weight:500}
+.poe-time-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.poe-time-grid strong{font-size:14px}
+.poe-board-foot{display:block;margin:10px 0 0}.poe-fleet-card{border-top:1px solid #40566d;padding:5px 0}.poe-fleet-card>small{display:block;margin:4px 0}
+.poe-action-buttons{display:flex;gap:6px;flex-wrap:wrap}.poe-action-buttons button{flex:1 1 100px;min-width:0;min-height:44px;font-size:12px;margin:0;padding:8px 5px}
+.poe-board-actions .poe-extra>small{display:block;margin:5px 0}
+@media(min-width:650px){.poe-flight-head{grid-template-columns:75px minmax(0,1fr) 20px}.poe-passenger-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.poe-time-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
