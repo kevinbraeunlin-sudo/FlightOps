@@ -1,0 +1,7 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {parseAirport,previewMMMX,replacePreviewFeatures,readMMMX} from "../src/xplanePreview.js";
+const rows=["1 7316 0 0 MMMX Synthetic fixture","100 45 1 0 0.15 0 2 1 05L 19.42 -99.09 0 0 2 0 0 1 23R 19.45 -99.06 0 0 2 0 0 1","1201 19.43 -99.08 both 1 A","1201 19.44 -99.07 junc 2 B","1202 1 2 oneway taxiway_f A","1300 19.43 -99.08 90 gate jets Gate 1","1301 f airline AMX"];
+test("MMMX preview stays isolated from existing features and stands",()=>{const p=previewMMMX(parseAirport(rows,1200),42);assert.equal(p.taxi.length,1);assert.equal(p.taxi[0].properties.oneway,true);assert.equal(p.taxi[0].properties.maxCode,"F");assert.equal(p.stands[0].previewOnly,true);const old={type:"FeatureCollection",features:[{properties:{airportId:42}},{properties:{airportId:99}}]};assert.equal(replacePreviewFeatures(old,42,p.taxi).features[0].properties.airportId,99);assert.equal(old.features.length,2);});
+test("reject wrong airport and invalid graph",()=>{assert.throws(()=>previewMMMX(parseAirport(rows.map(l=>l.replace("MMMX","EDDM")),1200),42));assert.throws(()=>previewMMMX(parseAirport([...rows,"1202 1 99 twoway taxiway X"],1200),42));});
+test("stream local apt.dat and require EOF",async()=>{const make=(suffix)=>{const b=new Blob(["I\n1200 test\n"+rows.join("\n")+"\n"+suffix]);return {name:"apt.dat",size:b.size,stream:()=>b.stream()};};assert.equal((await readMMMX(make("99\n"))).ident,"MMMX");await assert.rejects(readMMMX(make("")),/missing EOF/);});
