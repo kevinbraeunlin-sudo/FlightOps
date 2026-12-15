@@ -12,3 +12,25 @@ test("reject gaps, road markings, one-way and runway edges from isolated trial",
 test("published MMMX source produces a graph-only path without inventing stand links",()=>{const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);const a=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200);const p=previewMMMX(a,42);assert.equal(p.groundTrial.unresolved+p.groundTrial.candidates.length,205);assert.equal(p.groundTrial.candidates.length,0);const route=p.groundTrial.trial;assert.equal(route.operational,false);assert.ok(route.lengthM>100);const start=xpTrialMarker(route,0),next=xpTrialMarker(route,5),end=xpTrialMarker(route,100000);assert.equal(start.ghost,true);assert.notDeepEqual([start.lng,start.lat],[next.lng,next.lat]);assert.equal(end.done,true);assert.equal(end.groundSpeedKt,0);assert.ok(a.edges.every(e=>e.kind==="taxiway"||e.kind==="runway"));});
 
 test("inferred A320 reverse-ray hypotheses from published MMMX are isolated and repeatable",async()=>{const {xpPushbackMarker}=await import("../src/xplanePushbackTrial.js");const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);const a=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200);const before=JSON.stringify(a);const p=previewMMMX(a,42);assert.equal(JSON.stringify(a),before);assert.equal(p.pushbackTrials.length,56);assert.ok(p.pushbackTrials.every(c=>c.operational===false&&c.code==="C"&&c.lengthM>=20&&c.lengthM<=130));const gate=p.pushbackTrials.find(c=>c.name==="T1 Gate 26");assert.equal(gate.lengthM,122);assert.equal(gate.sourceCode,"C");const start=xpPushbackMarker(gate,0),mid=xpPushbackMarker(gate,20),end=xpPushbackMarker(gate,10000);assert.equal(start.heading,gate.heading);assert.equal(mid.heading,start.heading);assert.notDeepEqual([start.lng,start.lat],[mid.lng,mid.lat]);assert.deepEqual([end.lng,end.lat],gate.path[1]);assert.equal(end.done,true);assert.equal(end.groundSpeedKt,0);assert.equal(p.groundTrial.candidates.length,0);});
+
+test("MMMX rounded reverse paths and coupled TLD marker stay isolated",async()=>{
+ const {xpAlignedPushbackMarker}=await import("../src/xplanePushbackTrial.js");
+ const {groundVehicleMarker}=await import("../src/groundVehicleMap.js");
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const a=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),p=previewMMMX(a,42);
+ assert.equal(p.pushbackTrials.filter(c=>c.aligned).length,55);
+ const c=p.pushbackTrials.find(c=>c.name==="T1 Gate 5"),g=p.pushbackTrials.find(c=>c.name==="T1 Gate 26");
+ assert.ok(c.aligned);assert.equal(g.aligned,null);
+ for(const candidate of [c,g]){
+  const start=xpAlignedPushbackMarker(candidate,0),coupled=xpAlignedPushbackMarker(candidate,12),mid=xpAlignedPushbackMarker(candidate,25);
+  assert.equal(start.phase,"Coupling tug");assert.equal(start.towEngagement,0);assert.equal(coupled.phase,"Pushback");assert.equal(coupled.towEngagement,1);
+  assert.equal(groundVehicleMarker(coupled).vehicleId,"tld_tpx_100_e");assert.equal(groundVehicleMarker(coupled).aircraftId,coupled.id);
+  assert.notDeepEqual([start.lng,start.lat],[mid.lng,mid.lat]);
+  const duration=(candidate.aligned?.length??candidate.lengthM)/1.5;
+  assert.equal(xpAlignedPushbackMarker(candidate,12+duration+6).phase,"Disconnecting tug");
+  const end=xpAlignedPushbackMarker(candidate,12+duration+13);
+  assert.equal(end.done,true);assert.equal(end.groundSpeedKt,0);assert.equal(groundVehicleMarker(end),null);
+  if(candidate.aligned){assert.ok(Math.abs((end.heading-candidate.aligned.taxiHeading+540)%360-180)<1e-6);assert.ok(candidate.aligned.samples.every((x,i,arr)=>!i||x.s>arr[i-1].s));}
+  else assert.equal(end.heading,g.heading);
+ }
+});
