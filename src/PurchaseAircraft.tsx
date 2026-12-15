@@ -12,11 +12,11 @@ import {marketOrderSummary} from "./marketPresentation.js";
 import {currency} from "./gameConfig.js";
 import {getAirline} from "./airlines.js";
 import {defaultRegistrationPrefix,generateRegistrations,manualRegistrations} from "./purchasePlanning.js";
-export default function PurchaseAircraft({modelId,profile,busy,act,go,onPurchased,onCancel}:{modelId:string;profile:Profile;busy:boolean;act:(a:any)=>Promise<boolean>;go:(id:string)=>void;onPurchased:()=>void;onCancel:()=>void}){
+export default function PurchaseAircraft({modelId,profile,busy,act,go,onPurchased,onCancel,initialCabin,initialQuantity=1}:{initialCabin?:Record<string,{count:number;style:string}>;initialQuantity?:number;modelId:string;profile:Profile;busy:boolean;act:(a:any)=>Promise<boolean>;go:(id:string)=>void;onPurchased:()=>void;onCancel:()=>void}){
  const model=getAircraft(modelId)!,liveries=purchaseLiveries(model,profile.airlineIcao),groups=aircraftOptions(modelId);
  const [prefix,setPrefix]=useState(()=>defaultRegistrationPrefix(getAirline(profile.airlineIcao)?.countryCode)),[suffix,setSuffix]=useState(""),[manual,setManual]=useState(false);
- const [step,setStep]=useState(0),[reg,setReg]=useState(""),[quantity,setQuantity]=useState(1),[livery,setLivery]=useState(preferredPurchaseLivery(model,profile.airlineIcao)?.id||"");
- const [cabin,setCabin]=useState(()=>airlineCabin(profile,model)),[equipment,setEquipment]=useState<Record<string,string>>(()=>defaultOptions(modelId)),[template,setTemplate]=useState("standard"),[templateName,setTemplateName]=useState(""),[makeStandard,setMakeStandard]=useState(false);
+ const [step,setStep]=useState(0),[reg,setReg]=useState(""),[quantity,setQuantity]=useState(()=>Math.max(1,Math.min(initialQuantity,50,MAX_FLEET-(profile.fleet||[]).length))),[livery,setLivery]=useState(preferredPurchaseLivery(model,profile.airlineIcao)?.id||"");
+ const [cabin,setCabin]=useState(()=>initialCabin??airlineCabin(profile,model)),[equipment,setEquipment]=useState<Record<string,string>>(()=>defaultOptions(modelId)),[template,setTemplate]=useState(initialCabin?"":"standard"),[templateName,setTemplateName]=useState(""),[makeStandard,setMakeStandard]=useState(false);
  const [deliveryStandIds,setDeliveryStandIds]=useState<string[]>([]),[ordering,setOrdering]=useState(false);
  const mounted=useRef(true);useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  const stats=cabinStats(model,cabin),fleet=profile.fleet||[],templates=(profile.aircraftTemplates||[]).filter(t=>t.modelId===modelId),existing=fleet.filter(a=>a.modelId===modelId&&a.cabin);
