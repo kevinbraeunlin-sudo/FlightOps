@@ -46,7 +46,7 @@ export function stageXpInfrastructure(source,airport,now=Date.now()){
   for(const trial of preview.pushbackTrials){
    const stand=features.find(f=>f.kind==="parking_position"&&f.ref===trial.name);
    if(!stand)continue;
-   xpStandAccess.push({standId:stand.id,sourceName:stand.ref,trial,verified:false,departureOnly:true});
+   xpStandAccess.push({standId:stand.id,sourceName:stand.ref,trial,networkEndNode:nodes.get(trial.taxiOut?.networkEndNode)?.id??null,verified:false,departureOnly:true});
    stand.xpConnection="departure-candidate";
   }
  }
