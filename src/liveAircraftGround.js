@@ -110,7 +110,11 @@ export function runwayBarriers(data,origin){
   return f.geometry.slice(1).flatMap((b,i)=>{
    const a=f.geometry[i],x=project({lat:a.lat,lng:a.lon},origin),y=project({lat:b.lat,lng:b.lon},origin),dx=y.x-x.x,dy=y.y-x.y,len=Math.hypot(dx,dy);if(len<.1)return [];
    // Conservative 60m assumed pavement + 10m game margin, not surveyed width.
-   return [{key:keys.length===1?keys[0]:null,shape:{x:(x.x+y.x)/2,y:(x.y+y.y)/2,u:{x:dx/len,y:dy/len},v:{x:dy/len,y:-dx/len},halfLength:len/2+10,halfWidth:40}}];
+   // Reviewed MMMX 05L threshold: the bundled catalogue is 10.7m from
+   // the mapped endpoint of this exact way. Expand protection by 2m here
+   // only, without shifting the runway or accepting an unprotected point.
+   const mexico05L=String(data.icao||origin.icao||origin.ident||"").toUpperCase()==="MMMX"&&f.id==="way/515699222"&&keys.length===1&&keys[0]==="05L/23R"&&[a,b].some(q=>Math.abs(q.lat-19.4276253)<.000005&&Math.abs(q.lon+99.0904019)<.000005);
+   return [{key:keys.length===1?keys[0]:null,shape:{x:(x.x+y.x)/2,y:(x.y+y.y)/2,u:{x:dx/len,y:dy/len},v:{x:dy/len,y:-dx/len},halfLength:len/2+(mexico05L?12:10),halfWidth:40}}];
   });
  });
 }

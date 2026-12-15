@@ -19,3 +19,6 @@ Use the historic runway restriction as a declared game baseline, not a current c
 - X-Plane airport format: https://developer.x-plane.com/article/airport-data-apt-dat-12-00-file-format-specification/
 
 Use licensed data only; never infer operational clearance from observed movements. Ground track map matching should reject ambiguous/off-network tracks, distinguish pushback from taxi, and use aggregated movement timing by aircraft category and segment. Store provenance/sample counts, confidence and bounded updates. Future estimated queue delay should come from POE occupancy rather than external live aircraft. No API credentials, third-party raw data or new required setup for players.
+
+## v155 stabilization priority
+Owner acceptance of the playable, automatically configured POE baseline comes first. Learned timing, external movement datasets and additional optimization are deferred. Focus on full rotations, verified aircraft movement, reliable actual IN and save/reload. See STABILIZATION.md for the targeted MMMX runway geometry audit and remaining taxi-in blocker.

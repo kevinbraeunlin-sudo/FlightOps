@@ -24,3 +24,5 @@
 - Follow docs/SIMPLE_GAMEPLAY.md. One canonical editing location per setting; defaults first, advanced controls optional, no duplicate state or engine. Preserve existing airline and working simulation; rebuild in small reviewable stages. Do not copy another game's art/UI verbatim.
 
 - Owner POE-only decision (v150): normal gameplay and developer live map use POE exclusively. Non-POE saves are archived, exportable and not simulated; explicit eligibility-checked conversion only. Retain historical regression/migration and pre-start parking adapters until verified replacement; never silently migrate or discard operated history.
+
+- Owner priority (v155): deliver an automatically operating, reliable POE save before adding learning, external flight-track ingestion or optional realism refinements. Prioritize automatic taxi/gate/runway planning, verified pushback and arrival paths, end-to-end OUT/OFF/ON/IN, actual economics and save/reload; do not make manual taxi-profile programming a normal prerequisite. Never bypass physical protection or invent missing clearance to make a test pass.
