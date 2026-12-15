@@ -1,3 +1,4 @@
+import {previewMMMX} from "./xplanePreview.js";
 import {buildGroundGraph,INFRA_TYPES,INFRA_SCHEMA,queryRadius} from "./airportInfrastructure.js";
 // Staging adapter only. Never publish or cache as an operational airport.
 export function stageXpInfrastructure(source,airport,now=Date.now()){
@@ -36,7 +37,18 @@ export function stageXpInfrastructure(source,airport,now=Date.now()){
   }
  }
  for(const [i,s] of source.stands.entries())features.push({id:"xp-stand/"+i,kind:"parking_position",ref:s.name,name:s.name,geometry:[point(s.coordinates)],nodeIds:[],area:false,oneway:"",remote:s.kind!=="gate",xpHeading:s.headingTrue,xpMaxCode:s.maxCode??null,xpOperation:s.operation,xpAirlines:s.airlines||[],xpConnection:"unverified"});
+ // Reuse existing screened MMMX diagnostic paths, never infer a live stand link.
+ const xpStandAccess=[];
+ if(code==="MMMX"){
+  const preview=previewMMMX(source,airport.id);
+  for(const trial of preview.pushbackTrials){
+   const stand=features.find(f=>f.kind==="parking_position"&&f.ref===trial.name);
+   if(!stand)continue;
+   xpStandAccess.push({standId:stand.id,sourceName:stand.ref,trial,verified:false,departureOnly:true});
+   stand.xpConnection="departure-candidate";
+  }
+ }
  const counts=Object.fromEntries(INFRA_TYPES.map(k=>[k,features.filter(f=>f.kind===k).length]));
  const graph=buildGroundGraph(features);
- return {schema:INFRA_SCHEMA,airportId:airport.id,code,lat:airport.lat,lng:airport.lng,radius:queryRadius(airport),coverage:"xp-staging",fetchedAt:now,source:"x-plane-apt.dat",sourceFormat:source.format,eligibleForProduction:false,features:[...features,...runwayGroups],counts:{...counts,runway:counts.runway+runwayGroups.length},graph,xpHoldingCandidates:holdingCandidates,xpRunways:source.runways.map(r=>({...r,ends:r.ends.map(e=>({...e,position:point(e.coordinates)}))})),xpIssues:source.issues||[],blockers:["Unverified stand connections","Holding candidates not validated against markings; runway controller integration pending","Aircraft size and hotzone restrictions not enforced by legacy router","Persistent identity mapping not established"]};
+ return {schema:INFRA_SCHEMA,airportId:airport.id,code,lat:airport.lat,lng:airport.lng,radius:queryRadius(airport),coverage:"xp-staging",fetchedAt:now,source:"x-plane-apt.dat",sourceFormat:source.format,eligibleForProduction:false,features:[...features,...runwayGroups],counts:{...counts,runway:counts.runway+runwayGroups.length},graph,xpStandAccess,xpHoldingCandidates:holdingCandidates,xpRunways:source.runways.map(r=>({...r,ends:r.ends.map(e=>({...e,position:point(e.coordinates)}))})),xpIssues:source.issues||[],blockers:["Unverified stand connections","Holding candidates not validated against markings; runway controller integration pending","Aircraft size and hotzone restrictions not enforced by legacy router","Persistent identity mapping not established"]};
 }
