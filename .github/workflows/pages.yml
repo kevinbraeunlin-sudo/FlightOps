@@ -35,6 +35,8 @@ jobs:
       - name: Bundle verified Mexico City airport package
         run: |
           curl --fail --location --retry 2 --connect-timeout 15 --max-time 60 https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/packs/MMMX.json -o public/infrastructure/MMMX.json
+      - name: Validate isolated MMMX preview and ground trial
+        run: node --test test/xplanePreview.test.js test/xplaneGroundTrial.test.js
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'
