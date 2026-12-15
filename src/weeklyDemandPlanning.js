@@ -5,6 +5,7 @@ import {departuresBetween} from "./scheduledFlights.js";
 import {fareScenario} from "./farePlanning.js";
 import {distanceNm,blockTimePrediction} from "./schedule.js";
 import {CABIN_CLASSES} from "./cabin.js";
+import {turnaroundPrediction} from "./groundTiming.js";
 const DAY=86400000;
 export function weeklyMarket(profile,from,to,now,legs=[]){
  const start=demandDay(now),end=start+7*DAY;
@@ -29,15 +30,34 @@ export function weeklyAircraftPreview(profile,from,to,market,model,cabin,frequen
  const total=Object.fromEntries(["expected","scheduled","departures","requested","booked","seats","revenue","costs","net"].map(k=>[k,days.reduce((n,d)=>n+d[k],0)]));
  return {...total,days,fares:days[0].fares,loadFactor:total.seats?total.booked/total.seats:null,marketTotal:total.expected,airlineDemand:total.requested,coverage:total.expected?Math.min(1,total.booked/total.expected):1,unserved:Math.max(0,total.expected-total.booked),airlineUnserved:Math.max(0,total.requested-total.booked),seatsPerFlight:seats,blockMinutes};
 }
+// Daily evenly repeated round trips: a lower bound, not a dated tail assignment.
+export function minimumDailyFleet(frequency,cycleMinutes){
+ if(!Number.isSafeInteger(frequency)||frequency<0||!Number.isFinite(cycleMinutes)||cycleMinutes<=0)return null;
+ return Math.ceil(frequency*cycleMinutes/1440);
+}
+export function roundTripWeeklyPreview(profile,from,to,market,reverseMarket,model,cabin,frequency,fares,reverseFares){
+ const outbound=weeklyAircraftPreview(profile,from,to,market,model,cabin,frequency,1,fares);
+ const inbound=weeklyAircraftPreview(profile,to,from,reverseMarket,model,cabin,frequency,1,reverseFares);
+ if(!outbound||!inbound)return null;
+ const history=profile.blockHistory||[],profiles=profile.groundProfiles||[];
+ const cycleMinutes=outbound.blockMinutes+inbound.blockMinutes+turnaroundPrediction(to.id,[model.id],history,profiles).minutes+turnaroundPrediction(from.id,[model.id],history,profiles).minutes;
+ const total=Object.fromEntries(["booked","requested","seats","net","departures","expected","revenue","costs"].map(k=>[k,outbound[k]+inbound[k]]));
+ return {...total,coverage:total.expected?Math.min(1,total.booked/total.expected):1,outbound,inbound,cycleMinutes,fleetFloor:minimumDailyFleet(frequency,cycleMinutes)};
+}
 export function recommendFrequency(preview){
- // Fixed daily frequency, no automatic fleet purchase or schedule writes.
- const options=Array.from({length:12},(_,i)=>({frequency:i+1,result:preview(i+1)})).filter(x=>x.result);
- if(!options.length)return null;
- return options.find(x=>x.result.coverage>=.9)??options.sort((a,b)=>b.result.coverage-a.result.coverage||b.result.net-a.result.net||a.frequency-b.frequency)[0];
+ // Zero service is a valid business decision. Ignore extra frequency that
+ // cannot carry more passengers than an already evaluated lower frequency.
+ // Compare actual forecast operating results, not an arbitrary coverage goal.
+ let best=null,mostBooked=-1;
+ for(let frequency=0;frequency<=12;frequency++){
+  const result=preview(frequency);
+  if(!result||!Number.isFinite(result.net)||!Number.isFinite(result.booked))continue;
+  if(frequency>0&&result.booked<=Math.max(0,mostBooked))continue;
+  mostBooked=Math.max(mostBooked,result.booked);
+  if(!best||result.net>best.result.net)best={frequency,result};
+ }
+ return best;
 }
 export function rankWeeklyAircraft(options){
- return options.filter(x=>x.result).sort((a,b)=>{
-  const fitA=a.result.coverage>=.9,fitB=b.result.coverage>=.9;
-  return Number(fitB)-Number(fitA)||(!fitA&&!fitB?b.result.coverage-a.result.coverage:0)||b.result.net-a.result.net||b.result.coverage-a.result.coverage||a.model.id.localeCompare(b.model.id);
- });
+ return options.filter(x=>x.result).sort((a,b)=>b.result.net-a.result.net||b.result.booked-a.result.booked||a.model.id.localeCompare(b.model.id));
 }
