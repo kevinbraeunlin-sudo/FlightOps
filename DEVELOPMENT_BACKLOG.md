@@ -1847,3 +1847,6 @@ Suggested next implementation order: confirm latest combined CI and deployment f
 
 ### v0.0.6c.185 — Gate 62 owner feedback
 - Owner screenshot v183 shows wrong final pushback heading at T2 Gate 62. Select alternate screened reverse turn for this stand only. Exact source JS audit: heading 310.12 degrees, forward taxi continuation 508.56m, counts unchanged (55 turns, 53 combined). Other T2 stands and general exit-directed routing still require review; no blanket reversal. Regression added, CI and device confirmation pending. No live changes.
+
+### v0.0.6c.186 — southern T2 exit direction
+- Owner requests common exit-facing pushback at southern T2. Select screened northwest heading (270–360 degrees) for Gate/Spot 62–81. Actual source JS audit: corrected 64–66, 70–73, 77, 80–81; retained correct 62, 76, 78–79. Gates 63 and 69 now straight-only because no screened northwest curve exists. Gates 67,68,74,75 and other absent candidates not newly reconstructed. Total 53 aligned, 52 combined. Regression counts updated, CI/device pending. No live changes. Next improve unresolved curves and validate footprint.
