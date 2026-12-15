@@ -164,7 +164,7 @@ export default function OnlineMap(props:Props){
    refreshCachedTaxi.current=()=>{try{
     const pavement=latest.current.cachedRunways||{type:"FeatureCollection",features:[]};
     if(m.getSource(rw))m.getSource(rw).setData(pavement);
-    else{m.addSource(rw,{type:"geojson",data:pavement});m.addLayer({id:rw,type:"fill",source:rw,minzoom:12,paint:{"fill-color":"#a0aebb","fill-opacity":1}});}
+    else{m.addSource(rw,{type:"geojson",data:pavement});m.addLayer({id:rw,type:"fill",source:rw,minzoom:12,paint:{"fill-color":["case",["==",["get","previewKind"],"pavement"],"#596b72","#a0aebb"],"fill-opacity":1}});}
     m.setLayoutProperty(rw,"visibility",latest.current.prefs.runways?"visible":"none");
     const data=latest.current.cachedTaxiways||{type:"FeatureCollection",features:[]};
     if(m.getSource(id))m.getSource(id).setData(data);
