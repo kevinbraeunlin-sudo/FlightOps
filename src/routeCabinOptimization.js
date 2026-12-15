@@ -42,7 +42,7 @@ function buildCabin(model,standard,counts,mask,nm,compact,scale=1){
  return validateCabin(model,fillCabinEconomy(model,base));
 }
 export function candidateRouteCabins(model,standard,markets,nm,frequency){
- const unique=new Map(),add=c=>{if(cabinStats(model,c).valid&&!unique.has(key(c)))unique.set(key(c),c);};
+ const unique=new Map(),regional=model.role==="regional",add=c=>{if(regional&&(c.business.count>standard.business.count||c.first.count>standard.first.count))return;if(cabinStats(model,c).valid&&!unique.has(key(c)))unique.set(key(c),c);};
  add(standard);
  const {average,peaks,flights}=targets(markets,nm,frequency);
  if(!flights)return [...unique.values()];

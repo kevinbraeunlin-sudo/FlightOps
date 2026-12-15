@@ -1,5 +1,6 @@
 import {getAircraft} from "./aircraft.js";
 import {defaultCabin,validateCabin,validateStoredCabin,CABIN_CLASSES} from "./cabin.js";
+import {updateCabinRows,seatsPerRow} from "./cabinLayout.js";
 
 export function supportsAirlineCabin(model){
  return !!model?.marketEligible&&model.role!=="cargo"&&Number.isSafeInteger(model.maxPassengers)&&model.maxPassengers>0;
@@ -35,4 +36,20 @@ export function saveAirlineCabin(profile,action){
  const entries=validateAirlineCabins(profile.airlineCabins).filter(x=>x.modelId!==model.id);
  const cabin=validateCabin(model,action.cabin);
  return {...profile,airlineCabins:validateAirlineCabins([...entries,{modelId:model.id,cabin}])};
+}
+
+// Suggested game cabin, not a manufacturer's certified seat map.
+// Preserve the factory all-economy cabin for explicit factory orders and
+// legacy data. An established airline standard always wins over this suggestion.
+export function suggestedStandardCabin(model){
+ let cabin=defaultCabin(model);
+ if(!supportsAirlineCabin(model))return cabin;
+ const regional=model.role==="regional",wide=model.role==="wide";
+ const row=(id,ratio,style)=>Math.max(1,Math.round(model.maxPassengers*ratio/seatsPerRow(model,id,style)));
+ if(!regional)cabin=updateCabinRows(model,cabin,"business",row("business",wide?.08:.05,wide?"lieflat":"recliner"),wide?"lieflat":"recliner");
+ cabin=updateCabinRows(model,cabin,"premium",row("premium",wide?.10:.08,"standard"),"standard");
+ return validateCabin(model,cabin);
+}
+export function planningStandardCabin(profile,model){
+ return hasAirlineCabin(profile,model.id)||(profile.fleet||[]).some(a=>a.modelId===model.id&&a.cabin)?airlineCabin(profile,model):suggestedStandardCabin(model);
 }

@@ -1,7 +1,8 @@
 // Type-level advisory planning. The actual dispatcher remains the only
 // assignment authority. One dated outbound uses one tail for the full return.
 import {getAircraft} from "./aircraft.js";
-import {airlineCabin} from "./airlineCabins.js";
+import {planningStandardCabin} from "./airlineCabins.js";
+import {rankStandardAircraft} from "./routePlanning.js";
 import {aircraftFitsRoute} from "./assignmentPolicy.js";
 import {blockTimePrediction,datedHubReturn,distanceNm,requiredWeekdayType,scheduleWeekday} from "./schedule.js";
 import {departuresBetween} from "./scheduledFlights.js";
@@ -82,12 +83,12 @@ export function draftTypeAvailability(profile,source,legs,modelIds,now,end){
   const ranked=models.flatMap(model=>{
    if(model.role==="cargo"||!model.maxPassengers||!aircraftFitsRoute(out,model.id,model,distanceNm(out.origin,out.destination))||!aircraftFitsRoute(back,model.id,model,distanceNm(back.origin,back.destination))||!dayDemand?.out||!dayDemand?.back)return [];
    if(r.departure+(block(profile,out,model.id)+turn(profile,out.destination.id,model.id))*MIN>r.returnDeparture)return [];
-   const tail={id:1,modelId:model.id,cabin:airlineCabin(profile,model)};
+   const tail={id:1,modelId:model.id,cabin:planningStandardCabin(profile,model)};
    const a=legEstimate(tail,out.origin,out.destination,dayDemand.out.at,block(profile,out,model.id),dayDemand.out.fares,dayDemand.out.expectedByClass);
    const b=legEstimate(tail,back.origin,back.destination,dayDemand.back.at,block(profile,back,model.id),dayDemand.back.fares,dayDemand.back.expectedByClass);
-   return [{modelId:model.id,net:a.net+b.net,booked:a.booked+b.booked}];
-  }).sort((a,b)=>b.net-a.net||b.booked-a.booked||a.modelId.localeCompare(b.modelId));
-  return {...r,dayDemand,recommendedModelId:ranked[0]?.modelId??null};
+   return [{modelId:model.id,net:a.net+b.net,booked:a.booked+b.booked,seats:a.seats+b.seats}];
+  });
+  return {...r,dayDemand,recommendedModelId:rankStandardAircraft(ranked)[0]?.modelId??null};
  })};
 }
 // Price each individual dated leg against the one shared directional daily

@@ -1,8 +1,9 @@
 // Advisory route proposal, then explicit purchase and atomic schedule save.
 // Reuse the production booking, timing and availability functions.
 import {AIRCRAFT,getAircraft} from "./aircraft.js";
-import {airlineCabin,hasAirlineCabin} from "./airlineCabins.js";
+import {planningStandardCabin,hasAirlineCabin} from "./airlineCabins.js";
 import {candidateRouteCabins} from "./routeCabinOptimization.js";
+import {rankStandardAircraft} from "./routePlanning.js";
 import {routeCycle,cyclicFleetRequirement} from "./weeklyRoutePatterns.js";
 import {routeDailyDemand,demandDay} from "./passengerDemand.js";
 import {legEstimate,mixedRotationEconomy,typePools,assignTypeRotations} from "./typeRotationPlanning.js";
@@ -23,7 +24,7 @@ export function isNewHubRoute(profile,a,b){
 // preferred for purchase; a route cabin is an alternative, not a refit.
 export function guidedProposal(profile,hub,spoke,now,{departureMinute=540,models=AIRCRAFT}={}){
  const nm=distanceNm(hub,spoke),start=demandDay(now),owned=new Set((profile.fleet||[]).map(a=>a.modelId));
- const choices=models.filter(m=>m.marketEligible&&m.role!=="cargo"&&m.maxPassengers>0&&Number.isFinite(m.rangeNm)&&m.rangeNm>=nm).map(model=>({model,cycle:routeCycle(profile,hub,spoke,model),cabin:airlineCabin(profile,model)}));
+ const choices=models.filter(m=>m.marketEligible&&m.role!=="cargo"&&m.maxPassengers>0&&Number.isSafeInteger(m.gamePriceUsd)&&Number.isFinite(m.rangeNm)&&m.rangeNm>=nm).map(model=>({model,cycle:routeCycle(profile,hub,spoke,model),cabin:planningStandardCabin(profile,model)}));
  if(!choices.length)return null;
  const dailyCache=new Map(),demand=(from,to,at)=>{const k=from.id+":"+demandDay(at);if(!dailyCache.has(k))dailyCache.set(k,routeDailyDemand(profile,from,to,at));return dailyCache.get(k);};
  const rows=[];
@@ -33,10 +34,10 @@ export function guidedProposal(profile,hub,spoke,now,{departureMinute=540,models
   const ranked=choices.flatMap(c=>{
    const returnDeparture=departure+c.cycle.returnOffset*MIN,back=demand(spoke,hub,returnDeparture),tail={id:1,modelId:c.model.id,cabin:c.cabin};
    const a=legEstimate(tail,hub,spoke,departure,c.cycle.out,null,out.expectedByClass),b=legEstimate(tail,spoke,hub,returnDeparture,c.cycle.back,null,back.expectedByClass);
-   return [{...c,returnDeparture,net:a.net+b.net,booked:a.booked+b.booked,out,back}];
-  }).sort((a,b)=>b.net-a.net||b.booked-a.booked||Number(owned.has(b.model.id))-Number(owned.has(a.model.id))||a.model.id.localeCompare(b.model.id));
-  const pick=ranked[0];if(pick.net<=0)continue;
-  rows.push({departure,returnDeparture:pick.returnDeparture,ready:departure+pick.cycle.cycleMinutes*MIN,modelId:pick.model.id,outboundBlock:pick.cycle.out,inboundBlock:pick.cycle.back,outDemand:pick.out.expected,backDemand:pick.back.expected});
+   return [{...c,modelId:c.model.id,owned:owned.has(c.model.id),returnDeparture,net:a.net+b.net,booked:a.booked+b.booked,seats:a.seats+b.seats,out,back,outBooked:a.booked,outSeats:a.seats}];
+  });
+  const pick=rankStandardAircraft(ranked)[0];if(!pick)continue;
+  rows.push({departure,returnDeparture:pick.returnDeparture,ready:departure+pick.cycle.cycleMinutes*MIN,modelId:pick.model.id,outboundBlock:pick.cycle.out,inboundBlock:pick.cycle.back,outDemand:pick.out.expected,backDemand:pick.back.expected,standardBooked:pick.booked,standardSeats:pick.seats,standardOutboundBooked:pick.outBooked,standardOutboundSeats:pick.outSeats});
  }
  if(!rows.length)return null;
  const cabins={},virtual=[],forecastRows=[];
@@ -48,7 +49,7 @@ export function guidedProposal(profile,hub,spoke,now,{departureMinute=540,models
   const options=candidateRouteCabins(c.model,standard,markets,nm,1);
   const score=cabin=>selected.reduce((s,r)=>s+legEstimate({id:1,modelId:id,cabin},hub,spoke,r.departure,r.outboundBlock,null,demand(hub,spoke,r.departure).expectedByClass).net+legEstimate({id:1,modelId:id,cabin},spoke,hub,r.returnDeparture,r.inboundBlock,null,demand(spoke,hub,r.returnDeparture).expectedByClass).net,0);
   const recommended=options.map(cabin=>({cabin,net:score(cabin)})).sort((a,b)=>b.net-a.net)[0]?.cabin??standard;
-  const keep=hasAirlineCabin(profile,id)||owned.has(id),planned=keep?standard:recommended;
+  const keep=hasAirlineCabin(profile,id)||(profile.fleet||[]).some(a=>a.modelId===id&&a.cabin),planned=standard;
   cabins[id]={standard,hasStandard:keep,recommended,planned};
   const aircraftId=virtual.length+1;virtual.push({id:aircraftId,modelId:id,cabin:planned});
   forecastRows.push(...selected.map(r=>({...r,aircraftId})));
