@@ -121,6 +121,7 @@ jobs:
           if [ "$REPAIR" = true ] && [ -z "$AIRPORT" ]; then echo "Repair requires an airport code"; exit 2; fi
           overall=0
           deferred=0
+          transient=0
           published=0
           for batch in $(seq 1 "$BATCHES"); do
             echo "Regional batch $batch/$BATCHES, scope $SCOPE"
@@ -159,6 +160,10 @@ jobs:
               echo "::warning::Region $region deferred: source exceeds 2 GiB limit"
               # An explicit manual request must not appear successful if no extraction happened.
               if [ "$REQUESTED" != auto ] || [ -n "$AIRPORT" ]; then overall=1; fi
+            elif [ "$status" -eq 76 ]; then
+              transient=$((transient+1))
+              echo "::warning::Region $region deferred: temporary source network failure; retry after cooldown"
+              if [ "$REQUESTED" != auto ] || [ -n "$AIRPORT" ]; then overall=1; fi
             elif [ "$status" -ne 0 ]; then overall=1; fi
             if [ -z "$region" ]; then break; fi
           done
@@ -166,6 +171,8 @@ jobs:
             echo "### Regional airport data"
             echo "- New airport packages: $published"
             echo "- Regions deferred by 2 GiB limit: $deferred"
+            echo "- Regions deferred after transient source failures: $transient"
+            node -e 'const fs=require("fs"),p=JSON.parse(fs.readFileSync(process.argv[1])),q=JSON.parse(fs.readFileSync(process.argv[2])); console.log("- Scheduled airports: "+p.scopeAirports+"; published: "+p.publishedInScope+"; missing: "+p.remainingInScope); console.log("- Basic connected: "+q.basicConnected+"; incomplete: "+q.incomplete+"; invalid: "+q.invalid)' "$data/coverage.json" "$data/quality.json"
             echo "- Unhandled extraction/validation failure (or deferred explicit request): $overall"
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$overall"

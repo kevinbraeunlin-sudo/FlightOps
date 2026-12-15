@@ -1,6 +1,8 @@
 // Browser-side airport data and real-world METAR cache. No API credentials, no server.
 import {airportDetailsAsync} from "./airportClient.js";
-import {readInfrastructure} from "./infrastructureClient.js";
+import {readInfrastructure,downloadInfrastructure} from "./infrastructureClient.js";
+import {inspectActivationPack} from "./airportActivation.js";
+import {prepareAirportForRoute} from "./routeAirportPreflight.js";
 import {applyStandCodeOverrides} from "./standCodes.js";
 import {standCatalog} from "./gatePlanning.js";
 import {parseMetar} from "./runwayPlanning.js";
@@ -55,4 +57,15 @@ export async function loadDeliveryInfrastructure(airport){
  if(!cached.data)throw Error("Download homebase infrastructure before selecting a delivery stand.");
  const list=standCatalog(cached.data,airport.icao||airport.ident);ground[airport.id]=cached.data;stands[airport.id]=list;standChecked.set(airport.id,Date.now());revision++;dataRevision++;
  return cached.data;
+}
+
+// Route planning must verify new airports before spending money. Reuse an
+// existing local package; never refresh an active checkpoint's geometry.
+export async function prepareRouteAirport(airport,onProgress=()=>{}){
+ try{return await prepareAirportForRoute(airport,{
+  hydrate:async()=>{await local.one(airport);if(!ground[airport.id])await local.one(airport,true);},
+  ground:()=>ground[airport.id],runways:()=>runways[airport.id],
+  download:async()=>{await downloadInfrastructure(airport,onProgress);await local.one(airport,true);},
+  inspect:inspectActivationPack,onProgress
+ });}finally{onProgress("");}
 }

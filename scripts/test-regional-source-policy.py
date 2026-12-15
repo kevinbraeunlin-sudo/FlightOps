@@ -16,4 +16,10 @@ class RegionalSourcePolicyTest(unittest.TestCase):
         self.assertEqual(p.download_status(63),p.SOURCE_TOO_LARGE)
         for status in (0,22,23,28,56):
             self.assertEqual(p.download_status(status),status)
+    def test_transient_source_failures_remain_distinct_from_validation(self):
+        for status in (5,6,7,18,28,52,55,56,92):
+            self.assertEqual(p.source_failure(status),p.SOURCE_TEMPORARILY_UNAVAILABLE)
+        for status in (0,1,22,23,60):
+            self.assertEqual(p.source_failure(status),status)
+        self.assertEqual(p.source_failure(63),p.SOURCE_TOO_LARGE)
 if __name__=="__main__":unittest.main()

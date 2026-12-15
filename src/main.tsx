@@ -11,7 +11,7 @@ import {createRoot} from "react-dom/client";
 import "./style.css";
 import {archivedLegacySave,playerAction} from "./playerOperations.js";
 import MunichDayLab from "./MunichDayLab";
-import {refreshFlightEnvironment,flightEnvironment,environmentRevision,dispatchDataRevision,loadDeliveryInfrastructure,ensureLocalFlightEnvironment} from "./flightEnvironment.js";
+import {refreshFlightEnvironment,flightEnvironment,environmentRevision,dispatchDataRevision,loadDeliveryInfrastructure,ensureLocalFlightEnvironment,prepareRouteAirport} from "./flightEnvironment.js";
 import {dispatchView} from "./dispatcher.js";
 import {requestSimulation,simulationDiagnostics} from "./simulationClient.js";
 import {getAirline} from "./airlines.js";
@@ -92,6 +92,13 @@ function App(){
   try{
    if((a.type==="purchaseAircraft"||a.type==="purchaseAircraftBatch"||a.type==="purchaseAircraftCart")&&a.deliveryStandIds!==undefined&&current.airlineProfile?.homebase){await loadDeliveryInfrastructure(current.airlineProfile.homebase);setWeatherRevision(environmentRevision());}
    if(a.type==="startAirlineTrial"||a.type==="syncAirlineTrial"||a.type==="startPoeOperations"){const p=a.type==="syncAirlineTrial"?current.poeTrial?.scenario?.profile:current.airlineProfile;if(!p)throw Error("No airline trial profile");await ensureLocalFlightEnvironment(p,setWeatherRevision);}
+   if(a.type==="saveGuidedWeek"||a.type==="saveSchedule"){
+    const routeAction=a as any;
+    const endpoints=a.type==="saveGuidedWeek"?[a.hub,a.spoke]:[routeAction.route?.origin,routeAction.route?.destination,routeAction.returnRoute?.origin,routeAction.returnRoute?.destination];
+    const mapped=new Set((current.poeOperations?.scenario.mappedAirports||[]).map((x:any)=>x.id));
+    for(const airport of new Map(endpoints.filter(Boolean).map((x:any)=>[x.id,x])).values())if(!mapped.has((airport as any).id))await prepareRouteAirport(airport);
+    setWeatherRevision(environmentRevision());
+   }
    if(current.poeOperations&&(POE_LIVE_EDITS.includes(a.type)||a.type==="requestGroundTow")){const p=current.airlineProfile!;await ensureLocalFlightEnvironment({...p,runtimeAirports:[...current.poeOperations.scenario.mappedAirports,...[a.route,a.returnRoute,...(a.type==="saveGuidedWeek"?[{origin:a.hub,destination:a.spoke}]:[])].filter(Boolean).flatMap(r=>[r.origin,r.destination])]},setWeatherRevision);}
    const at=Date.now(),next=await requestSimulation({type:"action",state:current,action:a,wall:at,player:true},flightEnvironment(at,a.type==="syncAirlineTrial"?current.poeTrial?.scenario?.profile:current.airlineProfile),{key:"manual-action",priority:100});
    const n=await commitPreparedAction(next,current.revision,a.type);adopt(n);setSimulationInfo(simulationDiagnostics());

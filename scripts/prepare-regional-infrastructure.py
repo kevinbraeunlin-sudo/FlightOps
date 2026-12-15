@@ -71,9 +71,11 @@ def main():
     print(f"{args.region}: {total} fully covered catalog airports, {len(candidates)} missing, {len(chosen)} selected, {border} boundary intersections deferred",flush=True)
     if not chosen:return
     # Guard large source files before attempting the regional import.
-    probe=subprocess.run(["curl","--fail","--silent","--show-error","--location","--head","--connect-timeout","10","--max-time","30","--retry","2","--retry-max-time","75",source],capture_output=True,text=True)
+    probe=subprocess.run(["curl","--fail","--silent","--show-error","--location","--head","--connect-timeout","10","--max-time","30","--retry","3","--retry-max-time","150",source],capture_output=True,text=True)
     if probe.returncode:
         print(f"Source probe failed for {args.region}: {probe.stderr.strip()}",flush=True)
+        if policy.source_failure(probe.returncode)==policy.SOURCE_TEMPORARILY_UNAVAILABLE:
+            raise SystemExit(policy.SOURCE_TEMPORARILY_UNAVAILABLE)
         probe.check_returncode()
     size=policy.final_content_length(probe.stdout)
     cap=args.source_cap_gib*1024**3
@@ -83,10 +85,13 @@ def main():
     if shutil.disk_usage(tempfile.gettempdir()).free < (size if size is not None else cap)+2*1024**3:raise ValueError("Insufficient free space for bounded extraction")
     with tempfile.TemporaryDirectory() as d:
         src=Path(d)/"region.osm.pbf";filtered=Path(d)/"aeroways.osm"
-        download=subprocess.run(["curl","--fail","--location","--show-error","--progress-bar","--connect-timeout","30","--max-time","3600","--max-filesize",str(cap),"--speed-limit","1024","--speed-time","120","--output",str(src),source])
+        download=subprocess.run(["curl","--fail","--location","--show-error","--progress-bar","--connect-timeout","30","--max-time","3600","--max-filesize",str(cap),"--speed-limit","1024","--speed-time","120","--retry","2","--retry-max-time","180","--output",str(src),source])
         if policy.download_status(download.returncode)==policy.SOURCE_TOO_LARGE and download.returncode==policy.CURL_MAX_FILESIZE:
             print(f"Deferred {args.region}: download exceeded configured {cap} byte limit",flush=True)
             raise SystemExit(policy.SOURCE_TOO_LARGE)
+        if policy.source_failure(download.returncode)==policy.SOURCE_TEMPORARILY_UNAVAILABLE:
+            print(f"Deferred {args.region}: transient source transfer failure ({download.returncode})",flush=True)
+            raise SystemExit(policy.SOURCE_TEMPORARILY_UNAVAILABLE)
         download.check_returncode()
         if policy.exceeds_cap(src.stat().st_size,cap):
             print(f"Deferred {args.region}: downloaded file exceeds configured {cap} byte limit",flush=True)
