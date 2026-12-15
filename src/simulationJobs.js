@@ -2,6 +2,7 @@ import {transition,gameTime} from "./clockCore.js";
 import {replayPriority} from "./dispatchPresentation.js";
 import {operationsAuthority} from "./operationsAuthority.js";
 import {playerAction} from "./playerOperations.js";
+import {previewAirportTaxi} from "./airportReview.js";
 import {dispatchForecast,dispatchPreparationForecast} from "./dispatcher.js";
 import {weeklyAircraftRotation} from "./weeklyRotation.js";
 // These operations are pure with respect to the local save. Only the storage
@@ -21,6 +22,7 @@ export function runSimulationJob(job,environment=null){
    const at=Math.max(d.cursor,Math.floor(job.now/60000)*60000);
    return {preparation:job.includePreparation===false?[]:dispatchPreparationForecast(p,d,at,environment),forecast:job.full?dispatchForecast(p,d,at,26,environment):[]};
   }
+  case "airport-review":return previewAirportTaxi(job.request,environment?.ground?.[job.request.airport.id]);
   case "week":return weeklyAircraftRotation(job.profile,job.aircraftId,job.now,{calendar:true});
   default:throw Error("Unknown simulation job");
  }

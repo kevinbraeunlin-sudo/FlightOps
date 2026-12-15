@@ -75,6 +75,11 @@ function planToStand(ctx,tail,g,stand,origin,barriers,release,extraBlocked=[],ma
  }
  return null;
 }
+// Read-only fixed-stand test: reuse actual release and taxi geometry, without claiming a stand or changing a lifecycle.
+export function previewTaxiInToStand(ctx,modelId,stand,g,barriers){
+ const release=releaseNode(ctx.data,g.landing.exit,g.pose);if(release==null)return null;
+ try{return planToStand(ctx,{modelId},g,validateStand(stand),ctx.profile.homebase,barriers,release);}catch{return null;}
+}
 export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehicles=[],rollingJoin=false){
  const origin=ctx.profile.homebase,g=record.groundPreview;
  if(tail.phase!=="Taxi-in"||tail.airportId!==origin.id||g?.landing?.stage!=="Vacated"||!ctx.data?.graph?.nodes)return null;
