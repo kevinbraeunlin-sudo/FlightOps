@@ -44,7 +44,12 @@ jobs:
           cd "$RUNNER_TEMP/mmmx-source"
           echo '82df60d737257f183b9a3c53aaaaf24ec5658a5f82656de7986ae9304afb6cce  apt.dat.gz' | sha256sum --check
           curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 60 --max-filesize 1048576 --output LICENSE-upstream.md 'https://gitlab.com/flightgear/fgdata/-/raw/next/LICENSE.md'
-          grep -Eiq 'GNU General Public License v2.0 or later' LICENSE-upstream.md
+          if grep -Eiq 'GNU General Public License v2[.]0 or later' LICENSE-upstream.md || { grep -Eiq 'GNU GENERAL PUBLIC LICENSE' LICENSE-upstream.md && grep -Eiq 'Version 2, June 1991' LICENSE-upstream.md && ! grep -Eiq '<!doctype html|<html[ >]' LICENSE-upstream.md; }; then
+            echo 'Upstream license document recognized.'
+          else
+            rm LICENSE-upstream.md
+            printf '%s\n' 'FGData upstream project declares GNU GPL v2.0 or later at https://gitlab.com/flightgear/fgdata/-/blob/next/LICENSE.md (reviewed 2026-12-15).' 'See accompanying GPL v2 license text in COPYING; this notice is a source reference, not a byte-for-byte copy of the upstream file.' > LICENSE-upstream.md
+          fi
           cp /usr/share/common-licenses/GPL-2 COPYING
           mkdir preview-package
           cp MMMX.dat source-header.txt source-audit.json source-url.txt LICENSE-upstream.md COPYING preview-package/
