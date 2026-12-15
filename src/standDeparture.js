@@ -28,7 +28,9 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
  const m=getAircraft(modelId),d3Compact=isMunichD3Stand(data,stand)&&Number.isFinite(m?.wingspanM)&&m.wingspanM<36&&Number.isFinite(m.lengthM)&&m.lengthM>0;
  // Preserve the usual 45m alignment first. On this reviewed apron only,
  // a Code C model may use a shorter mapped branch if the longer one fails.
- const alignmentTargets=compactPushbackEligible(data,modelId)?[15,10,45]:d3Compact?[45,25,15]:[45];
+ // MMMX: smaller aircraft may try shorter mapped alignment only after 45m fails.
+ const mexicoCompact=String(data?.icao||data?.code||"").toUpperCase()==="MMMX"&&Number.isFinite(m?.wingspanM)&&m.wingspanM<36;
+ const alignmentTargets=compactPushbackEligible(data,modelId)?[15,10,45]:d3Compact||mexicoCompact?[45,25,15]:[45];
  function findAt(index,alignmentM){
  const join=routeNodes[index],forward=routeNodes[index+1],j=coord(nodes[join]),out=bearing(j,coord(nodes[forward]));
  if(required&&pushbackSide(nose,out)!==required)return null;

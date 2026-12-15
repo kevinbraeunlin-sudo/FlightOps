@@ -76,9 +76,10 @@ export function planGroundDepartureFromRelease(data,profile,airportId,modelId,st
 }
 function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,trafficBlocks=[],dynamicsVersion=0,release=null){
  const attempt=s=>solveGroundDepartureSingle(data,profile,airportId,modelId,s,runway,requestOverride,routeId,trafficBlocks,dynamicsVersion,release);
- const primary=attempt(stand);if(primary||release)return primary;
- for(const alternate of mexicoAlternateStands(data,stand)){const result=attempt(alternate);if(result)return result;}
- return null;
+ let best=attempt(stand);if(release)return best;
+ // Rank every verified mapped branch by the same preference/corridor score.
+ for(const alternate of mexicoAlternateStands(data,stand)){const result=attempt(alternate);if(result&&(!best||result.fixedRank>best.fixedRank||result.fixedRank===best.fixedRank&&(result.corridorRank>best.corridorRank||result.corridorRank===best.corridorRank&&result.score<best.score)))best=result;}
+ return best;
 }
 function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,trafficBlocks=[],dynamicsVersion=0,release=null){
  if(!data||!stand||!runway)return null;
@@ -122,13 +123,16 @@ function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,
   }
  }
  for(const c of candidates.slice(0,12)){
+  // Filter impossible final approach directions before graph search.
+  const entryBlocked=new Set(runwayEdges),runwayHeading=bearing(c.entry,runway.opposite);
+  for(const e of data.graph.edges){const from=e.to===c.node?e.from:e.from===c.node?e.to:null,q=data.graph.nodes[from];if(q&&turn(bearing({lat:q.lat,lng:q.lon},c.entry),runwayHeading)>105)entryBlocked.add(from+":"+c.node);}
   const request={direction:"departure",modelId,runwayId:c.rw.id,runwayEnd:runway.ident,standId:stand.id,runwayNodeId:c.node,routeId};
   const options=requestOverride?[{mode:"full",wayIds:requestOverride.wayIds||[],speedKt:requestOverride.speedKt??DEFAULT_TAXI_SPEED,rank:1000}]:mergeOperatingTaxiOptions(taxiPreferenceOptions(pref,request),operatingTaxiOptions(profile,airportId,"departure",runway,stand.id,modelId));
   let solvedRank=null;
   for(const option of options){if(solvedRank!==null&&option.rank<solvedRank)break;const speedKt=option.speedKt;let solved=false;
   try{
    const blockedNodeIds=c.rw.nodeIds.filter(n=>n!==c.node);
-   const routeRequest={...request,routeMode:option.mode,wayIds:option.wayIds,operatingNetwork:option.operatingNetwork,programmedSegment:option.programmedSegment,speedKt,blockedNodeIds,blockedEdges:runwayEdges};
+   const routeRequest={...request,routeMode:option.mode,wayIds:option.wayIds,operatingNetwork:option.operatingNetwork,programmedSegment:option.programmedSegment,speedKt,blockedNodeIds,blockedEdges:entryBlocked};
    const first=computeTaxiRoute(source,routeRequest);
    const attempts=[{path:first,blocked:null}];
    // A valid graph path can still lack a physically aligned pushback.
@@ -136,11 +140,13 @@ function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,
    // mandatory taxiways, direction restrictions and the selected runway entry.
    if(stand.parkingVersion===2){let covered=0;
     for(const e of first.edges.slice(0,64)){if(covered>650||attempts.length>=9)break;covered+=e.lengthM;
-     if((degree.get(e.from)?.size||0)>=3)attempts.push({path:null,blocked:e.from+":"+e.to});
+     const d=degree.get(e.from)?.size||0;
+     // A normal stand can join a two-way taxiway at a degree-two node.
+     if(d>=3||e.from===stand.nodeId&&d>=2)attempts.push({path:null,blocked:e.from+":"+e.to});
     }
    }
    for(const attempt of attempts){try{
-   const path=attempt.path||computeTaxiRoute(source,{...routeRequest,blockedEdges:new Set([...runwayEdges,attempt.blocked])});
+   const path=attempt.path||computeTaxiRoute(source,{...routeRequest,blockedEdges:new Set([...entryBlocked,attempt.blocked])});
    if(!stuttgart07PathAllowed(policy,path))continue;
    const points=path.nodes.map(id=>({lat:data.graph.nodes[id].lat,lng:data.graph.nodes[id].lon}));
    let version=3,departure=null;
