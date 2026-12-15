@@ -11,16 +11,24 @@ export function flightPassengerSummary(r,at){
  const count=transported??boarded??booked;
  return {demand,seats,booked,boarded,transported,count,label:transported!=null?"Transported":boarded!=null?"On board":"Booked",requested:p?.requested??null,denied:p?.denied??null,free:seats!=null&&booked!=null?Math.max(0,seats-booked):null,load:seats>0&&count!=null?Math.round(count/seats*100):null};
 }
-export function boardRotationIndex(profile,flights,from,to){
+export function boardRotationIndex(profile,flights,from,to,{plannedUntil=null,startedAt=null}={}){
  const byKey=new Map(flights.map(r=>[flightKey(r),r])),pairs=hubRotationPairs(profile,from,to);
- return {byKey,pairs};
+ return {byKey,pairs,plannedUntil,startedAt,routes:new Map((profile.routes||[]).map(r=>[r.id,r]))};
 }
 export function boardRotation(r,index){
  const key=flightKey(r),pair=index.pairs.outbound.get(key)??index.pairs.returns.get(key);
  const outKey=r.hubOutboundKey??(!r.historicalRoute?pair?.outKey:null),returnKey=r.hubReturnKey??(!r.historicalRoute?pair?.returnKey:null);
  if(!outKey||!returnKey)return null;
  const isReturn=key===returnKey,otherKey=isReturn?outKey:returnKey,other=index.byKey.get(otherKey);
- const number=other?.number??(isReturn?pair?.outbound.flightNumber:pair?.returnRoute.flightNumber);
+ const number=other?.number??(isReturn?pair?.outbound.flightNumber:pair?.returnRoute.flightNumber)??index.routes?.get(Number(otherKey.split(":")[0]))?.flightNumber;
  const same=r.aircraftId!=null&&other?.aircraftId===r.aircraftId;
- return {isReturn,number:number??null,scheduled:other?.scheduled??(isReturn?pair?.outScheduled:pair?.returnScheduled)??null,registration:other?.registration??null,same,status:!other?"Not yet planned":r.aircraftId==null||other.aircraftId==null?"Aircraft missing":same?"Same aircraft":"Different aircraft",arrived:other?.actual.IN!=null,actualIn:other?.actual.IN??null,estimatedArrival:other?.estimatedArrival??null};
+ const keyTime=Number(otherKey.split(":").at(-1)),scheduled=other?.scheduled??(isReturn?pair?.outScheduled:pair?.returnScheduled)??(Number.isSafeInteger(keyTime)?keyTime:null);
+ const status=!other?(scheduled!=null&&index.startedAt!=null&&scheduled<index.startedAt?"Before operations started":scheduled!=null&&index.plannedUntil!=null&&scheduled>=index.plannedUntil?"Outside planning horizon":"Not yet planned"):r.aircraftId==null||other.aircraftId==null?"Aircraft missing":same?"Same aircraft":"Different aircraft";
+ return {isReturn,number:number??null,scheduled,registration:other?.registration??null,same,status,arrived:other?.actual.IN!=null,actualIn:other?.actual.IN??null,estimatedArrival:other?.estimatedArrival??null};
+}
+
+// Display full calendar dates in UTC and the airport's IANA time zone.
+export function datedFlightTime(at,zone="UTC"){
+ if(!Number.isFinite(at))return "—";
+ try{return new Intl.DateTimeFormat("en-GB",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(at);}catch{return "—";}
 }

@@ -23,7 +23,7 @@ export function makeRoutePattern(starts,cycle){
  return {...cycle,starts:minutes,outCounts,backCounts,weekly:minutes.length,fleetFloor:cyclicFleetRequirement(minutes,cycle.cycleMinutes)};
 }
 function dailyStarts(n,std=STD){return Array.from({length:7},(_,d)=>Array.from({length:n},(_,i)=>d*DAY+mod(std+Math.floor(i*DAY/n),DAY))).flat();}
-export function weeklyRoutePatterns(cycle,market,reverseMarket,{weekly=null,daily=null,maxFleet=Infinity,departureMinute=STD}={}){
+export function weeklyRoutePatterns(cycle,market,reverseMarket,{weekly=null,daily=null,maxFleet=Infinity,departureMinute=STD,varyDaily=false}={}){
  if(!Number.isInteger(departureMinute)||departureMinute<0||departureMinute>=DAY)throw Error("Invalid preferred departure time");
  const candidates=[],add=starts=>{const p=makeRoutePattern(starts,cycle);if(p.fleetFloor<=maxFleet)candidates.push(p);};
  if(daily!=null){add(dailyStarts(daily,departureMinute));return candidates;}
@@ -42,6 +42,11 @@ export function weeklyRoutePatterns(cycle,market,reverseMarket,{weekly=null,dail
   candidates.push(high.p);if(low.mask!==high.mask)candidates.push(low.p);
  }
  if(weekly==null)for(let n=2;n<=12;n++)add(dailyStarts(n,departureMinute));
+ if(varyDaily&&weekly==null){const base=dailyStarts(1,departureMinute),extraMinute=mod(departureMinute+720,DAY);
+  const score=d=>(market[d]?.expected??0)+(reverseMarket[mod(Math.floor((d*DAY+extraMinute+cycle.returnOffset)/DAY),7)]?.expected??0);
+  const order=Array.from({length:7},(_,i)=>i).sort((a,b)=>score(b)-score(a)||a-b);
+  for(let n=1;n<7;n++)add([...base,...order.slice(0,n).map(d=>d*DAY+extraMinute)]);
+ }
  return candidates.sort((a,b)=>a.weekly-b.weekly||a.fleetFloor-b.fleetFloor||a.starts.join(",").localeCompare(b.starts.join(",")));
 }
 // Only presently parked matching aircraft with no known commitments. This

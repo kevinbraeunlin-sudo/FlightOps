@@ -54,8 +54,9 @@ export function restoreSavedAirlineTrial(raw,validateProfile){
  }
  return {version:raw.version,trial:true,scenario:{...copy(s),profile:p},lifecycle:l,environmentSignature:copy(raw.environmentSignature),weather:copy(raw.weather)};
 }
-export function advanceSavedAirlineTrial(trial,environment,target){
+export function advanceSavedAirlineTrial(trial,environment,target,{planningLeadMs=ROLLING_LEAD_MS}={}){
  if(!trial?.trial)throw Error("Start an airline trial first");
+ if(!Number.isSafeInteger(planningLeadMs)||planningLeadMs<ROLLING_LEAD_MS||planningLeadMs>3*DAY)throw Error("Invalid planning lead");
  if(JSON.stringify(trialEnvironmentSignature(trial.scenario,environment))!==JSON.stringify(trial.environmentSignature))throw Error("Airport geometry changed; keep the checkpoint or explicitly restart the trial");
  if(!Number.isSafeInteger(target)||target<trial.lifecycle.cursor)throw Error("Invalid airline trial checkpoint");
  const end=Math.floor(Math.min(target,trial.lifecycle.cursor+60*MIN)/LIVE_STEP_MS)*LIVE_STEP_MS;
@@ -64,9 +65,9 @@ export function advanceSavedAirlineTrial(trial,environment,target){
  // Split at fixed simulation-time planning boundaries. A long request
  // and several short requests therefore see the same extension state.
  while(true){
-  if(next.lifecycle.cursor>=next.scenario.to-ROLLING_LEAD_MS)next=extendTrialHorizon(next);
+  if(next.lifecycle.cursor>=next.scenario.to-planningLeadMs)next=extendTrialHorizon(next);
   if(next.lifecycle.cursor>=end)return next;
-  const boundary=next.scenario.to-ROLLING_LEAD_MS;
+  const boundary=next.scenario.to-planningLeadMs;
   const before=next.lifecycle.cursor;
   next=advanceAirlinePilot(next,env,Math.min(end,boundary));
   if(next.lifecycle.cursor<=before)throw Error("Trial checkpoint made no progress");

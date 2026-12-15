@@ -45,13 +45,14 @@ export function draftRotationRows(profile,source,legs,modelIds,now,end){
   return {departure:scheduled,returnDeparture:returnAt,variants,retained};
  });
 }
-export function assignTypeRotations(rows,pools,{fleetLimit=Infinity}={}){
+export function assignTypeRotations(rows,pools,{fleetLimit=Infinity,score=null}={}){
  const byType=new Map(pools.map(p=>[p.modelId,p])),used=new Map(),usedIds=new Set(),results=[];
  for(const row of [...rows].sort((a,b)=>a.departure-b.departure)){
   const candidates=row.variants.flatMap(v=>(byType.get(v.modelId)?.windows||[]).filter(w=>w.start<=row.departure&&w.end>=v.ready&&(used.get(w.id)??-Infinity)<=row.departure&&(usedIds.has(w.id)||usedIds.size<fleetLimit)).map(w=>({...v,id:w.id,windowEnd:w.end})));
   // Prefer retained dated duty, then aircraft that finish sooner / tightest gap.
   // Stable ID only resolves equivalent options. No fixed-tail write.
-  candidates.sort((a,b)=>Number(usedIds.has(b.id))-Number(usedIds.has(a.id))||a.ready-b.ready||a.windowEnd-b.windowEnd||a.id-b.id);
+  if(score)for(const c of candidates)c.score=score(row,c);
+  candidates.sort((a,b)=>(b.score??0)-(a.score??0)||Number(usedIds.has(b.id))-Number(usedIds.has(a.id))||a.ready-b.ready||a.windowEnd-b.windowEnd||a.id-b.id);
   const retained=row.retained&&(!used.has(row.retained.id)||used.get(row.retained.id)<=row.departure)?row.retained:null;
   const picked=retained?{...row.variants.find(v=>v.modelId===retained.modelId),...retained}:candidates[0];
   const unique=[...new Map([...candidates,...(retained?[retained]:[])].map(c=>[c.id,c])).values()];
@@ -60,7 +61,7 @@ export function assignTypeRotations(rows,pools,{fleetLimit=Infinity}={}){
   results.push({...row,aircraftId:picked?.id??null,modelId:picked?.modelId??null,ready:picked?.ready??null,outboundBlock:picked?.outboundBlock,inboundBlock:picked?.inboundBlock,available:unique.map(c=>({id:c.id,modelId:c.modelId})),status:picked?"covered":uncertain?"unknown":"uncovered"});
  }
  const counts=Object.fromEntries(pools.map(p=>[p.modelId,results.filter(r=>r.modelId===p.modelId).length]));
- return {rows:results,counts,covered:results.filter(r=>r.status==="covered").length,unknown:results.filter(r=>r.status==="unknown").length,requested:results.length,aircraftUsed:usedIds.size};
+ return {rows:results,counts,ownedByType:Object.fromEntries(pools.map(p=>[p.modelId,p.matching])),covered:results.filter(r=>r.status==="covered").length,unknown:results.filter(r=>r.status==="unknown").length,requested:results.length,aircraftUsed:usedIds.size};
 }
 export function draftTypeAvailability(profile,source,legs,modelIds,now,end){
  const models=[...new Set(modelIds)].map(getAircraft).filter(Boolean);
@@ -71,28 +72,51 @@ export function draftTypeAvailability(profile,source,legs,modelIds,now,end){
 }
 // Price each individual dated leg against the one shared directional daily
 // class pool. Never sum two independent route forecasts for a mixed fleet.
-export function mixedRotationEconomy(profile,rows,hub,spoke,fares,reverseFares){
- const fleet=new Map((profile.fleet||[]).map(a=>[a.id,a])),groups=new Map(),totals={booked:0,seats:0,revenue:0,costs:0,net:0,departures:0};
- for(const r of rows){
-  if(r.aircraftId==null)continue;
-  for(const [from,to,at,minutes,prices] of [[hub,spoke,r.departure,r.outboundBlock,fares],[spoke,hub,r.returnDeparture,r.inboundBlock,reverseFares]]){
-   const key=from.id+":"+demandDay(at),items=groups.get(key)||[];
-   items.push({from,to,at,minutes,prices,tail:fleet.get(r.aircraftId)});groups.set(key,items);
-  }
+// One daily directional market pool across all proposed departures.
+function legEstimate(tail,from,to,at,minutes,prices,pool){
+ const model=getAircraft(tail.modelId),seatsByClass=aircraftSeatCapacity(tail),nm=distanceNm(from,to),reference=suggestedFares(nm),fares=prices??reference;
+ const booking=flightBooking({scheduled:at,actual:{},aircraftId:tail.id,demand:{scenarioRequests:sumClasses(pool),scenarioByClass:pool,seatsByClass},pricing:{version:1,reference},fares},at,-1);
+ const booked=bookingTotals(booking).booked,c=estimateFlightCosts(model,nm,minutes/60,Math.max(0,minutes-25)/60,booked);
+ const revenue=FARE_CLASSES.reduce((s,k)=>s+fares[k]*booking.booked[k],0),costs=Object.values(c.costs).reduce((s,n)=>s+n,0);
+ return {booked,seats:sumClasses(seatsByClass),revenue,costs,net:revenue-costs,departures:1,requests:sumClasses(pool)};
+}
+function dailyLegGroups(profile,rows,hub,spoke,fares,reverseFares){
+ const groups=new Map();
+ for(const r of rows)for(const [direction,from,to,at,prices] of [["out",hub,spoke,r.departure,fares],["back",spoke,hub,r.returnDeparture,reverseFares]]){
+  if(!Number.isFinite(at))continue;
+  const key=direction+":"+demandDay(at),items=groups.get(key)||[];
+  items.push({direction,from,to,at,prices,row:r});groups.set(key,items);
  }
  for(const items of groups.values()){
-  items.sort((a,b)=>a.at-b.at||a.tail.id-b.tail.id);
-  const first=items[0],daily=routeDailyDemand(profile,first.from,first.to,first.at);
-  for(const [i,x] of items.entries()){
-   const model=getAircraft(x.tail.modelId),seatsByClass=aircraftSeatCapacity(x.tail),pool=classPoolAt(daily.expectedByClass,i,items.length);
-   const nm=distanceNm(x.from,x.to),reference=suggestedFares(nm),prices=x.prices??reference;
-   const booking=flightBooking({scheduled:x.at,actual:{},aircraftId:x.tail.id,demand:{scenarioRequests:sumClasses(pool),scenarioByClass:pool,seatsByClass},pricing:{version:1,reference},fares:prices},x.at,-1);
-   const pax=bookingTotals(booking).booked,c=estimateFlightCosts(model,nm,x.minutes/60,Math.max(0,x.minutes-25)/60,pax);
-   totals.booked+=pax;totals.seats+=sumClasses(seatsByClass);totals.departures++;
-   totals.revenue+=FARE_CLASSES.reduce((s,k)=>s+prices[k]*booking.booked[k],0);totals.costs+=Object.values(c.costs).reduce((s,n)=>s+n,0);
-  }
+  items.sort((a,b)=>a.at-b.at||a.row.departure-b.row.departure);
+  const x=items[0],daily=routeDailyDemand(profile,x.from,x.to,x.at);
+  items.forEach((v,i)=>{v.daily=daily.expected;v.pool=classPoolAt(daily.expectedByClass,i,items.length);});
  }
- return {...totals,net:totals.revenue-totals.costs,loadFactor:totals.seats?totals.booked/totals.seats:0};
+ return groups;
+}
+export function demandRotationScore(profile,rows,hub,spoke,fares,reverseFares){
+ const fleet=new Map((profile.fleet||[]).map(a=>[a.id,a])),byRow=new Map(),cache=new Map();
+ for(const items of dailyLegGroups(profile,rows,hub,spoke,fares,reverseFares).values())for(const x of items){const list=byRow.get(x.row.departure)||[];list.push(x);byRow.set(x.row.departure,list);}
+ return (row,candidate)=>{
+  const key=row.departure+":"+candidate.id;if(cache.has(key))return cache.get(key);
+  const tail=fleet.get(candidate.id),legs=byRow.get(row.departure)||[];
+  const score=legs.reduce((s,x)=>s+legEstimate(tail,x.from,x.to,x.at,x.direction==="out"?candidate.outboundBlock:candidate.inboundBlock,x.prices,x.pool).net,0);
+  cache.set(key,score);return score;
+ };
+}
+export function mixedRotationEconomy(profile,rows,hub,spoke,fares,reverseFares){
+ const fleet=new Map((profile.fleet||[]).map(a=>[a.id,a])),totals={booked:0,seats:0,revenue:0,costs:0,net:0,departures:0},days=[],byDeparture={};
+ for(const items of dailyLegGroups(profile,rows.filter(r=>r.aircraftId!=null),hub,spoke,fares,reverseFares).values()){
+  const day={at:demandDay(items[0].at),direction:items[0].direction,market:items[0].daily,booked:0,seats:0,departures:0};
+  for(const x of items){
+   const r=x.row,e=legEstimate(fleet.get(r.aircraftId),x.from,x.to,x.at,x.direction==="out"?r.outboundBlock:r.inboundBlock,x.prices,x.pool);
+   for(const k of Object.keys(totals))totals[k]+=e[k];
+   for(const k of ["booked","seats","departures"])day[k]+=e[k];
+   (byDeparture[r.departure]??={})[x.direction]={marketShare:e.requests,booked:e.booked,seats:e.seats};
+  }
+  days.push(day);
+ }
+ return {...totals,days:days.sort((a,b)=>a.at-b.at||a.direction.localeCompare(b.direction)),byDeparture,loadFactor:totals.seats?totals.booked/totals.seats:0};
 }
 // Bounded existing-fleet alternatives: all allowed types and all installed
 // cabins, shared return STD uses the slowest outbound + spoke service. Check
@@ -104,7 +128,7 @@ export function mixedFleetWeek(profile,source,models,hub,spoke,market,reverseMar
  // Fastest cycle generates candidate masks without excluding a feasible mixed
  // fleet; actual dated coverage always uses each type's complete interval.
  const shortest=returnOffset+Math.min(...cycles.map(c=>c.back+c.hub));
- const patterns=weeklyRoutePatterns({returnOffset,cycleMinutes:shortest},market,reverseMarket,{weekly,daily,departureMinute,maxFleet:Infinity});
+ const patterns=weeklyRoutePatterns({returnOffset,cycleMinutes:shortest},market,reverseMarket,{weekly,daily,departureMinute,maxFleet:Infinity,varyDaily:true});
  const pools=typePools(profile,source,models,hub.id,now,now+WEEK+cycleMinutes*MIN);
  const plans=[];
  for(const pattern of patterns){
@@ -121,9 +145,14 @@ export function mixedFleetWeek(profile,source,models,hub,spoke,market,reverseMar
    const rows=base.map(r=>{let departure=r.departure+shift*MIN;if(departure<now)departure+=WEEK;const returnDeparture=departure+returnOffset*MIN;return {departure,returnDeparture,variants:cycles.map(c=>({modelId:c.modelId,ready:returnDeparture+Math.ceil(c.back+c.hub)*MIN,outboundBlock:c.out,inboundBlock:c.back}))};});
    const checked=assignTypeRotations(rows,pools,{fleetLimit});
    if(!best||checked.covered>best.covered)best={...checked,shift};
-   if(checked.covered===rows.length)break;
+   if(checked.covered===rows.length){
+    const scored=assignTypeRotations(rows,pools,{fleetLimit,score:demandRotationScore(profile,rows,hub,spoke,fares,reverseFares)});
+    const baselineEconomy=mixedRotationEconomy(profile,checked.rows,hub,spoke,fares,reverseFares);
+    const scoredEconomy=scored.covered===rows.length?mixedRotationEconomy(profile,scored.rows,hub,spoke,fares,reverseFares):null;
+    best=scoredEconomy&&scoredEconomy.net>baselineEconomy.net?{...scored,shift,economy:scoredEconomy}:{...checked,shift,economy:baselineEconomy};break;
+   }
   }
-  if(best?.covered===pattern.weekly){const economy=mixedRotationEconomy(profile,best.rows,hub,spoke,fares,reverseFares);plans.push({...best,economy,weekly:pattern.weekly,projected:!!source.projected,modelIds:models.filter(m=>best.counts[m.id]>0).map(m=>m.id)});}
+  if(best?.covered===pattern.weekly){const economy=best.economy??mixedRotationEconomy(profile,best.rows,hub,spoke,fares,reverseFares);plans.push({...best,economy,weekly:pattern.weekly,projected:!!source.projected,modelIds:models.filter(m=>best.counts[m.id]>0).map(m=>m.id)});}
  }
  return plans.sort((a,b)=>b.economy.net-a.economy.net||b.economy.booked-a.economy.booked||a.aircraftUsed-b.aircraftUsed||a.weekly-b.weekly)[0]??null;
 }

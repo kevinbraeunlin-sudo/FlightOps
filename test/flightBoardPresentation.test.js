@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {flightPassengerSummary,boardRotation,flightHasIssue,flightIsActive} from "../src/flightBoardPresentation.js";
+import {flightPassengerSummary,boardRotation,flightHasIssue,flightIsActive,datedFlightTime} from "../src/flightBoardPresentation.js";
 const day=Date.UTC(2026,11,15),flight={routeId:12,scheduled:day+36000000,aircraftId:1,actual:{},status:"Ground handling",demand:{day,scenarioRequests:213,expectedRequests:200,seats:244},passengers:{requested:178,booked:178,boarded:null,transported:null,denied:0}};
 test("AM12 screenshot distinguishes demand, capacity, confirmed reservations and actual boarding",()=>{
  const p=flightPassengerSummary(flight,day);
@@ -22,3 +22,6 @@ test("dated pair is not a confirmed assignment unless both records have the same
  index.byKey.set(a.hubReturnKey,{...b,aircraftId:2});
  assert.equal(boardRotation(a,index).status,"Different aircraft");
 });
+
+test("dated return outside forecast and pre-start inbound are distinct",()=>{const a={...flight,hubOutboundKey:"12:"+flight.scheduled,hubReturnKey:"13:"+(flight.scheduled+86400000)},index={byKey:new Map(),pairs:{outbound:new Map(),returns:new Map()},plannedUntil:day+86400000,startedAt:day};assert.equal(boardRotation(a,index).status,"Outside planning horizon");assert.equal(boardRotation(a,index).scheduled,flight.scheduled+86400000);const b={...a,routeId:13,scheduled:flight.scheduled+86400000};assert.equal(boardRotation(b,{...index,startedAt:day+86400000}).status,"Before operations started");});
+test("westbound UTC day change can remain the same local date",()=>{const at=Date.UTC(2026,11,17,4);assert.match(datedFlightTime(at,"UTC"),/17\/12\/2026/);assert.match(datedFlightTime(at,"America\/Mexico_City"),/16\/12\/2026.*22:00/);});

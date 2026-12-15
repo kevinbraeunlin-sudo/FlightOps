@@ -66,8 +66,8 @@ export function planProgressiveRotations(profile,checkpoint,from,to,{previous=[]
   }
   options.sort(assignmentComparator({id:t=>t.a.id,ready:t=>t.ready,coverage,preferredId:preferred,linkedRoute:linked,previousRoute:t=>t.previousRoute,readyFirst:delayed}));
   const t=options[0],row={routeId:r.id,number:r.flightNumber,scheduled,originId:r.origin.id,destinationId:r.destination.id,aircraftId:t?.a.id??null,status:t?"planned":"unassigned"};
+  if(pair){row.hubOutboundKey=pair.outKey;row.hubReturnKey=pair.returnKey;}
   if(t){
-   if(pair){row.hubOutboundKey=pair.outKey;row.hubReturnKey=pair.returnKey;}
    const block=r.blockMinutes??blockTimePrediction(r.origin,r.destination,[t.a.modelId],profile.blockHistory||[]).minutes;
    const turn=turnaroundPrediction(r.destination.id,[t.a.modelId],profile.blockHistory||[],profile.groundProfiles||[]).minutes;
    if(!Number.isFinite(block)||block<=0||!Number.isFinite(turn)||turn<0)throw Error("Invalid planning estimate");

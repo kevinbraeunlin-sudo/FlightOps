@@ -2,7 +2,9 @@ import {towAvailable,towReservations,activeGroundTows} from "./poeGroundTow.js";
 import {preparePublishedFares,reconcileEconomy,restoreEconomy,operatingNet} from "./flightEconomy.js";
 import {reconcilePassengerBookings,restorePassengerBookings,BOOKING_VERSION,bookingTotals} from "./passengerBookings.js";
 import {attachPassengerDemand,validateFlightDemand,DEMAND_VERSION,aircraftSeatCapacity} from "./passengerDemand.js";
-import {repairFutureUnassigned} from "./rollingAirlineTrial.js";
+import {repairFutureUnassigned,extendTrialHorizon} from "./rollingAirlineTrial.js";
+import {DAY} from "./dispatchConstants.js";
+export const POE_PLANNING_LEAD=2*DAY;
 // Opt-in authoritative POE operations. The rolling runtime is reused, but
 // there is no second dispatcher for this airline once operations start.
 import {startSavedAirlineTrial,advanceSavedAirlineTrial,restoreSavedAirlineTrial} from "./savedAirlineTrial.js";
@@ -15,7 +17,10 @@ export function canSelectPoe(profile){
 }
 export function startPoeOperations(profile,environment,at){
  if(!canSelectPoe(profile))throw Error("Existing flight operations require a verified migration");
- const runtime=startSavedAirlineTrial(profile,environment,at,{initialOccupied:profile.dispatch?.gateState?.occupied??[]});
+ let runtime=startSavedAirlineTrial(profile,environment,at,{initialOccupied:profile.dispatch?.gateState?.occupied??[]});
+ // Commit the overnight return before bookings are first published. Extend
+ // through the existing rolling planner; no extra physical simulation.
+ while(runtime.scenario.to-runtime.lifecycle.cursor<=POE_PLANNING_LEAD)runtime=extendTrialHorizon(runtime);
  if(runtime.lifecycle.tails.some(t=>!runtime.lifecycle.initialStands[t.id]?.position))throw Error("Every aircraft needs a verified compatible parking position before starting POE");
  return {...reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(attachPassengerDemand(runtime)))),rotationPlanningVersion:2};
 }
@@ -39,7 +44,7 @@ export function advancePoeOperations(runtime,environment,at){
   }
   runtime={...runtime,rotationPlanningVersion:2};
  }
- const next=advanceSavedAirlineTrial(runtime,environment,at);
+ const next=advanceSavedAirlineTrial(runtime,environment,at,{planningLeadMs:POE_PLANNING_LEAD});
  const demand=next.scenario.to!==runtime.scenario.to?attachPassengerDemand(next,runtime):next;
  return reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(demand,runtime),runtime),runtime);
 }
@@ -83,7 +88,7 @@ export function poeOperationsView(runtime,now){
   const tow=s.groundTows?.[m.id],assignedTug=tow?.tugId?s.groundTugs?.[tow.tugId]:null;
   return {...m,groundTowActive:!!t?.tow,assignedTug:assignedTug?{id:assignedTug.id,vehicleId:assignedTug.vehicleId}:null,flightIntent,registration:a?.registration,icao:getAircraft(a?.modelId)?.icao,wingtip:a?.options?.wingtip,number:r?scenario.profile.airlineIcao+r.number:a?.registration,route:t?.tow?"Tow "+t.tow.from+" → "+t.tow.to:r?(r.origin.iata||r.origin.ident)+"–"+(r.destination.iata||r.destination.ident):airport?.iata||airport?.ident,altitudeFt:m.altitudeFt??airport?.elevationFt??0,altitudeReference:m.altitudeReference??"MSL",aglFt:m.aglFt??(m.airborne?undefined:0)};
  });
- return {active:true,poe:true,at,rewound:now<at,catchingUp:now-at>=60000,tails,flights:records,markers,gateState:{occupied,reservations},groundMovements:activeGroundTows(s).map(j=>({aircraftId:j.aircraftId,airportId:j.airportId,stage:j.stage,from:j.plan.source.label,to:j.plan.target.label,requestedAt:j.requestedAt})),plannedUntil:scenario.to,operatingNetUsd:operatingNet(runtime),cancelledBookings:Object.values(runtime.bookingCancellations??{}).reduce((n,c)=>n+Object.values(c.classes).reduce((a,b)=>a+b,0),0)};
+ return {active:true,poe:true,at,rewound:now<at,catchingUp:now-at>=60000,tails,flights:records,markers,gateState:{occupied,reservations},groundMovements:activeGroundTows(s).map(j=>({aircraftId:j.aircraftId,airportId:j.airportId,stage:j.stage,from:j.plan.source.label,to:j.plan.target.label,requestedAt:j.requestedAt})),plannedUntil:scenario.to,startedAt:scenario.from,operatingNetUsd:operatingNet(runtime),cancelledBookings:Object.values(runtime.bookingCancellations??{}).reduce((n,c)=>n+Object.values(c.classes).reduce((a,b)=>a+b,0),0)};
 }
 
 // The heavy projection is tied to an immutable committed runtime, not the

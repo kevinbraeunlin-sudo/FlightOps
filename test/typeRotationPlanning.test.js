@@ -20,3 +20,5 @@ test("unknown forecast and inadequate full-cycle windows are distinguished",()=>
  assert.equal(assignTypeRotations([row],[pool]).rows[0].status,"unknown");
  assert.equal(assignTypeRotations([row],[{...pool,horizon:100}]).rows[0].status,"uncovered");
 });
+
+test("demand-aware scoring can choose different available types per departure",()=>{const rows=[{departure:10,returnDeparture:12,variants:[v("a320neo",20),v("a321neo",22)]},{departure:30,returnDeparture:32,variants:[v("a320neo",40),v("a321neo",42)]}];const pools=[{modelId:"a320neo",matching:1,complete:true,horizon:100,windows:[{id:1,start:0,end:100}]},{modelId:"a321neo",matching:1,complete:true,horizon:100,windows:[{id:2,start:0,end:100}]}];const plan=assignTypeRotations(rows,pools,{score:(r,c)=>Number(c.id===(r.departure===10?1:2))});assert.deepEqual(plan.rows.map(r=>r.aircraftId),[1,2]);});
