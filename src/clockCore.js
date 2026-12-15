@@ -14,7 +14,7 @@ import {preset,configuration,getDifficulty} from "./gameConfig.js";
 import {getAirline,validateDraft,validateProfile} from "./airlines.js";
 import {changeTemplate} from "./aircraftOrder.js";
 import {saveAirlineCabin} from "./airlineCabins.js";
-import {purchaseAircraft,purchaseAircraftBatch,changeAircraftLivery,changeAircraftCabin,changeAircraftTaxiSpeed} from "./fleet.js";
+import {purchaseAircraft,purchaseAircraftBatch,purchaseAircraftCart,changeAircraftLivery,changeAircraftCabin,changeAircraftTaxiSpeed} from "./fleet.js";
 import {validateOperationsMode,setOperationsMode} from "./operations.js";
 import {changeAirportPreference,migrateAirportLibrary,sharedAirportPreferences,attachSharedAirportPreferences,validateAirportPreferences,mergeAirportLibraries} from "./airportPreferences.js";
 import {saveGroundProfile,validateOwnedSchedule} from "./groundTiming.js";
@@ -47,7 +47,7 @@ export function transition(s, action, now, environment=null) {
 
   // Planning-only configuration edits use the last valid dispatch checkpoint.
   // They never run ground simulation or rewrite already assigned flights as a side effect of saving.
-  const changes=["setDirectionFares","addTypeToRoutes","saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand","requestGroundTow","saveTaxiPreference","removeTaxiPreference","saveGateProfile","removeGateProfile","saveStandDeparture","setStandCode","saveAircraftGateRules"];
+  const changes=["setDirectionFares","addTypeToRoutes","saveSchedule","removeSchedule","saveGroundProfile","purchaseAircraft","purchaseAircraftBatch","purchaseAircraftCart","changeAircraftCabin","changeAircraftLivery","setOperationsMode","setStandPolicy","toggleStandExclusion","togglePreferredStand","assignParkedStand","requestGroundTow","saveTaxiPreference","removeTaxiPreference","saveGateProfile","removeGateProfile","saveStandDeparture","setStandCode","saveAircraftGateRules"];
   if(!s.poeMode&&s.airlineProfile?.dispatch&&changes.includes(action.type)){
    const d=s.airlineProfile.dispatch;
    if(t<d.cursor)throw Error("Return to the dispatcher time or reset the dispatcher before editing operations.");
@@ -56,7 +56,7 @@ export function transition(s, action, now, environment=null) {
    if(["changeAircraftCabin","changeAircraftLivery"].includes(action.type)&&dispatchView({...s.airlineProfile,dispatch},t).tails.some(x=>x.id===action.id&&x.status!=="Parked"))throw Error("Aircraft must be parked and available.");
    s={...s,airlineProfile:{...s.airlineProfile,dispatch}};
   }
-  if(Object.keys(s.airlineProfile?.dispatch?.groundTows??{}).length&&["purchaseAircraft","purchaseAircraftBatch","saveStandDeparture","setStandCode","saveAircraftGateRules","resetDispatcher"].includes(action.type))throw Error("Wait for the ground tow to finish before changing fleet or stand geometry.");
+  if(Object.keys(s.airlineProfile?.dispatch?.groundTows??{}).length&&["purchaseAircraft","purchaseAircraftBatch","purchaseAircraftCart","saveStandDeparture","setStandCode","saveAircraftGateRules","resetDispatcher"].includes(action.type))throw Error("Wait for the ground tow to finish before changing fleet or stand geometry.");
   let n={...s}, detail="";
   switch(action.type){
     case "selectPoeEngine": {if(action.enabled!==true&&action.enabled!==false||action.confirmed!==true||!canSelectPoe(s.airlineProfile)||s.poeTrial)throw Error("Choose POE before flight operations and discard any isolated trial first");if(action.enabled)n.poeMode=true;else delete n.poeMode;detail=action.enabled?"POE selected":"Legacy selected";break;}
@@ -91,6 +91,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     case "setHomebase": {if(!s.airlineProfile)throw Error("Found an airline first");if(s.airlineProfile.homebase)throw Error("The founding homebase is permanent");const homebase=validateHomebase(action.homebase);if(!homebase?.zone)throw Error("Select an airport with a known time zone");n.airlineProfile=validateProfile({...s.airlineProfile,homebase});detail=homebase.ident;break;}
     case "setUnlimitedTestFunds": {if(!s.airlineProfile||typeof action.enabled!=="boolean")throw Error("Invalid test budget setting");n.airlineProfile=validateProfile({...s.airlineProfile,unlimitedTestFunds:action.enabled});detail=action.enabled?"Enabled":"Disabled";break;}
     case "purchaseAircraft": {if(!s.airlineProfile)throw Error("Found an airline first");const p=s.airlineProfile,order=purchaseAircraft(p,action,t);n.airlineProfile=validateProfile(!liveEdit&&action.deliveryStandIds!==undefined?parkDeliveredOrder(p,order,t,action.deliveryStandIds,environment?.stands?.[p.homebase.id]):order);const a=n.airlineProfile.fleet.at(-1);detail=a.registration+" / "+a.modelId+" / USD "+a.pricePaid;break;}
+    case "purchaseAircraftCart": {if(!s.airlineProfile)throw Error("Found an airline first");const p=s.airlineProfile,order=purchaseAircraftCart(p,action,t);n.airlineProfile=validateProfile(!liveEdit?parkDeliveredOrder(p,order,t,action.deliveryStandIds,environment?.stands?.[p.homebase.id]):order);detail=action.orders.length+" configurations / "+action.deliveryStandIds.length+" aircraft";break;}
     case "purchaseAircraftBatch": {if(!s.airlineProfile)throw Error("Found an airline first");const p=s.airlineProfile,order=purchaseAircraftBatch(p,action,t);n.airlineProfile=validateProfile(!liveEdit&&action.deliveryStandIds!==undefined?parkDeliveredOrder(p,order,t,action.deliveryStandIds,environment?.stands?.[p.homebase.id]):order);detail=action.modelId+" / "+action.registrations.length+" aircraft";break;}
     case "saveAircraftTemplate": case "removeAircraftTemplate": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeTemplate(s.airlineProfile,action));detail=action.modelId;break;}
     case "saveAirlineCabin": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(saveAirlineCabin(s.airlineProfile,action));if(s.poeOperations){const runtime=s.poeOperations;n.poeOperations={...runtime,scenario:{...runtime.scenario,profile:{...runtime.scenario.profile,airlineCabins:n.airlineProfile.airlineCabins}}};}detail=action.modelId;break;}

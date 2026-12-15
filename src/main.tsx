@@ -31,6 +31,7 @@ import GroundMovementsPage from "./GroundMovementsPage";
 import SchedulePage from "./SchedulePage";
 import NetworkPage from "./NetworkPage";
 import AircraftCatalog from "./AircraftCatalog";
+import {AircraftCartProvider} from "./AircraftCart";
 import AirportDetailsPage,{HomebasePage} from "./AirportDetailsPage";
 import AirportSearch,{type Airport} from "./AirportSearch";
 import {syncNetworkInfrastructure,resumeNetworkInfrastructure} from "./networkInfrastructure.js";
@@ -89,7 +90,7 @@ function App(){
   if(silent)syncInFlight.current=new Promise<void>(resolve=>{releaseSync=resolve;});
   setBusy(true);if(!silent){setError("");setNotice("");}
   try{
-   if((a.type==="purchaseAircraft"||a.type==="purchaseAircraftBatch")&&a.deliveryStandIds!==undefined&&current.airlineProfile?.homebase){await loadDeliveryInfrastructure(current.airlineProfile.homebase);setWeatherRevision(environmentRevision());}
+   if((a.type==="purchaseAircraft"||a.type==="purchaseAircraftBatch"||a.type==="purchaseAircraftCart")&&a.deliveryStandIds!==undefined&&current.airlineProfile?.homebase){await loadDeliveryInfrastructure(current.airlineProfile.homebase);setWeatherRevision(environmentRevision());}
    if(a.type==="startAirlineTrial"||a.type==="syncAirlineTrial"||a.type==="startPoeOperations"){const p=a.type==="syncAirlineTrial"?current.poeTrial?.scenario?.profile:current.airlineProfile;if(!p)throw Error("No airline trial profile");await ensureLocalFlightEnvironment(p,setWeatherRevision);}
    if(current.poeOperations&&(POE_LIVE_EDITS.includes(a.type)||a.type==="requestGroundTow")){const p=current.airlineProfile!;await ensureLocalFlightEnvironment({...p,runtimeAirports:[...current.poeOperations.scenario.mappedAirports,...[a.route,a.returnRoute].filter(Boolean).flatMap(r=>[r.origin,r.destination])]},setWeatherRevision);}
    const at=Date.now(),next=await requestSimulation({type:"action",state:current,action:a,wall:at,player:true},flightEnvironment(at,a.type==="syncAirlineTrial"?current.poeTrial?.scenario?.profile:current.airlineProfile),{key:"manual-action",priority:100});
@@ -191,7 +192,7 @@ class ErrorBoundary extends React.Component<React.PropsWithChildren,{message:str
  static getDerivedStateFromError(e:unknown){return {message:e instanceof Error?e.message:String(e)};}
  render(){if(this.state.message)return <main><section><img className="brand-logo" src={import.meta.env.BASE_URL+"flightops-logo-v2.webp"} alt="FlightOps" width="72" height="72"/><h2>Application could not load</h2><p>Your local save has not been deleted.</p><p role="alert">{this.state.message}</p><button onClick={()=>location.reload()}>Reload app</button></section></main>;return this.props.children;}
 }
-createRoot(document.getElementById("root")!).render(<ErrorBoundary><App/></ErrorBoundary>);
+createRoot(document.getElementById("root")!).render(<ErrorBoundary><AircraftCartProvider><App/></AircraftCartProvider></ErrorBoundary>);
 if(import.meta.env.PROD && "serviceWorker" in navigator){
  const hadController=!!navigator.serviceWorker.controller;let reloading=false;
  navigator.serviceWorker.addEventListener("controllerchange",()=>{if(hadController&&!reloading){reloading=true;location.reload();}});

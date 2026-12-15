@@ -94,3 +94,24 @@ export function purchaseAircraftBatch(profile,action,now){
 }
 
 export function changeAircraftTaxiSpeed(profile,action){const fleet=validateFleet(profile.fleet,profile.airlineIcao);if(!fleet.some(a=>a.id===action.id)||!Number.isInteger(action.speedKt)||action.speedKt<10||action.speedKt>35)throw Error("Choose an owned aircraft and taxi speed of 10–35 kt");return {...profile,fleet:fleet.map(a=>a.id===action.id?{...a,maxTaxiSpeedKt:action.speedKt}:a)};}
+
+ // Mixed-type checkout uses the same canonical per-aircraft transaction.
+ // Nothing mutates the input; one failed line aborts the entire order.
+export function purchaseAircraftCart(profile,action,now){
+ if(action.confirmed!==true||!Array.isArray(action.orders)||action.orders.length<1||action.orders.length>MAX_FLEET)throw Error("Confirm a nonempty aircraft cart");
+ const stands=action.orders.flatMap(o=>Array.isArray(o?.deliveryStandIds)?o.deliveryStandIds:[]);
+ if(!Array.isArray(action.deliveryStandIds)||JSON.stringify(stands)!==JSON.stringify(action.deliveryStandIds)||new Set(stands).size!==stands.length)throw Error("Select distinct delivery stands for the entire cart");
+ let next=profile;
+ for(const o of action.orders){
+  if(!Array.isArray(o?.registrations)||!Array.isArray(o.deliveryStandIds)||o.deliveryStandIds.length!==o.registrations.length||o.deliveryStandIds.some(id=>typeof id!=="string"||!id))throw Error("Every aircraft needs a delivery stand");
+  next=purchaseAircraftBatch(next,o,now);
+ }
+ return next;
+}
+export function cartAction(orders){return {type:"purchaseAircraftCart",confirmed:true,orders,deliveryStandIds:orders.flatMap(o=>o.deliveryStandIds)};}
+export function previewAircraftCart(profile,orders){
+ if(!orders.length)return {profile,total:0,quantity:0,queued:[]};
+ const next=purchaseAircraftCart(profile,cartAction(orders),Math.max(profile.createdAt,...(profile.fleet||[]).map(a=>a.acquiredAt)));
+ const added=next.fleet.slice((profile.fleet||[]).length),stands=orders.flatMap(o=>o.deliveryStandIds);
+ return {profile:next,total:added.reduce((s,a)=>s+a.pricePaid,0),quantity:added.length,queued:added.map((a,i)=>({aircraftId:a.id,standId:stands[i]}))};
+}

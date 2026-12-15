@@ -10,14 +10,17 @@ import {deliveryStandState,deliveryCandidates,deliveryDepartureReady} from "./de
 import {getAircraft} from "./aircraft.js";
 import {resizeDeliverySelection,selectDeliveryStand} from "./purchasePlanning.js";
 import {standDeparturePreference} from "./airportPreferences.js";
-export default function DeliveryStandPicker({profile,modelId,quantity,registrations,selected,onChange,busy}:{profile:Profile;modelId:string;quantity:number;registrations:string[];selected:string[];onChange:(ids:string[])=>void;busy:boolean}){
+export default function DeliveryStandPicker({profile,modelId,quantity,registrations,selected,onChange,busy,queued=[]}:{queued?:{aircraftId:number;standId:string}[];profile:Profile;modelId:string;quantity:number;registrations:string[];selected:string[];onChange:(ids:string[])=>void;busy:boolean}){
  const airport=profile.homebase!,model=getAircraft(modelId),[data,setData]=useState<any>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[index,setIndex]=useState(0),[open,setOpen]=useState(false),[zoom,setZoom]=useState(1),[center,setCenter]=useState<number[]|null>(null),[query,setQuery]=useState("");
  const pointers=useRef(new Map<number,{x:number;y:number}>()),gesture=useRef<any>(null),moved=useRef(false),tap=useRef<string|null>(null),camera=useRef<any>(null),[inspected,setInspected]=useState<string|null>(null),[autoStatus,setAutoStatus]=useState(""),[autoBusy,setAutoBusy]=useState(false),[autoRequest,setAutoRequest]=useState(0);
  useEffect(()=>{let alive=true;setLoading(true);readInfrastructure(airport).then(r=>{if(alive){setData(r.data);setLoading(false);}}).catch(e=>{if(alive){setError(String(e));setLoading(false);}});return()=>{alive=false;};},[airport.id]);
  useEffect(()=>{if(selected.length!==quantity)onChange(resizeDeliverySelection(selected,quantity));if(index>=quantity)setIndex(0);},[quantity,selected.length,index]);
- const stands=useMemo(()=>data?standCatalog(data,airport.icao||airport.ident,profile):[],[data,airport.id,profile.airportPreferences]),state=(s:any,slot=index,selection=selected)=>deliveryStandState(s,model,profile.dispatch?.gateState,airport.id,true,profile.fleet,stands.filter(x=>selection.some((id,i)=>i!==slot&&id===x.id)),profile);
+ const stands=useMemo(()=>data?standCatalog(data,airport.icao||airport.ident,profile):[],[data,airport.id,profile.airportPreferences]);
+ const gateState={...profile.dispatch?.gateState,occupied:[...(profile.dispatch?.gateState?.occupied||[]),...queued.flatMap(q=>{const stand=stands.find(s=>s.id===q.standId);return stand?[{aircraftId:q.aircraftId,airportId:airport.id,stand}]:[];})]};
+ const deliveryProfile={...profile,dispatch:{...profile.dispatch,gateState}};
+ const state=(s:any,slot=index,selection=selected)=>deliveryStandState(s,model,gateState,airport.id,true,profile.fleet,stands.filter(x=>selection.some((id,i)=>i!==slot&&id===x.id)),profile);
  // Recommend route-ready stands automatically; do not overwrite a manual selection.
- const selectionKey=selected.join("|"),claimKey=JSON.stringify(profile.dispatch?.gateState??null),fleetKey=JSON.stringify(profile.fleet.map(a=>[a.id,a.modelId]));
+ const selectionKey=selected.join("|"),claimKey=JSON.stringify(gateState),fleetKey=JSON.stringify(profile.fleet.map(a=>[a.id,a.modelId]));
  // A checkpoint can reserve a stand while the order wizard is open. Drop
  // invalidated choices before submitting; the save transaction rechecks too.
  useEffect(()=>{if(!data||loading||busy||selected.length!==quantity)return;const next=selected.slice();for(let i=0;i<next.length;i++){if(!next[i])continue;const s=stands.find(x=>x.id===next[i]);if(!s||state(s,i,next)!=="free"||next.indexOf(next[i])!==i)next[i]="";}if(next.some((id,i)=>id!==selected[i])){onChange(next);setAutoStatus("A selected stand is no longer available. Rechecking delivery positions…");}},[data,loading,busy,selectionKey,quantity,modelId,claimKey,fleetKey,profile.airportPreferences]);
@@ -27,7 +30,7 @@ export default function DeliveryStandPicker({profile,modelId,quantity,registrati
   (async()=>{try{
    const details=await airportDetailsAsync(airport.id);if(!alive)return;
    const runwayList=details?.runways||[];if(!runwayList.length){setAutoStatus("Runway data unavailable. Select a stand manually if needed.");return;}
-   const next=selected.slice(),candidates=deliveryCandidates(profile,model,stands,next);
+   const next=selected.slice(),candidates=deliveryCandidates(deliveryProfile,model,stands,next);
    let checks=0,assigned=0;
    for(const stand of candidates){
     if(!alive||next.every(Boolean)||checks>=Math.min(80,Math.max(24,quantity*4)))break;

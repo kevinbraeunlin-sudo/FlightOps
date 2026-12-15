@@ -115,3 +115,15 @@ test("first confirmed purchase defines standard; later custom cabin is individua
  s=buy(s,{registration:"XA-DEF",cabin:individual});assert.deepEqual(airlineCabin(s.airlineProfile,model),cabin);
  s=buy(s,{registration:"XA-GHI",cabin:individual,makeAirlineStandard:true});assert.deepEqual(airlineCabin(s.airlineProfile,model),individual);assert.deepEqual(s.airlineProfile.fleet[0].cabin,cabin);
 });
+
+import {purchaseAircraftCart,cartAction,previewAircraftCart} from "../src/fleet.js";
+test("mixed cart previews canonical prices and standard cabins without mutating profile",()=>{
+ const p=founded("sandbox").airlineProfile,other=getAircraft("a320neo"),orders=[{modelId:model.id,registrations:["XA-CAR"],deliveryStandIds:["node/1"],liveryId:null,cabin:defaultCabin(model)},{modelId:other.id,registrations:["XA-CAS"],deliveryStandIds:["node/2"],liveryId:null,cabin:defaultCabin(other)}],before=JSON.stringify(p);
+ const preview=previewAircraftCart(p,orders),next=purchaseAircraftCart(p,cartAction(orders),t);
+ assert.equal(preview.quantity,2);assert.equal(preview.total,next.fleet.reduce((s,a)=>s+a.pricePaid,0));assert.equal(JSON.stringify(p),before);assert.deepEqual(next.fleet.map(a=>a.modelId),[model.id,other.id]);assert.deepEqual(airlineCabin(next,other),defaultCabin(other));
+ assert.throws(()=>purchaseAircraftCart(p,cartAction([orders[0],{...orders[1],deliveryStandIds:["node/1"]}]),t));
+ assert.throws(()=>purchaseAircraftCart(p,cartAction([orders[0],{...orders[1],registrations:["XACAR"]}]),t));assert.equal(JSON.stringify(p),before);
+ const limited=founded().airlineProfile;assert.throws(()=>purchaseAircraftCart(limited,cartAction(orders),t));assert.equal(limited.fleet.length,0);
+});
+
+test("cart checkout rejects unavailable delivery geometry without committing any aircraft or balance",()=>{const s=founded("sandbox"),before=JSON.stringify(s),orders=[{modelId:model.id,registrations:["XA-CAT"],deliveryStandIds:["node/1"],liveryId:null,cabin:defaultCabin(model)},{modelId:"a320neo",registrations:["XA-CAU"],deliveryStandIds:["node/2"],liveryId:null,cabin:defaultCabin(getAircraft("a320neo"))}];assert.throws(()=>transition(s,cartAction(orders),t,{stands:{[base.id]:[]}}));assert.equal(JSON.stringify(s),before);});
