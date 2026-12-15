@@ -25,7 +25,8 @@ export function inferXpPushbacks(a,pavement,runways){
     if(i>0&&stands.some((z,j)=>j!==index&&norm(sub(z,p))>5&&norm(sub(z,m))<12)){ok=false;break;}
    }
    if(!ok||best&&best.lengthM<=t)continue;
-   best={standIndex:index,name:s.name,code:"C",sourceCode:s.maxCode,path:[s.coordinates,ll(q)],lengthM:t,taxiway:e.name,connection:"inferred-reverse-ray",operational:false,heading:s.headingTrue};
+   const turns=[nodes.get(e.from),nodes.get(e.to)].map(end=>roundedReverse(p,q,end,paved)).filter(Boolean).sort((x,y)=>x.turnDeg-y.turnDeg);const chosen=turns[0];
+   best={aligned:chosen?{length:chosen.length,turnDeg:chosen.turnDeg,taxiHeading:chosen.taxiHeading,samples:chosen.samples.map(x=>({coordinates:ll(x.p),heading:x.heading,s:x.s}))}:null,standIndex:index,name:s.name,code:"C",sourceCode:s.maxCode,path:[s.coordinates,ll(q)],lengthM:t,taxiway:e.name,connection:"inferred-reverse-ray",operational:false,heading:s.headingTrue};
   }
   if(best)candidates.push({...best,lengthM:Math.round(best.lengthM)});
  }
@@ -34,4 +35,26 @@ export function inferXpPushbacks(a,pavement,runways){
 export function xpPushbackMarker(candidate,elapsed){
  const t=Math.max(0,Math.min(1,elapsed*1.5/candidate.lengthM)),a=candidate.path[0],b=candidate.path[1];
  return {id:-1780201,ghost:true,modelId:"a320-200",icao:"A320",registration:"XP-TEST",number:"XP pushback trial",route:candidate.name+" · inferred geometry",lng:a[0]+(b[0]-a[0])*t,lat:a[1]+(b[1]-a[1])*t,heading:candidate.heading,phase:t===1?"Test complete":"Ghost pushback (geometry)",airborne:false,parked:false,aglFt:0,groundSpeedKt:t===1?0:2.9,done:t===1};
+}
+
+// Rounded reverse transition. Preview-only centerline samples, no footprint approval.
+function roundedReverse(p,q,end,paved){
+ const d=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]),unit=(a,b)=>[(b[0]-a[0])/d(a,b),(b[1]-a[1])/d(a,b)],h=u=>(Math.atan2(-u[0],-u[1])*180/Math.PI+360)%360;
+ const u=unit(p,q),v=unit(q,end),turn=Math.acos(Math.max(-1,Math.min(1,u[0]*v[0]+u[1]*v[1])));
+ if(!Number.isFinite(turn)||turn<0.25||turn>2.1)return null;
+ const t=Math.min(24,d(p,q)-10,d(q,end)-5);if(t<12)return null;
+ const start=[q[0]-u[0]*t,q[1]-u[1]*t],finish=[q[0]+v[0]*t,q[1]+v[1]*t],samples=[];
+ let length=0;
+ function add(x,heading){if(!paved(x))return false;if(samples.length)length+=d(samples.at(-1).p,x);samples.push({p:x,heading,s:length});return true;}
+ const n=Math.max(1,Math.ceil(d(p,start)/1.5));for(let i=0;i<=n;i++){const f=i/n;if(!add([p[0]+(start[0]-p[0])*f,p[1]+(start[1]-p[1])*f],h(u)))return null;}
+ const m=Math.ceil(t*2/1.5);for(let i=1;i<=m;i++){const f=i/m,g=1-f,x=[g*g*start[0]+2*g*f*q[0]+f*f*finish[0],g*g*start[1]+2*g*f*q[1]+f*f*finish[1]],tangent=[g*(q[0]-start[0])+f*(finish[0]-q[0]),g*(q[1]-start[1])+f*(finish[1]-q[1])];if(!add(x,h(tangent)))return null;}
+ return {samples,length,turnDeg:Math.round(turn*180/Math.PI),taxiHeading:h(v)};
+}
+export function xpAlignedPushbackMarker(candidate,elapsed){
+ const c=candidate.aligned;if(!c)return xpPushbackMarker(candidate,elapsed);
+ const dock=12,release=12,seconds=c.length/1.5,at=Math.max(0,elapsed-dock),s=Math.min(c.length,at*1.5);
+ let lo=0,hi=c.samples.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(c.samples[m].s<=s)lo=m;else hi=m;}
+ const a=c.samples[lo],b=c.samples[hi],t=Math.max(0,Math.min(1,(s-a.s)/(b.s-a.s||1))),heading=(a.heading+((b.heading-a.heading+540)%360-180)*t+360)%360;
+ const done=elapsed>=dock+seconds+release,phase=done?"Test complete":elapsed<dock?"Coupling tug":at>=seconds?"Disconnecting tug":"Pushback",engagement=phase==="Coupling tug"?Math.max(0,elapsed/dock):phase==="Disconnecting tug"?Math.max(0,1-(at-seconds)/release):1;
+ return {...xpPushbackMarker(candidate,0),lng:a.coordinates[0]+(b.coordinates[0]-a.coordinates[0])*t,lat:a.coordinates[1]+(b.coordinates[1]-a.coordinates[1])*t,heading,phase,groundTowActive:!done,towEngagement:engagement,towTugHeading:heading,groundSpeedKt:phase==="Pushback"?2.9:0,done};
 }
