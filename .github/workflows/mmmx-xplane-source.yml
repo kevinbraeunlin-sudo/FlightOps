@@ -1,0 +1,64 @@
+name: FlightOps MMMX X-Plane source trial
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mmmx-xplane-source.yml'
+permissions:
+  contents: read
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run isolated preview tests
+        run: node --test test/xplanePreview.test.js
+      - name: Download public FlightGear WS3 airport source (X-Plane-derived)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mmmx-source"
+          cd "$RUNNER_TEMP/mmmx-source"
+          url='https://gitlab.com/flightgear/fgdata/-/raw/next/Airports/apt.dat.ws3.gz'
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --retry-max-time 60 --connect-timeout 15 --max-time 240 --max-filesize 268435456 --output apt.dat.gz "$url"
+          test "$(stat -c %s apt.dat.gz)" -le 268435456
+          sha256sum apt.dat.gz
+          printf '%s\n' "$url" > source-url.txt
+          python3 "$GITHUB_WORKSPACE/scripts/extract-mmmx-source.py" apt.dat.gz
+      - name: Stage and validate MMMX
+        shell: bash
+        run: |
+          set -euo pipefail
+          node "$GITHUB_WORKSPACE/scripts/stage-xplane-airports.mjs" "$RUNNER_TEMP/mmmx-source/MMMX.dat" "$RUNNER_TEMP/mmmx-source/staged" MMMX
+          node --input-type=module -e 'import fs from "node:fs"; import {previewMMMX} from "./src/xplanePreview.js"; const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/mmmx-source/staged/MMMX.json")); const p=previewMMMX(a,1);console.log(JSON.stringify(p.counts));fs.writeFileSync(process.env.RUNNER_TEMP+"/mmmx-source/preview-summary.json",JSON.stringify(p.counts,null,2));' 
+        working-directory: ${{ github.workspace }}
+      - name: Report and retain isolated audit
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/mmmx-source"
+          if [ -f "$dir/source-audit.json" ]; then
+            echo '### Source audit' >> "$GITHUB_STEP_SUMMARY"
+            cat "$dir/source-audit.json" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f "$dir/preview-summary.json" ]; then
+            echo '### MMMX preview counts' >> "$GITHUB_STEP_SUMMARY"
+            cat "$dir/preview-summary.json" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mmmx-source-audit
+          path: |
+            ${{ runner.temp }}/mmmx-source/source-url.txt
+            ${{ runner.temp }}/mmmx-source/source-audit.json
+            ${{ runner.temp }}/mmmx-source/preview-summary.json
+            ${{ runner.temp }}/mmmx-source/staged/manifest.json
+          if-no-files-found: warn
+          retention-days: 7
