@@ -1,7 +1,7 @@
 // Bounded, deterministic planning search. Uses the existing cabin-space
 // constraints and weekly booking/economy engine; never edits a profile.
 import {CABIN_CLASSES,cabinStats,defaultCabin,fillCabinEconomy,validateCabin} from "./cabin.js";
-import {seatsPerRow} from "./cabinLayout.js";
+import {seatsPerRow,updateCabinRows} from "./cabinLayout.js";
 import {priceDemandFactor} from "./priceResponse.js";
 import {suggestedFares} from "./ticketFares.js";
 import {cabinUpgradeBreakdown} from "./aircraftOrder.js";
@@ -23,7 +23,7 @@ function targets(markets,nm,frequency){
    }
   }
  }
- return {average:Object.fromEntries(premium.map(({id})=>[id,flights?Math.ceil(totals[id]/flights):0])),peaks,flights};
+ return {mean:Object.fromEntries(premium.map(({id})=>[id,flights?totals[id]/flights:0])),average:Object.fromEntries(premium.map(({id})=>[id,flights?Math.ceil(totals[id]/flights):0])),peaks,flights};
 }
 function buildCabin(model,standard,counts,mask,nm,compact,scale=1){
  const base=defaultCabin(model),limit=model.maxPassengers*10;
@@ -42,11 +42,18 @@ function buildCabin(model,standard,counts,mask,nm,compact,scale=1){
  return validateCabin(model,fillCabinEconomy(model,base));
 }
 export function candidateRouteCabins(model,standard,markets,nm,frequency){
- const unique=new Map(),regional=model.role==="regional",add=c=>{if(regional&&(c.business.count>standard.business.count||c.first.count>standard.first.count))return;if(cabinStats(model,c).valid&&!unique.has(key(c)))unique.set(key(c),c);};
+ const {average,mean,peaks,flights}=targets(markets,nm,frequency);
+ const firstRow=seatsPerRow(model,"first",standard.first.style),regional=model.role==="regional";
+ // Require meaningful price-adjusted First demand before adding a new cabin
+ // product. The standard itself is always retained, including legacy First.
+ const firstEligible=!regional&&(mean.first>=Math.ceil(firstRow/2)||peaks.first>=firstRow);
+ const unique=new Map(),add=c=>{if(regional&&c.business.count>standard.business.count)return;if(!firstEligible&&c.first.count>standard.first.count)return;if(cabinStats(model,c).valid&&!unique.has(key(c)))unique.set(key(c),c);};
  add(standard);
- const {average,peaks,flights}=targets(markets,nm,frequency);
  if(!flights)return [...unique.values()];
  add(defaultCabin(model));
+ // A small First cabin can be added without rebuilding the other classes.
+ // Whole rows, using the existing cabin-space rules and economy remainder.
+ if(firstEligible){for(const rows of [1,2]){const c=updateCabinRows(model,standard,"first",Math.ceil(standard.first.count/firstRow)+rows);if(c.economy.count>=Math.ceil(model.maxPassengers*.10))add(c);}}
  // Every combination of offered premium classes is considered. Include
  // mean, peak and conservative mixes, plus compact vs long-haul seat products.
  for(let mask=1;mask<=7;mask++)add(buildCabin(model,standard,average,mask,nm,false));

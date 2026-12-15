@@ -1,7 +1,7 @@
 // Advisory route proposal, then explicit purchase and atomic schedule save.
 // Reuse the production booking, timing and availability functions.
 import {AIRCRAFT,getAircraft} from "./aircraft.js";
-import {planningStandardCabin,hasAirlineCabin} from "./airlineCabins.js";
+import {planningStandardCabin,hasAirlineCabin,sameCabin} from "./airlineCabins.js";
 import {candidateRouteCabins} from "./routeCabinOptimization.js";
 import {rankStandardAircraft} from "./routePlanning.js";
 import {routeCycle,cyclicFleetRequirement} from "./weeklyRoutePatterns.js";
@@ -48,9 +48,11 @@ export function guidedProposal(profile,hub,spoke,now,{departureMinute=540,models
   const markets=[{days:selected.map(r=>({...demand(hub,spoke,r.departure),scheduled:1}))},{days:selected.map(r=>({...demand(spoke,hub,r.returnDeparture),scheduled:1}))}];
   const options=candidateRouteCabins(c.model,standard,markets,nm,1);
   const score=cabin=>selected.reduce((s,r)=>s+legEstimate({id:1,modelId:id,cabin},hub,spoke,r.departure,r.outboundBlock,null,demand(hub,spoke,r.departure).expectedByClass).net+legEstimate({id:1,modelId:id,cabin},spoke,hub,r.returnDeparture,r.inboundBlock,null,demand(spoke,hub,r.returnDeparture).expectedByClass).net,0);
-  const recommended=options.map(cabin=>({cabin,net:score(cabin)})).sort((a,b)=>b.net-a.net)[0]?.cabin??standard;
+  const ranked=options.map(cabin=>({cabin,net:score(cabin)})).sort((a,b)=>b.net-a.net);
+  const recommended=ranked[0]?.cabin??standard,standardNet=score(standard);
+  const firstOption=ranked.find(x=>x.cabin.first.count>standard.first.count&&x.net>Math.max(0,standardNet))?.cabin??null;
   const keep=hasAirlineCabin(profile,id)||(profile.fleet||[]).some(a=>a.modelId===id&&a.cabin),planned=standard;
-  cabins[id]={standard,hasStandard:keep,recommended,planned};
+  cabins[id]={standard,hasStandard:keep,recommended,planned,firstOption:firstOption&&!sameCabin(firstOption,recommended)?firstOption:null};
   const aircraftId=virtual.length+1;virtual.push({id:aircraftId,modelId:id,cabin:planned});
   forecastRows.push(...selected.map(r=>({...r,aircraftId})));
  }
@@ -73,7 +75,7 @@ export function guidedCoverage(profile,source,proposal,hub,now,queued=[]){
   const missing=projected.rows.filter(r=>r.variants[0].modelId===id&&r.status==="uncovered");
   const ends=[];for(const row of missing){const i=ends.findIndex(t=>t<=row.departure);if(i<0)ends.push(row.variants[0].ready);else ends[i]=row.variants[0].ready;}
   const quantity=Math.max(0,required-p.matching,ends.length);
-  needs.push({modelId:id,required,owned:pools.find(x=>x.modelId===id).matching,queued:p.matching-pools.find(x=>x.modelId===id).matching,quantity,cabin:proposal.cabins[id].planned,recommended:proposal.cabins[id].recommended,estimatedPrice:orderQuote(getAircraft(id),proposal.cabins[id].planned,defaultOptions(id)).total*quantity});
+  needs.push({modelId:id,required,owned:pools.find(x=>x.modelId===id).matching,queued:p.matching-pools.find(x=>x.modelId===id).matching,quantity,cabin:proposal.cabins[id].planned,recommended:proposal.cabins[id].recommended,firstOption:proposal.cabins[id].firstOption,estimatedPrice:orderQuote(getAircraft(id),proposal.cabins[id].planned,defaultOptions(id)).total*quantity});
  }
  return {rows,actual,projected,needs,quantity:needs.reduce((s,n)=>s+n.quantity,0),ready:actual.covered===rows.length&&needs.every(n=>n.required<=n.owned),unknown:projected.unknown};
 }
@@ -114,6 +116,6 @@ export function assertGuidedAssignments(before,after,records,previous=[]){
  for(const r of records.filter(r=>ids.has(r.routeId)&&r.hubReturnKey&&r.hubReturnKey!==key(r))){
   const back=byKey.get(r.hubReturnKey);if(back&&back.aircraftId!==r.aircraftId)throw Error("Linked return requires the same aircraft");
  }
- const lost=previous.find(r=>old.has(r.routeId)&&r.aircraftId!=null&&byKey.has(key(r))&&byKey.get(key(r)).aircraftId==null);
+ const lost=previous.find(r=>old.has(r.routeId)&&r.aircraftId!=null&&(!byKey.has(key(r))||byKey.get(key(r)).aircraftId==null));
  if(lost)throw Error("New route would leave existing flight "+lost.number+" without an aircraft. Recheck the proposal.");
 }

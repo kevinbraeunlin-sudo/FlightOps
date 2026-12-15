@@ -24,7 +24,7 @@ export function routeAvailabilitySource(profile,view,now,{excludeIds=[],extend=f
    return {...source,records:[...source.records,...plan.rows.map(r=>({...r,actual:{},availabilityProjection:true}))],until:to,observedUntil:source.until,projectedIds:new Set(projected.map(t=>t.id)),projected:true};
   }catch{return source;}
  }
- if(!(profile.routes||[]).some(r=>r.enabled)||!(profile.fleet||[]).length)return {active:false,records:[],tails:[],until:now+WEEK,uncertain:false};
+ if(!(profile.routes||[]).some(r=>r.enabled))return {active:false,records:[],tails:[],until:now+WEEK,uncertain:false};
  try{
   const result=planProgressiveRotations({...profile,routes:(profile.routes||[]).filter(r=>!excludeIds.includes(r.id))},null,now,now+WEEK,{strictHub:true,allowProjectedDelay:true});
   return {active:false,records:result.rows,tails:[],until:result.to,uncertain:false};

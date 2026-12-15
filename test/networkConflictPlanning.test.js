@@ -1,0 +1,17 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {networkConflictReview} from "../src/networkConflictPlanning.js";
+import {routeAvailabilitySource} from "../src/routeAvailability.js";
+import {guidedSchedulePairs,saveGuidedWeek} from "../src/guidedRoutePlanning.js";
+import {routeCycle} from "../src/weeklyRoutePatterns.js";
+import {getAircraft} from "../src/aircraft.js";
+import {candidateRouteCabins} from "../src/routeCabinOptimization.js";
+import {suggestedStandardCabin} from "../src/airlineCabins.js";
+const D=86400000,M=60000,start=Date.UTC(2026,11,14),hub={id:1,ident:"EDDM",icao:"EDDM",iata:"MUC",name:"Munich",lat:48.35,lng:11.78,zone:"Europe/Berlin"},spoke={id:2,ident:"EDDH",icao:"EDDH",iata:"HAM",name:"Hamburg",lat:53.63,lng:9.99,zone:"Europe/Berlin"};
+const base={homebase:hub,operationsMode:"hub",routes:[],fleet:[]};
+function fixture(){const modelId="a320neo",c=routeCycle(base,hub,spoke,getAircraft(modelId)),departure=start+9*60*M,returnDeparture=departure+c.returnOffset*M;const profile={...base,fleet:[{id:1,modelId,registration:"D-TEST",location:hub,acquiredAt:start}]};return {profile:saveGuidedWeek(profile,{confirmed:true,hub,spoke,rows:[{modelId,departure,returnDeparture}]},1,start),departure,returnDeparture};}
+test("a missing aircraft on both legs creates one dated rotation warning",()=>{const {profile,departure,returnDeparture}=fixture(),[out,back]=profile.routes;const records=[{routeId:out.id,scheduled:departure,aircraftId:null,reason:"No aircraft"},{routeId:back.id,scheduled:returnDeparture,aircraftId:null}];const report=networkConflictReview(profile,{records,until:start+7*D,active:false},start);assert.equal(report.requested,2);assert.equal(report.issues.length,1);assert.equal(report.issues[0].kind,"aircraft");assert.equal(report.issues[0].editRouteId,out.id);});
+test("missing records are unknown, not purchase requirements",()=>{const {profile}=fixture(),report=networkConflictReview(profile,{records:[],until:start,uncertain:true},start);assert.equal(report.unknown,1);assert.equal(report.issues.length,1);});
+test("empty fleet still generates dated unassigned network rows",()=>{const {profile}=fixture(),source=routeAvailabilitySource({...profile,fleet:[]},null,start);assert.equal(source.records.length,2);assert.ok(source.records.every(r=>r.aircraftId==null));});
+test("First option retains standard Premium and Business when enough demand exists",()=>{const m=getAircraft("787-9"),s=suggestedStandardCabin(m),days=[{scheduled:1,expectedByClass:{economy:210,premium:25,business:20,first:5}}];const options=candidateRouteCabins(m,s,[{days}],4000,1);assert.ok(options.some(c=>c.first.count>0&&c.premium.count===s.premium.count&&c.business.count===s.business.count));assert.ok(candidateRouteCabins(m,s,[{days:[{...days[0],expectedByClass:{...days[0].expectedByClass,first:0}}]}],4000,1).every(c=>c.first.count===0));});
+
+test("overlap warning includes destination turnaround across routes",()=>{const {profile,departure,returnDeparture}=fixture(),[out,back]=profile.routes;const records=[{routeId:out.id,number:out.flightNumber,scheduled:departure,aircraftId:1,estimatedDeparture:departure,estimatedReady:returnDeparture+M},{routeId:back.id,number:back.flightNumber,scheduled:returnDeparture,aircraftId:1,estimatedDeparture:returnDeparture,estimatedReady:returnDeparture+120*M}];const report=networkConflictReview(profile,{records,until:start+7*D,active:false},start);assert.ok(report.issues.some(x=>x.kind==="overlap"));});
