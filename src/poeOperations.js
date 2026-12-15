@@ -17,7 +17,7 @@ export function startPoeOperations(profile,environment,at){
  if(!canSelectPoe(profile))throw Error("Existing flight operations require a verified migration");
  const runtime=startSavedAirlineTrial(profile,environment,at,{initialOccupied:profile.dispatch?.gateState?.occupied??[]});
  if(runtime.lifecycle.tails.some(t=>!runtime.lifecycle.initialStands[t.id]?.position))throw Error("Every aircraft needs a verified compatible parking position before starting POE");
- return {...reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(attachPassengerDemand(runtime)))),rotationPlanningVersion:1};
+ return {...reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(attachPassengerDemand(runtime)))),rotationPlanningVersion:2};
 }
 export function advancePoeOperations(runtime,environment,at){
  if(runtime.demandVersion!==DEMAND_VERSION)runtime=attachPassengerDemand(runtime);
@@ -26,7 +26,7 @@ export function advancePoeOperations(runtime,environment,at){
  // Existing saves keep their actual and assigned history. Reconsider only
  // future unassigned flights once on the new planner; preserve market pools
  // and published prices, update newly available seats before advancing time.
- if(runtime.rotationPlanningVersion!==1){
+ if(runtime.rotationPlanningVersion!==2){
   const before=runtime,repaired=repairFutureUnassigned(runtime);
   if(repaired!==runtime){
    const fleet=new Map(runtime.scenario.profile.fleet.map(a=>[a.id,a])),records={...repaired.lifecycle.records};
@@ -37,7 +37,7 @@ export function advancePoeOperations(runtime,environment,at){
    }
    runtime=reconcilePassengerBookings({...repaired,lifecycle:{...repaired.lifecycle,records}},before);
   }
-  runtime={...runtime,rotationPlanningVersion:1};
+  runtime={...runtime,rotationPlanningVersion:2};
  }
  const next=advanceSavedAirlineTrial(runtime,environment,at);
  const demand=next.scenario.to!==runtime.scenario.to?attachPassengerDemand(next,runtime):next;
@@ -45,8 +45,8 @@ export function advancePoeOperations(runtime,environment,at){
 }
 export function restorePoeOperations(raw,profile,validateProfile){
  const r=restoreSavedAirlineTrial(raw,validateProfile),p=r.scenario.profile;
- if(raw.rotationPlanningVersion!=null&&raw.rotationPlanningVersion!==1)throw Error("Unsupported rotation planning version");
- if(raw.rotationPlanningVersion===1)r.rotationPlanningVersion=1;
+ if(raw.rotationPlanningVersion!=null&&![1,2].includes(raw.rotationPlanningVersion))throw Error("Unsupported rotation planning version");
+ if(raw.rotationPlanningVersion!=null)r.rotationPlanningVersion=raw.rotationPlanningVersion;
  if(!profile||profile.dispatch||p.airlineIcao!==profile.airlineIcao||p.createdAt!==profile.createdAt||["fleet","routes","groundProfiles","homebase","operationsMode"].some(k=>JSON.stringify(p[k])!==JSON.stringify(profile[k])))throw Error("POE operations and airline configuration disagree");
  if(raw.demandVersion!=null){if(raw.demandVersion!==DEMAND_VERSION)throw Error("Unsupported passenger demand version");for(const f of Object.values(r.lifecycle.records))validateFlightDemand(f.demand,f);const restored=restoreEconomy(raw,restorePassengerBookings(raw,{...r,demandVersion:DEMAND_VERSION}));if(operatingNet(restored)!==(profile.operatingNetUsd??0)||(restored.scenario.profile.operatingNetUsd??0)!==(profile.operatingNetUsd??0)||restored.scenario.profile.balance!==profile.balance)throw Error("Operating ledger does not match balance");return restored;}
  if(raw.bookingVersion!=null)throw Error("Booking snapshot requires passenger demand");

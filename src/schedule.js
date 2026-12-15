@@ -210,6 +210,16 @@ function rotationElapsed(profile,r){
  // change the actual type-specific service duration.
  return Math.max(...timings.map(t=>t.block+(r.rotationTurnaroundMinutes??t.minimum)));
 }
+// Dated timetable pairing uses the same calendar convention as the rotation editor.
+export function datedHubReturn(profile,outbound,ret,scheduled){
+ if(!outbound.enabled||!ret.enabled||ret.returnOfId!==outbound.id||outbound.origin.id!==ret.destination.id||outbound.destination.id!==ret.origin.id)return null;
+ const ready=scheduled+rotationElapsed(profile,outbound)*MIN;
+ if(!Number.isFinite(ready))return null;
+ const p=scheduleLocalParts(ready,scheduleZone(ret)),day=Date.UTC(p.year,p.month-1,p.day);
+ if(!ret.days.includes((new Date(day).getUTCDay()+6)%7))return null;
+ const at=localDepartureUtc(p.year,p.month,p.day,ret.departure,scheduleZone(ret));
+ return at!=null&&at>scheduled&&!(ret.configuredAt>at)?at:null;
+}
 // Compare the return on the actual local calendar day when turnaround is complete.
 export function validateReturnTiming(profile,previous,ret,now){
  if(previous.origin.id!==ret.destination.id||previous.destination.id!==ret.origin.id)throw Error("Return flight must reverse the outbound route");

@@ -4,7 +4,7 @@ import {MIN} from "./dispatchConstants.js";
 import {planProgressiveRotations} from "./progressiveRotation.js";
 import {createLifecycle,advanceLifecycle,applyLifecycleEvent} from "./progressiveLifecycle.js";
 export function initProgressiveDay(scenario,from,to){
- const plan=planProgressiveRotations(scenario.profile,null,from,to,{fixedAssignments:scenario.assignments,allowProjectedDelay:scenario.pilotVersion!=null&&!scenario.assignments});
+ const plan=planProgressiveRotations(scenario.profile,null,from,to,{fixedAssignments:scenario.assignments,allowProjectedDelay:scenario.pilotVersion!=null&&!scenario.assignments,strictHub:scenario.pilotVersion!=null&&!scenario.assignments});
  return createLifecycle(scenario.profile,plan,from);
 }
 function nextMovement(s,t){

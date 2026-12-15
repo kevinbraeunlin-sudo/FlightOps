@@ -30,7 +30,7 @@ export function extendTrialHorizon(trial){
  const mapped=new Set(scenario.mappedAirports.map(a=>a.id));
  const missing=scenario.profile.routes.filter(r=>r.enabled).flatMap(r=>[r.origin,r.destination]).find(a=>!mapped.has(a.id));
  if(missing)throw Error("Earlier trial lacks mapped airport "+(missing.icao||missing.ident)+"; restart with all timetable airports downloaded");
- const plan=planProgressiveRotations(scenario.profile,null,from,to,{projectedTails:projectedTrialTails(lifecycle),allowProjectedDelay:scenario.pilotVersion!=null&&!scenario.assignments});
+ const plan=planProgressiveRotations(scenario.profile,null,from,to,{projectedTails:projectedTrialTails(lifecycle),allowProjectedDelay:scenario.pilotVersion!=null&&!scenario.assignments,strictHub:scenario.pilotVersion!=null&&!scenario.assignments});
  if(Object.keys(lifecycle.records).length+plan.rows.length>MAX_TRIAL_RECORDS)throw Error("Trial record limit reached; keep this backup or start a new trial");
  return {...trial,scenario:{...scenario,to},lifecycle:appendLifecyclePlan(lifecycle,plan)};
 }
@@ -43,7 +43,7 @@ export function repairFutureUnassigned(trial){
  const {scenario,lifecycle}=trial,from=lifecycle.cursor+1,to=scenario.to;
  const keys=new Set(Object.entries(lifecycle.records).filter(([k,r])=>r.scheduled>=from&&r.scheduled<to&&r.aircraftId==null&&r.status==="unassigned"&&r.actual.OUT==null&&!r.historicalRoute).map(([k])=>k));
  if(!keys.size||from>=to)return trial;
- const plan=planProgressiveRotations(scenario.profile,{cursor:lifecycle.cursor,flights:Object.values(lifecycle.records)},from,to,{projectedTails:projectedTrialTails(lifecycle),allowProjectedDelay:true,onlyFlightKeys:keys});
+ const plan=planProgressiveRotations(scenario.profile,{cursor:lifecycle.cursor,flights:Object.values(lifecycle.records)},from,to,{projectedTails:projectedTrialTails(lifecycle),allowProjectedDelay:true,strictHub:true,onlyFlightKeys:keys});
  const rows=plan.rows.filter(r=>r.aircraftId!=null&&keys.has(flightKey(r)));
  if(!rows.length)return trial;
  const records={...lifecycle.records};

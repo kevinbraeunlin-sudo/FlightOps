@@ -53,3 +53,24 @@ test("upgrade can append a missing future connection without modifying actual hi
  assert.equal(JSON.stringify(runtime),before);
  assert.equal(repairFutureUnassigned(fixed),fixed);
 });
+
+test("hub returns use their exact dated outbound tail even with another ready tail at the spoke",()=>{
+ const profile={homebase:a,operationsMode:"hub",fleet:[{...fleet[0]},{...fleet[1],location:b}],routes:[route(1,a,b,"06:00"),route(2,b,a,"08:00",{returnOfId:1})]};
+ const plan=planProgressiveRotations(profile,null,day,day+D,{strictHub:true,allowProjectedDelay:true});
+ assert.deepEqual(plan.rows.map(r=>r.aircraftId),[1,1]);
+ assert.equal(plan.rows[1].hubOutboundKey,"1:"+(day+360*M));
+ assert.equal(plan.rows[0].hubReturnKey,"2:"+(day+480*M));
+});
+test("separate hub rotations to one spoke keep both dated returns distinct",()=>{
+ const profile={homebase:a,operationsMode:"hub",fleet,routes:[route(1,a,b,"06:00"),route(2,a,b,"06:30"),route(3,b,a,"08:30",{returnOfId:1}),route(4,b,a,"09:00",{returnOfId:2})]};
+ const plan=planProgressiveRotations(profile,null,day,day+D,{strictHub:true,allowProjectedDelay:true});
+ assert.deepEqual(plan.rows.map(r=>r.aircraftId),[1,2,1,2]);
+});
+test("linked return across horizon remains with its late incoming tail",()=>{
+ const profile={homebase:a,operationsMode:"hub",fleet:[fleet[0]],routes:[route(1,a,b,"23:00"),route(2,b,a,"01:00",{returnOfId:1})]};
+ const first=planProgressiveRotations(profile,null,day,day+D,{strictHub:true,allowProjectedDelay:true});
+ assert.equal(first.rows.find(r=>r.routeId===1).aircraftId,1);
+ assert.equal(first.rows.find(r=>r.routeId===2).aircraftId,null);
+ const next=planProgressiveRotations(profile,null,day+D,day+2*D,{strictHub:true,allowProjectedDelay:true,projectedTails:[{id:1,airportId:b.id,readyAt:day+D+10*60*M,previousRoute:1,previousScheduled:day+23*60*M}]});
+ assert.equal(next.rows[0].aircraftId,1);assert.equal(next.rows[0].estimatedDeparture,day+D+10*60*M);
+});
