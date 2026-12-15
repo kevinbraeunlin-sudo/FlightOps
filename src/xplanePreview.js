@@ -1,3 +1,4 @@
+import {attachXpTaxiOut} from "./xplaneTaxiOutTrial.js";
 import {inferXpPushbacks} from "./xplanePushbackTrial.js";
 import {buildXpGroundTrial} from "./xplaneGroundTrial.js";
 import {compactPreviewStand,auditPreviewStands} from "./xplaneStandAudit.js";
@@ -66,7 +67,7 @@ export function previewMMMX(a,airportId){
  const inspection=auditPreviewStands(a);
  const markings=inspection.markings.map((coords,i)=>line("xp-marking-"+i,coords,{source:"xplane",previewKind:"painted-centerline"}));
  const stands=a.stands.map((s,i)=>{if(!validCoord(s.coordinates)||typeof s.name!=="string")throw Error("Invalid MMMX stand");return {airportId,id:"xp-stand-"+i,label:compactPreviewStand(s.name,s.maxCode),fullLabel:s.name+(s.maxCode?" · "+s.maxCode:""),audit:inspection.reports[i],standCode:s.maxCode,position:{lng:s.coordinates[0],lat:s.coordinates[1]},previewOnly:true};});
- return {airportId,taxi,markings,runways,pavement,stands,pushbackTrials:inferXpPushbacks(a,pavement,runways),groundTrial:buildXpGroundTrial(a,pavement,runways),inspection:inspection.summary,counts:{runways:runways.length,edges:taxi.length,stands:stands.length,issues:a.issues?.length??0}};
+ return {airportId,taxi,markings,runways,pavement,stands,pushbackTrials:attachXpTaxiOut(inferXpPushbacks(a,pavement,runways),a,pavement,runways),groundTrial:buildXpGroundTrial(a,pavement,runways),inspection:inspection.summary,counts:{runways:runways.length,edges:taxi.length,stands:stands.length,issues:a.issues?.length??0}};
 }
 export function replacePreviewFeatures(base,airportId,features){
  return {type:"FeatureCollection",features:[...(base?.features||[]).filter(f=>Number(f.properties?.airportId)!==airportId),...features]};
