@@ -34,3 +34,26 @@ test("MMMX rounded reverse paths and coupled TLD marker stay isolated",async()=>
   else assert.equal(end.heading,g.heading);
  }
 });
+
+test("MMMX ghost departure continues from completed pushback without a pose jump",async()=>{
+ const {xpDepartureMarker}=await import("../src/xplaneTaxiOutTrial.js");
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const a=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),before=JSON.stringify(a),p=previewMMMX(a,42);
+ assert.equal(JSON.stringify(a),before);
+ assert.equal(p.pushbackTrials.filter(c=>c.taxiOut).length,53);
+ const c=p.pushbackTrials.find(c=>c.name==="T1 Gate 5"),g=p.pushbackTrials.find(c=>c.name==="T1 Gate 26");
+ assert.ok(c.taxiOut);assert.equal(g.taxiOut,null);
+ for(const candidate of p.pushbackTrials.filter(c=>c.taxiOut)){
+  const start=24+candidate.aligned.length/1.5,before=xpDepartureMarker(candidate,start-0.001),after=xpDepartureMarker(candidate,start+0.001);
+  assert.equal(after.phase,"Taxi-out");assert.equal(after.groundTowActive,false);
+  assert.ok(Math.hypot((before.lng-after.lng)*105000,(before.lat-after.lat)*111320)<0.01);
+  assert.ok(Math.abs((after.heading-before.heading+540)%360-180)<0.01);
+  assert.ok(after.groundSpeedKt<0.01);
+  assert.ok(candidate.taxiOut.samples.every((x,i,arr)=>!i||x.s>arr[i-1].s));
+  const moving=xpDepartureMarker(candidate,start+5),end=xpDepartureMarker(candidate,100000);
+  assert.ok(moving.groundSpeedKt>0);assert.equal(end.done,true);assert.equal(end.groundSpeedKt,0);
+  assert.deepEqual([end.lng,end.lat],candidate.taxiOut.samples.at(-1).coordinates);
+  assert.equal(candidate.taxiOut.operational,false);
+ }
+ assert.equal(xpDepartureMarker(g,100000).done,true);
+});
