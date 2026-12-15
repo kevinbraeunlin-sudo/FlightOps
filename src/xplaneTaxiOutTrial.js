@@ -39,7 +39,7 @@ export function attachXpTaxiOut(candidates,a,pavement,runways){
    }
    if(!ok||!add(points.at(-1),heading(points.at(-2),points.at(-1))))continue;
    // Test ends on a source taxiway, never at an asserted runway hold point.
-   if(!best||length>best.length)best={samples,length,edgeNames:[...new Set(names)],operational:false};
+   if(!best||length>best.length)best={samples,length,networkEndNode:ids.at(-1),edgeNames:[...new Set(names)],operational:false};
   }
   return best;
  }
