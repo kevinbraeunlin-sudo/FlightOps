@@ -11,7 +11,9 @@ export default function AirportReviewPanel({airport,data,profile,stands,entries,
  const [catalog,setCatalog]=useState<any[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(""),[running,setRunning]=useState(false),[query,setQuery]=useState("");
  const seq=useRef(0);
  useEffect(()=>{let alive=true;setLoading(true);airportDetailsAsync(airport.id).then(d=>{if(alive){setCatalog(d?.runways||[]);setLoading(false);}}).catch(e=>{if(alive){setError(String(e));setLoading(false);}});return()=>{alive=false;seq.current++;};},[airport.id]);
- useEffect(()=>{seq.current++;setResult(null);setError("");setRunning(false);},[data,profile,review.modelId,review.flow,review.direction,review.runwayEnd,review.standId,review.routeId,review.stopFraction]);
+ // Compare configuration content, not checkpoint object identity: ordinary POE sync must not invalidate a read-only test.
+ const configurationKey=JSON.stringify([airportPreference(profile,airport.id),profile.homebase?.id,profile.routes?.filter(r=>r.origin.id===airport.id||r.destination.id===airport.id),stands.find(s=>s.id===review.standId)]);
+ useEffect(()=>{seq.current++;setResult(null);setError("");setRunning(false);},[data,configurationKey,review.modelId,review.flow,review.direction,review.runwayEnd,review.standId,review.routeId,review.stopFraction]);
  const p=airportPreference(profile,airport.id),flows=[...new Set([...(p.operatingConfigurations||[]).map(c=>c.flow),...(p.operatingRules||[]).map(c=>c.flow)])].sort();
  const list=useMemo(()=>stands.filter(s=>String(s.label).toLowerCase().includes(query.toLowerCase())||s.id===review.standId).sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true})),[stands,query,review.standId]);
  const stand=stands.find(s=>s.id===review.standId),compat=stand&&review.modelId?standTypeCompatibility(profile,airport.id,review.modelId,stand):null;
@@ -22,7 +24,7 @@ export default function AirportReviewPanel({airport,data,profile,stands,entries,
   const token=++seq.current;setRunning(true);setError("");setResult(null);
   try{
    const next=await requestSimulation({type:"airport-review",request:{profile,airport,stand,modelId:review.modelId,direction:review.direction,flow:review.flow,runwayEnd:review.runwayEnd,routeId:review.routeId?Number(review.routeId):null,stopFraction:review.stopFraction,runways:catalog,at:Date.now()}},{ground:{[airport.id]:data}},{key:"airport-review",priority:20});
-   if(token===seq.current){setResult(next);patch({enabled:[...new Set([...enabled,"test"])]});}
+   if(token===seq.current){setResult(next);setReview((r:any)=>({...r,enabled:[...new Set([...r.enabled,"test"])]}));}
   }catch(e){if(token===seq.current)setError(e instanceof Error?e.message:String(e));}finally{if(token===seq.current)setRunning(false);}
  }
  return <div className="homebase-summary"><h3>Review &amp; test</h3><small>Saved airport settings · read-only. Tap a stand on the map or select it below.</small>
