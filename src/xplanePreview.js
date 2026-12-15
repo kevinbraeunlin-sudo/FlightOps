@@ -35,7 +35,7 @@ export function parseAirport(lines,format){
 
 const validCoord=c=>Array.isArray(c)&&c.length===2&&c.every(Number.isFinite)&&Math.abs(c[0]+99.072)<.12&&Math.abs(c[1]-19.436)<.12;
 export function previewMMMX(a,airportId){
- if(a?.schema!==1||a.source!=="x-plane-apt.dat"||(a.metadata?.icao_id||a.ident)!=="MMMX"||![1130,1200].includes(a.format))throw Error("Expected an X-Plane 1130/1200 MMMX airport");
+ if(a?.schema!==1||a.source!=="x-plane-apt.dat"||(a.metadata?.icao_id||a.metadata?.icao_code||a.ident)!=="MMMX"||![1130,1200].includes(a.format))throw Error("Expected an X-Plane 1130/1200 MMMX airport");
  if(![a.nodes,a.edges,a.runways,a.stands].every(Array.isArray)||!a.runways.length||!a.nodes.length||!a.edges.length||!a.stands.length)throw Error("Incomplete MMMX source network");
  if(a.nodes.length>20000||a.edges.length>40000||a.stands.length>2000||a.runways.length>10)throw Error("Preview size limit");
  const nodes=new Map();
@@ -58,10 +58,10 @@ export function replacePreviewFeatures(base,airportId,features){
 export async function readMMMX(file){
  if(file.name.toLowerCase().endsWith(".json")){if(file.size>16*1024*1024)throw Error("JSON too large");return JSON.parse(await file.text());}
  let stream=file.stream();if(file.name.toLowerCase().endsWith(".gz")){if(typeof DecompressionStream==="undefined")throw Error("Unzip apt.dat first");stream=stream.pipeThrough(new DecompressionStream("gzip"));}
- const reader=stream.pipeThrough(new TextDecoderStream()).getReader();let pending="",version=null,block=null,found=null,size=0;
- function flush(){if(!block)return;const a=parseAirport(block,version);if((a.metadata.icao_id||a.ident)==="MMMX"){if(found)throw Error("Duplicate MMMX airport");found=a;}block=null;}
+ const reader=stream.pipeThrough(new TextDecoderStream()).getReader();let pending="",version=null,block=null,found=null,size=0,ended=false;
+ function flush(){if(!block)return;const relevant=block[0].trim().split(/\s+/)[4]==="MMMX"||block.some(l=>/^\s*1302\s+icao_(?:id|code)\s+MMMX\s*$/.test(l));const a=relevant?parseAirport(block,version):null;if(a&&(a.metadata.icao_id||a.metadata.icao_code||a.ident)==="MMMX"){if(found)throw Error("Duplicate MMMX airport");found=a;}block=null;}
  function line(raw){const t=raw.trim().split(/\s+/);if(!version){if(/^(1130|1200)$/.test(t[0]))version=Number(t[0]);else if(t[0]&&t[0]!=="I"&&t[0]!=="A")throw Error("Unsupported apt.dat version");return;}
- if(["1","16","17","99"].includes(t[0])){flush();if(t[0]==="1")block=[raw];size=raw.length;}else if(block){size+=raw.length;if(size>16*1024*1024)throw Error("Airport block too large");block.push(raw);}}
- try{while(true){const {value,done}=await reader.read();if(done)break;pending+=value;const parts=pending.split("\n");pending=parts.pop()||"";for(const s of parts)line(s);if(pending.length>1024*1024)throw Error("Invalid input line");}if(pending)line(pending);flush();}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+ if(ended){if(raw.trim())throw Error("Data after EOF");return;}if(["1","16","17","99"].includes(t[0])){flush();if(t[0]==="99")ended=true;if(t[0]==="1")block=[raw];size=raw.length;}else if(block){size+=raw.length;if(size>16*1024*1024)throw Error("Airport block too large");block.push(raw);}}
+ try{while(true){const {value,done}=await reader.read();if(done)break;pending+=value;const parts=pending.split("\n");pending=parts.pop()||"";for(const s of parts)line(s);if(pending.length>1024*1024)throw Error("Invalid input line");}if(pending)line(pending);if(!ended)throw Error("Incomplete apt.dat (missing EOF)");}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
  if(!found)throw Error("MMMX not found in apt.dat");return found;
 }
