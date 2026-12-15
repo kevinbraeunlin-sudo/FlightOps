@@ -56,7 +56,7 @@ export function candidateRouteCabins(model,standard,markets,nm,frequency){
  return [...unique.values()];
 }
 function compare(a,b){
- return b.result.net-a.result.net||b.result.booked-a.result.booked||a.upgradeCost-b.upgradeCost||a.frequency-b.frequency;
+ return b.result.net-a.result.net||b.result.booked-a.result.booked||a.upgradeCost-b.upgradeCost||(a.result.fleetFloor??0)-(b.result.fleetFloor??0)||a.frequency-b.frequency;
 }
 export function optimizeCabinAtFrequency({model,standard,markets,nm,frequency,preview,optimize=true}){
  const candidates=optimize?candidateRouteCabins(model,standard,markets,nm,frequency):[standard];
@@ -77,3 +77,26 @@ export function planAircraftCabin({model,standard,markets,nm,frequency,preview,o
  return recommendation?evaluated.get(recommendation.frequency):null;
 }
 export const compareCabinPlans=compare;
+
+export function planWeeklyCabin({model,standard,markets,nm,patterns,preview,optimize=true,feasible=()=>true,fixed=false}){
+ const options=[];
+ for(const pattern of patterns){
+  const dated=markets.map((m,i)=>({...m,days:m.days.map((d,j)=>({...d,scheduled:(i===0?pattern.outCounts:pattern.backCounts)[j]}))}));
+  const cabins=optimize?candidateRouteCabins(model,standard,dated,nm,null):[standard];
+  for(const cabin of cabins){
+   if(!feasible(cabin,pattern))continue;
+   const result=preview(cabin,pattern);
+   if(result)options.push({cabin,result,frequency:pattern.weekly,upgradeCost:cabinUpgradeBreakdown(model,cabin).total});
+  }
+ }
+ if(fixed)return options.sort(compare)[0]??null;
+ const groups=new Map();
+ for(const x of options){const n=x.frequency;if(!groups.has(n))groups.set(n,[]);groups.get(n).push(x);}
+ let most=-1,best=null;
+ for(const n of [...groups.keys()].sort((a,b)=>a-b)){
+  const group=groups.get(n),eligible=group.filter(x=>n===0||x.result.booked>Math.max(0,most));
+  most=Math.max(most,...group.map(x=>x.result.booked));
+  for(const x of eligible)if(!best||compare(x,best)<0)best=x;
+ }
+ return best;
+}

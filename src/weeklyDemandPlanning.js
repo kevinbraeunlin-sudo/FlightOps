@@ -21,8 +21,8 @@ export function weeklyAircraftPreview(profile,from,to,market,model,cabin,frequen
  const seatsByClass=Object.fromEntries(CABIN_CLASSES.map(c=>[c.id,cabin[c.id].count]));
  const seats=Object.values(seatsByClass).reduce((a,b)=>a+b,0);
  if(!seats||!Number.isFinite(blockMinutes)||!Number.isFinite(multiplier)||multiplier<=0)return null;
- const days=market.map(d=>{
-  const departures=frequency==null?d.scheduled:frequency;
+ const days=market.map((d,i)=>{
+  const departures=frequency==null?d.scheduled:Array.isArray(frequency)?frequency[i]:frequency;
   if(!Number.isSafeInteger(departures)||departures<0)throw Error("Invalid daily frequency");
   const x=fareScenario({model,seatsByClass,nm,blockMinutes,dailyDemand:d.expected,dailyClasses:d.expectedByClass,departures:Math.max(1,departures),multiplier,fares});
   const classCounts=field=>Object.fromEntries(CABIN_CLASSES.map(({id})=>[id,departures?x[field][id]:0]));
@@ -62,4 +62,12 @@ export function recommendFrequency(preview){
 }
 export function rankWeeklyAircraft(options){
  return options.filter(x=>x.result).sort((a,b)=>b.result.net-a.result.net||b.result.booked-a.result.booked||a.model.id.localeCompare(b.model.id));
+}
+
+export function weeklyPatternPreview(profile,from,to,market,reverseMarket,model,cabin,pattern,fares,reverseFares){
+ const outbound=weeklyAircraftPreview(profile,from,to,market,model,cabin,pattern.outCounts,1,fares);
+ const inbound=weeklyAircraftPreview(profile,to,from,reverseMarket,model,cabin,pattern.backCounts,1,reverseFares);
+ if(!outbound||!inbound)return null;
+ const total=Object.fromEntries(["booked","requested","seats","net","departures","expected","revenue","costs"].map(k=>[k,outbound[k]+inbound[k]]));
+ return {...total,coverage:total.expected?Math.min(1,total.booked/total.expected):1,outbound,inbound,cycleMinutes:pattern.cycleMinutes,fleetFloor:pattern.fleetFloor,pattern};
 }
