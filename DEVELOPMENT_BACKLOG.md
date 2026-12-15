@@ -1881,3 +1881,6 @@ Suggested next implementation order: confirm latest combined CI and deployment f
 
 ### Global correction overlay v1
 - Added airport-scoped stand-code overlay with exact name, coordinates, heading and original code fingerprint. MMMX T1 Gate 26 owner-reported C→F applied to staged capacity only; original source unchanged. Mismatches reported as conflicts. Gate 34A unresolved. No live clearance or stand access changes. Other correction types and automated regression verification pending.
+
+### XP taxiway capacity enforcement
+- Shared surfaceEdgeAllowed checks X-Plane edge maxCode against existing aircraft wingspan code for taxi and tow, rejects missing/unknown capacity or model, retains historical airport restrictions. Legacy OSM unchanged. Staged packs remain non-operational; verify graph direction, feature lookup performance, actual source coverage and regression tests before activation.
