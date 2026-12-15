@@ -1,4 +1,5 @@
 import {marketPotential} from "./airportMarket.js";
+import {ROUTE_CLASS_MODEL,routeClassDemand,legacyClassDemand,classPoolAt,sumClasses,validClassPool} from "./routeClassDemand.js";
 // BASE-03: game estimates, not measured airport traffic or ticket bookings.
 // One directional market per UTC date, independent of flight count/capacity.
 import {distanceNm} from "./schedule.js";
@@ -12,7 +13,7 @@ const unit=key=>{let h=2166136261;for(const c of String(key)){h^=c.charCodeAt(0)
 const marketKey=(a,b)=>a.id+":"+b.id;
 const groupKey=(r)=>r.originId+":"+r.destinationId+":"+demandDay(r.scheduled);
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-export function routeDailyDemand(profile,origin,destination,at,{legacy=false}={}){
+export function routeDailyDemand(profile,origin,destination,at,{legacy=false,classModel=legacy?0:ROUTE_CLASS_MODEL}={}){
  if(!origin||!destination||origin.id===destination.id||!Number.isFinite(at))throw Error("Invalid demand market");
  const day=demandDay(at),d=new Date(day),weekday=(d.getUTCDay()+6)%7,month=d.getUTCMonth();
  const pair=[origin.id,destination.id].sort((a,b)=>a-b).join(":"),key=marketKey(origin,destination);
@@ -28,7 +29,8 @@ export function routeDailyDemand(profile,origin,destination,at,{legacy=false}={}
  const season=dynamic?1+(summer-.5)*(.15+.65*leisure):1;
  const expected=Math.max(0,Math.round(base*reputation*week*season));
  const variation=dynamic?.82+.36*unit(key+":"+day+":"+(profile.createdAt??0)+":"+profile.airlineIcao):1;
- return {version:DEMAND_VERSION,day,weekday,expected,scenario:Math.round(expected*variation),low:Math.floor(expected*(dynamic?.82:1)),high:Math.ceil(expected*(dynamic?1.18:1)),source:legacy?"synthetic-market-v1":"airport-market-v2",marketModel:legacy?1:2};
+ const scenario=Math.round(expected*variation),mix=n=>classModel===ROUTE_CLASS_MODEL?routeClassDemand(n,origin,destination,nm,day,dynamic):legacyClassDemand(n);
+ return {version:DEMAND_VERSION,day,weekday,expected,scenario,expectedByClass:mix(expected),scenarioByClass:mix(scenario),classModel,low:Math.floor(expected*(dynamic?.82:1)),high:Math.ceil(expected*(dynamic?1.18:1)),source:legacy?"synthetic-market-v1":"airport-market-v2",marketModel:legacy?1:2};
 }
 export function aircraftSeatCapacity(a){
  const m=getAircraft(a?.modelId);
@@ -52,7 +54,7 @@ export function attachPassengerDemand(runtime,previous=null){
   const first=group[0].r,day=demandDay(first.scheduled),a=airports.get(first.originId),b=airports.get(first.destinationId);
   // Keep each already published market-date on its original model.
   const prior=group.map(({key})=>old[key]?.demand).find(Boolean);
-  const daily=routeDailyDemand(p,a,b,day,{legacy:!!prior&&(prior.marketModel??1)===1});
+  const daily=routeDailyDemand(p,a,b,day,{legacy:!!prior&&(prior.marketModel??1)===1,classModel:prior?(prior.classModel??0):ROUTE_CLASS_MODEL});
   if(!eventsByDay.has(day))eventsByDay.set(day,departuresBetween(p.routes,day-1,day+DAY-1));
   // Include all scheduled departures of this date, including the portion
   // outside the rolling horizon. Never consume a full day at a partial edge.
@@ -67,11 +69,16 @@ export function attachPassengerDemand(runtime,previous=null){
   const used=field=>[...locked.values()].reduce((s,d)=>s+d[field],0);
   const forecast=split(Math.max(0,daily.expected-used("expectedRequests")),remaining);
   const requests=split(Math.max(0,daily.scenario-used("scenarioRequests")),remaining);
+  const classActive=daily.classModel===ROUTE_CLASS_MODEL;
+  const residual=field=>Object.fromEntries(CABIN_CLASSES.map(({id})=>[id,Math.max(0,daily[field][id]-[...locked.values()].reduce((s,d)=>s+(d[field]?.[id]??0),0))]));
+  const expectedPool=classActive?residual("expectedByClass"):null,scenarioPool=classActive?residual("scenarioByClass"):null;
+  const indices=new Map(remaining.map((k,i)=>[k,i]));
   for(const {key,r} of group){
    if(locked.has(key)){next[key]={...r,demand:locked.get(key)};continue;}
    const seatsByClass=aircraftSeatCapacity(fleet.get(r.aircraftId)),seats=Object.values(seatsByClass).reduce((s,n)=>s+n,0);
-   const expectedRequests=forecast.get(key)??0,scenarioRequests=requests.get(key)??0;
-   next[key]={...r,demand:{version:DEMAND_VERSION,marketModel:daily.marketModel,day,expectedRequests,scenarioRequests,seatsByClass,seats,potentialServed:Math.min(scenarioRequests,seats),potentialUnserved:Math.max(0,scenarioRequests-seats)}};
+   const i=indices.get(key),expectedByClass=classActive?classPoolAt(expectedPool,i,remaining.length):null,scenarioByClass=classActive?classPoolAt(scenarioPool,i,remaining.length):null;
+   const expectedRequests=classActive?sumClasses(expectedByClass):forecast.get(key)??0,scenarioRequests=classActive?sumClasses(scenarioByClass):requests.get(key)??0;
+   next[key]={...r,demand:{version:DEMAND_VERSION,marketModel:daily.marketModel,...(classActive?{classModel:ROUTE_CLASS_MODEL,expectedByClass,scenarioByClass}:{}),day,expectedRequests,scenarioRequests,seatsByClass,seats,potentialServed:Math.min(scenarioRequests,seats),potentialUnserved:Math.max(0,scenarioRequests-seats)}};
   }
  }
  return {...runtime,demandVersion:DEMAND_VERSION,lifecycle:{...lifecycle,records:next}};
@@ -79,5 +86,6 @@ export function attachPassengerDemand(runtime,previous=null){
 export function validateFlightDemand(d,r){
  const integer=n=>Number.isSafeInteger(n)&&n>=0&&n<=1000000;
  if(!d||d.version!==DEMAND_VERSION||d.marketModel!=null&&![1,2].includes(d.marketModel)||d.day!==demandDay(r.scheduled)||!["expectedRequests","scenarioRequests","seats","potentialServed","potentialUnserved"].every(k=>integer(d[k]))||!d.seatsByClass||!CABIN_CLASSES.every(c=>integer(d.seatsByClass[c.id]))||Object.keys(d.seatsByClass).length!==CABIN_CLASSES.length||Object.values(d.seatsByClass).reduce((s,n)=>s+n,0)!==d.seats||d.potentialServed!==Math.min(d.scenarioRequests,d.seats)||d.potentialUnserved!==d.scenarioRequests-d.potentialServed||r.aircraftId==null&&d.seats!==0)throw Error("Invalid flight demand snapshot");
+ if(d.classModel!=null?(d.classModel!==ROUTE_CLASS_MODEL||!validClassPool(d.expectedByClass,d.expectedRequests)||!validClassPool(d.scenarioByClass,d.scenarioRequests)):d.expectedByClass!=null||d.scenarioByClass!=null)throw Error("Invalid flight class demand snapshot");
  return d;
 }

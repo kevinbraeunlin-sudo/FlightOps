@@ -12,7 +12,7 @@ export function weeklyMarket(profile,from,to,now,legs=[]){
  const events=departuresBetween(legs.filter(r=>r.origin?.id===from.id&&r.destination?.id===to.id),start-1,end-1);
  return Array.from({length:7},(_,i)=>{
   const at=start+i*DAY,d=routeDailyDemand(profile,from,to,at);
-  return {at,expected:d.expected,scheduled:events.filter(e=>e.scheduled>=at&&e.scheduled<at+DAY).length};
+  return {at,expected:d.expected,expectedByClass:d.expectedByClass,scheduled:events.filter(e=>e.scheduled>=at&&e.scheduled<at+DAY).length};
  });
 }
 export function weeklyAircraftPreview(profile,from,to,market,model,cabin,frequency,multiplier=1,fares){
@@ -24,7 +24,7 @@ export function weeklyAircraftPreview(profile,from,to,market,model,cabin,frequen
  const days=market.map(d=>{
   const departures=frequency==null?d.scheduled:frequency;
   if(!Number.isSafeInteger(departures)||departures<0)throw Error("Invalid daily frequency");
-  const x=fareScenario({model,seatsByClass,nm,blockMinutes,dailyDemand:d.expected,departures:Math.max(1,departures),multiplier,fares});
+  const x=fareScenario({model,seatsByClass,nm,blockMinutes,dailyDemand:d.expected,dailyClasses:d.expectedByClass,departures:Math.max(1,departures),multiplier,fares});
   return {...d,departures,requested:departures?x.requested:0,booked:departures?x.booked:0,seats:departures?x.seats:0,revenue:departures?x.revenue:0,costs:departures?x.costs:0,net:departures?x.net:0,fares:x.fares};
  });
  const total=Object.fromEntries(["expected","scheduled","departures","requested","booked","seats","revenue","costs","net"].map(k=>[k,days.reduce((n,d)=>n+d[k],0)]));

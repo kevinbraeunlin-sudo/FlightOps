@@ -6,7 +6,7 @@ export function departuresOnDay(legs,originId,destinationId,day){
  return legs.filter(r=>r.enabled&&r.origin?.id===originId&&r.destination?.id===destinationId&&r.days.includes(day)).length;
 }
 export function aircraftCabinChoices(profile,model){
- const entries=[{key:"standard",label:hasAirlineCabin(profile,model.id)?"Airline standard":"Airline standard · factory default",cabin:airlineCabin(profile,model)}];
+ const entries=[{key:"standard",label:hasAirlineCabin(profile,model.id)?"Airline standard":(profile.fleet||[]).some(a=>a.modelId===model.id&&a.cabin)?"Airline standard · existing aircraft":"Airline standard · factory default",cabin:airlineCabin(profile,model)}];
  (profile.aircraftTemplates||[]).filter(t=>t.modelId===model.id).forEach(t=>entries.push({key:"template:"+t.name,label:"Template · "+t.name,cabin:t.cabin,options:t.options}));
  (profile.fleet||[]).filter(a=>a.modelId===model.id&&a.cabin).forEach(a=>entries.push({key:"aircraft:"+a.id,label:"Owned · "+a.registration,cabin:a.cabin,options:a.options}));
  return entries;

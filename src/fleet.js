@@ -1,5 +1,5 @@
 import {validateCabin,migrateCabin,validateStoredCabin} from "./cabin.js";
-import {airlineCabin} from "./airlineCabins.js";
+import {airlineCabin,supportsAirlineCabin,saveAirlineCabin} from "./airlineCabins.js";
 import {getAircraft} from "./aircraft.js";
 import {validateOptions,orderQuote} from "./aircraftOrder.js";
 import {validateHomebase} from "./homebase.js";
@@ -68,7 +68,9 @@ export function purchaseAircraft(profile,action,now){
  if(!validTime(now))throw Error("Invalid purchase date");
  const id=Math.max(0,...fleet.map(a=>a.id))+1;
  const record={id,modelId:model.id,registration,liveryId:action.liveryId,location:validateHomebase(profile.homebase),status:"parked",ownership:"owned",acquiredAt:now,pricePaid:quote.total,cabin,cabinVersion:2,options,purchaseBreakdown:quote,...(testFunded?{testFunded:true}:{})};
- return {...profile,fleet:[...fleet,record],balance:balance===null?null:testFunded?balance:balance-quote.total};
+ const firstOfType=!fleet.some(a=>a.modelId===model.id);
+ const configured=supportsAirlineCabin(model)&&(firstOfType||action.makeAirlineStandard===true)?saveAirlineCabin(profile,{modelId:model.id,cabin}):profile;
+ return {...configured,fleet:[...fleet,record],balance:balance===null?null:testFunded?balance:balance-quote.total};
 }
 export function changeAircraftLivery(profile,action){
  const fleet=validateFleet(profile.fleet,profile.airlineIcao);

@@ -4,8 +4,8 @@ import {defaultCabin,validateCabin,validateStoredCabin,CABIN_CLASSES} from "./ca
 export function supportsAirlineCabin(model){
  return !!model?.marketEligible&&model.role!=="cargo"&&Number.isSafeInteger(model.maxPassengers)&&model.maxPassengers>0;
 }
-// One explicit passenger cabin per model. Missing entries retain factory defaults;
-// existing installed cabins and named order templates are never inferred as standards.
+// One explicit passenger cabin per model. Older saves without a standard
+// use the oldest installed cabin as a read-only default until explicitly saved.
 export function validateAirlineCabins(value){
  if(value==null)return [];
  if(!Array.isArray(value)||value.length>500)throw Error("Invalid airline cabin standards");
@@ -19,7 +19,9 @@ export function validateAirlineCabins(value){
 }
 export function airlineCabin(profile,model){
  const entry=(profile.airlineCabins||[]).find(x=>x.modelId===model.id);
- return entry?validateStoredCabin(model,entry.cabin):defaultCabin(model);
+ if(entry)return validateStoredCabin(model,entry.cabin);
+ const oldest=(profile.fleet||[]).filter(a=>a.modelId===model.id&&a.cabin).sort((a,b)=>(a.acquiredAt??0)-(b.acquiredAt??0)||a.id-b.id)[0];
+ return oldest?validateStoredCabin(model,oldest.cabin):defaultCabin(model);
 }
 export function hasAirlineCabin(profile,modelId){
  return (profile.airlineCabins||[]).some(x=>x.modelId===modelId);

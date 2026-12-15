@@ -108,3 +108,10 @@ test("airline cabin standards reject duplicate, unknown and invalid configuratio
  assert.deepEqual(airlineCabin(s.airlineProfile,model),cabin);assert.throws(()=>validateAirlineCabins([entry,entry]));assert.throws(()=>validateAirlineCabins([{...entry,modelId:"unknown"}]));
  assert.throws(()=>transition(s,{type:"saveAirlineCabin",modelId:model.id,cabin:{...cabin,economy:{count:0,style:"standard"}}},t));
 });
+
+test("first confirmed purchase defines standard; later custom cabin is individual unless explicitly promoted",()=>{
+ let s=founded("sandbox");const cabin=updateCabin(model,defaultCabin(model),"business",{count:20}),individual=defaultCabin(model);
+ s=buy(s,{cabin});assert.deepEqual(airlineCabin(s.airlineProfile,model),cabin);
+ s=buy(s,{registration:"XA-DEF",cabin:individual});assert.deepEqual(airlineCabin(s.airlineProfile,model),cabin);
+ s=buy(s,{registration:"XA-GHI",cabin:individual,makeAirlineStandard:true});assert.deepEqual(airlineCabin(s.airlineProfile,model),individual);assert.deepEqual(s.airlineProfile.fleet[0].cabin,cabin);
+});

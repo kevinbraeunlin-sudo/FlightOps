@@ -63,7 +63,7 @@ test("existing market dates retain previous model during upgrade and new dates a
  const legacy=routeDailyDemand(profile,a,b,at,{legacy:true});
  const records=Object.fromEntries([first,second].map((r,i)=>{
   const d={...old.lifecycle.records[key(r)].demand,expectedRequests:Math.floor(legacy.expected/2)+(i===0?legacy.expected%2:0),scenarioRequests:Math.floor(legacy.scenario/2)+(i===0?legacy.scenario%2:0)};
-  delete d.marketModel;d.potentialServed=Math.min(d.seats,d.scenarioRequests);d.potentialUnserved=d.scenarioRequests-d.potentialServed;
+  delete d.marketModel;delete d.classModel;delete d.expectedByClass;delete d.scenarioByClass;d.potentialServed=Math.min(d.seats,d.scenarioRequests);d.potentialUnserved=d.scenarioRequests-d.potentialServed;
   return [key(r),{...r,demand:d}];
  }));
  const prior={...old,lifecycle:{cursor:first.scheduled,records}};
@@ -71,6 +71,31 @@ test("existing market dates retain previous model during upgrade and new dates a
  const next=attachPassengerDemand(runtime([first,second,tomorrow],first.scheduled),prior);
  assert.deepEqual(next.lifecycle.records[key(first)].demand,records[key(first)].demand);
  assert.equal(next.lifecycle.records[key(second)].demand.marketModel,1);
- assert.equal(next.lifecycle.records[key(tomorrow)].demand.marketModel,2);
+ assert.equal(next.lifecycle.records[key(tomorrow)].demand.marketModel,2);assert.equal(next.lifecycle.records[key(tomorrow)].demand.classModel,1);assert.equal(next.lifecycle.records[key(second)].demand.classModel,undefined);
  assert.equal(next.lifecycle.records[key(first)].demand.scenarioRequests+next.lifecycle.records[key(second)].demand.scenarioRequests,legacy.scenario);
+});
+
+import {classPoolAt,routeClassDemand,legacyClassDemand,sumClasses} from "../src/routeClassDemand.js";
+import {flightBooking} from "../src/passengerBookings.js";
+import {fareScenario} from "../src/farePlanning.js";
+test("route class mix depends on business/leisure and distance, preserves totals, and is independent of aircraft",()=>{
+ const hub={...a,iata:"MUC"},work={...b,iata:"JFK"},holiday={...b,iata:"CUN"};
+ const business=routeClassDemand(1000,hub,work,4500,at),leisure=routeClassDemand(1000,hub,holiday,4500,at);
+ assert.equal(sumClasses(business),1000);assert.equal(sumClasses(leisure),1000);assert.ok(business.business>leisure.business);
+ assert.ok(routeClassDemand(1000,hub,work,4500,at).premium>routeClassDemand(1000,hub,work,200,at).premium);
+ assert.deepEqual(legacyClassDemand(100),{economy:82,premium:8,business:9,first:1});
+ for(let n=1;n<14;n++){const shares=Array.from({length:n},(_,i)=>classPoolAt(business,i,n));for(const k of Object.keys(business))assert.equal(shares.reduce((s,x)=>s+x[k],0),business[k]);assert.ok(Math.max(...shares.map(sumClasses))-Math.min(...shares.map(sumClasses))<=1);}
+});
+test("new directional class pools are conserved across actual flights and snapshot validation",()=>{
+ const rt=attachPassengerDemand(runtime()),daily=routeDailyDemand(profile,a,b,at),x=rt.lifecycle.records[key(first)].demand,y=rt.lifecycle.records[key(second)].demand;
+ for(const k of Object.keys(daily.scenarioByClass)){assert.equal(x.scenarioByClass[k]+y.scenarioByClass[k],daily.scenarioByClass[k]);assert.equal(x.expectedByClass[k]+y.expectedByClass[k],daily.expectedByClass[k]);}
+ assert.equal(validateFlightDemand(x,first),x);assert.throws(()=>validateFlightDemand({...x,scenarioByClass:{...x.scenarioByClass,economy:x.scenarioByClass.economy+1}},first));
+ const d={scenarioRequests:100,scenarioByClass:{economy:60,premium:10,business:25,first:5},seatsByClass:{economy:100,premium:20,business:30,first:10}};
+ const r={scheduled:at,actual:{},aircraftId:1,demand:d};assert.deepEqual(flightBooking(r,at,-1).requested,d.scenarioByClass);const {scenarioByClass,...old}=d;assert.deepEqual(flightBooking({...r,demand:old},at,-1).requested,legacyClassDemand(100));
+});
+test("fare scenario uses the same class allocation and booking logic",()=>{
+ const dailyClasses={economy:47,premium:8,business:13,first:2},seatsByClass={economy:30,premium:3,business:4,first:1};
+ const result=fareScenario({model,seatsByClass,nm:500,blockMinutes:90,dailyDemand:70,dailyClasses,departures:3});
+ const expected=Array.from({length:3},(_,i)=>{const pool=classPoolAt(dailyClasses,i,3);return flightBooking({scheduled:0,actual:{},aircraftId:1,demand:{scenarioRequests:sumClasses(pool),scenarioByClass:pool,seatsByClass},pricing:{version:1,reference:result.fares},fares:result.fares},0,-1);});
+ assert.equal(result.booked,expected.reduce((n,b)=>n+sumClasses(b.booked),0));
 });

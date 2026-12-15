@@ -1,5 +1,6 @@
 import {priceAdjustedRequests,validatePricing} from "./priceResponse.js";
 import {validateFares} from "./ticketFares.js";
+import {legacyClassDemand} from "./routeClassDemand.js";
 // BASE-03: deterministic aggregate ticket reservations (no cash settlement yet).
 // One dated flight identity, four cabin classes, and actual OUT/IN milestones.
 import {CABIN_CLASSES} from "./cabin.js";
@@ -15,18 +16,12 @@ export function bookingFraction(scheduled,at){
  for(let i=1;i<curve.length;i++){const [a,x]=curve[i-1],[b,y]=curve[i];if(lead>=b)return x+(y-x)*(a-lead)/(a-b);}
  return 1;
 }
-export function classDemand(total){
- if(!validCount(total))throw Error("Invalid passenger request count");
- const weights=[82,8,9,1],counts=weights.map(w=>Math.floor(total*w/100));
- const order=weights.map((w,i)=>({i,rest:total*w%100})).sort((a,b)=>b.rest-a.rest||a.i-b.i);
- for(let i=0,n=total-counts.reduce((a,b)=>a+b,0);i<n;i++)counts[order[i].i]++;
- return Object.fromEntries(ids.map((k,i)=>[k,counts[i]]));
-}
+export const classDemand=legacyClassDemand;
 export function flightBooking(r,at,since){
  if(r.actual.OUT!=null&&r.actual.OUT<since)return {version:BOOKING_VERSION,status:"untracked"};
  const d=r.demand;if(!d)throw Error("Passenger demand required before bookings");
  const close=Math.min(r.scheduled-BOOKING_CLOSE_MS,r.actual.OUT??Infinity);
- const cutoff=Math.min(at,close),requests=classDemand(d.scenarioRequests);
+ const cutoff=Math.min(at,close),requests=d.scenarioByClass??classDemand(d.scenarioRequests);
  // Cumulative pickup is deterministic, independent of checkpoint size.
  // Allocate each cabin independently; if a requested premium product is
  // absent entirely, its customers may choose economy instead.
