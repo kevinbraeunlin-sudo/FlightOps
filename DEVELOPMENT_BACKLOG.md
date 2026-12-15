@@ -1865,3 +1865,6 @@ Suggested next implementation order: confirm latest combined CI and deployment f
 
 ### Owner decision — retire bulk OSM acquisition
 - Disabled regional-airports schedule and push triggers; manual dispatch job is guarded false. Already running jobs cannot be cancelled with current connector. Owner requests removal of legacy detailed OSM airport packages; deletion pending dependency cleanup (Pages currently requires EDDM and MMMX bootstrap downloads from airport-data), active-flight migration and inventory. Retain global airport identity catalog, XP MMMX source and controller code. Future OSM fallback selectively for airports missing suitable XP data. No package deletion or history rewrite yet.
+
+### Migration — decouple deployment from legacy OSM bootstrap
+- Removed Pages cache restore and mandatory EDDM/MMMX OSM downloads; build creates infrastructure directory without requiring airport-data branch. Existing remote packages and browser caches retained pending native XP adapter and active-flight migration. No runtime source change. Verify Pages build and cold-start behavior before deleting packages. No version bump for deployment-only change.
