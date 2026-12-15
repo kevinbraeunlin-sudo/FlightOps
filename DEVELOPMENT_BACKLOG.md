@@ -1850,3 +1850,7 @@ Suggested next implementation order: confirm latest combined CI and deployment f
 
 ### v0.0.6c.186 — southern T2 exit direction
 - Owner requests common exit-facing pushback at southern T2. Select screened northwest heading (270–360 degrees) for Gate/Spot 62–81. Actual source JS audit: corrected 64–66, 70–73, 77, 80–81; retained correct 62, 76, 78–79. Gates 63 and 69 now straight-only because no screened northwest curve exists. Gates 67,68,74,75 and other absent candidates not newly reconstructed. Total 53 aligned, 52 combined. Regression counts updated, CI/device pending. No live changes. Next improve unresolved curves and validate footprint.
+
+### Owner feedback — MMMX Gate 26 aircraft-specific procedure
+- Owner annotated screenshot: B747 pushback follows red curved path to apron taxiway, nose facing toward the orange continuation; B747 requires dedicated taxi routing. Code E aircraft (A350 and compatible B777 variants) use opposite pushback heading toward west. Preserve distinction by aircraft type, not generic heavy category. Screenshot is qualitative guidance, not surveyed coordinates or verified full taxi route; reconstruct and validate against source graph and swept envelope before enabling. Existing A320-only sandbox and live fallback unchanged.
+- Audit B777 map icon aspect ratio, transparent padding and physical length/wingspan scaling by variant; owner reports stretched appearance. No asset change until measured.
