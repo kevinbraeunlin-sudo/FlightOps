@@ -19,22 +19,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - name: Restore static airport infrastructure
-        id: airport-pack
-        uses: actions/cache@v4
-        with:
-          path: public/infrastructure
-          key: flightops-osm-eddm-v2
-      - name: Preserve verified Munich bootstrap package
-        run: |
-          mkdir -p public/infrastructure
-          if [ ! -s public/infrastructure/EDDM.json ]; then
-            curl --fail --location --connect-timeout 15 --max-time 60 'https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/packs/EDDM.json' -o public/infrastructure/EDDM.json || curl --fail --location --connect-timeout 15 --max-time 60 'https://kevinbraeunlin-sudo.github.io/FlightOps/infrastructure/EDDM.json' -o public/infrastructure/EDDM.json
-          fi
-          test -s public/infrastructure/EDDM.json
-      - name: Bundle verified Mexico City airport package
-        run: |
-          curl --fail --location --retry 2 --connect-timeout 15 --max-time 60 https://raw.githubusercontent.com/kevinbraeunlin-sudo/FlightOps/airport-data/packs/MMMX.json -o public/infrastructure/MMMX.json
+      - name: Build without legacy OSM bootstrap downloads
+        run: mkdir -p public/infrastructure
       - name: Validate isolated MMMX preview and ground trial
         run: node --test test/xplanePreview.test.js test/xplaneGroundTrial.test.js
       - run: npm run build
