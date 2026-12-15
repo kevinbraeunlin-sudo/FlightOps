@@ -1868,3 +1868,6 @@ Suggested next implementation order: confirm latest combined CI and deployment f
 
 ### Migration — decouple deployment from legacy OSM bootstrap
 - Removed Pages cache restore and mandatory EDDM/MMMX OSM downloads; build creates infrastructure directory without requiring airport-data branch. Existing remote packages and browser caches retained pending native XP adapter and active-flight migration. No runtime source change. Verify Pages build and cold-start behavior before deleting packages. No version bump for deployment-only change.
+
+### X-Plane native adapter foundation
+- Added stageXpInfrastructure using existing buildGroundGraph and infrastructure schema. Preserves source directed edges, size/hotzone metadata, stand heading and runway endpoint records. Staging only, no cache or activation integration; temporary XP IDs not compatible with saved stand IDs. No inferred stand links. Next group runway edges, validate holding points and stand access, enforce size/hotzones in existing routing, establish stable IDs and migration. Added pinned MMMX regression to Pages CI; not yet confirmed. No runtime version bump or legacy deletion.
