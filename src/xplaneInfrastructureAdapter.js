@@ -10,7 +10,33 @@ export function stageXpInfrastructure(source,airport,now=Date.now()){
   const a=nodes.get(e.from),b=nodes.get(e.to);if(!a||!b||a===b||!["taxiway","runway"].includes(e.kind)||typeof e.oneway!=="boolean")throw Error("Invalid source edge");
   features.push({id:"xp-edge/"+i,kind:e.kind,ref:e.name||"",name:e.name||"",surface:"",area:false,geometry:[a.p,b.p],nodeIds:[a.id,b.id],oneway:e.oneway?"yes":"no",xpMaxCode:e.maxCode??null,xpZones:e.zones||[],xpSourceNodes:[e.from,e.to]});
  }
+ // Group exact named runway chains; no nearest-node snapping.
+ const runwayGroups=[],holdingCandidates=[];
+ for(const [i,r] of source.runways.entries()){
+  const names=r.ends.map(e=>e.ident),matches=features.filter(f=>f.kind==="runway"&&[names.join("/"),[...names].reverse().join("/")].includes(f.ref));
+  const adj=new Map();for(const f of matches)for(const [a,b] of [f.nodeIds,[...f.nodeIds].reverse()]){if(!adj.has(a))adj.set(a,[]);adj.get(a).push(b);}
+  const ends=[...adj].filter(([,v])=>v.length===1).map(([k])=>k);
+  if(ends.length!==2||[...adj.values()].some(v=>v.length>2))throw Error("Invalid runway chain "+names.join("/"));
+  const path=[ends[0]];while(path.length<=adj.size){const next=adj.get(path.at(-1)).find(n=>n!==path.at(-2));if(next===undefined)break;if(path.includes(next))throw Error("Cyclic runway chain");path.push(next);}
+  if(path.length!==adj.size)throw Error("Disconnected runway chain");
+  const byId=new Map([...nodes.values()].map(n=>[n.id,n.p])),start=point(r.ends[0].coordinates),distance=p=>(p.lat-start.lat)**2+(p.lon-start.lon)**2;
+  if(distance(byId.get(path[0]))>distance(byId.get(path.at(-1))))path.reverse();
+  const id="xp-runway/"+i,group={id,kind:"runway",ref:names.join("/"),name:names.join("/"),area:false,geometry:path.map(n=>byId.get(n)),nodeIds:path,oneway:"no",xpWidthM:r.widthM};
+  // Keep original edge directions in graph; grouped feature is for runway lookup.
+  runwayGroups.push(group);
+  const runwayNodes=new Set(path),taxi=features.filter(f=>f.kind==="taxiway");
+  for(const f of taxi){
+   const zones=f.xpZones.filter(z=>z.runways.some(n=>names.includes(n)));
+   if(!zones.length)continue;
+   for(const n of f.nodeIds){
+    if(runwayNodes.has(n))continue;
+    const adjacent=taxi.filter(t=>t.nodeIds.includes(n));
+    if(adjacent.some(t=>!t.xpZones.some(z=>z.runways.some(k=>names.includes(k)))))holdingCandidates.push({runwayId:id,nodeId:n,wayId:f.id,zones,verified:false});
+   }
+  }
+ }
  for(const [i,s] of source.stands.entries())features.push({id:"xp-stand/"+i,kind:"parking_position",ref:s.name,name:s.name,geometry:[point(s.coordinates)],nodeIds:[],area:false,oneway:"",remote:s.kind!=="gate",xpHeading:s.headingTrue,xpMaxCode:s.maxCode??null,xpOperation:s.operation,xpAirlines:s.airlines||[],xpConnection:"unverified"});
  const counts=Object.fromEntries(INFRA_TYPES.map(k=>[k,features.filter(f=>f.kind===k).length]));
- return {schema:INFRA_SCHEMA,airportId:airport.id,code,lat:airport.lat,lng:airport.lng,radius:queryRadius(airport),coverage:"xp-staging",fetchedAt:now,source:"x-plane-apt.dat",sourceFormat:source.format,eligibleForProduction:false,features,counts,graph:buildGroundGraph(features),xpRunways:source.runways.map(r=>({...r,ends:r.ends.map(e=>({...e,position:point(e.coordinates)}))})),xpIssues:source.issues||[],blockers:["Unverified stand connections","Runway edge grouping and holding points not validated","Aircraft size and hotzone restrictions not enforced by legacy router","Persistent identity mapping not established"]};
+ const graph=buildGroundGraph(features);
+ return {schema:INFRA_SCHEMA,airportId:airport.id,code,lat:airport.lat,lng:airport.lng,radius:queryRadius(airport),coverage:"xp-staging",fetchedAt:now,source:"x-plane-apt.dat",sourceFormat:source.format,eligibleForProduction:false,features:[...features,...runwayGroups],counts:{...counts,runway:counts.runway+runwayGroups.length},graph,xpHoldingCandidates:holdingCandidates,xpRunways:source.runways.map(r=>({...r,ends:r.ends.map(e=>({...e,position:point(e.coordinates)}))})),xpIssues:source.issues||[],blockers:["Unverified stand connections","Holding candidates not validated against markings; runway controller integration pending","Aircraft size and hotzone restrictions not enforced by legacy router","Persistent identity mapping not established"]};
 }
