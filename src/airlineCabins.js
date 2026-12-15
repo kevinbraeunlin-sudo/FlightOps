@@ -1,0 +1,36 @@
+import {getAircraft} from "./aircraft.js";
+import {defaultCabin,validateCabin,validateStoredCabin,CABIN_CLASSES} from "./cabin.js";
+
+export function supportsAirlineCabin(model){
+ return !!model?.marketEligible&&model.role!=="cargo"&&Number.isSafeInteger(model.maxPassengers)&&model.maxPassengers>0;
+}
+// One explicit passenger cabin per model. Missing entries retain factory defaults;
+// existing installed cabins and named order templates are never inferred as standards.
+export function validateAirlineCabins(value){
+ if(value==null)return [];
+ if(!Array.isArray(value)||value.length>500)throw Error("Invalid airline cabin standards");
+ const seen=new Set();
+ return value.map(entry=>{
+  const model=getAircraft(entry?.modelId);
+  if(!supportsAirlineCabin(model)||seen.has(model.id))throw Error("Invalid or duplicate airline cabin model");
+  seen.add(model.id);
+  return {modelId:model.id,cabin:validateStoredCabin(model,entry.cabin)};
+ }).sort((a,b)=>a.modelId.localeCompare(b.modelId));
+}
+export function airlineCabin(profile,model){
+ const entry=(profile.airlineCabins||[]).find(x=>x.modelId===model.id);
+ return entry?validateStoredCabin(model,entry.cabin):defaultCabin(model);
+}
+export function hasAirlineCabin(profile,modelId){
+ return (profile.airlineCabins||[]).some(x=>x.modelId===modelId);
+}
+export function sameCabin(a,b){
+ return !!a&&!!b&&CABIN_CLASSES.every(({id})=>a[id]?.count===b[id]?.count&&a[id]?.style===b[id]?.style);
+}
+export function saveAirlineCabin(profile,action){
+ const model=getAircraft(action.modelId);
+ if(!supportsAirlineCabin(model))throw Error("Choose a supported passenger aircraft type");
+ const entries=validateAirlineCabins(profile.airlineCabins).filter(x=>x.modelId!==model.id);
+ const cabin=validateCabin(model,action.cabin);
+ return {...profile,airlineCabins:validateAirlineCabins([...entries,{modelId:model.id,cabin}])};
+}

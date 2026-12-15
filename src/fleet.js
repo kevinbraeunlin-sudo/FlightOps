@@ -1,4 +1,5 @@
-import {defaultCabin,validateCabin,migrateCabin,validateStoredCabin} from "./cabin.js";
+import {validateCabin,migrateCabin,validateStoredCabin} from "./cabin.js";
+import {airlineCabin} from "./airlineCabins.js";
 import {getAircraft} from "./aircraft.js";
 import {validateOptions,orderQuote} from "./aircraftOrder.js";
 import {validateHomebase} from "./homebase.js";
@@ -61,7 +62,7 @@ export function purchaseAircraft(profile,action,now){
  const registration=normalizeRegistration(action.registration);
  if(fleet.some(a=>registrationKey(a.registration)===registrationKey(registration)))throw Error("Registration already in use");
  if(action.liveryId!==null&&!purchaseLiveries(model,profile.airlineIcao).some(l=>l.id===action.liveryId))throw Error("Choose an indexed airline or generic livery, or leave unassigned");
- const cabin=validateCabin(model,action.cabin===undefined?defaultCabin(model):action.cabin),options=validateOptions(model.id,action.options),quote=orderQuote(model,cabin,options);
+ const cabin=validateCabin(model,action.cabin===undefined?airlineCabin(profile,model):action.cabin),options=validateOptions(model.id,action.options),quote=orderQuote(model,cabin,options);
  const testFunded=profile.unlimitedTestFunds===true;
  if(!testFunded&&balance!==null&&balance<quote.total)throw Error("Insufficient funds");
  if(!validTime(now))throw Error("Invalid purchase date");

@@ -13,6 +13,7 @@ import {startDispatch,advanceDispatch,dispatchView,canStartDispatch} from "./dis
 import {preset,configuration,getDifficulty} from "./gameConfig.js";
 import {getAirline,validateDraft,validateProfile} from "./airlines.js";
 import {changeTemplate} from "./aircraftOrder.js";
+import {saveAirlineCabin} from "./airlineCabins.js";
 import {purchaseAircraft,purchaseAircraftBatch,changeAircraftLivery,changeAircraftCabin,changeAircraftTaxiSpeed} from "./fleet.js";
 import {validateOperationsMode,setOperationsMode} from "./operations.js";
 import {changeAirportPreference,migrateAirportLibrary,sharedAirportPreferences,attachSharedAirportPreferences,validateAirportPreferences,mergeAirportLibraries} from "./airportPreferences.js";
@@ -41,7 +42,7 @@ export function transition(s, action, now, environment=null) {
    const runtime=advancePoeOperations(s.poeOperations,environment,target);
    const applied=applyEconomyProfile(s.airlineProfile,runtime);s={...s,airlineProfile:applied.profile,poeOperations:applied.runtime};t=runtime.lifecycle.cursor;
   }
-  if(s.poeOperations&&!liveEdit&&!towEdit&&!["openRoute","syncDispatcher","settings","developer","pause","resume","advance","setTime","real","setTimeRate","newGame","changeAircraftTaxiSpeed"].includes(action.type))throw Error("POE is active: fleet, schedules and airport profiles are locked in this first release. Keep your backup; live network editing is not yet supported.");
+  if(s.poeOperations&&!liveEdit&&!towEdit&&!["openRoute","syncDispatcher","settings","developer","pause","resume","advance","setTime","real","setTimeRate","newGame","changeAircraftTaxiSpeed","saveAirlineCabin"].includes(action.type))throw Error("POE is active: fleet, schedules and airport profiles are locked in this first release. Keep your backup; live network editing is not yet supported.");
   if(s.poeMode&&!s.poeOperations&&s.airlineProfile?.dispatch){if(!canSelectPoe(s.airlineProfile))throw Error("Cannot stage an already operating legacy airline");const d=s.airlineProfile.dispatch;s={...s,airlineProfile:{...s.airlineProfile,dispatch:{...d,cursor:Math.max(t,d.cursor)}}};}
 
   // Planning-only configuration edits use the last valid dispatch checkpoint.
@@ -92,6 +93,7 @@ case "foundAirline": {if(s.airlineProfile||s.airlineDraft?.step!=="review")throw
     case "purchaseAircraft": {if(!s.airlineProfile)throw Error("Found an airline first");const p=s.airlineProfile,order=purchaseAircraft(p,action,t);n.airlineProfile=validateProfile(!liveEdit&&action.deliveryStandIds!==undefined?parkDeliveredOrder(p,order,t,action.deliveryStandIds,environment?.stands?.[p.homebase.id]):order);const a=n.airlineProfile.fleet.at(-1);detail=a.registration+" / "+a.modelId+" / USD "+a.pricePaid;break;}
     case "purchaseAircraftBatch": {if(!s.airlineProfile)throw Error("Found an airline first");const p=s.airlineProfile,order=purchaseAircraftBatch(p,action,t);n.airlineProfile=validateProfile(!liveEdit&&action.deliveryStandIds!==undefined?parkDeliveredOrder(p,order,t,action.deliveryStandIds,environment?.stands?.[p.homebase.id]):order);detail=action.modelId+" / "+action.registrations.length+" aircraft";break;}
     case "saveAircraftTemplate": case "removeAircraftTemplate": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeTemplate(s.airlineProfile,action));detail=action.modelId;break;}
+    case "saveAirlineCabin": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(saveAirlineCabin(s.airlineProfile,action));if(s.poeOperations){const runtime=s.poeOperations;n.poeOperations={...runtime,scenario:{...runtime.scenario,profile:{...runtime.scenario.profile,airlineCabins:n.airlineProfile.airlineCabins}}};}detail=action.modelId;break;}
     case "changeAircraftLivery": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftLivery(s.airlineProfile,action));detail=String(action.id);break;}
     case "changeAircraftTaxiSpeed": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftTaxiSpeed(s.airlineProfile,action));if(s.poeOperations){const runtime=s.poeOperations,profile=changeAircraftTaxiSpeed(runtime.scenario.profile,action);n.poeOperations={...runtime,scenario:{...runtime.scenario,profile}};}detail=String(action.id)+" / "+action.speedKt+" kt";break;}
      case "changeAircraftCabin": {if(!s.airlineProfile)throw Error("Found an airline first");n.airlineProfile=validateProfile(changeAircraftCabin(s.airlineProfile,action));detail=String(action.id);break;}

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {createState,transition} from "../src/clock.js";
 import {validateState,makeExport,readExport} from "../src/storage.js";
 import {getAircraft} from "../src/aircraft.js";
+import {defaultCabin,updateCabin} from "../src/cabin.js";
+import {airlineCabin,validateAirlineCabins} from "../src/airlineCabins.js";
 import {normalizeRegistration,registrationKey,fleetInvestment,purchaseLiveries} from "../src/fleet.js";
 const t=Date.UTC(2026,11,2),base={id:1,ident:"EDDM",icao:"EDDM",iata:"MUC",name:"Munich",lat:48.35,lng:11.78,zone:"Europe/Berlin"},other={...base,id:2,ident:"EDDF",icao:"EDDF",iata:"FRA",name:"Frankfurt",lat:50,lng:8};
 function founded(difficulty="normal",withBase=true){let s=createState(t);for(const action of [{type:"selectAirline",airlineIcao:"AMX"},{type:"selectDifficulty",difficulty}])s=transition(s,action,t);s=transition(s,{type:"configureGame",settings:s.airlineDraft.settings,reputation:s.airlineDraft.reputation},t);s=transition(s,{type:"selectDraftHomebase",homebase:base},t);s=transition(s,{type:"foundAirline"},t);if(!withBase)s.airlineProfile={...s.airlineProfile,homebase:null};return s;}
@@ -87,4 +89,22 @@ test("legacy save migration keeps reusable airport rules but never transfers fli
  const noGlobal=validateState({...migrated,airportLibrary:[]});
  assert.equal(noGlobal.airlineProfile.airportPreferences[0].taxiRoutes.length,1);
  assert.equal(noGlobal.airlineProfile.airportPreferences[0].taxiRoutes[0].routeId,44);
+});
+
+test("airline cabin standard can be set before purchase, persists, and becomes default order cabin",()=>{
+ let s=founded("sandbox");const cabin=updateCabin(model,defaultCabin(model),"business",{count:20});const original=s.airlineProfile;
+ s=transition(s,{type:"saveAirlineCabin",modelId:model.id,cabin},t);
+ assert.equal(s.airlineProfile.balance,original.balance);assert.deepEqual(s.airlineProfile.fleet,[]);assert.deepEqual(s.airlineProfile.routes,original.routes);
+ const restored=readExport(JSON.parse(JSON.stringify(makeExport(s,t))),t,99);
+ assert.deepEqual(airlineCabin(restored.airlineProfile,model),cabin);
+ s=buy(restored);assert.deepEqual(s.airlineProfile.fleet[0].cabin,cabin);
+ const individual=defaultCabin(model);s=buy(s,{registration:"XA-DEF",cabin:individual});assert.deepEqual(s.airlineProfile.fleet[1].cabin,individual);
+ const before=s.airlineProfile.fleet, balance=s.airlineProfile.balance;
+ s=transition(s,{type:"saveAirlineCabin",modelId:model.id,cabin:individual},t);
+ assert.deepEqual(s.airlineProfile.fleet,before);assert.equal(s.airlineProfile.balance,balance);assert.deepEqual(airlineCabin(s.airlineProfile,model),individual);
+});
+test("airline cabin standards reject duplicate, unknown and invalid configurations; old saves default safely",()=>{
+ const s=founded("sandbox"),cabin=defaultCabin(model),entry={modelId:model.id,cabin};
+ assert.deepEqual(airlineCabin(s.airlineProfile,model),cabin);assert.throws(()=>validateAirlineCabins([entry,entry]));assert.throws(()=>validateAirlineCabins([{...entry,modelId:"unknown"}]));
+ assert.throws(()=>transition(s,{type:"saveAirlineCabin",modelId:model.id,cabin:{...cabin,economy:{count:0,style:"standard"}}},t));
 });

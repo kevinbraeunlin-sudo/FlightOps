@@ -1,6 +1,9 @@
 import React,{useState} from "react";
 import type {Profile} from "./AirlineSetup";
-import {getAircraft} from "./aircraft.js";
+import {AIRCRAFT,getAircraft} from "./aircraft.js";
+import {airlineCabin,hasAirlineCabin,sameCabin,supportsAirlineCabin} from "./airlineCabins.js";
+import {cabinStats,defaultCabin} from "./cabin.js";
+import CabinEditor from "./CabinEditor";
 import {GROUND_TASKS,ownedModelIds,defaultGroundProfile,getGroundProfile,groundProfileStats,validateGroundProfile,resizeGroundProfile} from "./groundTiming.js";
 import {learnedGroundService} from "./blockHistory.js";
 export function ProfileEditor({profile,modelId,busy,act,locked=false}:{profile:Profile;modelId:string;busy:boolean;act:(a:any)=>Promise<boolean>;locked?:boolean}){
@@ -21,7 +24,28 @@ export function ProfileEditor({profile,modelId,busy,act,locked=false}:{profile:P
  <small>{learn.turnaround?"Observed turnaround: "+learn.turnaround.minutes+" min · "+learn.turnaround.samples+" observations":"Awaiting turnaround observations."}</small><button disabled={busy||locked} onClick={()=>{setDraft(defaultGroundProfile(modelId));setTarget(null);setMessage("");}}>Restore type defaults</button></details>
  </section>;
 }
+function AirlineCabinEditor({profile,modelId,busy,act}:{profile:Profile;modelId:string;busy:boolean;act:(a:any)=>Promise<boolean>}){
+ const model=getAircraft(modelId)!,saved=airlineCabin(profile,model),explicit=hasAirlineCabin(profile,modelId);
+ const [draft,setDraft]=useState(()=>saved),[message,setMessage]=useState("");
+ const tails=(profile.fleet||[]).filter(a=>a.modelId===modelId),templates=(profile.aircraftTemplates||[]).filter(t=>t.modelId===modelId);
+ const matching=tails.filter(a=>sameCabin(a.cabin??defaultCabin(model),saved)).length;
+ const stats=cabinStats(model,draft),changed=!sameCabin(draft,saved);
+ return <section><div className="compact-title"><h2>Airline standard cabin</h2><strong>{cabinStats(model,saved).total} seats</strong></div>
+ <small>{model.name} · {explicit?"Saved airline standard":"Factory default — no airline standard saved yet"}</small>
+ <small>{tails.length?matching+" of "+tails.length+" installed cabins match the current standard.":"No aircraft owned. Configure this type before purchase."}</small>
+ <small>New orders and route planning use this standard. Saving it does not refit aircraft, change bookings or charge money.</small>
+ {(tails.length>0||templates.length>0)&&<label>Copy existing configuration<select value="" disabled={busy} onChange={e=>{const key=e.target.value;if(key.startsWith("tail:")){const a=tails.find(a=>String(a.id)===key.slice(5));if(a)setDraft(a.cabin??defaultCabin(model));}else if(key.startsWith("template:")){const t=templates[Number(key.slice(9))];if(t)setDraft(t.cabin);}setMessage("");}}><option value="">Select a cabin to copy</option>{tails.map(a=><option key={a.id} value={"tail:"+a.id}>{a.registration}</option>)}{templates.map((t,i)=><option key={t.name} value={"template:"+i}>Template · {t.name}</option>)}</select></label>}
+ <CabinEditor model={model} value={draft} onChange={v=>{setDraft(v);setMessage("");}} disabled={busy}/>
+ <button className="primary" disabled={busy||!stats.valid||explicit&&!changed} onClick={async()=>{if(await act({type:"saveAirlineCabin",modelId,cabin:draft}))setMessage("Airline standard saved. Existing aircraft unchanged.");else setMessage("Standard not saved.");}}>Save airline standard</button>
+ {message&&<small role="status">{message}</small>}
+ </section>;
+}
 export default function GroundOperationsPage({profile,busy,act,go,locked=false}:{profile:Profile;busy:boolean;act:(a:any)=>Promise<boolean>;go:(id:string)=>void;locked?:boolean}){
- const ids=ownedModelIds(profile),[selected,setSelected]=useState(ids[0]||""),id=ids.includes(selected)?selected:ids[0];
- return <><section><h2>Aircraft types</h2>{!ids.length?<><p>Buy an aircraft first.</p><button onClick={()=>go("Market")}>Aircraft market →</button></>:<label>Aircraft type<select value={id} onChange={e=>setSelected(e.target.value)} disabled={busy}>{ids.map(id=><option key={id} value={id}>{getAircraft(id)?.name}</option>)}</select></label>}</section>{id&&<ProfileEditor key={id} profile={profile} modelId={id} busy={busy} act={act} locked={locked}/>}</>;
+ const owned=ownedModelIds(profile),models=AIRCRAFT.filter(m=>supportsAirlineCabin(m)||owned.includes(m.id)).sort((a,b)=>Number(owned.includes(b.id))-Number(owned.includes(a.id))||a.name.localeCompare(b.name));
+ const [selected,setSelected]=useState(owned[0]||models[0]?.id||""),[tab,setTab]=useState("cabin"),model=models.find(m=>m.id===selected)??models[0],id=model?.id;
+ const canCabin=supportsAirlineCabin(model),canGround=!!id&&owned.includes(id),showCabin=canCabin&&(tab==="cabin"||!canGround);
+ return <><section><h2>Aircraft types</h2><small>Configure a type before or after buying aircraft.</small>{model&&<label>Aircraft type<select value={id} onChange={e=>{setSelected(e.target.value);setTab("cabin");}} disabled={busy}>{models.map(m=><option key={m.id} value={m.id}>{m.name} · {owned.includes(m.id)?"Owned":"Market"}</option>)}</select></label>}
+ {canCabin&&canGround&&<div className="route-direction-control"><button className={showCabin?"primary":""} onClick={()=>setTab("cabin")}>Cabin configuration</button><button className={!showCabin?"primary":""} onClick={()=>setTab("ground")}>Turnaround</button></div>}</section>
+ {id&&showCabin?<AirlineCabinEditor key={id} profile={profile} modelId={id} busy={busy} act={act}/>:id&&canGround?<ProfileEditor key={id} profile={profile} modelId={id} busy={busy} act={act} locked={locked}/>:null}
+ {model&&!canGround&&<section><small>Turnaround editing is available after acquiring this type.</small><button onClick={()=>go("Market")}>Aircraft market →</button></section>}</>;
 }

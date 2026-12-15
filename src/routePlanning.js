@@ -1,11 +1,12 @@
-import {cabinStats,defaultCabin} from "./cabin.js";
+import {cabinStats} from "./cabin.js";
+import {airlineCabin,hasAirlineCabin} from "./airlineCabins.js";
 import {weightBalance} from "./weightBalance.js";
 // Pure simulation scenarios; no demand forecast or performance certification.
 export function departuresOnDay(legs,originId,destinationId,day){
  return legs.filter(r=>r.enabled&&r.origin?.id===originId&&r.destination?.id===destinationId&&r.days.includes(day)).length;
 }
 export function aircraftCabinChoices(profile,model){
- const entries=[{key:"economy",label:"Standard · 100% Economy",cabin:defaultCabin(model)}];
+ const entries=[{key:"standard",label:hasAirlineCabin(profile,model.id)?"Airline standard":"Airline standard · factory default",cabin:airlineCabin(profile,model)}];
  (profile.aircraftTemplates||[]).filter(t=>t.modelId===model.id).forEach(t=>entries.push({key:"template:"+t.name,label:"Template · "+t.name,cabin:t.cabin,options:t.options}));
  (profile.fleet||[]).filter(a=>a.modelId===model.id&&a.cabin).forEach(a=>entries.push({key:"aircraft:"+a.id,label:"Owned · "+a.registration,cabin:a.cabin,options:a.options}));
  return entries;
