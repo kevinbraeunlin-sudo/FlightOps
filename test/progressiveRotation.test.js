@@ -74,3 +74,5 @@ test("linked return across horizon remains with its late incoming tail",()=>{
  const next=planProgressiveRotations(profile,null,day+D,day+2*D,{strictHub:true,allowProjectedDelay:true,projectedTails:[{id:1,airportId:b.id,readyAt:day+D+10*60*M,previousRoute:1,previousScheduled:day+23*60*M}]});
  assert.equal(next.rows[0].aircraftId,1);assert.equal(next.rows[0].estimatedDeparture,day+D+10*60*M);
 });
+
+test("required weekday type is strict and linked return inherits outbound weekday",()=>{const profile={homebase:a,operationsMode:"hub",fleet:[fleet[0]],routes:[route(1,a,b,"23:00",{modelIds:["a320neo","a321neo"],weekdayTypes:{0:"a321neo",1:"a320neo"}}),route(2,b,a,"01:00",{returnOfId:1,modelIds:["a320neo","a321neo"]})]};const plan=planProgressiveRotations(profile,null,day,day+2*D,{strictHub:true,allowProjectedDelay:true});const out=plan.rows.find(r=>r.routeId===1&&r.scheduled<day+D);assert.equal(out.aircraftId,null);assert.equal(out.requiredModelId,"a321neo");const ret=plan.rows.find(r=>r.routeId===2&&r.scheduled>=day+D);assert.equal(ret.aircraftId,null);assert.equal(ret.requiredModelId,"a321neo");});

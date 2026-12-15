@@ -1,8 +1,9 @@
 // Type-level advisory planning. The actual dispatcher remains the only
 // assignment authority. One dated outbound uses one tail for the full return.
 import {getAircraft} from "./aircraft.js";
+import {airlineCabin} from "./airlineCabins.js";
 import {aircraftFitsRoute} from "./assignmentPolicy.js";
-import {blockTimePrediction,datedHubReturn,distanceNm} from "./schedule.js";
+import {blockTimePrediction,datedHubReturn,distanceNm,requiredWeekdayType,scheduleWeekday} from "./schedule.js";
 import {departuresBetween} from "./scheduledFlights.js";
 import {turnaroundPrediction} from "./groundTiming.js";
 import {aircraftHubWindows} from "./routeAvailability.js";
@@ -34,7 +35,9 @@ export function draftRotationRows(profile,source,legs,modelIds,now,end){
  const ret={...back,returnOfId:out.id};
  return departuresBetween([out],now-1,end-1).map(({scheduled})=>{
   const returnAt=datedHubReturn(profile,out,ret,scheduled);
+  const requiredModelId=requiredWeekdayType(out,scheduled);
   const variants=modelIds.flatMap(id=>{
+   if(requiredModelId&&id!==requiredModelId)return [];
    const m=getAircraft(id);
    if(!Number.isFinite(returnAt)||!aircraftFitsRoute(out,id,m,distanceNm(out.origin,out.destination))||!aircraftFitsRoute(ret,id,m,distanceNm(ret.origin,ret.destination)))return [];
    const outboundBlock=block(profile,out,id),inboundBlock=block(profile,ret,id),spokeTurn=turn(profile,out.destination.id,id),hubTurn=turn(profile,out.origin.id,id);
@@ -42,7 +45,7 @@ export function draftRotationRows(profile,source,legs,modelIds,now,end){
    return [{modelId:id,ready:returnAt+(inboundBlock+hubTurn)*MIN,outboundBlock,inboundBlock}];
   });
   const retained=existingPair(source,out,ret,scheduled,returnAt,variants.map(v=>v.modelId),fleet);
-  return {departure:scheduled,returnDeparture:returnAt,variants,retained};
+  return {departure:scheduled,returnDeparture:returnAt,variants,retained,requiredModelId,weekday:scheduleWeekday(out,scheduled)};
  });
 }
 export function assignTypeRotations(rows,pools,{fleetLimit=Infinity,score=null}={}){
@@ -68,7 +71,24 @@ export function draftTypeAvailability(profile,source,legs,modelIds,now,end){
  const rows=draftRotationRows(profile,source,legs,modelIds,now,end);
  const last=Math.max(end,...rows.flatMap(r=>r.variants.map(v=>v.ready)));
  const pools=typePools(profile,source,models,legs[0].origin.id,now,last);
- return assignTypeRotations(rows,pools);
+ const checked=assignTypeRotations(rows,pools);
+ const groups=dailyLegGroups(profile,rows,legs[0].origin,legs[0].destination,legs[0].fares,legs[1].fares);
+ const demand={};
+ for(const items of groups.values())for(const x of items)(demand[x.row.departure]??={})[x.direction]={at:x.at,expected:sumClasses(x.pool),expectedByClass:x.pool,fares:x.prices};
+ return {...checked,rows:checked.rows.map(r=>{
+  const dayDemand=demand[r.departure],out=legs[0],back=legs[1];
+  // Economic recommendation is independent of which tail is free. A player
+  // may explicitly turn it into a strict weekday requirement.
+  const ranked=models.flatMap(model=>{
+   if(model.role==="cargo"||!model.maxPassengers||!aircraftFitsRoute(out,model.id,model,distanceNm(out.origin,out.destination))||!aircraftFitsRoute(back,model.id,model,distanceNm(back.origin,back.destination))||!dayDemand?.out||!dayDemand?.back)return [];
+   if(r.departure+(block(profile,out,model.id)+turn(profile,out.destination.id,model.id))*MIN>r.returnDeparture)return [];
+   const tail={id:1,modelId:model.id,cabin:airlineCabin(profile,model)};
+   const a=legEstimate(tail,out.origin,out.destination,dayDemand.out.at,block(profile,out,model.id),dayDemand.out.fares,dayDemand.out.expectedByClass);
+   const b=legEstimate(tail,back.origin,back.destination,dayDemand.back.at,block(profile,back,model.id),dayDemand.back.fares,dayDemand.back.expectedByClass);
+   return [{modelId:model.id,net:a.net+b.net,booked:a.booked+b.booked}];
+  }).sort((a,b)=>b.net-a.net||b.booked-a.booked||a.modelId.localeCompare(b.modelId));
+  return {...r,dayDemand,recommendedModelId:ranked[0]?.modelId??null};
+ })};
 }
 // Price each individual dated leg against the one shared directional daily
 // class pool. Never sum two independent route forecasts for a mixed fleet.

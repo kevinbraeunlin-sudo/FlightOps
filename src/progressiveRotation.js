@@ -5,7 +5,7 @@ import {aircraftFitsRoute,linkedPredecessor,assignmentComparator} from "./assign
 import {MIN,DAY,flightKey} from "./dispatchConstants.js";
 import {departuresBetween} from "./scheduledFlights.js";
 import {getAircraft} from "./aircraft.js";
-import {distanceNm,blockTimePrediction} from "./schedule.js";
+import {distanceNm,blockTimePrediction,requiredWeekdayType} from "./schedule.js";
 import {turnaroundPrediction} from "./groundTiming.js";
 import {hubRotationPairs,isHubDuty} from "./hubRotationPairs.js";
 export const ROTATION_PLAN_VERSION=1;
@@ -37,7 +37,9 @@ export function planProgressiveRotations(profile,checkpoint,from,to,{previous=[]
   const distance=distanceNm(r.origin,r.destination),fixed=fixedAssignments?.[r.id];
   const hubDuty=strictHub&&isHubDuty(profile,r),isReturn=hubDuty&&r.origin.id!==profile.homebase.id;
   const pair=hubDuty?(isReturn?pairs.returns.get(key):pairs.outbound.get(key)):null;
+  const required=isReturn?requiredWeekdayType(pair?.outbound,pair?.outScheduled):requiredWeekdayType(r,scheduled);
   const compatible=tails.filter(t=>{
+   if(required&&t.a.modelId!==required)return false;
    if(t.airportId!==r.origin.id||!aircraftFitsRoute(r,t.a.modelId,t.model,distance)||fixed!=null&&fixed!==t.a.id)return false;
    if(!hubDuty)return true;
    if(!pair)return false;
@@ -48,7 +50,7 @@ export function planProgressiveRotations(profile,checkpoint,from,to,{previous=[]
   // Only a preceding dated duty can supply a predicted late connection.
   // Never borrow a tail from a different airport, a later rotation, or an
   // unknown/blocked projection. On-time alternatives always take priority.
-  const delayed=!onTime.length&&allowProjectedDelay&&!fixedAssignments;
+  const delayed=!onTime.length&&allowProjectedDelay&&!fixedAssignments&&!required;
   // Linked return stays with its incoming tail even when turnaround is late.
   const options=isReturn?compatible:onTime.length?onTime:delayed?compatible.filter(t=>Number.isFinite(t.previousScheduled)&&t.previousScheduled<scheduled&&scheduled-t.previousScheduled<=DAY&&t.ready<=scheduled+MAX_PROJECTED_CONNECTION_DELAY):[];
   const preferred=old?.number===r.flightNumber&&old.originId===r.origin.id&&old.destinationId===r.destination.id?old.aircraftId:null;
@@ -59,13 +61,15 @@ export function planProgressiveRotations(profile,checkpoint,from,to,{previous=[]
     const {r:q,scheduled:at}=events[i];
     if(q.origin.id!==r.origin.id||q.configuredAt>at||committed.has(flightKey({routeId:q.id,scheduled:at})))continue;
     const nm=distanceNm(q.origin,q.destination);
-    const ids=tails.filter(t=>t.airportId===q.origin.id&&t.ready<=at&&aircraftFitsRoute(q,t.a.modelId,t.model,nm)).map(t=>t.a.id);
+    const nextRequired=requiredWeekdayType(q,at);
+    const ids=tails.filter(t=>t.airportId===q.origin.id&&t.ready<=at&&(!nextRequired||t.a.modelId===nextRequired)&&aircraftFitsRoute(q,t.a.modelId,t.model,nm)).map(t=>t.a.id);
     if(ids.length)remaining.push(ids);
    }
    for(const t of options)coverage.set(t.a.id,remainingDepartureCoverage(remaining,t.a.id));
   }
   options.sort(assignmentComparator({id:t=>t.a.id,ready:t=>t.ready,coverage,preferredId:preferred,linkedRoute:linked,previousRoute:t=>t.previousRoute,readyFirst:delayed}));
   const t=options[0],row={routeId:r.id,number:r.flightNumber,scheduled,originId:r.origin.id,destinationId:r.destination.id,aircraftId:t?.a.id??null,status:t?"planned":"unassigned"};
+  if(required)row.requiredModelId=required;
   if(pair){row.hubOutboundKey=pair.outKey;row.hubReturnKey=pair.returnKey;}
   if(t){
    const block=r.blockMinutes??blockTimePrediction(r.origin,r.destination,[t.a.modelId],profile.blockHistory||[]).minutes;
@@ -76,7 +80,7 @@ export function planProgressiveRotations(profile,checkpoint,from,to,{previous=[]
    row.estimatedArrival=estimatedDeparture+Math.round(block*MIN);
    row.estimatedReady=row.estimatedArrival+Math.round(turn*MIN);
    t.airportId=r.destination.id;t.ready=row.estimatedReady;t.previousRoute=r.id;t.previousScheduled=scheduled;
-  }else row.reason=hubDuty&&!pair?"No unique linked hub rotation for this date":isReturn?"Waiting for assigned aircraft of the linked outbound flight":"No compatible tail ready at scheduled origin";
+  }else row.reason=hubDuty&&!pair?"No unique linked hub rotation for this date":isReturn?"Waiting for assigned aircraft of the linked outbound flight":required?"Required aircraft type "+required+" unavailable at scheduled departure. Review fleet or change the weekday type.":"No compatible tail ready at scheduled origin";
   rows.push(row);
  }
  return {version:ROTATION_PLAN_VERSION,from,to,rows};

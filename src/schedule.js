@@ -37,6 +37,8 @@ export function validateSchedule(raw){
  if(typeof raw.departure!=="string"||!/^([01]\d|2[0-3]):[0-5]\d$/.test(raw.departure))throw Error("Invalid departure time");
  if(!Array.isArray(raw.days)||!raw.days.length||raw.days.length>7||raw.days.some(d=>!Number.isInteger(d)||d<0||d>6)||new Set(raw.days).size!==raw.days.length)throw Error("Choose at least one valid weekday");
  if(!Array.isArray(raw.modelIds)||!raw.modelIds.length||raw.modelIds.length>100||new Set(raw.modelIds).size!==raw.modelIds.length||raw.modelIds.some(id=>!getAircraft(id)?.marketEligible))throw Error("Choose one or more eligible aircraft types");
+ const weekdayTypes=raw.weekdayTypes??{};
+ if(typeof weekdayTypes!=="object"||Array.isArray(weekdayTypes)||Object.entries(weekdayTypes).some(([d,id])=>!/^[0-6]$/.test(d)||!raw.days.includes(Number(d))||!raw.modelIds.includes(id)))throw Error("Choose a permitted aircraft type for each configured weekday");
  const motionMode=raw.motionMode??"legacy";if(!["legacy","performance"].includes(motionMode))throw Error("Invalid flight motion mode");
  const manual=raw.blockMinutes??null;
  if(manual!==null&&(!Number.isInteger(manual)||manual<15||manual>1800))throw Error("Block time must be 15–1800 minutes");
@@ -47,6 +49,7 @@ export function validateSchedule(raw){
  if(rotationTurnaroundMinutes!==null&&(!Number.isInteger(rotationTurnaroundMinutes)||rotationTurnaroundMinutes<0||rotationTurnaroundMinutes>1440))throw Error("Planned turnaround must be 0–1440 minutes");
  const returnOfId=raw.returnOfId??null;
  if(returnOfId!==null&&(!Number.isSafeInteger(returnOfId)||returnOfId<=0||returnOfId===raw.id))throw Error("Invalid outbound flight link");
+ if(returnOfId!==null&&Object.keys(weekdayTypes).length)throw Error("Return aircraft type follows the linked outbound flight");
  if(raw.configuredAt!=null&&(!Number.isSafeInteger(raw.configuredAt)||raw.configuredAt<Date.UTC(2000,0,1)||raw.configuredAt>Date.UTC(2100,0,3)))throw Error("Invalid schedule configuration time");
  const gateNames={};for(const k of ["departureGateProfile","arrivalGateProfile"]){const v=raw[k];if(v!=null&&v!==""){if(typeof v!=="string"||!v.trim()||v.length>60)throw Error("Invalid gate profile name");gateNames[k]=v.trim();}}
  const gateSelections={};
@@ -57,7 +60,7 @@ export function validateSchedule(raw){
  }
  if(raw.arrivalGateRestricted!=null&&typeof raw.arrivalGateRestricted!=="boolean")throw Error("Invalid arrival gate restriction");
  if(raw.arrivalGateRestricted===true&&!gateNames.arrivalGateProfile&&!gateSelections.arrivalStandIds?.length)throw Error("Select at least one arrival gate or group for a restricted arrival");
- return {id:raw.id,...(raw.arrivalGateRestricted===true?{arrivalGateRestricted:true}:{}),...(raw.fares!=null?{fares:validateFares(raw.fares)}:{}),...gateNames,...gateSelections,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
+ return {id:raw.id,...(raw.arrivalGateRestricted===true?{arrivalGateRestricted:true}:{}),...(raw.fares!=null?{fares:validateFares(raw.fares)}:{}),...gateNames,...gateSelections,...(raw.configuredAt!=null?{configuredAt:raw.configuredAt}:{}),operationsMode,predecessorId,...(raw.motionMode!=null?{motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),...(rotationTurnaroundMinutes!==null?{rotationTurnaroundMinutes}:{}),...(returnOfId!==null?{returnOfId}:{}),...(Object.keys(weekdayTypes).length?{weekdayTypes}:{}),origin,destination,originAirportId:origin.id,destinationAirportId:destination.id,flightNumber,departure:raw.departure,days:[...raw.days].sort((a,b)=>a-b),modelIds:[...raw.modelIds],blockMinutes:manual,enabled:raw.enabled};
 }
 export function validateSchedules(value){
  if(value==null)return [];
@@ -155,7 +158,7 @@ export function convertScheduleToUtc(r,now,history=[]){
  if(r.timeBasis==="utc")return {...r};
  const n=nextOccurrence({...r,enabled:true},Math.floor(now/MIN)*MIN,history);if(!n)throw Error("No occurrence available to convert");
  const l=scheduleLocalParts(n.departure,r.origin.zone),u=scheduleLocalParts(n.departure,"UTC"),shift=Math.round((Date.UTC(u.year,u.month-1,u.day)-Date.UTC(l.year,l.month-1,l.day))/DAY);
- return {...r,timeBasis:"utc",departure:String(u.hour).padStart(2,"0")+":"+String(u.minute).padStart(2,"0"),days:r.days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b)};
+ return {...r,timeBasis:"utc",departure:String(u.hour).padStart(2,"0")+":"+String(u.minute).padStart(2,"0"),days:r.days.map(d=>((d+shift)%7+7)%7).sort((a,b)=>a-b),...(r.weekdayTypes?{weekdayTypes:Object.fromEntries(Object.entries(r.weekdayTypes).map(([d,id])=>[((Number(d)+shift)%7+7)%7,id]))}:{})};
 }
 export function activeNetwork(profile){
  const airports=new Map(),pairs=new Map();
@@ -251,3 +254,12 @@ export function continuationDraft(profile,previous,kind,now,timeBasis=previous.t
  const mode=effectiveOperations(profile,previous);
  return {origin:previous.destination,destination:chain?null:previous.origin,...(previous.motionMode!=null?{motionMode:previous.motionMode}:{}),...(timeBasis==="utc"?{timeBasis}:{}),flightNumber:number,departure,days,modelIds:[...previous.modelIds],blockMinutes:null,enabled:true,operationsMode:chain?(profile.operationsMode==="chain"?null:"chain"):(mode===profile.operationsMode?null:mode),predecessorId:chain?previous.id:null,...(!chain&&previous.id?{returnOfId:previous.id}:{})};
 }
+
+// A weekday requirement belongs to the outbound schedule's own time basis.
+// Return legs inherit the dated outbound's requirement, never the return weekday.
+export function requiredWeekdayType(route,scheduled){
+ if(!route?.weekdayTypes||!Number.isFinite(scheduled))return null;
+ const p=scheduleLocalParts(scheduled,scheduleZone(route)),day=(new Date(Date.UTC(p.year,p.month-1,p.day)).getUTCDay()+6)%7;
+ return route.weekdayTypes[day]??null;
+}
+export function scheduleWeekday(route,scheduled){const p=scheduleLocalParts(scheduled,scheduleZone(route));return (new Date(Date.UTC(p.year,p.month-1,p.day)).getUTCDay()+6)%7;}

@@ -64,7 +64,7 @@ function FlightCard({r,rotation,at,prefix,profile,busy,act}:{r:any;rotation:any;
    {rotation&&<div className={"poe-rotation-note "+(rotation.status==="Aircraft missing"||rotation.status==="Different aircraft"?"poe-delay":"")}><span>{rotation.isReturn?"Inbound":"Return"} {rotation.number?prefix+rotation.number:"—"} · {datedFlightTime(rotation.scheduled)} Z</span><strong>{rotation.status}</strong></div>}
   </summary>
   <div className="poe-flight-detail">
-   {issue&&<div className="poe-problem-note"><strong>{r.status==="No aircraft"?"Aircraft not assigned":r.status}</strong><small>{r.reason??"No confirmed assignment or operational route."}</small></div>}
+   {issue&&<div className="poe-problem-note"><strong>{r.status==="No aircraft"?"Aircraft not assigned":r.status}</strong><small>{r.reason??"No confirmed assignment or operational route."}</small>{r.requiredModelId&&<small>Required type: {getAircraft(r.requiredModelId)?.model??r.requiredModelId} · review this rotation in Plan flights &amp; fares.</small>}</div>}
    <div className="poe-line"><span>Scheduled departure</span><strong>{datedFlightTime(r.scheduled)} Z</strong></div><small>{code(r.origin)} local · {datedFlightTime(r.scheduled,r.origin?.zone??"UTC")}</small>
    <div className="poe-line"><span>{r.actual.IN!=null?"Actual arrival":"Estimated arrival"}</span><strong>{datedFlightTime(r.actual.IN??r.estimatedArrival)} Z</strong></div><small>{code(r.destination)} local · {datedFlightTime(r.actual.IN??r.estimatedArrival,r.destination?.zone??"UTC")}</small>
    {rotation&&<div className="poe-line"><span>{rotation.isReturn?"Inbound":"Return"} scheduled</span><strong>{datedFlightTime(rotation.scheduled)} Z</strong></div>}
