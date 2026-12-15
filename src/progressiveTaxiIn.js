@@ -11,11 +11,27 @@ import {exitGroundPath,exitPathProgress} from "./progressiveRunwayExit.js";
 import {taxiRouteInfo} from "./groundTraffic.js";
 import {arrivalStandPool} from "./progressiveArrivalStand.js";
 import {forwardRecoveryAnchor} from "./progressiveGround.js";
+import {crossingPlan} from "./progressiveRunwayCrossing.js";
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((b-a+540)%360-180),point=n=>({lat:n.lat,lng:n.lon});
 export const TAXI_IN_RETRY_MS=30000;
 export function taxiInLimit(path,barriers,origin,from=0){
  const l=liveRunwayLimit(path,barriers,origin,null,from);
  return l.kind==="runway entry not verified"&&Math.abs(l.distance-path.length)<1e-6?{distance:path.length,kind:"on-block"}:l;
+}
+// A reachable graph path is not necessarily a fully admissible physical taxi
+// path. Reuse Tower's exact geometric crossing rules before accepting the
+// stand. This is a geometry probe only: live owners, traffic and clearance
+// are still checked when the aircraft actually reaches each holding point.
+export function verifiedTaxiInLimit(path,barriers,origin,from=0){
+ const initial=taxiInLimit(path,barriers,origin,from);
+ let limit=initial;
+ for(let crossings=0;limit.kind==="runway crossing required";crossings++){
+  if(crossings>=12)return null;
+  const grant=crossingPlan(path,{s:limit.distance,v:0,kind:limit.kind,complete:true},barriers,origin,null);
+  if(!grant||grant.end<=limit.distance)return null;
+  limit=taxiInLimit(path,barriers,origin,grant.end);
+ }
+ return limit.kind==="on-block"?initial:null;
 }
 function releaseNode(data,e,pose){
  if(!e||!pose||pose.airborne||pose.groundSpeedKt>.001)return null;
@@ -46,8 +62,8 @@ function planToStand(ctx,tail,g,stand,origin,barriers,release,extraBlocked=[],ma
   const path=liveGroundPath(points,tail.modelId,option.speedKt,false,false,maxTaxiSpeedKt),end=livePose(path,path.length);
   if(metres(end,stand.position)>.1||turn(end.heading,stand.heading)>5)return null;
   if(liveShapesConflict([liveShape(end,tail.modelId,origin)],barriers.map(b=>b.shape)))return null;
-  const limit=taxiInLimit(path,barriers,origin);
-  if(limit.distance<.1||!["on-block","runway crossing required"].includes(limit.kind))return null;
+  const limit=verifiedTaxiInLimit(path,barriers,origin);
+  if(!limit||limit.distance<.1)return null;
   return {stand,points,speedKt:option.speedKt,...(maxTaxiSpeedKt!=null?{maxTaxiSpeedKt}:{}),route:info,releaseNodeId:release,runwayEnd:runway.ident,limit,path,initialPose:{...pose}};
  };
  // Prefer the actual chosen exit's full published/programmed preference if
@@ -120,8 +136,8 @@ export function prepareRollingTaxiIn(ctx,state,tail,record,at,barriers,vehicles=
  if(!path||s>path.unchangedUntilM+1e-6)return null;
  const projected=livePose(path,s,v);
  if(metres(projected,g.pose)>.1||turn(projected.heading,g.pose.heading)>.5)return null;
- const limit=taxiInLimit(path,barriers,origin,s);
- if(!["on-block","runway crossing required"].includes(limit.kind)||!liveGroundCanContinue(path,s,v,limit.distance))return null;
+ const limit=verifiedTaxiInLimit(path,barriers,origin,s);
+ if(!limit||!liveGroundCanContinue(path,s,v,limit.distance))return null;
  const envelope=liveStoppingShapes({id:tail.id,modelId:tail.modelId,pose:g.pose,path,s,v,end:limit.distance},origin);
  if(vehicles.some(o=>o.id!==tail.id&&liveShapesConflict(envelope,liveStoppingShapes(o,origin)))||owners.some(o=>o.id!==tail.id&&liveShapesConflict(envelope,o.shapes??[])))return null;
  return {...plan,path,limit,exitPrefix:true,initialPose:{...g.pose},motionStart:{s,v}};
@@ -145,7 +161,7 @@ export function planTaxiInRecovery(ctx,tail,g,barriers,blockedEdges){
  const node=ctx.data.graph.nodes[anchor.nodeId],origin=ctx.profile.homebase;if(!node)return null;
  const seed={...g,pose:{...g.pose,lat:node.lat,lng:node.lon},landing:{...g.landing,exit:{...g.landing.exit,releaseNodeId:anchor.nodeId,chain:[anchor.nodeId]}}};
  const plan=planToStand(ctx,tail,seed,g.taxiIn.stand,origin,barriers,anchor.nodeId,blockedEdges,g.taxiIn.maxTaxiSpeedKt??null);if(!plan)return null;
- const points=[...anchor.prefix.slice(0,-1),...plan.points],path=liveGroundPath(points,tail.modelId,plan.speedKt,false,false,plan.maxTaxiSpeedKt??null),limit=taxiInLimit(path,barriers,origin),start=livePose(path,0);
- if(metres(start,g.pose)>.001||turn(start.heading,g.pose.heading)>.1||limit.distance<10||!["on-block","runway crossing required"].includes(limit.kind))return null;
+ const points=[...anchor.prefix.slice(0,-1),...plan.points],path=liveGroundPath(points,tail.modelId,plan.speedKt,false,false,plan.maxTaxiSpeedKt??null),limit=verifiedTaxiInLimit(path,barriers,origin),start=livePose(path,0);
+ if(!limit||metres(start,g.pose)>.001||turn(start.heading,g.pose.heading)>.1||limit.distance<10)return null;
  return {...plan,points,path,limit,initialPose:{...g.pose},route:{...plan.route,status:"traffic-alternative"}};
 }

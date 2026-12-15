@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {offset,distance,bearing} from "../src/runwayPlanning.js";
-import {runwayBarriers,liveRunwayIntrusion} from "../src/liveAircraftGround.js";
-import {prepareProgressiveTaxiIn} from "../src/progressiveTaxiIn.js";
+import {runwayBarriers,liveRunwayIntrusion,liveGroundPath} from "../src/liveAircraftGround.js";
+import {prepareProgressiveTaxiIn,verifiedTaxiInLimit,taxiInLimit} from "../src/progressiveTaxiIn.js";
 import {advanceLiveProgressiveDay,liveLabMarkers} from "../src/progressiveLiveLab.js";
 const o={id:1,icao:"TEST",lat:48.69,lng:9.22,elevationFt:1000},p=(h,m,from=o)=>offset(from,h,m/1852);
 const runwayNode=p(90,2200),release=p(180,120,runwayNode),junction=p(180,220,release),park=p(180,100,junction);
@@ -178,4 +178,19 @@ test("exit path junction rounds a forward turn, retains actual motion and applie
  let crossed=false;
  for(let i=0;i<200&&!q.complete;i++){q=stepLiveGround([q],o)[0];if(q.s>prefix.length&&q.s<prefix.length+80){crossed=true;assert.ok(q.v>0);}}
  assert.ok(crossed);assert.ok(q.complete);assert.equal(q.v,0);
+});
+
+// A graph route that only grazes a protected runway and returns to the
+// original side must not be assigned as a usable arrival path.
+test("arrival preflight rejects same-side runway intrusion while retaining valid crossings",()=>{
+ const pt=(x,y)=>p(0,y,p(90,x)),f={kind:"runway",ref:"09/27",geometry:[pt(-1500,0),pt(1500,0)].map(coord)},barriers=runwayBarriers({features:[f]},o);
+ const straight=liveGroundPath([pt(0,-200),pt(0,200)],"a320neo",22.5);
+ const valid=verifiedTaxiInLimit(straight,barriers,o);
+ assert.equal(valid.kind,"runway crossing required");
+ assert.deepEqual(valid,taxiInLimit(straight,barriers,o));
+ const grazing=liveGroundPath([pt(0,-200),pt(0,-50),pt(160,-50),pt(160,-200)],"a320neo",22.5);
+ assert.equal(taxiInLimit(grazing,barriers,o).kind,"runway crossing required");
+ assert.equal(verifiedTaxiInLimit(grazing,barriers,o),null);
+ const clear=liveGroundPath([pt(0,-200),pt(300,-200)],"a320neo",22.5);
+ assert.equal(verifiedTaxiInLimit(clear,barriers,o).kind,"on-block");
 });
