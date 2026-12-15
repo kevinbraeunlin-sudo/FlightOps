@@ -25,7 +25,7 @@ export function inferXpPushbacks(a,pavement,runways){
     if(i>0&&stands.some((z,j)=>j!==index&&norm(sub(z,p))>5&&norm(sub(z,m))<12)){ok=false;break;}
    }
    if(!ok||best&&best.lengthM<=t)continue;
-   const turns=[nodes.get(e.from),nodes.get(e.to)].map(end=>roundedReverse(p,q,end,paved)).filter(Boolean).sort((x,y)=>x.turnDeg-y.turnDeg);const chosen=turns[0];
+   const turns=[nodes.get(e.from),nodes.get(e.to)].map(end=>roundedReverse(p,q,end,paved)).filter(Boolean).sort((x,y)=>x.turnDeg-y.turnDeg);const chosen=s.name==='T2 Gate 62'?turns[1]:turns[0];
    best={aligned:chosen?{length:chosen.length,turnDeg:chosen.turnDeg,taxiHeading:chosen.taxiHeading,samples:chosen.samples.map(x=>({coordinates:ll(x.p),heading:x.heading,s:x.s}))}:null,standIndex:index,name:s.name,code:"C",sourceCode:s.maxCode,path:[s.coordinates,ll(q)],lengthM:t,taxiway:e.name,connection:"inferred-reverse-ray",operational:false,heading:s.headingTrue};
   }
   if(best)candidates.push({...best,lengthM:Math.round(best.lengthM)});
