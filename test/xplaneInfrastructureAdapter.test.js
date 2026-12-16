@@ -42,3 +42,32 @@ test("MMMX systematic A320 network audit across stands and both runways",()=>{
  assert.ok(summary.arrival.ok>0&&summary.departure.ok>0);
  assert.equal(JSON.stringify(p.graph.positions),before);
 });
+
+import {stagedMandatoryTaxi} from "../src/xplaneMandatoryTaxi.js";
+import {computeTaxiRoute} from "../src/taxiRouting.js";
+test("staged mandatory taxi uses the existing router without unrestricted fallback",()=>{
+ const nodes={1:{lat:19,lon:-99},2:{lat:19,lon:-98.999},3:{lat:19,lon:-98.998},4:{lat:19.001,lon:-98.998}};
+ const stand={id:"s",kind:"parking_position",ref:"S",geometry:[nodes[1]],xpHeading:90};
+ const runway={id:"r",kind:"runway",ref:"05R/23L",geometry:[nodes[3],nodes[4]],nodeIds:[3,4]};
+ const features=[stand,runway,...[[1,2],[2,3],[1,3]].map(([from,to],i)=>({id:"xp-edge/"+i,kind:"taxiway",ref:"T"+i,geometry:[nodes[from],nodes[to]],nodeIds:[from,to],xpSourceNodes:[from,to],xpMaxCode:"F",oneway:"no"}))];
+ const edges=features.slice(2).map(f=>({wayId:f.id,from:f.nodeIds[0],to:f.nodeIds[1],lengthM:f.nodeIds[1]-f.nodeIds[0]===2?210:105,kind:"taxiway",oneway:"no"}));
+ const pack={code:"MMMX",source:"x-plane-apt.dat",eligibleForProduction:false,features,graph:{nodes,edges,positions:[{featureId:"s",connectedNodeIds:[1]}]}};
+ const request={standId:"s",modelId:"747-8",runwayId:"r",runwayEnd:"05R",runwayNodeId:3,direction:"departure",speedKt:22.5,routeMode:"network",wayIds:[]};
+ const fp=f=>JSON.stringify([f.ref,f.xpSourceNodes,f.xpMaxCode,f.oneway,f.geometry]);
+ const record={...request,id:"synthetic",status:"verified",provenance:"Synthetic test only",standFingerprint:JSON.stringify([stand.ref,stand.geometry,stand.xpHeading]),runwayFingerprint:JSON.stringify([runway.ref,runway.geometry,runway.nodeIds]),segments:edges.slice(0,2).map((e,i)=>({...e,fingerprint:fp(features[i+2])}))};
+ const policies=[{airport:"MMMX",code:"F",routes:[record]}];
+ const before=JSON.stringify(pack);
+ assert.throws(()=>stagedMandatoryTaxi(pack,request,"F",computeTaxiRoute),/not verified/);
+ assert.equal(stagedMandatoryTaxi(pack,{...request,modelId:"a320-200"},"C",computeTaxiRoute).mandatoryRule,undefined);
+ const result=stagedMandatoryTaxi(pack,request,"F",computeTaxiRoute,policies);
+ assert.equal(result.mandatoryRule,"synthetic");assert.deepEqual(result.nodes,[1,2,3]);
+ assert.throws(()=>stagedMandatoryTaxi(pack,{...request,blockedWayIds:["xp-edge/0"]},"F",computeTaxiRoute,policies));
+ assert.throws(()=>stagedMandatoryTaxi(pack,{...request,runwayEnd:"23L"},"F",computeTaxiRoute,policies),/not verified/);
+ assert.throws(()=>stagedMandatoryTaxi(pack,{...request,direction:"arrival"},"F",computeTaxiRoute,policies),/not verified/);
+ const arrival={...request,direction:"arrival"},reverse={...record,direction:"arrival",segments:[...record.segments].reverse().map(e=>({...e,from:e.to,to:e.from}))};
+ assert.deepEqual(stagedMandatoryTaxi(pack,arrival,"F",computeTaxiRoute,[{...policies[0],routes:[record,reverse]}]).nodes,[3,2,1]);
+ assert.throws(()=>stagedMandatoryTaxi(pack,request,"F",()=>({edges:[edges[2]]}),policies),/exactly/);
+ const changed={...pack,features:features.map(f=>f.id==="xp-edge/0"?{...f,xpMaxCode:"E"}:f)};
+ assert.throws(()=>stagedMandatoryTaxi(changed,request,"F",computeTaxiRoute,policies),/changed/);
+ assert.equal(JSON.stringify(pack),before);
+});
