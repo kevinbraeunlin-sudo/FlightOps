@@ -8,6 +8,7 @@ import {xpSourceNodeIndex} from "./xplaneMandatoryTaxi.js";
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
 import {liveGroundPath,livePose,runwayBarriers,liveRunwayIntrusion} from "./liveAircraftGround.js";
 import {bearing,distance} from "./runwayPlanning.js";
+import {validateStand} from "./gatePlanning.js";
 const point=c=>({lat:c[1],lng:c[0]}),coord=n=>({lat:n.lat,lng:n.lon});
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((a-b+540)%360-180);
 export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200"}={}){
@@ -43,4 +44,28 @@ export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200"}={}
   }catch(e){excluded.push({standId,reason:String(e?.message||e)});}
  }
  return {airportId:pack.airportId,icao:pack.code,modelId,status:result.length?"arrival-candidates-ready":"arrival-candidates-blocked",candidates:result,excluded,operational:false,productionReady:false};
+}
+
+
+// A read-only adapter for the explicit isolated native arrival exercise.
+// Keep the original arrival direction, represented by the native schema's
+// stand-to-network access storage order. This is NOT a departure lead-in.
+export function stageXpArrivalStands(pack,source,preview,modelId){
+ const audit=stageXpArrivalAccess(pack,source,preview,{modelId}),stands=[],excluded=[...audit.excluded];
+ for(const c of audit.candidates){
+  try{
+   stands.push(validateStand({id:c.standId,label:c.label,remote:false,maxWingspanM:CODE_LIMITS[c.standCode],standCode:c.standCode,capacitySource:"published-pack",parkingVersion:2,terminalNear:true,position:c.position,heading:c.heading,nodeId:c.arrivalNodeId,accessPath:[...c.arrivalPoints].reverse(),xpArrivalOnly:true},{allowXpArrival:true}));
+  }catch(e){excluded.push({standId:c.standId,reason:String(e?.message||e)});}
+ }
+ return {airportId:pack.airportId,icao:pack.code,fetchedAt:pack.fetchedAt,modelId,stands,excluded,status:stands.length?"ready":"blocked",operational:false,productionReady:false};
+}
+// Admission belongs to the exact staged destination and model. Never use
+// source-only stand IDs for a normal OSM or production airport.
+export function xpArrivalStandAdmitted(ctx,stand,modelId){
+ const data=ctx.data,trial=ctx.xpStagingArrival,air=ctx.xpStagingAirTrial;
+ if(!stand?.xpArrivalOnly||data?.source!=="x-plane-apt.dat"||data.eligibleForProduction!==false||air?.arrivalTaxi!==true||air?.operational!==false||air?.productionReady!==false||air.destinationId!==data.airportId||air.destinationFetchedAt!==data.fetchedAt||air.modelId!==modelId||trial?.status!=="ready"||trial.airportId!==data.airportId||trial.icao!==data.code||trial.fetchedAt!==data.fetchedAt||trial.modelId!==modelId||trial.operational!==false||trial.productionReady!==false)return false;
+ const feature=data.features.find(f=>f.id===stand.id&&f.kind==="parking_position");
+ if(!feature||feature.ref!==stand.label||feature.xpMaxCode!==stand.standCode||!data.graph.nodes[stand.nodeId])return false;
+ const match=trial.stands.find(s=>s.id===stand.id);
+ return !!match&&JSON.stringify(match)===JSON.stringify(stand);
 }

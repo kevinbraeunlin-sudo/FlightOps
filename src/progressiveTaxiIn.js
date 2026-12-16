@@ -2,6 +2,7 @@
 // shared live Ground protection and stable stand allocation. Game only.
 import {bearing,distance} from "./runwayPlanning.js";
 import {validateStand} from "./gatePlanning.js";
+import {xpArrivalStandAdmitted} from "./xplanePoeArrival.js";
 import {standRoutingSource} from "./standLeadIn.js";
 import {airportPreference} from "./airportPreferences.js";
 import {operatingTaxiOptions,mergeOperatingTaxiOptions} from "./airportOperatingProfiles.js";
@@ -94,7 +95,7 @@ function planToStand(ctx,tail,g,stand,origin,barriers,release,extraBlocked=[],ma
 // Read-only fixed-stand test: reuse actual release and taxi geometry, without claiming a stand or changing a lifecycle.
 export function previewTaxiInToStand(ctx,modelId,stand,g,barriers){
  const release=releaseNode(ctx.data,g.landing.exit,g.pose);if(release==null)return null;
- try{return planToStand(ctx,{modelId},g,validateStand(stand),ctx.profile.homebase,barriers,release);}catch{return null;}
+ try{return planToStand(ctx,{modelId},g,validateStand(stand,{allowXpArrival:xpArrivalStandAdmitted(ctx,stand,modelId)}),ctx.profile.homebase,barriers,release);}catch{return null;}
 }
 export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehicles=[],rollingJoin=false){
  const origin=ctx.profile.homebase,g=record.groundPreview;
@@ -112,7 +113,7 @@ export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehic
   if(!stand)break;
   remaining=remaining.filter(s=>s.id!==stand.id);
   try{
-   const candidate=validateStand(stand);
+   const candidate=validateStand(stand,{allowXpArrival:xpArrivalStandAdmitted(ctx,stand,tail.modelId)});
    const plan=planToStand(ctx,tail,g,candidate,origin,barriers,release,[],ctx.profile.fleet?.find(a=>a.id===tail.id)?.maxTaxiSpeedKt??null,rollingJoin);if(plan)return plan;
   }catch{}
  }

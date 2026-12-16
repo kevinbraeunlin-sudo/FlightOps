@@ -23,6 +23,7 @@ export function mappedParkingSpur(data,f,index){
  return null;
 }
 export function standRoutingSource(data,stand,direction="departure"){
+ if(stand?.xpArrivalOnly&&direction!=="arrival")return data;
  if(direction==="arrival"&&stand?.driveThrough)stand={...stand,nodeId:stand.arrivalNodeId,accessPath:stand.arrivalAccessPath};
  if(!stand?.nodeId||!data.graph?.nodes?.[stand.nodeId])return data;
  const last=stand.accessPath?.at(-1),n=data.graph.nodes[stand.nodeId];

@@ -1,3 +1,4 @@
+import {xpArrivalStandAdmitted} from "./xplanePoeArrival.js";
 import {towReservations} from "./poeGroundTow.js";
 // POE-06 Early Gate Assignment. One canonical reservation per dated flight.
 // Stand management owns allocation; Center/Approach request it, Ground consumes it.
@@ -30,6 +31,7 @@ export function arrivalStandPool(ctx,state,tail,record,at,barriers,vehicles=[],r
  const catalog=ctx.environmentAt(at).stands?.[airportId]||[],claims=arrivalStandClaims(state,tail,airportId);
  const otherShapes=vehicles.filter(v=>v.id!==tail.id).flatMap(v=>liveStoppingShapes(v,origin));
  const remaining=catalog.filter(s=>{
+  if(ctx.data.source==="x-plane-apt.dat"&&!xpArrivalStandAdmitted(ctx,s,tail.modelId)||s.xpArrivalOnly&&ctx.data.source!=="x-plane-apt.dat")return false;
   if(s.parkingVersion!==2||!s.position||!s.accessPath?.length||!standTypeCompatibility(ctx.profile,airportId,tail.modelId,s).ok)return false;
   try{return !liveRunwayIntrusion({...s.position,heading:s.heading},tail.modelId,origin,barriers).length&&!liveShapesConflict([liveShape({...s.position,heading:s.heading},tail.modelId,origin)],otherShapes);}catch{return false;}
  });
@@ -73,7 +75,7 @@ export function reserveArrivalStand(ctx,state,tail,record,at,barriers,vehicles=[
    const stand=pool.pick(remaining);if(!stand)break;
    remaining=remaining.filter(s=>s.id!==stand.id);
    try{
-    const candidate=validateStand(stand);
+    const candidate=validateStand(stand,{allowXpArrival:xpArrivalStandAdmitted(ctx,stand,tail.modelId)});
     if(!plausibleArrivalAccess(ctx.data,candidate,tail.modelId,runway))continue;
     return {...base,status:"Reserved",stand:candidate,assignedAt:at,reason:"Compatible mapped arrival stand"};
    }catch{}

@@ -4,7 +4,7 @@ import test from "node:test";
 import {parseAirport,previewXpAirport,previewMMMX} from "../src/xplanePreview.js";
 import {stageXpInfrastructure} from "../src/xplaneInfrastructureAdapter.js";
 import {stageXpPoeDeparture,xpDepartureRunways} from "../src/xplanePoeGround.js";
-import {stageXpArrivalAccess} from "../src/xplanePoeArrival.js";
+import {stageXpArrivalAccess,stageXpArrivalStands} from "../src/xplanePoeArrival.js";
 import {xpBaselineDepartureTrials} from "../src/xplaneBaselineMovement.js";
 import {xpDiagnosticStandCompatibility} from "../src/xplaneFleetContourAudit.js";
 import {getAircraft} from "../src/aircraft.js";
@@ -183,4 +183,32 @@ test("Crossing runway ownership blocks landing until independently released",()=
  l.exit.crossingReleasedAt={"16/34":21};owners=landingOwners(state,43);
  assert.equal(owners.some(o=>o.key==="16/34"),false);assert.equal(canReserveLanding(crossing,2,owners),true);
  assert.equal(canReserveLanding(plan,2,owners),false);
+});
+
+
+test("XA-TST actual native on-block MMMY 207-208 with individual 22 kt taxi setting",()=>{
+ const before=JSON.stringify([mex.pack,mty.pack]);
+ const stage=stageXpPoeDeparture(mex.pack,mex.source,mex.preview,{modelId,runwayEnd:"05R",towerTrial:true});
+ assert.equal(stage.status,"ready");
+ const arrival=stageXpArrivalStands(mty.pack,mty.source,mty.preview,modelId);
+ const stand=arrival.stands.find(s=>s.id==="xp-stand/69"&&s.label==="207-208");
+ assert.ok(stand,JSON.stringify(arrival.excluded));
+ const home=mex.airport,destination=mty.airport,start=Date.UTC(2026,11,7),minute=60000,scheduled=start+300*minute,target=scheduled+120*minute;
+ const route={id:1,origin:home,destination,flightNumber:"101",departure:"05:00",days:[0],timeBasis:"utc",modelIds:[modelId],blockMinutes:95,enabled:true,motionMode:"performance",configuredAt:start-86400000};
+ const profile={airlineIcao:"TST",homebase:home,fleet:[{id:1,modelId,location:home,acquiredAt:start,registration,options:{},maxTaxiSpeedKt:22,testFunded:true}],routes:[route],airportPreferences:[],groundProfiles:[],blockHistory:[],unlimitedTestFunds:true};
+ const scenario={profile,assignments:{1:1}},environmentAt=at=>({wall:at,runways:{42:xpDepartureRunways(mex.source),43:xpDepartureRunways(mty.source)},winds:{},stands:{42:[stage.stand],43:[stand]},runwayConditions:{43:"Dry"}});
+ const ctx={profile,data:mex.pack,groundByAirport:{42:mex.pack,43:mty.pack},mappedAirports:[home,destination],environmentAt,towerEnabled:true,departureEnabled:true,centerEnabled:true,approachEnabled:true,landingEnabled:true,runwayExitEnabled:true,taxiInEnabled:true,earlyStandEnabled:true,xpStagingDeparture:stage,xpStagingArrival:arrival,xpStagingAirTrial:{originId:42,destinationId:43,destinationFetchedAt:mty.pack.fetchedAt,modelId,landingAndExit:true,arrivalTaxi:true,operational:false,productionReady:false}};
+ const initial=initLiveProgressiveDayFromOccupancy(scenario,[{aircraftId:1,airportId:42,stand:stage.stand}],start,target);
+ const mid=advanceLiveProgressiveDay(initial,scheduled+60*minute,ctx);
+ const restored=advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),target,ctx),final=advanceLiveProgressiveDay(mid,target,ctx);
+ const row=Object.values(final.records)[0],r=Object.values(restored.records)[0],g=row.groundPreview;
+ report.onBlock={actual:row.actual,phase:final.tails[0].phase,stage:g?.stage,reason:g?.reason,arrivalStand:row.arrivalStand?.status,stand:row.arrivalStand?.stand?.label,standReason:row.arrivalStand?.reason,landing:g?.landing?.stage,exit:g?.landing?.exit?{ref:g.landing.exit.exitRef,releaseNodeId:g.landing.exit.releaseNodeId,chain:g.landing.exit.chain}:null,rollingJoin:g?.taxiIn?.exitPrefix===true,taxiSpeedKt:g?.taxiIn?.maxTaxiSpeedKt,pose:g?.pose,parked:final.parkedStands?.[1],productionReady:false};save();
+ console.log("B77W on-block trial",JSON.stringify(report.onBlock));
+ assert.ok(row.actual.OUT>=scheduled&&row.actual.OFF>row.actual.OUT&&row.actual.ON>row.actual.OFF&&row.actual.IN>row.actual.ON,"Actual OUT/OFF/ON/IN required");
+ assert.equal(g.taxiIn.stand.id,stand.id);assert.equal(g.taxiIn.maxTaxiSpeedKt,22);
+ assert.equal(g.pose.groundSpeedKt,0);assert.ok(distance(g.pose,stand.position)*1852<=.1);
+ assert.equal(row.arrivalStand.status,"Occupied");assert.equal(final.parkedStands[1].id,stand.id);
+ assert.deepEqual(liveRunwayIntrusion(g.pose,modelId,destination,runwayBarriers(mty.pack,destination)),[]);
+ assert.deepEqual(r.actual,row.actual);assert.deepEqual(r.groundPreview.pose,g.pose);assert.equal(JSON.stringify([mex.pack,mty.pack]),before);
+ report.onBlock.replayVerified=true;report.fullFlightAccepted=true;save();
 });
