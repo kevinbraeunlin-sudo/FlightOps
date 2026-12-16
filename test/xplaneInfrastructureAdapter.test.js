@@ -235,3 +235,25 @@ test("MMMX Gate 26 and 35A curved reverse candidates retain exact source limits"
  assert.ok(p.graph.positions.every(s=>!s.connectedNodeIds.length));assert.equal(JSON.stringify(source),before);
  console.log("MMMX curved heavy access",JSON.stringify(p.xpCurvedHeavyAccess.map(r=>({...r,candidates:r.candidates.map(({samples,...c})=>c)}))));
 });
+
+import {surfaceEdgeAllowed as scopedSurfaceEdgeAllowed} from "../src/airportSurfacePolicy.js";
+test("MMMX Gate 26 scoped 747-8 pushback and eastbound B7 candidate sequence",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(x=>/^1\s/.test(x)),raw.findIndex(x=>/^99\s*$/.test(x))),1200),before=JSON.stringify(source);
+ const p=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),q=p.xpGate26Sequence;
+ const f=p.features.find(f=>f.id==="xp-edge/92"),edge={wayId:f.id,from:f.nodeIds[0],to:f.nodeIds[1]},ctx={standId:"xp-stand/25",direction:"departure",purpose:"pushback"};
+ assert.equal(f.xpMaxCode,"E");assert.equal(q.effectiveTowCode,"F");
+ assert.ok(scopedSurfaceEdgeAllowed(p,edge,"747-8","tow",ctx));
+ assert.ok(!scopedSurfaceEdgeAllowed(p,edge,"747-8","taxi",ctx));
+ assert.ok(!scopedSurfaceEdgeAllowed(p,edge,"747-8","tow"));
+ assert.ok(!scopedSurfaceEdgeAllowed(p,edge,"a380-800","tow",ctx));
+ assert.ok(!scopedSurfaceEdgeAllowed(p,edge,"747-8","tow",{...ctx,standId:"xp-stand/33"}));
+ assert.ok(!scopedSurfaceEdgeAllowed(p,{...edge,from:edge.to,to:edge.from},"747-8","tow",ctx));
+ assert.ok(!scopedSurfaceEdgeAllowed({...p,eligibleForProduction:true},edge,"747-8","tow",ctx));
+ assert.equal(q.straightLeadM,15);assert.ok(q.finalHeading>45&&q.finalHeading<90&&q.headingDelta<.1);
+ assert.ok(q.links.every(l=>l.allowed));assert.deepEqual(q.crossings.map(x=>x.runway),["05L/23R","05R/23L"]);
+ assert.ok(q.crossings.every(c=>c.clearance==="required-not-granted"));assert.equal(q.forwardAllowed,false);
+ assert.ok(q.envelope.samples>100);assert.equal(q.operational,false);
+ assert.ok(p.graph.positions.every(s=>!s.connectedNodeIds.length));assert.equal(JSON.stringify(source),before);
+ console.log("MMMX Gate 26 pushback sequence",JSON.stringify(q));
+});

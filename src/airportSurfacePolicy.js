@@ -1,3 +1,4 @@
+import {xpGate26TowException} from "./xplaneTowExceptions.js";
 import {getAircraft} from "./aircraft.js";
 import {aircraftCode,CODE_LIMITS} from "./standCodes.js";
 // Reviewed, airport-scoped simulation restrictions. Preferences never
@@ -34,12 +35,12 @@ export function surfaceEdgeRulesAllow(rules,edge,modelId,movement="taxi"){
  }
  return true;
 }
-export function surfaceEdgeAllowed(data,edge,modelId,movement="taxi"){
+export function surfaceEdgeAllowed(data,edge,modelId,movement="taxi",context=null){
  if(data?.source==="x-plane-apt.dat"){
   const feature=data.features?.find(f=>f.id===edge.wayId);
   const limit=feature?.xpMaxCode,code=aircraftCode(getAircraft(modelId)?.wingspanM);
   // Unknown source clearance is not permission. Apply equally to taxi and tow.
-  if(!Object.hasOwn(CODE_LIMITS,limit)||!code||CODE_LIMITS[code]>CODE_LIMITS[limit])return false;
+  if(!Object.hasOwn(CODE_LIMITS,limit)||!code||CODE_LIMITS[code]>CODE_LIMITS[limit]&&!xpGate26TowException(data,edge,modelId,movement,context))return false;
  }
  return surfaceEdgeRulesAllow(airportSurfacePolicy(data)?.edges,edge,modelId,movement);
 }
