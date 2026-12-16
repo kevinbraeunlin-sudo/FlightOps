@@ -43,17 +43,22 @@ export function orderQuote(model,cabin,options){
  const equipment=aircraftOptions(model.id).reduce((sum,g)=>sum+g.options.find(o=>o.id===config[g.id]).price,0);
  return {base:model.gamePriceUsd,equipment,cabin:cabinCost,total:model.gamePriceUsd+equipment+cabinCost};
 }
+export function validateOrderTaxiSpeed(value){
+ if(value==null)return undefined;
+ if(!Number.isInteger(value)||value<10||value>35)throw Error("Choose a taxi speed of 10–35 kt");
+ return value;
+}
 export function validateTemplates(value){
  if(value==null)return [];
  if(!Array.isArray(value)||value.length>100)throw Error("Invalid aircraft templates");
  const keys=new Set();
- return value.map(t=>{const model=getAircraft(t?.modelId),name=typeof t?.name==="string"?t.name.trim():"";if(!model?.marketEligible||!name||name.length>60)throw Error("Invalid aircraft template");const key=model.id+"|"+name.toLowerCase();if(keys.has(key))throw Error("Duplicate aircraft template");keys.add(key);return {modelId:model.id,name,cabin:validateStoredCabin(model,t.cabin),options:validateOptions(model.id,t.options)};});
+ return value.map(t=>{const model=getAircraft(t?.modelId),name=typeof t?.name==="string"?t.name.trim():"";if(!model?.marketEligible||!name||name.length>60)throw Error("Invalid aircraft template");const key=model.id+"|"+name.toLowerCase();if(keys.has(key))throw Error("Duplicate aircraft template");keys.add(key);const maxTaxiSpeedKt=validateOrderTaxiSpeed(t.maxTaxiSpeedKt);return {modelId:model.id,name,cabin:validateStoredCabin(model,t.cabin),options:validateOptions(model.id,t.options),...(maxTaxiSpeedKt!=null?{maxTaxiSpeedKt}:{})};});
 }
 export function changeTemplate(profile,action){
  const list=validateTemplates(profile.aircraftTemplates);
  const name=typeof action.name==="string"?action.name.trim():"";
  const filtered=list.filter(t=>!(t.modelId===action.modelId&&t.name.toLowerCase()===name.toLowerCase()));
  if(action.type==="removeAircraftTemplate")return {...profile,aircraftTemplates:filtered};
- const [template]=validateTemplates([{modelId:action.modelId,name,cabin:action.cabin,options:action.options}]);
+ const [template]=validateTemplates([{modelId:action.modelId,name,cabin:action.cabin,options:action.options,maxTaxiSpeedKt:action.maxTaxiSpeedKt}]);
  return {...profile,aircraftTemplates:validateTemplates([...filtered,template])};
 }

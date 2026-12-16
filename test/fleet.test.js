@@ -127,3 +127,21 @@ test("mixed cart previews canonical prices and standard cabins without mutating 
 });
 
 test("cart checkout rejects unavailable delivery geometry without committing any aircraft or balance",()=>{const s=founded("sandbox"),before=JSON.stringify(s),orders=[{modelId:model.id,registrations:["XA-CAT"],deliveryStandIds:["node/1"],liveryId:null,cabin:defaultCabin(model)},{modelId:"a320neo",registrations:["XA-CAU"],deliveryStandIds:["node/2"],liveryId:null,cabin:defaultCabin(getAircraft("a320neo"))}];assert.throws(()=>transition(s,cartAction(orders),t,{stands:{[base.id]:[]}}));assert.equal(JSON.stringify(s),before);});
+
+
+test("purchase and saved configuration retain taxi speed, subsequent type purchases reuse it",()=>{
+ let s=buy(founded("sandbox"),{maxTaxiSpeedKt:22});
+ const a=s.airlineProfile.fleet[0];
+ assert.equal(a.maxTaxiSpeedKt,22);
+ s=buy(s,{registration:"XA-TAX"});
+ assert.equal(s.airlineProfile.fleet[1].maxTaxiSpeedKt,22);
+ s=transition(s,{type:"saveAircraftTemplate",modelId:a.modelId,name:"Taxi standard",cabin:a.cabin,options:a.options,maxTaxiSpeedKt:22},t);
+ const restored=readExport(makeExport(s,t),t,99);
+ assert.equal(restored.airlineProfile.aircraftTemplates[0].maxTaxiSpeedKt,22);
+ assert.equal(restored.airlineProfile.fleet[0].maxTaxiSpeedKt,22);
+ assert.throws(()=>buy(s,{registration:"XA-BAD",maxTaxiSpeedKt:36}));
+ const orders=[{modelId:model.id,registrations:["XA-TX2"],deliveryStandIds:["node/1"],liveryId:null,cabin:defaultCabin(model),maxTaxiSpeedKt:18}];
+ const preview=previewAircraftCart(s.airlineProfile,orders);
+ assert.equal(preview.profile.fleet.at(-1).maxTaxiSpeedKt,18);
+ assert.equal(s.airlineProfile.fleet[0].maxTaxiSpeedKt,22);
+});

@@ -9,6 +9,13 @@ on:
       - 'src/xplanePoeGround.js'
       - 'src/xplaneBaselineMovement.js'
       - 'src/xplanePoeArrival.js'
+      - 'src/progressiveRunwayExit.js'
+      - 'src/progressiveLanding.js'
+      - 'src/progressiveLiveLab.js'
+      - 'src/PurchaseAircraft.tsx'
+      - 'src/fleet.js'
+      - 'src/aircraftOrder.js'
+      - 'test/fleet.test.js'
 permissions:
   contents: read
 jobs:
@@ -23,6 +30,8 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Test actual Code E source and isolated native Tower
         run: node --test scripts/test-xplane-b77w.mjs
+      - name: Test purchase taxi configuration persistence
+        run: node --test --test-name-pattern="purchase and saved configuration retain taxi speed" test/fleet.test.js
       - uses: actions/upload-artifact@v4
         if: always()
         with:

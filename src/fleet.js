@@ -1,7 +1,7 @@
 import {validateCabin,migrateCabin,validateStoredCabin} from "./cabin.js";
 import {airlineCabin,supportsAirlineCabin,saveAirlineCabin} from "./airlineCabins.js";
 import {getAircraft} from "./aircraft.js";
-import {validateOptions,orderQuote} from "./aircraftOrder.js";
+import {validateOptions,orderQuote,validateOrderTaxiSpeed} from "./aircraftOrder.js";
 import {validateHomebase} from "./homebase.js";
 export const MAX_FLEET=500;
 export function normalizeRegistration(value){
@@ -67,7 +67,8 @@ export function purchaseAircraft(profile,action,now){
  if(!testFunded&&balance!==null&&balance<quote.total)throw Error("Insufficient funds");
  if(!validTime(now))throw Error("Invalid purchase date");
  const id=Math.max(0,...fleet.map(a=>a.id))+1;
- const record={id,modelId:model.id,registration,liveryId:action.liveryId,location:validateHomebase(profile.homebase),status:"parked",ownership:"owned",acquiredAt:now,pricePaid:quote.total,cabin,cabinVersion:2,options,purchaseBreakdown:quote,...(testFunded?{testFunded:true}:{})};
+ const maxTaxiSpeedKt=validateOrderTaxiSpeed(action.maxTaxiSpeedKt??fleet.find(a=>a.modelId===model.id)?.maxTaxiSpeedKt);
+ const record={id,modelId:model.id,registration,liveryId:action.liveryId,location:validateHomebase(profile.homebase),status:"parked",ownership:"owned",acquiredAt:now,pricePaid:quote.total,cabin,cabinVersion:2,options,purchaseBreakdown:quote,...(maxTaxiSpeedKt!=null?{maxTaxiSpeedKt}:{}),...(testFunded?{testFunded:true}:{})};
  const firstOfType=!fleet.some(a=>a.modelId===model.id);
  const configured=supportsAirlineCabin(model)&&(firstOfType||action.makeAirlineStandard===true)?saveAirlineCabin(profile,{modelId:model.id,cabin}):profile;
  return {...configured,fleet:[...fleet,record],balance:balance===null?null:testFunded?balance:balance-quote.total};
