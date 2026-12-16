@@ -9,6 +9,9 @@ on:
       - 'src/networkInfrastructure.js'
       - 'src/flightEnvironment.js'
       - 'src/xplanePoeGround.js'
+      - 'src/xplaneBaselineMovement.js'
+      - 'src/xplaneStandAccessTrial.js'
+      - 'test/xpCurvedPushback.test.js'
       - 'public/xplane-preview/index.json'
       - 'scripts/audit-mmmy-full.mjs'
       - 'test/xpSourceAcquisition.test.js'
@@ -24,7 +27,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/xpSourceAcquisition.test.js test/networkInfrastructure.test.js test/routeAirportPreflight.test.js
+      - run: node --test test/xpCurvedPushback.test.js test/xpSourceAcquisition.test.js test/networkInfrastructure.test.js test/routeAirportPreflight.test.js
       - run: node scripts/audit-mmmy-full.mjs
         if: always()
       - uses: actions/upload-artifact@v4
