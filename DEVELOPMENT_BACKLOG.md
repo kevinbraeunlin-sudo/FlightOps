@@ -1884,3 +1884,6 @@ Suggested next implementation order: confirm latest combined CI and deployment f
 
 ### XP taxiway capacity enforcement
 - Shared surfaceEdgeAllowed checks X-Plane edge maxCode against existing aircraft wingspan code for taxi and tow, rejects missing/unknown capacity or model, retains historical airport restrictions. Legacy OSM unchanged. Staged packs remain non-operational; verify graph direction, feature lookup performance, actual source coverage and regression tests before activation.
+
+### MMMX network regression audit
+- Existing A320 diagnostic departure trial now exposes exact source network end node; adapter maps to native graph. Isolated native router audit tests both directions at each runway connection for each available handoff; reports successes/failures and asserts no stand graph mutation. CI test added to existing adapter test file. Results not yet verified; no claim of complete gate access, holding clearance or heavy aircraft coverage. No runtime version bump.
