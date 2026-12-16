@@ -447,3 +447,33 @@ test("MMMX staged A320 enters native POE tug and taxi lifecycle and stops before
  assert.deepEqual(g.runwayIntrusion,[]);assert.deepEqual(r.actual,row.actual);assert.deepEqual(r.groundPreview.pose,g.pose);assert.deepEqual(r.groundPreview.motion,g.motion);
  assert.equal(JSON.stringify(pack),before);
 });
+
+
+import {xpDepartureRunways} from "../src/xplanePoeGround.js";
+test("MMMX staged A320 uses native Tower line-up, takeoff and actual OFF",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200);
+ const home={id:42,icao:"MMMX",ident:"MMMX",iata:"MEX",lat:19.436,lng:-99.072,elevationFt:source.elevationFt,type:"large_airport",zone:"UTC"};
+ const pack=stageXpInfrastructure(source,home,1),preview=contourPreview(source,42),before=JSON.stringify(pack);
+ const stage=stageXpPoeDeparture(pack,source,preview,{towerTrial:true});
+ console.log("MMMX staged Tower admission",JSON.stringify({status:stage.status,stand:stage.stand?.id,node:stage.taxi?.runwayNodeId,failures:stage.failures}));
+ assert.equal(stage.status,"ready",JSON.stringify(stage.failures));assert.equal(stage.productionReady,false);
+ const start=Date.UTC(2026,11,7),minute=60000,scheduled=start+300*minute,target=start+390*minute;
+ const destination={id:43,icao:"MMMY",ident:"MMMY",iata:"MTY",lat:25.778,lng:-100.107,zone:"UTC"};
+ const route={id:1,origin:home,destination,flightNumber:"1001",departure:"05:00",days:[0],timeBasis:"utc",modelIds:["a320-200"],blockMinutes:110,enabled:true,motionMode:"performance",configuredAt:start-86400000};
+ const profile={airlineIcao:"TST",homebase:home,fleet:[{id:1,modelId:"a320-200",location:home,acquiredAt:start,registration:"XP-TEST",options:{},testFunded:true}],routes:[route],airportPreferences:[],groundProfiles:[],blockHistory:[],unlimitedTestFunds:true};
+ const scenario={profile,assignments:{1:1}},runways=xpDepartureRunways(source);
+ const environmentAt=at=>({wall:at,runways:{42:runways},winds:{},stands:{42:[stage.stand]}});
+ const ctx={profile,data:pack,mappedAirports:[home],environmentAt,towerEnabled:true,departureEnabled:false,landingEnabled:false,xpStagingDeparture:stage};
+ assert.equal(prepareXpNativeGround({...ctx,departureEnabled:true},route,"a320-200",stage.stand,scheduled).stage,"Blocked");
+ const initial=initLiveProgressiveDayFromOccupancy(scenario,[{aircraftId:1,airportId:42,stand:stage.stand}],start,target);
+ const mid=advanceLiveProgressiveDay(initial,scheduled+60*1000,ctx);
+ const restored=advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),target,ctx),final=advanceLiveProgressiveDay(initial,target,ctx);
+ const row=Object.values(final.records)[0],r=Object.values(restored.records)[0],g=row.groundPreview,z=g?.tower;
+ console.log("MMMX native Tower takeoff",JSON.stringify({phase:final.tails[0].phase,stage:g?.stage,reason:g?.reason,towerWait:g?.towerWait,actual:row.actual,tower:z?.stage,runway:z?.plan?.ident,pose:g?.pose}));
+ assert.equal(z?.stage,"Handoff",JSON.stringify({stage:g?.stage,reason:g?.reason,towerWait:g?.towerWait}));
+ assert.equal(z.plan.ident,"05R");assert.ok(row.actual.OUT>=scheduled&&z.grantedAt>row.actual.OUT&&z.linedUpAt>=z.grantedAt&&z.rollAt>=z.linedUpAt&&row.actual.OFF>z.rollAt&&z.handoffAt>row.actual.OFF);
+ assert.equal(g.pose.airborne,true);assert.ok(g.pose.aglFt>=1000);
+ assert.equal(row.actual.ON,undefined);assert.equal(row.actual.IN,undefined);
+ assert.deepEqual(r.actual,row.actual);assert.deepEqual(r.groundPreview.pose,g.pose);assert.equal(JSON.stringify(pack),before);
+});

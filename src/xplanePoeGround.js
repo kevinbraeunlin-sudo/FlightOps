@@ -3,7 +3,8 @@
 import {buildXpBaselineMovement} from "./xplaneBaselineMovement.js";
 import {xpContourSurface} from "./xplaneFleetContourAudit.js";
 import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from "./liveAircraftGround.js";
-import {distance} from "./runwayPlanning.js";
+import {distance,bearing,interpolate} from "./runwayPlanning.js";
+import {towerPlan} from "./progressiveTower.js";
 import {taxiRouteInfo} from "./groundTraffic.js";
 
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((a-b+540)%360-180);
@@ -13,31 +14,59 @@ const samePose=(a,b)=>a&&b&&metres(a,b)<=.1&&turn(a.heading,b.heading)<=5;
 const blocked=(stand,reason)=>({stage:"Blocked",stand,reason});
 const isStaging=data=>data?.source==="x-plane-apt.dat"&&data.eligibleForProduction===false;
 
-function pavementClear(path,limit,surface){
+function pavementClear(path,limit,surface,allowRunway=false){
  // Recheck the native smoothed path, not only the original preview samples.
  for(let s=0;s<limit;s+=1){
   const p=livePose(path,s);
-  if(!surface.paved(surface.xy([p.lng,p.lat])))return false;
+  if(!surface.paved(surface.xy([p.lng,p.lat]))&&!(allowRunway&&surface.runway(surface.xy([p.lng,p.lat]))))return false;
  }
  const p=livePose(path,limit);
- return surface.paved(surface.xy([p.lng,p.lat]));
+ return surface.paved(surface.xy([p.lng,p.lat]))||allowRunway&&surface.runway(surface.xy([p.lng,p.lat]));
 }
 
-export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd="05R"}={}){
+// Source runway endpoints are physical pavement ends (departure). Landing
+// displacement must be handled separately by the later arrival integration.
+export function xpDepartureRunways(source){
+ return source.runways.map(r=>({le:r.ends[0].ident,he:r.ends[1].ident,lePoint:point(r.ends[0].coordinates),hePoint:point(r.ends[1].coordinates),lengthFt:distance(point(r.ends[0].coordinates),point(r.ends[1].coordinates))*6076.12,surface:r.surface==="1"?"ASP":r.surface==="2"?"CON":"",closed:false}));
+}
+function mappedLineUp(data,candidate,network,points,source,runwayEnd){
+ const feature=data.features.find(f=>f.id===candidate.runwayId),raw=source.runways.find(r=>r.ends.some(e=>e.ident===runwayEnd));
+ if(!feature||!raw)return null;
+ const threshold=point(raw.ends.find(e=>e.ident===runwayEnd).coordinates),opposite=point(raw.ends.find(e=>e.ident!==runwayEnd).coordinates);
+ const entry=points.at(-1),length=metres(threshold,opposite),remaining=metres(entry,opposite);
+ // Use near-threshold entries only for the initial full-length departure.
+ if(metres(threshold,entry)>Math.min(463,length*.15)||remaining<length*.85)return null;
+ const nodes=feature.nodeIds,i=nodes.indexOf(network.runwayNodeId),heading=bearing(entry,opposite);
+ if(i<0||turn(bearing(points.at(-2),entry),heading)>105)return null;
+ const next=[nodes[i-1],nodes[i+1]].filter(n=>n!=null).find(n=>{const p=coord(data.graph.nodes[n]);return metres(p,opposite)<remaining&&turn(bearing(entry,p),heading)<2&&data.graph.edges.some(e=>e.kind==="runway"&&(e.from===network.runwayNodeId&&e.to===n||e.oneway!=="yes"&&e.to===network.runwayNodeId&&e.from===n));});
+ if(next==null)return null;
+ // Stay on the exact mapped runway chain, continuing across consecutive
+ // short segments as needed. No invented taxi link or threshold snap.
+ const dir=nodes.indexOf(next)-i,line=[...points];let budget=85;
+ for(let j=i+dir;j>=0&&j<nodes.length&&budget>0;j+=dir){
+  const from=nodes[j-dir],to=nodes[j],a=line.at(-1),q=coord(data.graph.nodes[to]),m=metres(a,q);
+  if(m<.05||turn(bearing(a,q),heading)>2||!data.graph.edges.some(e=>e.kind==="runway"&&(e.from===from&&e.to===to||e.oneway!=="yes"&&e.to===from&&e.from===to)))return null;
+  if(m>=budget){line.push(interpolate(a,q,budget/m));budget=0;}else{line.push(q);budget-=m;}
+ }
+ return budget===0?line:null;
+}
+
+export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd="05R",towerTrial=false}={}){
  if(!isStaging(data))throw Error("Explicit X-Plane staging pack required");
  const airport={id:data.airportId,icao:data.code,lat:data.lat,lng:data.lng};
  const surface=xpContourSurface(preview,airport),barriers=runwayBarriers(data,airport);
  const failures=[];
  const choices=standId?[standId]:[...new Set((data.xpStandAccess||[]).map(a=>a.standId))];
  for(const id of choices){
-  const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd});
+  const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,includeDepartureAlternatives:towerTrial});
   if(candidate.status!=="baseline-paths-ready"){failures.push({standId:id,reason:"No connected baseline path"});continue;}
-  try{
-   const {modelId,departure}=candidate,raw=source.stands[Number(id.split("/")[1])];
-   const reverse=departure.pushback.map(p=>point(p.coordinates)),local=departure.taxiOut.map(p=>point(p.coordinates)),network=departure.network.path;
+  const {modelId,departure}=candidate,raw=source.stands[Number(id.split("/")[1])];
+  for(const entry of towerTrial?departure.alternatives:[departure.network])try{
+   const reverse=departure.pushback.map(p=>point(p.coordinates)),local=departure.taxiOut.map(p=>point(p.coordinates)),network=entry.path;
    const nodePoints=network.nodes.map(n=>coord(data.graph.nodes[n]));
    if(metres(local.at(-1),nodePoints[0])>.1)throw Error("Local-to-network join mismatch");
-   const points=[...local,...nodePoints.slice(1)];
+   let points=[...local,...nodePoints.slice(1)];
+   if(towerTrial){points=mappedLineUp(data,candidate,entry,points,source,runwayEnd);if(!points)throw Error("No mapped forward runway line-up");}
    const stand={id,label:raw.name,position:point(raw.coordinates),heading:raw.headingTrue};
    const push=liveGroundPath(reverse,modelId,22.5,true),taxi=liveGroundPath(points,modelId,22.5);
    const pushLimit=liveRunwayLimit(push,barriers,airport,null,0,true),taxiLimit=liveRunwayLimit(taxi,barriers,airport,runwayEnd);
@@ -46,7 +75,15 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
    if(pushLimit.kind!=="pushback complete"||pushLimit.distance!==push.length)throw Error("Pushback runway protection: "+pushLimit.kind);
    if(taxiLimit.kind!=="holding point"||taxiLimit.distance<.1)throw Error("Taxi runway protection: "+taxiLimit.kind);
    if(!pavementClear(push,push.length,surface)||!pavementClear(taxi,taxiLimit.distance,surface))throw Error("Native centerline off mapped pavement before hold");
-   return {status:"ready",airportId:data.airportId,code:data.code,fetchedAt:data.fetchedAt,modelId,stand,runwayEnd,reverse,taxi:{points,speedKt:22.5,runwayEnd,runwayNodeId:departure.network.runwayNodeId,distanceM:taxi.length,route:taxiRouteInfo(network,{rank:0,wayIds:[]},undefined,data)},failures,operational:false,productionReady:false};
+   if(towerTrial){
+    if(!pavementClear(taxi,taxi.length,surface,true))throw Error("Native line-up centerline outside mapped pavement");
+    // Pure geometric preflight uses exactly the normal Tower planner;
+    // actual clearance/roll/OFF are generated only by the live lifecycle.
+    const environmentAt=at=>({wall:at,runways:{[airport.id]:xpDepartureRunways(source)},winds:{}});
+    const plan=towerPlan({profile:{homebase:airport},environmentAt},{origin:airport,destination:livePose(taxi,taxi.length)},{modelId},{taxi:{runwayEnd},motion:{kind:"holding point",complete:true,v:0,s:taxiLimit.distance}},taxi,barriers,0);
+    if(!plan)throw Error("Native Tower rejected mapped line-up or takeoff corridor");
+   }
+   return {status:"ready",towerTrial,airportId:data.airportId,code:data.code,fetchedAt:data.fetchedAt,modelId,stand,runwayEnd,reverse,taxi:{points,speedKt:22.5,runwayEnd,runwayNodeId:entry.runwayNodeId,distanceM:taxi.length,route:taxiRouteInfo(network,{rank:0,wayIds:[]},undefined,data)},failures,operational:false,productionReady:false};
   }catch(e){failures.push({standId:id,reason:String(e?.message||e)});}
  }
  return {status:"blocked",airportId:data.airportId,runwayEnd,failures,operational:false,productionReady:false};
@@ -54,9 +91,9 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
 
 function admission(ctx,route,modelId,stand,runways){
  const d=ctx.data,p=ctx.xpStagingDeparture;
- // The isolated ground exercise stops at hold-short; do not activate it in
- // production, ordinary POE or a Tower-enabled session. Fail closed.
- return isStaging(d)&&ctx.towerEnabled===false&&p?.status==="ready"&&p.productionReady===false&&p.operational===false&&p.airportId===d.airportId&&p.code===d.code&&p.fetchedAt===d.fetchedAt&&route.origin.id===d.airportId&&modelId===p.modelId&&stand?.id===p.stand.id&&samePose({...stand.position,heading:stand.heading},{...p.stand.position,heading:p.stand.heading})&&runways.some(r=>r.ident===p.runwayEnd)?p:null;
+ // Explicit staging modes are separate. Tower exercise stops at handoff;
+ // normal production and unapproved Tower activation remain blocked.
+ return isStaging(d)&&(ctx.towerEnabled===false||ctx.towerEnabled===true&&p?.towerTrial===true&&ctx.departureEnabled===false&&ctx.landingEnabled===false)&&p?.status==="ready"&&p.productionReady===false&&p.operational===false&&p.airportId===d.airportId&&p.code===d.code&&p.fetchedAt===d.fetchedAt&&route.origin.id===d.airportId&&modelId===p.modelId&&stand?.id===p.stand.id&&samePose({...stand.position,heading:stand.heading},{...p.stand.position,heading:p.stand.heading})&&runways.some(r=>r.ident===p.runwayEnd)?p:null;
 }
 export function prepareXpPoeGround(ctx,route,modelId,stand,at,runways){
  const p=admission(ctx,route,modelId,stand,runways);

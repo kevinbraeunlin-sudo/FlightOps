@@ -4,7 +4,7 @@ import {xpSourceNodeIndex} from "./xplaneMandatoryTaxi.js";
 import {recoverXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
 import {surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
-export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",standId=null,runwayEnd="05R"}={}){
+export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",standId=null,runwayEnd="05R",includeDepartureAlternatives=false}={}){
  // First functional slice: use existing A320 stand trial and independent forward arrival.
  // This is a staged controller input candidate, not an operational pack or ATC clearance.
  if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false)throw Error("Staging pack required");
@@ -43,11 +43,11 @@ export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",
     }catch{}
    }
    results.sort((a,b)=>a.path.distanceM-b.path.distanceM||a.runwayNodeId-b.runwayNodeId);
-   return results[0]||null;
+   return direction==="departure"&&includeDepartureAlternatives?results:results[0]||null;
   };
   const dep=routeFor("departure",depNode,out.at(-1)),arr=routeFor("arrival",arrNode,ins[0]);
-  if(!dep||!arr){failures.push({standId:a.standId,reason:"native-route-unresolved"});continue;}
-  return {status:"baseline-paths-ready",standId:a.standId,modelId,runwayEnd,runwayId:runway.id,departure:{pushback:push,taxiOut:out,network:dep},arrival:{network:arr,taxiIn:ins},blockers:["native-controller-acceptance","runway-hold-and-release"],operational:false,productionReady:false};
+  if(!dep||Array.isArray(dep)&&!dep.length||!arr){failures.push({standId:a.standId,reason:"native-route-unresolved"});continue;}
+  return {status:"baseline-paths-ready",standId:a.standId,modelId,runwayEnd,runwayId:runway.id,departure:{pushback:push,taxiOut:out,network:Array.isArray(dep)?dep[0]:dep,...(includeDepartureAlternatives?{alternatives:dep}:{})},arrival:{network:arr,taxiIn:ins},blockers:["native-controller-acceptance","runway-hold-and-release"],operational:false,productionReady:false};
  }
  return {status:"no-baseline-paths",modelId,runwayEnd,failures,operational:false,productionReady:false};
 }
