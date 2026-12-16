@@ -104,8 +104,32 @@ export const TOW_PARKED_CLEARANCE_M=5;
 const towParkedShape=r=>({...r,halfLength:r.halfLength-(5-TOW_PARKED_CLEARANCE_M/2),halfWidth:r.halfWidth-(5-TOW_PARKED_CLEARANCE_M/2)});
 const towParkedIntersects=(a,b)=>intersects(towParkedShape(a),towParkedShape(b));
 export function liveRunwayIntrusion(pose,modelId,origin,barriers,towAttached=false){if(!barriers.length)return [];const shape=liveShape(pose,modelId,origin,towAttached);return barriers.filter(r=>intersects(shape,r.shape)).map(r=>r.key??"unidentified");}
+// The apt.dat routing chain often starts at the first taxiway junction,
+// not the physical runway end. Protect the actual source runway independently
+// of the graph; never add a taxi node, edge, or takeoff/landing clearance.
+function xpPhysicalRunwayBarriers(data,origin){
+ if(data.source!=="x-plane-apt.dat"||data.eligibleForProduction!==false||data.airportId!==origin.id||data.code!==(origin.icao||origin.ident))return [];
+ const result=[];
+ for(const raw of data.xpRunways??[]){
+  const ends=raw.ends;
+  if(ends?.length!==2)continue;
+  const key=physicalRunway(ends[0].ident);
+  if(!key||physicalRunway(ends[1].ident)!==key||ends[0].ident===ends[1].ident)continue;
+  const group=(data.features??[]).find(f=>f.id?.startsWith("xp-runway/")&&f.kind==="runway"&&f.ref.split("/").sort().join("/")===key);
+  if(!group||group.geometry?.length<2||ends.some(e=>!Number.isFinite(e.position?.lat)||!Number.isFinite(e.position?.lon)))continue;
+  const a=project({lat:ends[0].position.lat,lng:ends[0].position.lon},origin),b=project({lat:ends[1].position.lat,lng:ends[1].position.lon},origin);
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+  if(!Number.isFinite(len)||len<100||!Number.isFinite(raw.widthM)||raw.widthM<=0)continue;
+  const u={x:dx/len,y:dy/len},v={x:dy/len,y:-dx/len};
+  // Verify the exact named graph is on this physical axis. Inconsistent
+  // source geometry stays blocked rather than snapping it onto a runway.
+  if(!group.geometry.every(q=>{const p=project({lat:q.lat,lng:q.lon},origin),x=p.x-a.x,y=p.y-a.y,along=x*u.x+y*u.y,cross=x*v.x+y*v.y;return Math.abs(cross)<=5&&along>=-15&&along<=len+15;}))continue;
+  result.push({key,shape:{x:(a.x+b.x)/2,y:(a.y+b.y)/2,u,v,halfLength:len/2+10,halfWidth:Math.max(40,raw.widthM/2+10)}});
+ }
+ return result;
+}
 export function runwayBarriers(data,origin){
- return (data.features||[]).filter(f=>f.kind==="runway"&&!f.area&&f.geometry?.length>=2).flatMap(f=>{
+ return [...xpPhysicalRunwayBarriers(data,origin),...(data.features||[]).filter(f=>f.kind==="runway"&&!f.area&&f.geometry?.length>=2).flatMap(f=>{
   const keys=[...new Set(String(f.ref||"").split(/[\s/;,]+/).map(physicalRunway).filter(Boolean))];
   return f.geometry.slice(1).flatMap((b,i)=>{
    const a=f.geometry[i],x=project({lat:a.lat,lng:a.lon},origin),y=project({lat:b.lat,lng:b.lon},origin),dx=y.x-x.x,dy=y.y-x.y,len=Math.hypot(dx,dy);if(len<.1)return [];
@@ -116,7 +140,7 @@ export function runwayBarriers(data,origin){
    const mexico05L=String(data.icao||origin.icao||origin.ident||"").toUpperCase()==="MMMX"&&f.id==="way/515699222"&&keys.length===1&&keys[0]==="05L/23R"&&[a,b].some(q=>Math.abs(q.lat-19.4276253)<.000005&&Math.abs(q.lon+99.0904019)<.000005);
    return [{key:keys.length===1?keys[0]:null,shape:{x:(x.x+y.x)/2,y:(x.y+y.y)/2,u:{x:dx/len,y:dy/len},v:{x:dy/len,y:-dx/len},halfLength:len/2+(mexico05L?12:10),halfWidth:40}}];
   });
- });
+ })];
 }
 export function liveRunwayLimit(path,barriers,origin,selected,from=0,towAttached=false){
  const shapes=barriers.map(b=>b.shape),own=physicalRunway(selected);

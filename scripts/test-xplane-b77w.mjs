@@ -104,7 +104,7 @@ test("XA-TST MMMX to MMMY native departure, cruise and approach handoff",()=>{
 });
 
 
-import {landingOwners} from "../src/progressiveLanding.js";
+import {landingOwners,landingPlan} from "../src/progressiveLanding.js";
 import {liveRunwayIntrusion} from "../src/liveAircraftGround.js";
 test("XA-TST MMMY native touchdown and complete runway clearance to Ground",()=>{
  const before=JSON.stringify([mex.pack,mty.pack]);
@@ -145,4 +145,21 @@ test("XA-TST MMMY native touchdown and complete runway clearance to Ground",()=>
  assert.equal(l.stage,"Vacated");assert.deepEqual(intrusion,[]);assert.equal(owners.length,0);
  assert.equal(row.actual.IN,undefined);assert.deepEqual(r.actual,row.actual);assert.deepEqual(r.groundPreview.pose,g.pose);assert.equal(JSON.stringify([mex.pack,mty.pack]),before);
  report.landingTrial.replayVerified=true;save();
+});
+
+
+import {bearing,distance} from "../src/runwayPlanning.js";
+test("Physical runway protection extends beyond taxi graph without inventing connections",()=>{
+ const before=JSON.stringify(mty.pack),origin=mty.airport,source=mty.source.runways.find(r=>r.ends.some(e=>e.ident==="29"));
+ const point=e=>({lat:e.coordinates[1],lng:e.coordinates[0]}),threshold=point(source.ends.find(e=>e.ident==="29")),opposite=point(source.ends.find(e=>e.ident==="11"));
+ const runway={ident:"29",threshold,opposite,heading:bearing(threshold,opposite),lengthFt:distance(threshold,opposite)*6076.12};
+ const h={runway,destinationId:origin.id,fieldFt:origin.elevationFt};
+ const withoutPhysical={...mty.pack,xpRunways:[]};
+ assert.equal(landingPlan(h,modelId,origin,runwayBarriers(withoutPhysical,origin),"Dry"),null,"Reproduce prior threshold protection rejection");
+ const barriers=runwayBarriers(mty.pack,origin),plan=landingPlan(h,modelId,origin,barriers,"Dry");
+ assert.ok(plan,"Physical source runway should cover the entire landing plan");
+ const invalid={...mty.pack,xpRunways:mty.pack.xpRunways.map(r=>({...r,ends:r.ends.map(e=>({...e,position:{...e.position,lat:e.position.lat+.02}}))}))};
+ assert.equal(landingPlan(h,modelId,origin,runwayBarriers(invalid,origin),"Dry"),null,"Mismatched physical geometry must not be accepted");
+ assert.equal(JSON.stringify(mty.pack),before);
+ console.log("B77W physical runway preflight",JSON.stringify({runway:"29",lengthM:plan.lengthM,stoppingM:plan.stoppingM,oldProtectionRejected:true,physicalProtectionAccepted:true}));
 });

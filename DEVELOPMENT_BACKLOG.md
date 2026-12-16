@@ -2061,3 +2061,8 @@ Suggested next implementation order: confirm latest combined CI and deployment f
 ### XA-TST landing investigation (2026-12-16)
 - Run 49798088921: 5/6 passed. Actual OUT/OFF and approach complete, but no ON; end state airborne Go-around, runway 11/29 protected. Existing touchdown/runway-exit assertions failed, not a Ground/taxi-in failure.
 - Preserve touchdown decision evidence (position, alignment, IAS, stopping margin, clearance) on failed landing and missed-approach rejoin. Capture first actual go-around in staged test, rather than only final state after repeated attempts. No altered landing thresholds, speed, separation or fabricated ON. Rerun to identify cause before any functional fix; taxi-in remains off.
+
+
+### Physical runway geometry versus taxi graph (2026-12-16)
+- Run 49798847525 failed 1/6: nine missed approaches, first reason Tower handoff withheld at minimum boundary, no traffic conflict; no ON. Raw MMMY 29 pavement end (25.77013322,-100.09163681) differs from last connected runway graph node 348 (25.77072141,-100.09270637), about 125 m. Existing barriers only extend 10 m beyond routing segments; landingPlan checks full physical threshold-to-end corridor, so this is a concrete geometry mismatch.
+- Add source physical runway protection for matched staged X-Plane packs, validating identical named physical runway and graph axis (5 m cross-track / 15 m end tolerance). Retain existing barriers and conservative width, no graph mutation or new paths. Regression demonstrates old coverage rejection, new coverage acceptance and mismatched source rejection; rerun native flight with unchanged clearance/landing criteria. General X-Plane rule, no airport-specific exception. Results pending; no full local checkout.
