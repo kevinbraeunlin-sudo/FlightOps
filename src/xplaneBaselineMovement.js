@@ -14,7 +14,15 @@ export function xpBaselineDepartureTrials(pack,source,preview,modelId){
  if(!["a320-200","777-300er"].includes(modelId))throw Error("Unsupported staged departure model");
  const code=aircraftCode(getAircraft(modelId)?.wingspanM),options={minimumCode:code,diagnostic:true,...(pack.code==="MMMX"?{}:{reference:{lat:pack.lat,lng:pack.lng}})},index=xpSourceNodeIndex(pack);
  if(!code)throw Error("Unknown model code");
- return attachXpTaxiOut(inferXpPushbacks(source,preview.pavement,preview.runways,options),source,preview.pavement,preview.runways,options).filter(t=>t.aligned&&t.taxiOut&&t.towSourceCode>=code&&t.taxiOut.sourceEdges.every(e=>e.code&&e.code>=code)).map(trial=>({standId:"xp-stand/"+trial.standIndex,trial,networkEndNode:index.get(trial.taxiOut.networkEndNode),verified:false,departureOnly:true}));
+ const ordinary=attachXpTaxiOut(inferXpPushbacks(source,preview.pavement,preview.runways,options),source,preview.pavement,preview.runways,options).filter(t=>t.aligned&&t.taxiOut&&t.towSourceCode>=code&&t.taxiOut.sourceEdges.every(e=>e.code&&e.code>=code)).map(trial=>({standId:"xp-stand/"+trial.standIndex,trial,networkEndNode:index.get(trial.taxiOut.networkEndNode),verified:false,departureOnly:true}));
+ // Independent curved reverse access for unresolved gates. The tug backs
+ // along a bounded paved curve, stops aligned on an existing two-way,
+ // code-compatible edge, then the aircraft taxis forward to its real node.
+ // Never reverse an arrival path or create a synthetic network edge.
+ const known=new Set(ordinary.map(x=>x.standId)),surface=xpContourSurface(preview,{lat:pack.lat,lng:pack.lng}),model=getAircraft(modelId);
+ const unresolved=source.stands.flatMap((s,i)=>s.kind==="gate"&&!known.has("xp-stand/"+i)&&xpDiagnosticStandCompatibility(pack,source,model,i).eligible?[i]:[]);
+ const curved=recoverXpStandAccessCandidates(source,surface,code,"pushback",unresolved).filter(c=>c.taxiSamples?.length>=2&&index.has(c.networkSourceNode));
+ return [...ordinary,...curved.map(c=>({standId:"xp-stand/"+c.standIndex,networkEndNode:index.get(c.networkSourceNode),verified:false,departureOnly:true,trial:{standIndex:c.standIndex,name:c.name,connection:"independent-curved-pushback",towSourceCode:c.sourceCode,towSourceNodes:c.sourceNodes,aligned:{samples:c.samples,length:c.lengthM,taxiHeading:c.samples.at(-1).heading},taxiOut:{samples:c.taxiSamples,length:c.taxiSamples.at(-1).s,networkEndNode:c.networkSourceNode,sourceEdges:[{from:c.directedSourceNodes[0],to:c.directedSourceNodes[1],code:c.sourceCode,name:source.edges[c.edgeIndex].name}]}}}))];
 }
 export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",standId=null,runwayEnd="05R",includeDepartureAlternatives=false,departureTrials=null,departureOnly=false}={}){
  // First functional slice: use existing A320 stand trial and independent forward arrival.
