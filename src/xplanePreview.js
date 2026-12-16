@@ -37,9 +37,14 @@ export function parseAirport(lines,format){
  return airport;
 }
 
-const validCoord=c=>Array.isArray(c)&&c.length===2&&c.every(Number.isFinite)&&Math.abs(c[0]+99.072)<.12&&Math.abs(c[1]-19.436)<.12;
-export function previewMMMX(a,airportId){
- if(a?.schema!==1||a.source!=="x-plane-apt.dat"||(a.metadata?.icao_id||a.metadata?.icao_code||a.ident)!=="MMMX"||![1130,1200].includes(a.format))throw Error("Expected an X-Plane 1130/1200 MMMX airport");
+export function previewMMMX(a,airportId){return previewXpAirport(a,airportId,{icao:"MMMX",lat:19.436,lng:-99.072},true);}
+// Generic isolated geometry; MMMX-specific pushback diagnostics are not reused at other airports.
+export function previewXpAirport(a,airportId,reference,mmmxTrials=false){
+ if(!reference||!Number.isFinite(reference.lat)||!Number.isFinite(reference.lng)||!Number.isSafeInteger(airportId)||airportId<=0)throw Error("Invalid preview reference");
+ const {icao,lat,lng}=reference;
+ if(mmmxTrials&&icao!=="MMMX")throw Error("MMMX-specific trial cannot be used at another airport");
+ const validCoord=c=>Array.isArray(c)&&c.length===2&&c.every(Number.isFinite)&&Math.abs(c[0]-lng)<.12&&Math.abs(c[1]-lat)<.12;
+ if(a?.schema!==1||a.source!=="x-plane-apt.dat"||(a.metadata?.icao_id||a.metadata?.icao_code||a.ident)!==icao||![1130,1200].includes(a.format))throw Error("Expected an X-Plane 1130/1200 "+icao+" airport");
  if(![a.nodes,a.edges,a.runways,a.stands].every(Array.isArray)||!a.runways.length||!a.nodes.length||!a.edges.length||!a.stands.length)throw Error("Incomplete MMMX source network");
  if(a.nodes.length>20000||a.edges.length>40000||a.stands.length>2000||a.runways.length>10)throw Error("Preview size limit");
  const nodes=new Map();
@@ -64,10 +69,10 @@ export function previewMMMX(a,airportId){
   if(ring.length)close();
   if(rings.length)pavement.push({type:"Feature",properties:{airportId,id:"xp-pavement-"+i,source:"xplane",previewKind:"pavement"},geometry:{type:"Polygon",coordinates:rings}});
  }
- const inspection=auditPreviewStands(a);
+ const inspection=auditPreviewStands(a,mmmxTrials?null:reference);
  const markings=inspection.markings.map((coords,i)=>line("xp-marking-"+i,coords,{source:"xplane",previewKind:"painted-centerline"}));
  const stands=a.stands.map((s,i)=>{if(!validCoord(s.coordinates)||typeof s.name!=="string")throw Error("Invalid MMMX stand");return {airportId,id:"xp-stand-"+i,label:compactPreviewStand(s.name,s.maxCode),fullLabel:s.name+(s.maxCode?" · "+s.maxCode:""),audit:inspection.reports[i],standCode:s.maxCode,position:{lng:s.coordinates[0],lat:s.coordinates[1]},previewOnly:true};});
- return {airportId,taxi,markings,runways,pavement,stands,pushbackTrials:attachXpTaxiOut(inferXpPushbacks(a,pavement,runways),a,pavement,runways),groundTrial:buildXpGroundTrial(a,pavement,runways),inspection:inspection.summary,counts:{runways:runways.length,edges:taxi.length,stands:stands.length,issues:a.issues?.length??0}};
+ return {airportId,taxi,markings,runways,pavement,stands,pushbackTrials:mmmxTrials?attachXpTaxiOut(inferXpPushbacks(a,pavement,runways),a,pavement,runways):[],groundTrial:mmmxTrials?buildXpGroundTrial(a,pavement,runways):null,inspection:inspection.summary,counts:{runways:runways.length,edges:taxi.length,stands:stands.length,issues:a.issues?.length??0}};
 }
 export function replacePreviewFeatures(base,airportId,features){
  return {type:"FeatureCollection",features:[...(base?.features||[]).filter(f=>Number(f.properties?.airportId)!==airportId),...features]};

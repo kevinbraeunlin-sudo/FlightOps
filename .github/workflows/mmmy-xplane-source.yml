@@ -1,0 +1,62 @@
+name: FlightOps MMMY source and arrival staging
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mmmy-xplane-source.yml'
+permissions:
+  contents: write
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Acquire the same pinned upstream airport archive as MMMX
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mmmy-source"
+          cd "$RUNNER_TEMP/mmmy-source"
+          url='https://gitlab.com/flightgear/fgdata/-/raw/next/Airports/apt.dat.ws3.gz'
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --retry-max-time 60 --connect-timeout 15 --max-time 240 --max-filesize 268435456 --output apt.dat.gz "$url"
+          echo '82df60d737257f183b9a3c53aaaaf24ec5658a5f82656de7986ae9304afb6cce  apt.dat.gz' | sha256sum --check
+          printf '%s\n' "$url" > source-url.txt
+          python3 "$GITHUB_WORKSPACE/scripts/extract-mmmx-source.py" apt.dat.gz MMMY
+      - name: Stage and audit Monterrey without production activation
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/mmmy-source"
+          node --test test/xplanePreview.test.js
+          node scripts/stage-xplane-airports.mjs "$dir/MMMY.dat" "$dir/staged" MMMY
+          node scripts/audit-mmmy-arrival.mjs "$dir/staged/MMMY.json" "$dir/arrival-audit.json"
+          mkdir "$dir/package"
+          cp "$dir/MMMY.dat" "$dir/source-audit.json" "$dir/source-header.txt" "$dir/source-url.txt" "$dir/arrival-audit.json" "$dir/staged/manifest.json" "$dir/package/"
+          cp public/xplane-preview/COPYING public/xplane-preview/LICENSE-upstream.md "$dir/package/"
+          printf '%s\n' 'Monterrey MMMY, extracted from the same pinned FlightGear FGData WS3 apt.dat (X-Plane-derived) used for MMMX.' 'GPL v2 or later; see COPYING, LICENSE-upstream.md and source-url.txt. Staged data only; no production airport activation or flight acceptance.' > "$dir/package/README.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mmmy-xplane-preview
+          path: ${{ runner.temp }}/mmmy-source/package/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Retain verified source and audit on main, without changing production packs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git branch --show-current)" = main
+          mkdir -p public/xplane-preview/MMMY
+          cp "$RUNNER_TEMP/mmmy-source/package/"* public/xplane-preview/MMMY/
+          git add -- public/xplane-preview/MMMY/
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Import pinned Monterrey X-Plane source and staged arrival audit"
+          git push origin HEAD:main

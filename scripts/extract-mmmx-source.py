@@ -1,6 +1,8 @@
-"""Extract the single MMMX airport from a gzip apt.dat, without publishing source data."""
+"""Extract exactly one selected airport from a gzip apt.dat; default MMMX."""
 import gzip, hashlib, json, pathlib, re, sys
 p=pathlib.Path(sys.argv[1])
+icao=sys.argv[2].upper() if len(sys.argv)>2 else "MMMX"
+if not re.fullmatch(r"[A-Z]{4}",icao): raise ValueError("Invalid ICAO")
 digest=hashlib.sha256()
 with p.open("rb") as f:
     for chunk in iter(lambda:f.read(1024*1024),b""):
@@ -9,7 +11,7 @@ headers=[]; block=[]; found=[]; version=None; total=0; ended=False; started=Fals
 def flush():
     if not block: return
     head=block[0].split()
-    if len(head)>4 and (head[4]=="MMMX" or any(re.fullmatch(r"\s*1302\s+icao_(?:id|code)\s+MMMX\s*",s) for s in block)):
+    if len(head)>4 and (head[4]==icao or any(re.fullmatch(rf"\s*1302\s+icao_(?:id|code)\s+{icao}\s*",s) for s in block)):
         found.append(block[:])
 with gzip.open(p,"rt",encoding="utf-8-sig",errors="strict") as f:
     for line in f:
@@ -33,5 +35,5 @@ audit={"source":"FlightGear WS3 candidate (X-Plane-derived)","sourceSha256":dige
 pathlib.Path("source-audit.json").write_text(json.dumps(audit,indent=2))
 print(json.dumps(audit))
 if not ended or len(found)!=1 or version not in (1130,1200): raise ValueError("source incomplete, ambiguous or format not supported")
-pathlib.Path("MMMX.dat").write_text("\n".join(headers)+"\n\n"+"".join(found[0])+"\n99\n",encoding="utf-8")
+pathlib.Path(icao+".dat").write_text("\n".join(headers)+"\n\n"+"".join(found[0])+"\n99\n",encoding="utf-8")
 pathlib.Path("source-header.txt").write_text("\n".join(headers)+"\n",encoding="utf-8")
