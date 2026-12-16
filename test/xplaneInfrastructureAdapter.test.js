@@ -340,3 +340,12 @@ test("MMMX independent forward arrival and remote departure candidates for the f
  console.log("MMMX independent stand access matrix",JSON.stringify({eligible:q.eligible,arrival:q.arrival,departure:q.departure}));
  for(const m of contourCatalog){const rows=q.rows.filter(r=>r.modelId===m.id),count=k=>rows.reduce((o,r)=>(o[r[k].status]=(o[r[k].status]||0)+1,o),{});console.log("MMMX model independent access",JSON.stringify({modelId:m.id,arrival:count("arrival"),departure:count("departure"),unresolved:rows.filter(r=>r.arrival.status==="no-access-candidate").map(r=>r.standId)}));}
 });
+
+import {recoverXpStandAccessCandidates} from "../src/xplaneStandAccessTrial.js";
+test("Extended stand access recovers distant candidates without relaxing size or hotzones",()=>{
+ const source={"nodes":[{"id":1,"coordinates":[0,0]},{"id":2,"coordinates":[240,0]}],"edges":[{"from":1,"to":2,"kind":"taxiway","maxCode":"C","oneway":true,"zones":[]}],"stands":[{"name":"Far","coordinates":[220,220],"headingTrue":0,"maxCode":"C"}]},surface={xy:c=>({x:c[0],y:c[1]}),ll:p=>[p.x,p.y],paved:p=>p.x>=-100&&p.x<=500&&p.y>=-300&&p.y<=400,runway:()=>false};
+ assert.equal(buildXpStandAccessCandidates(source,surface,"C","arrival",[0]).length,0);
+ const [c]=recoverXpStandAccessCandidates(source,surface,"C","arrival",[0]);assert.equal(c.searchStage,"extended");assert.equal(c.networkSourceNode,1);assert.deepEqual(c.samples.at(-1).coordinates,[220,220]);assert.equal(c.operational,false);
+ assert.equal(recoverXpStandAccessCandidates(source,surface,"D","arrival",[0]).length,0);
+ assert.equal(recoverXpStandAccessCandidates({...source,edges:[{...source.edges[0],zones:[{runways:["05"]}]}]},surface,"C","arrival",[0]).length,0);
+});

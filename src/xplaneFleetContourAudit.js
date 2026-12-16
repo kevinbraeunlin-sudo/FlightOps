@@ -1,4 +1,4 @@
-import {buildXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
+import {recoverXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
 import {inferXpPushbacks} from "./xplanePushbackTrial.js";
 import {attachXpTaxiOut} from "./xplaneTaxiOutTrial.js";
 import {CODE_LIMITS} from "./standCodes.js";
@@ -126,14 +126,14 @@ export function auditXpIndependentStandAccess(pack,source,preview,models=AIRCRAF
  }
  for(const code of new Set(eligible.map(x=>x.match.code))){
   const indices=[...new Set(eligible.filter(x=>x.match.code===code).map(x=>x.i))],remote=indices.filter(i=>source.stands[i].kind==="tie_down");
-  groups.set(code,{arrival:new Map(buildXpStandAccessCandidates(source,surface,code,"arrival",indices).map(x=>[x.standIndex,x])),departure:new Map(buildXpStandAccessCandidates(source,surface,code,"departure",remote).map(x=>[x.standIndex,x]))});
+  groups.set(code,{arrival:new Map(recoverXpStandAccessCandidates(source,surface,code,"arrival",indices).map(x=>[x.standIndex,x])),departure:new Map(recoverXpStandAccessCandidates(source,surface,code,"departure",remote).map(x=>[x.standIndex,x]))});
  }
  for(const {model,i,match} of eligible){
   const stand=source.stands[i],g=groups.get(match.code),chart=match.scope==="chart-model-match";
   function inspect(candidate){
    if(!candidate)return {status:"no-access-candidate"};
    const contour=auditXpContourPath(model,candidate.samples,surface,false);
-   return {status:contour.coupledOutside||contour.runwayOverlap||contour.centerlineOutside?"geometry-flagged":"geometry-sampled",networkSourceNode:candidate.networkSourceNode,edgeIndex:candidate.edgeIndex,directedSourceNodes:candidate.directedSourceNodes,sourceCode:candidate.sourceCode,lengthM:candidate.lengthM,minimumRadiusM:candidate.minimumRadiusM,contour,operational:false};
+   return {status:contour.coupledOutside||contour.runwayOverlap||contour.centerlineOutside?"geometry-flagged":"geometry-sampled",networkSourceNode:candidate.networkSourceNode,edgeIndex:candidate.edgeIndex,directedSourceNodes:candidate.directedSourceNodes,sourceCode:candidate.sourceCode,lengthM:candidate.lengthM,minimumRadiusM:candidate.minimumRadiusM,searchStage:candidate.searchStage,contour,operational:false};
   }
   const arrival=inspect(g.arrival.get(i)),departure=stand.kind==="tie_down"&&!chart?inspect(g.departure.get(i)):{status:chart?"mandatory-procedure-pending":"pushback-procedure-required"};
   rows.push({modelId:model.id,standId:"xp-stand/"+i,standName:stand.name,standKind:stand.kind,code:match.code,scope:match.scope,arrival,departure,blockers:["gear-and-obstacle-clearance","controller-and-network-connection",...(chart?["mandatory-chart-route"]:[])],operational:false});

@@ -1,5 +1,6 @@
 // Independent bounded forward stand access geometry; no reversed pushback and no operational links.
-export function buildXpStandAccessCandidates(source,surface,minimumCode,direction="arrival",standIndices=null){
+export function buildXpStandAccessCandidates(source,surface,minimumCode,direction="arrival",standIndices=null,options={}){
+ const extended=options.extended===true;
  if(!/^[A-F]$/.test(minimumCode)||!["arrival","departure"].includes(direction))throw Error("Invalid stand access query");
  const v=(x,y)=>({x,y}),add=(a,b,t=1)=>v(a.x+b.x*t,a.y+b.y*t),sub=(a,b)=>v(a.x-b.x,a.y-b.y),norm=a=>Math.hypot(a.x,a.y),unit=a=>v(a.x/norm(a),a.y/norm(a)),dot=(a,b)=>a.x*b.x+a.y*b.y,cross=(a,b)=>a.x*b.y-a.y*b.x,heading=a=>(Math.atan2(a.x,a.y)*180/Math.PI+360)%360;
  const nodes=new Map(source.nodes.map(n=>[n.id,surface.xy(n.coordinates)])),runwayNodes=new Set(source.edges.filter(e=>e.kind==="runway").flatMap(e=>[e.from,e.to]));
@@ -13,22 +14,22 @@ export function buildXpStandAccessCandidates(source,surface,minimumCode,directio
   const h=s.headingTrue*Math.PI/180,nose=v(Math.sin(h),Math.cos(h));
   const approach=direction==="arrival",lead=minimumCode==="A"?6:minimumCode==="B"?8:12;
   const standJoin=add(p,nose,approach?-lead:lead),localEdges=[];
-  for(const e of edges){const a=nodes.get(e.from),b=nodes.get(e.to),d=sub(b,a),len=norm(d);if(len<12)continue;const t=Math.max(0,Math.min(1,dot(sub(standJoin,a),d)/(len*len))),dist=norm(sub(add(a,d,t),standJoin));if(dist<=140)localEdges.push({e,a,b,d,len,t,dist});}
+  for(const e of edges){const a=nodes.get(e.from),b=nodes.get(e.to),d=sub(b,a),len=norm(d);if(len<12)continue;const t=Math.max(0,Math.min(1,dot(sub(standJoin,a),d)/(len*len))),dist=norm(sub(add(a,d,t),standJoin));if(dist<=(extended?260:140))localEdges.push({e,a,b,d,len,t,dist});}
   localEdges.sort((a,b)=>a.dist-b.dist||a.e.index-b.e.index);
   let best=null,attempts=0;
   // Bounded search. An unresolved result does not imply physical impossibility.
   const neighbors=parked.filter((q,i)=>i!==index&&norm(sub(q,p))>5&&norm(sub(q,p))<300);
-  search:for(const {e,a,d,len,t} of localEdges.slice(0,6)){
+  search:for(const {e,a,d,len,t} of localEdges.slice(0,extended?10:6)){
    for(const sign of e.oneway?[1]:[1,-1]){
     const tangent=unit(d),u=v(tangent.x*sign,tangent.y*sign),networkNode=approach?(sign===1?e.from:e.to):(sign===1?e.to:e.from),network=nodes.get(networkNode);
-    const fractions=[...new Set([Math.max(.05,Math.min(.95,t)),Math.max(.05,t-25/len),Math.min(.95,t+25/len),.25,.75])];
+    const fractions=[...new Set([Math.max(.05,Math.min(.95,t)),Math.max(.05,t-25/len),Math.min(.95,t+25/len),.25,.75,...(extended?[.1,.5,.9,Math.max(.05,t-55/len),Math.min(.95,t+55/len)]:[])])];
     for(const f of fractions){
      const join=add(a,d,f),straight=norm(sub(join,network)),gap=norm(sub(join,standJoin));
-     if(straight<8||straight>200||gap<8||gap>160)continue;
+     if(straight<8||straight>(extended?320:200)||gap<8||gap>(extended?280:160))continue;
      const start=approach?join:standJoin,end=approach?standJoin:join,us=approach?u:nose,ue=approach?nose:u;
      if(dot(sub(end,start),us)<-gap*.35||dot(sub(end,start),ue)<-gap*.35)continue;
-     for(const k of [.35,.6]){
-      if(++attempts>60)break search;
+     for(const k of extended?[.25,.35,.6,.85]:[.35,.6]){
+      if(++attempts>(extended?120:60))break search;
       const c1=add(start,us,gap*k),c2=add(end,ue,-gap*k),steps=Math.max(8,Math.ceil((norm(sub(c1,start))+norm(sub(c2,c1))+norm(sub(end,c2)))/2)),points=[];
       let valid=true,minRadius=Infinity;
       const append=(q,h)=>{if(!safe(q)||neighbors.some(other=>norm(sub(other,q))<5)){valid=false;return;}if(points.length&&norm(sub(q,points.at(-1).p))<1e-6)return;points.push({p:q,heading:h});};
@@ -49,7 +50,7 @@ export function buildXpStandAccessCandidates(source,surface,minimumCode,directio
       if(!valid||points.length<2)continue;
       let distance=0;const samples=points.map((q,i)=>{if(i)distance+=norm(sub(q.p,points[i-1].p));return {coordinates:surface.ll(q.p),heading:q.heading,s:distance};});
       const score=distance+radiusLimit*radiusLimit/Math.max(radiusLimit,minRadius);
-      if(!best||score<best.score)best={standIndex:index,name:s.name,direction,networkSourceNode:networkNode,edgeIndex:e.index,sourceNodes:[e.from,e.to],directedSourceNodes:sign===1?[e.from,e.to]:[e.to,e.from],sourceCode:e.maxCode,joinFraction:f,minimumRadiusM:minRadius,lengthM:distance,samples,score,operational:false};
+      if(!best||score<best.score)best={standIndex:index,name:s.name,direction,networkSourceNode:networkNode,edgeIndex:e.index,sourceNodes:[e.from,e.to],directedSourceNodes:sign===1?[e.from,e.to]:[e.to,e.from],sourceCode:e.maxCode,joinFraction:f,minimumRadiusM:minRadius,lengthM:distance,samples,score,searchStage:extended?"extended":"standard",operational:false};
       if(best)break search;
      }
     }
@@ -58,4 +59,10 @@ export function buildXpStandAccessCandidates(source,surface,minimumCode,directio
   if(best)result.push(best);
  }
  return result;
+}
+
+// Second pass only for unresolved stands; preserve all successful standard candidates.
+export function recoverXpStandAccessCandidates(source,surface,code,direction,indices){
+ const first=buildXpStandAccessCandidates(source,surface,code,direction,indices),known=new Set(first.map(c=>c.standIndex)),missing=indices.filter(i=>!known.has(i));
+ return [...first,...buildXpStandAccessCandidates(source,surface,code,direction,missing,{extended:true})];
 }
