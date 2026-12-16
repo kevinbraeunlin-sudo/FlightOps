@@ -122,3 +122,18 @@ test("mandatory partial node section uses automatic connectors before and after 
  assert.deepEqual(call({...req,direction:"arrival"},[{...rules[0],routes:[record,reverse]}]).nodes,[4,3,2,1]);
  assert.throws(()=>validateProgrammedSegment(record.segments));assert.equal(validateProgrammedSegment(record.segments,true).length,1);assert.equal(JSON.stringify(pack),before);
 });
+
+test("MMMX owner chart model-specific stand permissions match pinned source without widening generic codes",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200);
+ const p=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),c=p.xpHeavyChart;
+ assert.equal(c.operational,false);assert.equal(c.routeStatus,"chart-crosswalk-pending");
+ assert.equal(c.stands.length,7);assert.ok(c.stands.every(s=>s.status==="matched"&&s.operational===false));
+ assert.deepEqual(c.stands.filter(s=>s.modelIds.includes("a380-800")).map(s=>s.label),["33A","35A"]);
+ assert.deepEqual(c.stands.filter(s=>s.modelIds.includes("747-8")).map(s=>s.label),["26","33A","35A","41A","43","45","46A"]);
+ assert.deepEqual(c.stands.filter(s=>s.modelIds.includes("an-124")).map(s=>s.label),["41A","46A"]);
+ assert.deepEqual(c.runwayEnds,["05R","23L"]);
+ assert.equal(p.standCapacities.find(s=>s.featureId==="xp-stand/162").code,"D");
+ assert.equal(p.standCapacities.find(s=>s.featureId==="xp-stand/167").code,"E");
+ assert.ok(!c.stands.some(s=>s.label==="34A"));
+});
