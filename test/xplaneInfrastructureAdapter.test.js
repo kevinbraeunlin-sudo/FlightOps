@@ -87,3 +87,38 @@ test("node route builder uses exact mapped directed links and supports removed w
  assert.deepEqual(buildNodeTaxiSegment(data,[1,2,5]).nodes,[1,2,5]);
  assert.throws(()=>buildNodeTaxiSegment(data,[4,1]));assert.throws(()=>buildNodeTaxiSegment(data,[1,2,1]));assert.throws(()=>buildNodeTaxiSegment(data,[1,4,2]));
 });
+
+import {auditXpAirportInventory} from "../src/xplaneTaxiNetworkAudit.js";
+test("MMMX complete inventory and model-specific source network coverage",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200);
+ const p=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),before=JSON.stringify(p);
+ const report=auditXpAirportInventory(p,["a320-200","767-300er","a350-900","747-8","a380-800"]);
+ assert.equal(report.total,205);assert.equal(report.byKind.gate,100);assert.equal(report.byKind["non-gate"],105);
+ assert.deepEqual(report.bySourceCode,{A:30,B:30,C:101,D:16,E:26,F:2});
+ assert.equal(report.inventory.length,205);assert.equal(new Set(report.inventory.map(s=>s.id)).size,205);
+ assert.equal(report.operationalStands,0);assert.equal(report.verifiedHoldingPoints,0);
+ assert.equal(Object.values(report.byStatus).reduce((a,b)=>a+b,0),205);
+ assert.deepEqual(report.models.map(m=>m.code),["C","D","E","F","F"]);
+ assert.deepEqual(report.models.map(m=>m.compatibleTaxiEdges),[273,254,242,86,86]);
+ assert.deepEqual(report.models.map(m=>m.eligibleRunwayConnections),[30,30,30,9,9]);
+ assert.ok(report.models.every(m=>m.mutuallyReachable&&!m.operational));
+ const {inventory,...summary}=report;console.log("MMMX complete airport inventory",JSON.stringify(summary));for(const stand of inventory)console.log("MMMX stand inventory",JSON.stringify(stand));
+ assert.equal(JSON.stringify(p),before);
+});
+
+test("mandatory partial node section uses automatic connectors before and after without fallback",()=>{
+ const nodes=Object.fromEntries([1,2,3,4,5].map(i=>[i,{lat:19,lon:-99+i*.001}]));
+ const stand={id:"s",kind:"parking_position",ref:"S",geometry:[nodes[1]],xpHeading:90},runway={id:"r",kind:"runway",ref:"05R/23L",geometry:[nodes[4],nodes[5]],nodeIds:[4,5]};
+ const fs=[[1,2],[2,3],[3,4],[1,4]].map(([from,to],i)=>({id:"xp-edge/"+i,kind:"taxiway",ref:"T"+i,geometry:[nodes[from],nodes[to]],nodeIds:[from,to],xpSourceNodes:[from,to],xpMaxCode:"F",oneway:"no"}));
+ const edges=fs.map(f=>({wayId:f.id,from:f.nodeIds[0],to:f.nodeIds[1],lengthM:(f.nodeIds[1]-f.nodeIds[0])*105,kind:"taxiway",oneway:"no"}));
+ const pack={code:"MMMX",source:"x-plane-apt.dat",eligibleForProduction:false,features:[stand,runway,...fs],graph:{nodes,edges,positions:[{featureId:"s",connectedNodeIds:[1]}]}};
+ const req={standId:"s",modelId:"747-8",runwayId:"r",runwayEnd:"05R",runwayNodeId:4,direction:"departure",speedKt:22.5,routeMode:"network",wayIds:[]};
+ const record={modelId:req.modelId,runwayId:"r",runwayEnd:"05R",direction:"departure",scope:"section",id:"section-fixture",status:"verified",provenance:"Synthetic test",runwayFingerprint:JSON.stringify([runway.ref,runway.geometry,runway.nodeIds]),segments:[{...edges[1],fingerprint:JSON.stringify([fs[1].ref,fs[1].xpSourceNodes,fs[1].xpMaxCode,fs[1].oneway,fs[1].geometry])}]};
+ const rules=[{airport:"MMMX",code:"F",routes:[record]}],call=(q=req,pol=rules)=>stagedMandatoryTaxi(pack,q,"F",computeTaxiRoute,pol),before=JSON.stringify(pack);
+ const path=call();assert.deepEqual(path.nodes,[1,2,3,4]);assert.deepEqual(path.mandatorySection,{startNode:2,endNode:3,firstEdge:1,edgeCount:1});
+ assert.throws(()=>call({...req,blockedWayIds:["xp-edge/1"]}));assert.throws(()=>call({...req,blockedNodeIds:[2]}));assert.throws(()=>call({...req,runwayEnd:"23L"}));assert.throws(()=>call({...req,direction:"arrival"}));
+ const reverse={...record,direction:"arrival",segments:[{...record.segments[0],from:3,to:2}]};
+ assert.deepEqual(call({...req,direction:"arrival"},[{...rules[0],routes:[record,reverse]}]).nodes,[4,3,2,1]);
+ assert.throws(()=>validateProgrammedSegment(record.segments));assert.equal(validateProgrammedSegment(record.segments,true).length,1);assert.equal(JSON.stringify(pack),before);
+});
