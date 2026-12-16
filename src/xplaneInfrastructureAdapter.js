@@ -1,4 +1,4 @@
-import {auditXpHeavyStandRays} from "./xplanePushbackTrial.js";
+import {auditXpHeavyStandRays,auditXpCurvedHeavyPushbacks} from "./xplanePushbackTrial.js";
 import {applyXpCorrections,MMMX_HEAVY_STANDS} from "./xplaneCorrections.js";
 import {CODE_LIMITS} from "./standCodes.js";
 import {previewMMMX} from "./xplanePreview.js";
@@ -41,10 +41,11 @@ export function stageXpInfrastructure(source,airport,now=Date.now()){
  }
  for(const [i,s] of source.stands.entries())features.push({id:"xp-stand/"+i,kind:"parking_position",ref:s.name,name:s.name,geometry:[point(s.coordinates)],nodeIds:[],area:false,oneway:"",remote:s.kind!=="gate",xpHeading:s.headingTrue,xpMaxCode:s.maxCode??null,xpOperation:s.operation,xpAirlines:s.airlines||[],xpConnection:"unverified"});
  // Reuse existing screened MMMX diagnostic paths, never infer a live stand link.
- const xpStandAccess=[],xpStandEvidence=[];let xpHeavyAccess=[];
+ const xpStandAccess=[],xpStandEvidence=[];let xpHeavyAccess=[],xpCurvedHeavyAccess=[];
  if(code==="MMMX"){
   const preview=previewMMMX(source,airport.id);
   xpHeavyAccess=auditXpHeavyStandRays(source,preview.pavement,preview.runways,MMMX_HEAVY_STANDS);
+  xpCurvedHeavyAccess=auditXpCurvedHeavyPushbacks(source,preview.pavement,preview.runways,MMMX_HEAVY_STANDS);
   for(const trial of preview.pushbackTrials){
    const stand=features.find(f=>f.kind==="parking_position"&&f.id==="xp-stand/"+trial.standIndex&&f.ref===trial.name);
    if(!stand)continue;
@@ -63,5 +64,5 @@ export function stageXpInfrastructure(source,airport,now=Date.now()){
  const standCapacities=features.filter(f=>f.kind==="parking_position"&&Object.hasOwn(CODE_LIMITS,f.xpMaxCode)).map(f=>({featureId:f.id,code:f.xpMaxCode,source:"X-Plane apt.dat ramp metadata"}));
  const xpCapacityReview=features.filter(f=>f.kind==="parking_position"&&code==="MMMX"&&["T1 Gate 26","T1 Gate 34A"].includes(f.ref)).map(f=>({featureId:f.id,sourceName:f.ref,sourceCode:f.xpMaxCode,reportedCode:"F",status:"pending-review"}));
  const graph=buildGroundGraph(features);
- return applyXpCorrections({schema:INFRA_SCHEMA,airportId:airport.id,code,lat:airport.lat,lng:airport.lng,radius:queryRadius(airport),coverage:"xp-staging",fetchedAt:now,source:"x-plane-apt.dat",sourceFormat:source.format,eligibleForProduction:false,features:[...features,...runwayGroups],counts:{...counts,runway:counts.runway+runwayGroups.length},graph,standCapacities,xpCapacityReview,xpStandAccess,xpStandEvidence,xpHeavyAccess,xpHoldingCandidates:holdingCandidates,xpRunways:source.runways.map(r=>({...r,ends:r.ends.map(e=>({...e,position:point(e.coordinates)}))})),xpIssues:source.issues||[],blockers:["Unverified stand connections","Holding candidates not validated against markings; runway controller integration pending","Aircraft size and hotzone restrictions not enforced by legacy router","Persistent identity mapping not established"]});
+ return applyXpCorrections({schema:INFRA_SCHEMA,airportId:airport.id,code,lat:airport.lat,lng:airport.lng,radius:queryRadius(airport),coverage:"xp-staging",fetchedAt:now,source:"x-plane-apt.dat",sourceFormat:source.format,eligibleForProduction:false,features:[...features,...runwayGroups],counts:{...counts,runway:counts.runway+runwayGroups.length},graph,standCapacities,xpCapacityReview,xpStandAccess,xpStandEvidence,xpHeavyAccess,xpCurvedHeavyAccess,xpHoldingCandidates:holdingCandidates,xpRunways:source.runways.map(r=>({...r,ends:r.ends.map(e=>({...e,position:point(e.coordinates)}))})),xpIssues:source.issues||[],blockers:["Unverified stand connections","Holding candidates not validated against markings; runway controller integration pending","Aircraft size and hotzone restrictions not enforced by legacy router","Persistent identity mapping not established"]});
 }

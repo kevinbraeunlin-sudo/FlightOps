@@ -95,3 +95,50 @@ export function auditXpHeavyStandRays(source,pavement,runways,chartStands){
   return {label:record.label,standIndex:i,modelIds:record.modelIds,requiredTaxiway,status:candidates.some(c=>!c.blockers.length)?"ray-candidate":"unresolved",candidates,operational:false};
  });
 }
+
+export function auditXpCurvedHeavyPushbacks(source,pavement,runways,chartStands){
+ // Diagnostic candidates only: cubic reverse trajectories, not operational tow clearance.
+ const [lon0,lat0]=source.runways[0].ends[0].coordinates,scale=111320*Math.cos(lat0*Math.PI/180);
+ const xy=c=>[(c[0]-lon0)*scale,(c[1]-lat0)*111320],ll=p=>[p[0]/scale+lon0,p[1]/111320+lat0];
+ const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],add=(a,b,t)=>[a[0]+b[0]*t,a[1]+b[1]*t],norm=p=>Math.hypot(...p),unit=p=>p.map(x=>x/norm(p)),cross=(a,b)=>a[0]*b[1]-a[1]*b[0];
+ const inside=(p,r)=>{let hit=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
+ const polys=pavement.map(f=>f.geometry.coordinates.map(r=>r.map(xy))).map(r=>({r,minX:Math.min(...r[0].map(p=>p[0])),maxX:Math.max(...r[0].map(p=>p[0])),minY:Math.min(...r[0].map(p=>p[1])),maxY:Math.max(...r[0].map(p=>p[1]))})),rw=runways.map(f=>f.geometry.coordinates[0].map(xy));
+ const paved=p=>polys.some(b=>p[0]>=b.minX&&p[0]<=b.maxX&&p[1]>=b.minY&&p[1]<=b.maxY&&inside(p,b.r[0])&&!b.r.slice(1).some(r=>inside(p,r)))&&!rw.some(r=>inside(p,r));
+ const nodes=new Map(source.nodes.map(n=>[n.id,xy(n.coordinates)])),runwayNodes=new Set(source.edges.filter(e=>e.kind==="runway").flatMap(e=>[e.from,e.to]));
+ return chartStands.filter(r=>["26","35A"].includes(r.label)).map(r=>{
+  const matches=source.stands.map((s,i)=>({s,i})).filter(({s})=>s.name===r.name&&s.coordinates[0]===r.lon&&s.coordinates[1]===r.lat&&Math.abs(s.headingTrue-r.heading)<1e-8&&s.maxCode===r.sourceCode);
+  if(matches.length!==1)return {label:r.label,status:"source-conflict",candidates:[],operational:false};
+  const {s,i}=matches[0],start=xy(s.coordinates),h=(s.headingTrue+180)*Math.PI/180,u=[Math.sin(h),Math.cos(h)];
+  const candidates=[];
+  for(const [edgeIndex,e] of source.edges.entries()){
+   if(e.kind!=="taxiway"||e.name!=="B"||!["E","F"].includes(e.maxCode)||e.oneway||e.zones?.length||runwayNodes.has(e.from)||runwayNodes.has(e.to))continue;
+   const a=nodes.get(e.from),b=nodes.get(e.to);if(!a||!b)continue;
+   const v0=sub(b,a),edgeLength=norm(v0);if(edgeLength<15)continue;
+   if(Math.min(norm(sub(a,start)),norm(sub(b,start)))>400)continue;
+   for(const direction of [1,-1]){
+    const v=unit(v0).map(x=>x*direction);if(v[1]>=0)continue;
+    let best=null;
+    for(const f of [.15,.3,.45,.6,.75,.9]){
+     const end=add(a,v0,f),delta=sub(end,start),d=norm(delta);if(delta[1]>=-10||d<30||d>250||Math.min(f,1-f)*edgeLength<5)continue;
+     for(const c1 of [.2,.35,.5,.65,.8])for(const c2 of [.2,.35,.5,.65,.8]){
+      const p1=add(start,u,d*c1),p2=add(end,v,-d*c2),n=Math.ceil((norm(sub(p1,start))+norm(sub(p2,p1))+norm(sub(end,p2)))/1.5);
+      let samples=[],length=0,minRadius=Infinity,valid=true;
+      for(let j=0;j<=n;j++){
+       const t=j/n,w=1-t,point=[0,1].map(k=>w*w*w*start[k]+3*w*w*t*p1[k]+3*w*t*t*p2[k]+t*t*t*end[k]);
+       const vel=[0,1].map(k=>3*w*w*(p1[k]-start[k])+6*w*t*(p2[k]-p1[k])+3*t*t*(end[k]-p2[k])),acc=[0,1].map(k=>6*w*(p2[k]-2*p1[k]+start[k])+6*t*(end[k]-2*p2[k]+p1[k]));
+       const speed=norm(vel),radius=speed**3/Math.max(1e-9,Math.abs(cross(vel,acc)));
+       if(speed<.1||radius<25||!paved(point)||vel[1]>1e-6){valid=false;break;}
+       minRadius=Math.min(minRadius,radius);if(samples.length)length+=norm(sub(point,samples.at(-1).point));
+       samples.push({point,heading:(Math.atan2(-vel[0],-vel[1])*180/Math.PI+360)%360,s:length});
+      }
+      if(!valid||length>320)continue;
+      if(!best||minRadius>best.minimumRadiusM)best={edgeIndex,taxiway:e.name,sourceNodes:[e.from,e.to],towardSourceNode:direction===1?e.to:e.from,sourceCode:e.maxCode,joinFraction:f,minimumRadiusM:minRadius,lengthM:length,controls:[start,p1,p2,end].map(ll),samples:samples.map(({point,...q})=>({...q,coordinates:ll(point)})),blockers:[...(e.maxCode!=="F"?["source-code-not-F"]:[]),"aircraft-envelope-unverified","tow-and-release-unverified","chart-crosswalk-pending"],operational:false};
+     }
+    }
+    if(best)candidates.push(best);
+   }
+  }
+  candidates.sort((a,b)=>Number(b.sourceCode==="F")-Number(a.sourceCode==="F")||b.minimumRadiusM-a.minimumRadiusM||a.edgeIndex-b.edgeIndex);
+  return {label:r.label,standIndex:i,modelIds:r.modelIds,status:candidates.length?"curve-candidate":"unresolved",candidates,operational:false};
+ });
+}

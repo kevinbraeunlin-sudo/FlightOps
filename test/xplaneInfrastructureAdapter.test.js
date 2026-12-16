@@ -218,3 +218,20 @@ test("MMMX seven heavy chart stands have separate geometry evidence without wide
  assert.ok(p.graph.positions.every(s=>!s.connectedNodeIds.length));assert.equal(JSON.stringify(source),before);
  console.log("MMMX heavy access geometry",JSON.stringify(rows.map(r=>({...r,candidates:r.candidates.map(c=>({...c,turns:c.turns.map(({samples,...t})=>t)}))}))));
 });
+
+test("MMMX Gate 26 and 35A curved reverse candidates retain exact source limits",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),before=JSON.stringify(source);
+ const p=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),[g26,g35]=p.xpCurvedHeavyAccess;
+ assert.equal(g26.label,"26");assert.equal(g35.label,"35A");
+ assert.equal(g26.candidates.length,1);assert.deepEqual(g26.candidates[0].sourceNodes,[67,68]);assert.equal(g26.candidates[0].sourceCode,"E");assert.ok(g26.candidates[0].blockers.includes("source-code-not-F"));
+ assert.deepEqual(g35.candidates[0].sourceNodes,[63,65]);assert.equal(g35.candidates[0].sourceCode,"F");
+ for(const row of [g26,g35])for(const c of row.candidates){
+  assert.equal(c.operational,false);assert.ok(c.minimumRadiusM>=25);assert.ok(c.blockers.includes("aircraft-envelope-unverified"));
+  const f=p.features.find(f=>f.id==="xp-edge/"+c.edgeIndex);assert.equal(f.xpMaxCode,c.sourceCode);assert.deepEqual(f.xpSourceNodes,c.sourceNodes);
+  assert.ok(c.samples.every((s,i)=>!i||s.s>c.samples[i-1].s&&s.coordinates[1]<=c.samples[i-1].coordinates[1]+1e-10));
+  assert.ok(Math.abs((c.samples[0].heading-source.stands[row.standIndex].headingTrue+540)%360-180)<1e-6);
+ }
+ assert.ok(p.graph.positions.every(s=>!s.connectedNodeIds.length));assert.equal(JSON.stringify(source),before);
+ console.log("MMMX curved heavy access",JSON.stringify(p.xpCurvedHeavyAccess.map(r=>({...r,candidates:r.candidates.map(({samples,...c})=>c)}))));
+});
