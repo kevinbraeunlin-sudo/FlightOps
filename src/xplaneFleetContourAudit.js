@@ -1,3 +1,6 @@
+import {inferXpPushbacks} from "./xplanePushbackTrial.js";
+import {attachXpTaxiOut} from "./xplaneTaxiOutTrial.js";
+import {CODE_LIMITS} from "./standCodes.js";
 import {AIRCRAFT} from "./aircraft.js";
 import {aircraftContour,diagnosticContourModel,contourProbePoints} from "./aircraftContourDiagnostics.js";
 import {projectAirportMetres} from "./aircraftFootprints.js";
@@ -12,22 +15,26 @@ export function auditXpContourPath(model,samples,surface,towAttached=true){
  const m=diagnosticContourModel(model);if(!m)return {status:"missing-dimensions",operational:false};
  if(!samples?.length)throw Error("No contour samples");
  let aircraftOutside=0,tugOutside=0,coupledOutside=0,runwayOverlap=0,firstOutsideM=null;const parts=new Set();
- let count=0,tugId=null;
+ let count=0,tugId=null,centerlineOutside=0,overhangOnly=0;
+ const base=aircraftContour(m,{x:0,y:0,heading:0},towAttached),probes=contourProbePoints(base,4);tugId=base.tugId;
  for(let i=0;i<samples.length;i++){
   const a=samples[i],b=samples[Math.min(i+1,samples.length-1)],p=surface.xy(a.coordinates),q=surface.xy(b.coordinates),dh=(b.heading-a.heading+540)%360-180;
   if(![p.x,p.y,q.x,q.y,a.heading,b.heading].every(Number.isFinite))throw Error("Invalid contour path sample");
   const steps=i===samples.length-1?1:Math.max(1,Math.ceil(Math.hypot(q.x-p.x,q.y-p.y)/2),Math.ceil(Math.abs(dh)/2));
   for(let j=0;j<steps;j++){
-   const t=j/steps,pose={x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,heading:a.heading+dh*t},c=aircraftContour(m,pose,towAttached);
-   tugId=c.tugId;let outside=false,towOutside=false,rw=false;
-   for(const point of contourProbePoints(c,4)){
-    if(!surface.paved(point)){parts.add(point.part);if(point.part==="tug")towOutside=true;else outside=true;}
+   const t=j/steps,pose={x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,heading:a.heading+dh*t};
+   const h=pose.heading*Math.PI/180,cos=Math.cos(h),sin=Math.sin(h),centerOff=!surface.paved(pose);if(centerOff)centerlineOutside++;
+   let outside=false,towOutside=false,rw=false,lateralOnly=true;
+   for(const probe of probes){
+    const point={x:pose.x+probe.x*cos+probe.y*sin,y:pose.y-probe.x*sin+probe.y*cos};
+    if(!surface.paved(point)){parts.add(probe.part);if(probe.part==="tug")towOutside=true;else outside=true;if(!/wing|engine|propeller/.test(probe.part))lateralOnly=false;}
     if(surface.runway(point))rw=true;
    }
+   if(outside&&lateralOnly&&!centerOff&&!towOutside)overhangOnly++;
    count++;if(outside)aircraftOutside++;if(towOutside)tugOutside++;if(outside||towOutside){coupledOutside++;if(firstOutsideM===null)firstOutsideM=Number.isFinite(a.s)&&Number.isFinite(b.s)?a.s+(b.s-a.s)*t:null;}if(rw)runwayOverlap++;
   }
  }
- return {status:"contour-sampled",modelId:m.id,dimensionStatus:m.dimensionStatus,tugId,samples:count,aircraftOutside,tugOutside,coupledOutside,runwayOverlap,firstOutsideM,parts:[...parts].sort(),approximate:true,operational:false};
+ return {status:"contour-sampled",modelId:m.id,dimensionStatus:m.dimensionStatus,tugId,samples:count,aircraftOutside,tugOutside,coupledOutside,runwayOverlap,firstOutsideM,centerlineOutside,overhangOnly,gearClearance:"unverified",obstacleClearance:"unverified",parts:[...parts].sort(),approximate:true,operational:false};
 }
 // Every catalog type is included; the shared A320-derived path is a geometry
 // stress test, NOT permission for other models to use that gate or taxiway.
@@ -41,4 +48,70 @@ export function auditXpFleetContours(pack,preview,models=AIRCRAFT){
   return {modelId:model.id,code:aircraftCode(m.wingspanM),referenceStand:sample.name,scope:"shared-path-geometry-only",pushback:auditXpContourPath(m,sample.aligned.samples,surface,true),taxiOut:auditXpContourPath(m,sample.taxiOut.samples,surface,false),operational:false};
  });
  return {airport:pack.code,total:rows.length,sampled:rows.filter(r=>r.pushback?.status==="contour-sampled"&&r.taxiOut?.status==="contour-sampled").length,missing:rows.filter(r=>r.status==="missing-dimensions").length,rows,operational:false};
+}
+
+// Full catalog/stand matrix. Geometry evidence only; never writes stand links.
+export function xpDiagnosticStandCompatibility(pack,source,model,standIndex){
+ const m=diagnosticContourModel(model),stand=source.stands[standIndex],standId="xp-stand/"+standIndex;
+ const feature=pack.features.find(f=>f.id===standId&&f.kind==="parking_position");
+ if(!stand||!feature||feature.ref!==stand.name)return {eligible:false,reason:"source-identity-mismatch"};
+ if(!m)return {eligible:false,reason:"missing-dimensions"};
+ const code=aircraftCode(m.wingspanM),chart=pack.xpHeavyChart;
+ if(!code)return {eligible:false,reason:"unsupported-aircraft-size"};
+ if(chart?.models.includes(m.id)){
+  return chart.stands.some(s=>s.standId===standId&&s.status==="matched"&&s.modelIds.includes(m.id))?{eligible:true,code,scope:"chart-model-match"}:{eligible:false,code,reason:"chart-stand-not-listed"};
+ }
+ const capacity=pack.standCapacities.find(c=>c.featureId===standId)?.code;
+ const limit=chart?.stands.some(s=>s.standId===standId&&s.status==="matched")?stand.maxCode:capacity;
+ if(!Object.hasOwn(CODE_LIMITS,limit))return {eligible:false,code,reason:"unknown-stand-size"};
+ if(CODE_LIMITS[code]>CODE_LIMITS[limit])return {eligible:false,code,reason:"stand-size"};
+ const id=m.id,types=stand.aircraftTypes||[];
+ const turboprop=id.startsWith("dash-8")||id.startsWith("c-130")||["cessna-208","tbm-930"].includes(id);
+ const piston=["cessna-172","xcub","pa-28"].includes(id),fighter=["fa-18e","a-10"].includes(id);
+ const allowed=turboprop?types.includes("turboprops"):piston?types.includes("props"):fighter?types.includes("fighters"):types.includes("jets")||["D","E","F"].includes(code)&&types.includes("heavy");
+ return allowed?{eligible:true,code,scope:"source-size-and-type"}:{eligible:false,code,reason:"source-aircraft-type"};
+}
+export function auditXpCompatibleStandContours(pack,source,preview,models=AIRCRAFT){
+ if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false)throw Error("Staging pack required");
+ const surface=xpContourSurface(preview,{lat:pack.lat,lng:pack.lng}),groups=new Map(),rows=[];
+ const count=(arr,key)=>arr.reduce((o,x)=>(o[x[key]]=(o[x[key]]||0)+1,o),{});
+ // Each candidate is computed only once per size class, then the actual model
+ // dimensions and tug are evaluated separately. No inferred arrival by reversal.
+ const group=code=>{
+  if(!groups.has(code)){
+   const options={minimumCode:code,diagnostic:true},trials=attachXpTaxiOut(inferXpPushbacks(source,preview.pavement,preview.runways,options),source,preview.pavement,preview.runways,options);
+   groups.set(code,new Map(trials.map(t=>[t.standIndex,t])));
+  }
+  return groups.get(code);
+ };
+ for(const model of models)for(const [standIndex,stand] of source.stands.entries()){
+  const base={modelId:model.id,standId:"xp-stand/"+standIndex,standName:stand.name,standKind:stand.kind,operational:false,arrivalStatus:"unverified"};
+  const match=xpDiagnosticStandCompatibility(pack,source,model,standIndex);
+  if(!match.eligible){rows.push({...base,code:match.code??null,status:"excluded",reason:match.reason});continue;}
+  const {code,scope}=match,eligible={...base,code,scope};
+  if(scope==="chart-model-match"){
+   const heavy=(pack.xpHeavyAccess||[]).find(x=>x.standIndex===standIndex),curved=(pack.xpCurvedHeavyAccess||[]).find(x=>x.standIndex===standIndex);
+   const options=[];
+   if(heavy?.label==="26"){
+    const q=pack.xpGate26Sequence;
+    if(q?.modelId===model.id&&q.contour)options.push({source:"scoped-gate26-pushback",contour:q.contour,blockers:["self-taxi-restricted","chart-crosswalk-pending"]});
+   }else{
+    for(const c of curved?.candidates||[])if(c.sourceCode==="F")options.push({source:"heavy-curved-candidate",contour:auditXpContourPath(model,c.samples,surface,true),blockers:["chart-crosswalk-pending","tow-release-unverified"]});
+    if(!options.length)for(const c of heavy?.candidates||[])if(!c.blockers.length)for(const t of c.turns)options.push({source:"heavy-ray-candidate",contour:auditXpContourPath(model,t.samples,surface,true),blockers:["chart-crosswalk-pending","tow-release-unverified"]});
+   }
+   rows.push({...eligible,status:options.length?"heavy-pushback-sampled":"blocked",reason:options.length?"mandatory-taxi-out-pending":"heavy-access-unresolved",options});continue;
+  }
+  if(stand.kind!=="gate"){rows.push({...eligible,status:"blocked",reason:"non-gate-access-procedure-unverified"});continue;}
+  const t=group(code).get(standIndex);
+  if(!t?.aligned){rows.push({...eligible,status:"blocked",reason:t?"pushback-turn-unresolved":"no-pushback-candidate"});continue;}
+  const pushback=auditXpContourPath(model,t.aligned.samples,surface,true);
+  const out=t.taxiOut;
+  if(!out){rows.push({...eligible,status:"pushback-sampled",reason:"taxi-out-unresolved",pushback});continue;}
+  if(out.sourceEdges.some(e=>!e.code||e.code<code)||t.towSourceCode<code)throw Error("Diagnostic path exceeds source size");
+  const taxiOut=auditXpContourPath(model,out.samples,surface,false);
+  const flagged=[pushback,taxiOut].some(x=>x.coupledOutside||x.runwayOverlap);
+  rows.push({...eligible,status:flagged?"departure-geometry-flagged":"departure-sampled",reason:flagged?"sampled-contour-flag":"arrival-and-controller-unverified",pushback,taxiOut,networkEndSourceNode:out.networkEndNode});
+ }
+ const eligible=rows.filter(r=>r.status!=="excluded");
+ return {airport:pack.code,total:rows.length,models:models.length,stands:source.stands.length,eligible:eligible.length,byStatus:count(rows,"status"),excludedByReason:count(rows.filter(r=>r.status==="excluded"),"reason"),blockedByReason:count(eligible.filter(r=>r.status==="blocked"),"reason"),rows,productionReady:false};
 }

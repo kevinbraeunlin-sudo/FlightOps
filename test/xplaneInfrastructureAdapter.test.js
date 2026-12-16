@@ -284,3 +284,25 @@ test("MMMX shared-path contour stress test includes every aircraft model, not op
  assert.equal(JSON.stringify(source),before);
  console.log("MMMX complete fleet contour diagnostic",JSON.stringify({total:q.total,sampled:q.sampled,rows:q.rows.map(r=>({modelId:r.modelId,dimensionStatus:r.pushback.dimensionStatus,pushback:r.pushback.coupledOutside,taxiOut:r.taxiOut.coupledOutside,runway:r.pushback.runwayOverlap+r.taxiOut.runwayOverlap}))}));
 });
+
+import {auditXpCompatibleStandContours,xpDiagnosticStandCompatibility} from "../src/xplaneFleetContourAudit.js";
+test("MMMX complete catalog stand matrix screens size, source type, chart models and individual geometry",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),before=JSON.stringify(source);
+ const pack=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),preview=contourPreview(source,42);
+ const q=auditXpCompatibleStandContours(pack,source,preview,contourCatalog);
+ assert.equal(q.total,contourCatalog.length*source.stands.length);assert.equal(q.eligible,5188);assert.equal(q.productionReady,false);
+ assert.equal(q.rows.filter(r=>r.modelId==="747-8"&&r.status!=="excluded").length,7);
+ assert.equal(q.rows.filter(r=>r.modelId==="a380-800"&&r.status!=="excluded").length,2);
+ assert.ok(q.rows.every(r=>!r.operational&&r.arrivalStatus==="unverified"));
+ assert.equal(q.rows.filter(r=>r.status==="excluded").length,q.total-q.eligible);
+ assert.ok(q.rows.some(r=>r.status==="departure-sampled"));assert.ok(q.rows.some(r=>r.status==="heavy-pushback-sampled"));
+ assert.ok(q.rows.filter(r=>r.taxiOut).every(r=>r.taxiOut.tugId===null&&r.pushback.tugId));
+ assert.ok(pack.graph.positions.every(p=>!p.connectedNodeIds.length));assert.equal(JSON.stringify(source),before);
+ console.log("MMMX compatible stand contour matrix",JSON.stringify({total:q.total,eligible:q.eligible,byStatus:q.byStatus,excludedByReason:q.excludedByReason,blockedByReason:q.blockedByReason}));
+ // Report compact actionable counts by aircraft and reason instead of thousands of log lines.
+ for(const model of contourCatalog){
+  const rows=q.rows.filter(r=>r.modelId===model.id&&r.status!=="excluded"),counts=rows.reduce((o,r)=>(o[r.status]=(o[r.status]||0)+1,o),{});
+  console.log("MMMX model stand contour",JSON.stringify({modelId:model.id,counts,blocked:rows.filter(r=>r.status==="blocked"||r.status==="departure-geometry-flagged").map(r=>({standId:r.standId,reason:r.reason}))}));
+ }
+});

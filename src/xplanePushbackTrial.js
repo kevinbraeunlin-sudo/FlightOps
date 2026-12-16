@@ -1,6 +1,8 @@
 // Stand-to-taxiway geometric hypotheses for the A320 sandbox only.
 // A positive result is not a clearance, a source edge, or a verified pushback procedure.
-export function inferXpPushbacks(a,pavement,runways){
+export function inferXpPushbacks(a,pavement,runways,options={}){
+ const minimumCode=options.minimumCode||"C",diagnostic=options.diagnostic===true;
+ if(!/^[A-F]$/.test(minimumCode))throw Error("Invalid diagnostic aircraft code");
  const xy=c=>[(c[0]+99.072)*105000,(c[1]-19.436)*111320],ll=p=>[p[0]/105000-99.072,p[1]/111320+19.436];
  const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],cross=(a,b)=>a[0]*b[1]-a[1]*b[0],dot=(a,b)=>a[0]*b[0]+a[1]*b[1],norm=p=>Math.hypot(...p);
  const inside=(p,r)=>{let hit=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
@@ -8,10 +10,10 @@ export function inferXpPushbacks(a,pavement,runways){
  const rw=runways.map(f=>f.geometry.coordinates[0].map(xy));
  const paved=p=>polys.some(b=>p[0]>=b.minX&&p[0]<=b.maxX&&p[1]>=b.minY&&p[1]<=b.maxY&&inside(p,b.r[0])&&!b.r.slice(1).some(r=>inside(p,r)))&&!rw.some(r=>inside(p,r));
  const nodes=new Map(a.nodes.map(n=>[n.id,xy(n.coordinates)])),runwayNodes=new Set(a.edges.filter(e=>e.kind==="runway").flatMap(e=>[e.from,e.to]));
- const edges=a.edges.filter(e=>e.kind==="taxiway"&&e.maxCode>="C"&&!e.oneway&&!e.zones?.length&&!runwayNodes.has(e.from)&&!runwayNodes.has(e.to)&&nodes.has(e.from)&&nodes.has(e.to));
+ const edges=a.edges.filter(e=>e.kind==="taxiway"&&e.maxCode>=minimumCode&&!e.oneway&&!e.zones?.length&&!runwayNodes.has(e.from)&&!runwayNodes.has(e.to)&&nodes.has(e.from)&&nodes.has(e.to));
  const stands=a.stands.map(s=>xy(s.coordinates));const candidates=[];
  for(const [index,s] of a.stands.entries()){
-  if(s.kind!=="gate"||s.maxCode<"C"||!s.maxCode||!s.aircraftTypes?.includes("jets"))continue;
+  if(s.kind!=="gate"||s.maxCode<minimumCode||!s.maxCode||!diagnostic&&!s.aircraftTypes?.includes("jets"))continue;
   const p=stands[index];if(!paved(p))continue;let best=null;
   // A straight reverse ray preserves parked aircraft heading. No diagonal snap.
   const h=(s.headingTrue+180)*Math.PI/180,u=[Math.sin(h),Math.cos(h)];
@@ -26,7 +28,7 @@ export function inferXpPushbacks(a,pavement,runways){
    }
    if(!ok||best&&best.lengthM<=t)continue;
    const turns=[nodes.get(e.from),nodes.get(e.to)].map(end=>roundedReverse(p,q,end,paved)).filter(Boolean).sort((x,y)=>x.turnDeg-y.turnDeg);const chosen=/^T2 (Gate|Spot) (6[2-9]|7[0-9]|8[01])$/.test(s.name)?turns.find(t=>t.taxiHeading>=270&&t.taxiHeading<=360):turns[0];
-   best={aligned:chosen?{length:chosen.length,turnDeg:chosen.turnDeg,taxiHeading:chosen.taxiHeading,samples:chosen.samples.map(x=>({coordinates:ll(x.p),heading:x.heading,s:x.s}))}:null,standIndex:index,name:s.name,code:"C",sourceCode:s.maxCode,path:[s.coordinates,ll(q)],lengthM:t,taxiway:e.name,connection:"inferred-reverse-ray",operational:false,heading:s.headingTrue};
+   best={aligned:chosen?{length:chosen.length,turnDeg:chosen.turnDeg,taxiHeading:chosen.taxiHeading,samples:chosen.samples.map(x=>({coordinates:ll(x.p),heading:x.heading,s:x.s}))}:null,standIndex:index,name:s.name,code:minimumCode,sourceCode:s.maxCode,towSourceNodes:[e.from,e.to],towSourceCode:e.maxCode,path:[s.coordinates,ll(q)],lengthM:t,taxiway:e.name,connection:"inferred-reverse-ray",operational:false,heading:s.headingTrue};
   }
   if(best)candidates.push({...best,lengthM:Math.round(best.lengthM)});
  }

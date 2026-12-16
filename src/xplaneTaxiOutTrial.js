@@ -4,13 +4,14 @@ const xy=c=>[(c[0]+99.072)*105000,(c[1]-19.436)*111320],ll=p=>[p[0]/105000-99.07
 const d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],heading=(a,b)=>(Math.atan2(b[0]-a[0],b[1]-a[1])*180/Math.PI+360)%360,angle=(a,b)=>Math.abs((a-b+540)%360-180);
 function inside(p,r){let hit=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;}
 function project(p,a,b){const x=b[0]-a[0],y=b[1]-a[1],l=x*x+y*y;return mix(a,b,l?Math.max(0,Math.min(1,((p[0]-a[0])*x+(p[1]-a[1])*y)/l)):0);}
-export function attachXpTaxiOut(candidates,a,pavement,runways){
+export function attachXpTaxiOut(candidates,a,pavement,runways,options={}){
+ const minimumCode=options.minimumCode||"C";if(!/^[A-F]$/.test(minimumCode))throw Error("Invalid diagnostic aircraft code");
  const polys=pavement.map(f=>f.geometry.coordinates.map(r=>r.map(xy))).map(r=>({r,minX:Math.min(...r[0].map(p=>p[0])),maxX:Math.max(...r[0].map(p=>p[0])),minY:Math.min(...r[0].map(p=>p[1])),maxY:Math.max(...r[0].map(p=>p[1]))}));
  const rw=runways.map(f=>f.geometry.coordinates[0].map(xy));
  const paved=p=>polys.some(b=>p[0]>=b.minX&&p[0]<=b.maxX&&p[1]>=b.minY&&p[1]<=b.maxY&&inside(p,b.r[0])&&!b.r.slice(1).some(r=>inside(p,r)))&&!rw.some(r=>inside(p,r));
  const safe=(p,q)=>{const n=Math.max(1,Math.ceil(d(p,q)/2));for(let i=0;i<=n;i++)if(!paved(mix(p,q,i/n)))return false;return true;};
  const nodes=new Map(a.nodes.map(n=>[n.id,xy(n.coordinates)])),runwayNodes=new Set(a.edges.filter(e=>e.kind==="runway").flatMap(e=>[e.from,e.to]));
- const links=new Map(),edges=a.edges.filter(e=>e.kind==="taxiway"&&e.maxCode>="C"&&!e.zones?.length&&!runwayNodes.has(e.from)&&!runwayNodes.has(e.to)&&nodes.has(e.from)&&nodes.has(e.to)&&safe(nodes.get(e.from),nodes.get(e.to)));
+ const links=new Map(),edges=a.edges.filter(e=>e.kind==="taxiway"&&e.maxCode>=minimumCode&&!e.zones?.length&&!runwayNodes.has(e.from)&&!runwayNodes.has(e.to)&&nodes.has(e.from)&&nodes.has(e.to)&&safe(nodes.get(e.from),nodes.get(e.to)));
  for(const e of edges){for(const [u,v] of e.oneway?[[e.from,e.to]]:[[e.from,e.to],[e.to,e.from]]){if(!links.has(u))links.set(u,[]);links.get(u).push({v,e});}}
  function route(c){
   if(!c.aligned)return null;
@@ -20,10 +21,10 @@ export function attachXpTaxiOut(candidates,a,pavement,runways){
   }
   let best=null;
   for(const seed of choices){
-   const points=[start,nodes.get(seed.v)],ids=[seed.v],names=[seed.e.name],used=new Set([seed.u,seed.v]);let total=d(points[0],points[1]);
+   const points=[start,nodes.get(seed.v)],ids=[seed.v],names=[seed.e.name],sourceEdges=[{from:seed.u,to:seed.v,code:seed.e.maxCode,name:seed.e.name}],used=new Set([seed.u,seed.v]);let total=d(points[0],points[1]);
    while(total<450&&ids.length<16){
     const u=ids.at(-1),p=points.at(-2),q=points.at(-1),opts=(links.get(u)||[]).filter(x=>!used.has(x.v)&&angle(heading(p,q),heading(q,nodes.get(x.v)))<=55).sort((x,y)=>d(q,nodes.get(y.v))-d(q,nodes.get(x.v)));if(!opts.length)break;
-    const {v,e}=opts[0];total+=d(q,nodes.get(v));points.push(nodes.get(v));ids.push(v);used.add(v);names.push(e.name);
+    const {v,e}=opts[0];total+=d(q,nodes.get(v));points.push(nodes.get(v));ids.push(v);used.add(v);names.push(e.name);sourceEdges.push({from:u,to:v,code:e.maxCode,name:e.name});
    }
    if(total<35)continue;
    // Round bends with tangent-matched quadratic samples. Reject any off-pavement sample.
@@ -39,7 +40,7 @@ export function attachXpTaxiOut(candidates,a,pavement,runways){
    }
    if(!ok||!add(points.at(-1),heading(points.at(-2),points.at(-1))))continue;
    // Test ends on a source taxiway, never at an asserted runway hold point.
-   if(!best||length>best.length)best={samples,length,networkEndNode:ids.at(-1),edgeNames:[...new Set(names)],operational:false};
+   if(!best||length>best.length)best={samples,length,networkEndNode:ids.at(-1),edgeNames:[...new Set(names)],sourceEdges,operational:false};
   }
   return best;
  }
