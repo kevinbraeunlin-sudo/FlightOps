@@ -22,15 +22,22 @@ test("MMMX systematic A320 network audit across stands and both runways",()=>{
  assert.equal(runways.length,2);
  const before=JSON.stringify(p.graph.positions);
  const summary={stands:p.counts.parking_position,handoffs:0,arrival:{ok:0,failed:0},departure:{ok:0,failed:0}};
+ const failures=[];
  for(const a of p.xpStandAccess){
   if(!a.networkEndNode)continue;summary.handoffs++;
   for(const runway of runways){
    const audit=auditXpTaxiNetwork(p,{standId:a.standId,modelId:"a320-200",runwayId:runway.id});
    assert.equal(audit.operational,false);
-   for(const result of audit.paths){assert.equal(result.operational,false);summary[result.direction][result.path?"ok":"failed"]++;}
+   for(const result of audit.paths){
+    assert.equal(result.operational,false);
+    summary[result.direction][result.path?"ok":"failed"]++;
+    if(!result.path)failures.push({airport:p.code,modelId:"a320-200",standId:a.standId,standName:a.sourceName,handoffNode:a.networkEndNode,handoffSourceNode:source.nodes[a.networkEndNode-1]?.id??null,runwayId:runway.id,runway:runway.ref,runwayNode:result.runwayNodeId,runwaySourceNode:source.nodes[result.runwayNodeId-1]?.id??null,direction:result.direction,error:result.error});
+   }
   }
  }
  console.log("MMMX network audit",JSON.stringify(summary));
+ assert.equal(failures.length,summary.arrival.failed+summary.departure.failed);
+ for(const failure of failures)console.log("XP network audit failure",JSON.stringify(failure));
  assert.ok(summary.handoffs>0);
  assert.ok(summary.arrival.ok>0&&summary.departure.ok>0);
  assert.equal(JSON.stringify(p.graph.positions),before);
