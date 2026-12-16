@@ -69,7 +69,7 @@ export function auditXpAirportMotion(pack,modelIds){
    const chartEntry=pack.xpHeavyChart?.stands.find(c=>c.standId===s.id&&c.status==="matched"),eligible=chartAllowed?chartEntry&&chartAllowed.has(chartEntry.label):Object.hasOwn(CODE_LIMITS,s.effectiveCode)&&CODE_LIMITS[s.effectiveCode]>=CODE_LIMITS[model.code];
    if(!eligible)continue;
    if(s.status!=="diagnostic-handoff"){blocked.push({modelId:model.modelId,standId:s.id,reason:s.status});continue;}
-   if(model.chartRouteStatus&&model.chartRouteStatus!=="verified"){blocked.push({modelId:model.modelId,standId:s.id,reason:"mandatory-chart-crosswalk-pending"});continue;}
+   if(model.chartRouteStatus){blocked.push({modelId:model.modelId,standId:s.id,reason:"mandatory-chart-dispatch-audit-pending"});continue;}
    // A320 handoffs are screened only for A320, so heavier model runs
    // remain topology/motion diagnostics from that node, not gate access.
    const node=access.get(s.id),data={...pack,graph:{...pack.graph,positions:pack.graph.positions.map(p=>p.featureId===s.id?{...p,connectedNodeIds:[node]}:p)}};
@@ -85,4 +85,14 @@ export function auditXpAirportMotion(pack,modelIds){
  }
  const failures=cases.filter(x=>x.status==="failed"),summary=modelIds.map(modelId=>({modelId,passed:cases.filter(c=>c.modelId===modelId&&c.status==="motion-sampled").length,failed:failures.filter(c=>c.modelId===modelId).length,blockedStands:blocked.filter(c=>c.modelId===modelId).length}));
  return {airport:pack.code,operational:false,productionReady:false,totalStands:inventory.total,summary,failures,blocked};
+}
+
+// Exact name crosswalk only: a match is not a chart approval.
+export function auditXpNamedTaxiways(pack,names,modelId){
+ if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false)throw Error("Staging pack required");
+ return names.map(name=>{
+  const features=pack.features.filter(f=>["taxiway","taxilane"].includes(f.kind)&&String(f.ref).trim().toUpperCase()===name.toUpperCase());
+  const edges=features.map(f=>({wayId:f.id,sourceNodes:f.xpSourceNodes,nodes:f.nodeIds,maxCode:f.xpMaxCode,compatible:surfaceEdgeAllowed(pack,{wayId:f.id,from:f.nodeIds[0],to:f.nodeIds[1]},modelId)}));
+  return {name,edges,matched:edges.length,compatible:edges.filter(e=>e.compatible).length,status:!edges.length?"missing-exact-name":edges.some(e=>e.compatible)?"candidate-review":"no-compatible-edge",operational:false};
+ });
 }

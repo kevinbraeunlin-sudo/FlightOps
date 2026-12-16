@@ -66,3 +66,25 @@ export function draftXpMandatorySection(pack,request,anchors,provenance){
  });
  return {id:request.id||"draft-"+request.modelId+"-"+request.runwayEnd+"-"+request.direction,modelId:request.modelId,standId:request.standId??null,runwayId:request.runwayId,runwayEnd:request.runwayEnd,runwayNodeId:request.runwayNodeId??null,direction:request.direction,scope:"section",status:"draft",provenance,runwayFingerprint:JSON.stringify([runway.ref,runway.geometry,runway.nodeIds]),...(stand?{standFingerprint:JSON.stringify([stand.ref,stand.geometry,stand.xpHeading])}:{}),segments};
 }
+
+// Retain the source-node identity for chart crosswalk review across adapter numbering.
+export function xpSourceNodeIndex(pack){
+ if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false)throw Error("Staging pack required");
+ const sourceToNative=new Map(),nativeToSource=new Map();
+ for(const f of pack.features){
+  if(!f.id.startsWith("xp-edge/"))continue;
+  if(f.xpSourceNodes?.length!==2||f.nodeIds?.length!==2)throw Error("Missing XP edge identity");
+  for(let i=0;i<2;i++){
+   const source=f.xpSourceNodes[i],native=f.nodeIds[i];
+   if(!Number.isSafeInteger(source)||source<0||!Number.isSafeInteger(native)||native<=0||!pack.graph.nodes[native]||sourceToNative.has(source)&&sourceToNative.get(source)!==native||nativeToSource.has(native)&&nativeToSource.get(native)!==source)throw Error("Conflicting XP source node identity");
+   sourceToNative.set(source,native);nativeToSource.set(native,source);
+  }
+ }
+ return sourceToNative;
+}
+export function draftXpMandatorySourceSection(pack,request,sourceNodes,provenance){
+ const index=xpSourceNodeIndex(pack);
+ if(!Array.isArray(sourceNodes)||sourceNodes.some(n=>!index.has(n)))throw Error("Unknown XP source node");
+ const draft=draftXpMandatorySection(pack,request,sourceNodes.map(n=>index.get(n)),provenance);
+ return {...draft,sourceNodes:[...sourceNodes]};
+}

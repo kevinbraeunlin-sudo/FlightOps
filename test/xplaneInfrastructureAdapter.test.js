@@ -166,3 +166,26 @@ test("MMMX reusable motion audit and actual node authoring on pinned airport gra
  for(const item of report.blocked)console.log("XP motion audit blocker",JSON.stringify(item));
  assert.equal(JSON.stringify(p),before);
 });
+
+import {draftXpMandatorySourceSection,xpSourceNodeIndex} from "../src/xplaneMandatoryTaxi.js";
+import {auditXpNamedTaxiways} from "../src/xplaneTaxiNetworkAudit.js";
+test("MMMX exact source node crosswalk and heavy-aircraft taxiway D movement candidates",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200);
+ const p=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),before=JSON.stringify(p),index=xpSourceNodeIndex(p);
+ const names=auditXpNamedTaxiways(p,["B","B7","C","C1","C2","D","D1","D4","E2","G","H","A1","A5","B3","SEI"],"747-8");
+ assert.ok(names.find(n=>n.name==="D").compatible>0);assert.equal(names.find(n=>n.name==="D4").status,"missing-exact-name");assert.equal(names.find(n=>n.name==="SEI").status,"missing-exact-name");
+ const rw=p.features.find(f=>f.id==="xp-runway/1"),rows=[];
+ for(const modelId of ["747-8","a380-800"])for(const [direction,runwayEnd,sourceNodes] of [["departure","23L",[161,162,163,164]],["arrival","05R",[164,163,162,161]]]){
+  const request={modelId,runwayId:rw.id,runwayEnd,direction};
+  const draft=draftXpMandatorySourceSection(p,request,sourceNodes,"D corridor geometry fixture only; not a reviewed complete chart route");
+  assert.equal(draft.status,"draft");assert.deepEqual(draft.sourceNodes,sourceNodes);
+  assert.ok(draft.segments.every(e=>p.features.find(f=>f.id===e.wayId).ref==="D"));
+  const path={nodes:sourceNodes.map(n=>index.get(n)),edges:draft.segments};
+  const motion=auditXpGroundMotion(p,path,modelId,direction);assert.equal(motion.status,"motion-sampled");assert.equal(motion.operational,false);
+  rows.push({modelId,direction,runwayEnd,sourceNodes,...motion});
+ }
+ assert.throws(()=>draftXpMandatorySourceSection(p,{modelId:"747-8",runwayId:rw.id,runwayEnd:"23L",direction:"departure"},[161,999999],"unknown node"));
+ console.log("MMMX chart name crosswalk",JSON.stringify(names.map(({edges,...rest})=>rest)));
+ console.log("MMMX heavy D movement candidates",JSON.stringify(rows));assert.equal(JSON.stringify(p),before);
+});
