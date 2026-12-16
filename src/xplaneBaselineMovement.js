@@ -4,7 +4,7 @@ import {inferXpPushbacks} from "./xplanePushbackTrial.js";
 import {attachXpTaxiOut} from "./xplaneTaxiOutTrial.js";
 import {xpContourSurface,xpDiagnosticStandCompatibility} from "./xplaneFleetContourAudit.js";
 import {xpSourceNodeIndex} from "./xplaneMandatoryTaxi.js";
-import {recoverXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
+import {recoverXpStandAccessCandidates,buildXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
 import {surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
 // Explicit model-specific staged trials. Never reuse Code C local access for Code E.
@@ -21,7 +21,7 @@ export function xpBaselineDepartureTrials(pack,source,preview,modelId){
  // Never reverse an arrival path or create a synthetic network edge.
  const known=new Set(ordinary.map(x=>x.standId)),surface=xpContourSurface(preview,{lat:pack.lat,lng:pack.lng}),model=getAircraft(modelId);
  const unresolved=source.stands.flatMap((s,i)=>s.kind==="gate"&&!known.has("xp-stand/"+i)&&xpDiagnosticStandCompatibility(pack,source,model,i).eligible?[i]:[]);
- const curved=recoverXpStandAccessCandidates(source,surface,code,"pushback",unresolved).filter(c=>c.taxiSamples?.length>=2&&index.has(c.networkSourceNode));
+ const curved=buildXpStandAccessCandidates(source,surface,code,"pushback",unresolved,{extended:true,alternatives:true}).filter(c=>c.taxiSamples?.length>=2&&index.has(c.networkSourceNode));
  return [...ordinary,...curved.map(c=>({standId:"xp-stand/"+c.standIndex,networkEndNode:index.get(c.networkSourceNode),verified:false,departureOnly:true,trial:{standIndex:c.standIndex,name:c.name,connection:"independent-curved-pushback",towSourceCode:c.sourceCode,towSourceNodes:c.sourceNodes,aligned:{samples:c.samples,length:c.lengthM,taxiHeading:c.samples.at(-1).heading},taxiOut:{samples:c.taxiSamples,length:c.taxiSamples.at(-1).s,networkEndNode:c.networkSourceNode,sourceEdges:[{from:c.directedSourceNodes[0],to:c.directedSourceNodes[1],code:c.sourceCode,name:source.edges[c.edgeIndex].name}]}}}))];
 }
 export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",standId=null,runwayEnd="05R",includeDepartureAlternatives=false,departureTrials=null,departureOnly=false}={}){
@@ -53,17 +53,21 @@ export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",
    const data={...pack,graph:{...pack.graph,positions:pack.graph.positions.map(p=>p.featureId===a.standId?{...p,connectedNodeIds:[node]}:p)}};
    // Initial slice uses a single runway without crossing any other runway.
    // Native controller will still be needed to release/hold at this runway.
-   const allRunwayNodes=[...new Set(pack.features.filter(f=>f.id.startsWith("xp-runway/")).flatMap(f=>f.nodeIds))],results=[];
+   const allRunwayNodes=[...new Set(pack.features.filter(f=>f.id.startsWith("xp-runway/")).flatMap(f=>f.nodeIds))],results=[],errors=[];
+   // Apply the actual handoff heading before shortest-path selection. A
+   // rejected first turn must not hide an alternate forward mapped route.
+   const blockedEdges=direction==="departure"?pack.graph.edges.flatMap(e=>{if(!["taxiway","taxilane"].includes(e.kind))return [];const next=e.from===node?e.to:e.to===node?e.from:null;return next!=null&&turn(bearing(coordinates(node),coordinates(next)),local.heading)>90?[node+":"+next]:[];}):[];
    for(const runwayNodeId of runwayConnections(data,runway.id)){
     try{
-     const path=computeTaxiRoute(data,{standId:a.standId,modelId,runwayId:runway.id,runwayEnd,runwayNodeId,direction,routeMode:"network",wayIds:[],speedKt:22.5,blockedNodeIds:allRunwayNodes.filter(n=>n!==runwayNodeId)});
+     const path=computeTaxiRoute(data,{standId:a.standId,modelId,runwayId:runway.id,runwayEnd,runwayNodeId,direction,routeMode:"network",wayIds:[],speedKt:22.5,blockedNodeIds:allRunwayNodes.filter(n=>n!==runwayNodeId),blockedEdges});
      const expected=direction==="arrival"?[runwayNodeId,node]:[node,runwayNodeId];
      if(path.nodes[0]!==expected[0]||path.nodes.at(-1)!==expected[1]||path.nodes.length<2)continue;
      const h=direction==="arrival"?bearing(coordinates(path.nodes.at(-2)),coordinates(node)):bearing(coordinates(node),coordinates(path.nodes[1]));
      if(turn(h,local.heading)>90)continue;
      results.push({path,runwayNodeId,headingChangeDeg:turn(h,local.heading)});
-    }catch{}
+    }catch(e){errors.push({runwayNodeId,reason:String(e?.message||e)});}
    }
+   if(!results.length&&direction==="departure")failures.push({standId:a.standId,reason:"network-handoff-rejected",node,heading:local.heading,blockedEdges,errors});
    results.sort((a,b)=>a.path.distanceM-b.path.distanceM||a.runwayNodeId-b.runwayNodeId);
    return direction==="departure"&&includeDepartureAlternatives?results:results[0]||null;
   };

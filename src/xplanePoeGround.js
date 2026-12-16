@@ -60,8 +60,9 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
  const failures=[];
  const departureTrials=preparedTrials??xpBaselineDepartureTrials(data,source,preview,modelId);
  const choices=standId?[standId]:[...new Set(departureTrials.map(a=>a.standId))];
- for(const id of choices){
-  const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,modelId,departureTrials,departureOnly:towerTrial,includeDepartureAlternatives:towerTrial});
+ if(standId&&!departureTrials.some(a=>a.standId===standId))failures.push({standId,reason:"No verified pushback candidate"});
+ for(const id of choices)for(const trial of departureTrials.filter(a=>a.standId===id)){
+  const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,modelId,departureTrials:[trial],departureOnly:towerTrial,includeDepartureAlternatives:towerTrial});
   if(candidate.status!=="baseline-paths-ready"){failures.push({standId:id,reason:"No connected baseline path",details:candidate.failures});continue;}
   const {departure}=candidate,raw=source.stands[Number(id.split("/")[1])];
   if(candidate.modelId!==modelId)throw Error("Staged departure model mismatch");

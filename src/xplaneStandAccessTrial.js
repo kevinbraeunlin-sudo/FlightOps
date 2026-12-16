@@ -1,6 +1,6 @@
 // Independent bounded forward stand access geometry; no reversed pushback and no operational links.
 export function buildXpStandAccessCandidates(source,surface,minimumCode,direction="arrival",standIndices=null,options={}){
- const extended=options.extended===true;
+ const extended=options.extended===true,alternatives=direction==="pushback"&&options.alternatives===true;
  if(!/^[A-F]$/.test(minimumCode)||!["arrival","departure","pushback"].includes(direction))throw Error("Invalid stand access query");
  const v=(x,y)=>({x,y}),add=(a,b,t=1)=>v(a.x+b.x*t,a.y+b.y*t),sub=(a,b)=>v(a.x-b.x,a.y-b.y),norm=a=>Math.hypot(a.x,a.y),unit=a=>v(a.x/norm(a),a.y/norm(a)),dot=(a,b)=>a.x*b.x+a.y*b.y,cross=(a,b)=>a.x*b.y-a.y*b.x,heading=a=>(Math.atan2(a.x,a.y)*180/Math.PI+360)%360;
  const nodes=new Map(source.nodes.map(n=>[n.id,surface.xy(n.coordinates)])),runwayNodes=new Set(source.edges.filter(e=>e.kind==="runway").flatMap(e=>[e.from,e.to]));
@@ -16,7 +16,7 @@ export function buildXpStandAccessCandidates(source,surface,minimumCode,directio
   const standJoin=add(p,motionNose,approach?-lead:lead),localEdges=[];
   for(const e of edges){if(reverse&&e.oneway)continue;const a=nodes.get(e.from),b=nodes.get(e.to),d=sub(b,a),len=norm(d);if(len<12)continue;const t=Math.max(0,Math.min(1,dot(sub(standJoin,a),d)/(len*len))),dist=norm(sub(add(a,d,t),standJoin));if(dist<=(extended?260:140))localEdges.push({e,a,b,d,len,t,dist});}
   localEdges.sort((a,b)=>a.dist-b.dist||a.e.index-b.e.index);
-  let best=null,attempts=0;
+  let best=null,attempts=0;const byJoin=new Map();
   // Bounded search. An unresolved result does not imply physical impossibility.
   const neighbors=parked.filter((q,i)=>i!==index&&norm(sub(q,p))>5&&norm(sub(q,p))<300);
   search:for(const {e,a,d,len,t} of localEdges.slice(0,reverse?16:extended?10:6)){
@@ -29,7 +29,7 @@ export function buildXpStandAccessCandidates(source,surface,minimumCode,directio
      const start=approach?join:standJoin,end=approach?standJoin:join,us=approach?u:motionNose,ue=approach?nose:reverse?v(-u.x,-u.y):u;
      if(dot(sub(end,start),us)<-gap*.35||dot(sub(end,start),ue)<-gap*.35)continue;
      for(const k of reverse?[.25,.35,.5,.6,.75,.9]:extended?[.25,.35,.6,.85]:[.35,.6]){
-      if(++attempts>(reverse?600:extended?120:60))break search;
+      if(++attempts>(alternatives?1800:reverse?600:extended?120:60))break search;
       const c1=add(start,us,gap*k),c2=add(end,ue,-gap*k),steps=Math.max(8,Math.ceil((norm(sub(c1,start))+norm(sub(c2,c1))+norm(sub(end,c2)))/2)),points=[];
       let valid=true,minRadius=Infinity;
       const append=(q,h)=>{if(!safe(q)||neighbors.some(other=>norm(sub(other,q))<5)){valid=false;return;}if(points.length&&norm(sub(q,points.at(-1).p))<1e-6)return;points.push({p:q,heading:h});};
@@ -52,13 +52,15 @@ export function buildXpStandAccessCandidates(source,surface,minimumCode,directio
       if(reverse){const n=Math.max(1,Math.ceil(straight/2));for(let j=0;j<=n;j++){const q=add(join,sub(network,join),j/n);if(!safe(q)||neighbors.some(other=>norm(sub(other,q))<5)){valid=false;break;}taxiSamples.push({coordinates:surface.ll(q),heading:heading(u),s:straight*j/n});}if(!valid)continue;}
       let distance=0;const samples=points.map((q,i)=>{if(i)distance+=norm(sub(q.p,points[i-1].p));return {coordinates:surface.ll(q.p),heading:reverse?(q.heading+180)%360:q.heading,s:distance};});
       const score=distance+radiusLimit*radiusLimit/Math.max(radiusLimit,minRadius);
-      if(!best||score<best.score)best={standIndex:index,name:s.name,direction,networkSourceNode:networkNode,edgeIndex:e.index,sourceNodes:[e.from,e.to],directedSourceNodes:sign===1?[e.from,e.to]:[e.to,e.from],sourceCode:e.maxCode,joinFraction:f,minimumRadiusM:minRadius,lengthM:distance,samples,...(reverse?{taxiSamples}:{}),score,searchStage:extended?"extended":"standard",operational:false};
+      const candidate={standIndex:index,name:s.name,direction,networkSourceNode:networkNode,edgeIndex:e.index,sourceNodes:[e.from,e.to],directedSourceNodes:sign===1?[e.from,e.to]:[e.to,e.from],sourceCode:e.maxCode,joinFraction:f,minimumRadiusM:minRadius,lengthM:distance,samples,...(reverse?{taxiSamples}:{}),score,searchStage:extended?"extended":"standard",operational:false};
+      if(!best||score<best.score)best=candidate;
+      if(alternatives){const key=e.index+":"+sign,old=byJoin.get(key);if(!old||candidate.score<old.score)byJoin.set(key,candidate);break;}
       if(best)break search;
      }
     }
    }
   }
-  if(best)result.push(best);
+  if(alternatives)result.push(...[...byJoin.values()].sort((a,b)=>a.score-b.score||a.edgeIndex-b.edgeIndex).slice(0,24));else if(best)result.push(best);
  }
  return result;
 }

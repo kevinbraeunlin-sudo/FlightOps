@@ -9,3 +9,9 @@ test("Independent curved pushback preserves parked heading and forward taxi alig
  assert.ok(Math.abs((c.samples.at(-1).heading-c.taxiSamples[0].heading+540)%360-180)<1e-6);assert.deepEqual(c.taxiSamples.at(-1).coordinates,source.nodes.find(n=>n.id===c.networkSourceNode).coordinates);assert.ok(c.minimumRadiusM>=30);assert.equal(JSON.stringify(source),before);
  for(const patch of [{maxCode:"D"},{oneway:true},{zones:[{runways:["29"]}]}])assert.deepEqual(buildXpStandAccessCandidates({...source,edges:[{...source.edges[0],...patch}]},surface,"E","pushback",[0],{extended:true}),[]);
 });
+
+test("Curved pushback retains both possible taxi directions instead of a single local optimum",()=>{
+ const candidates=buildXpStandAccessCandidates(source,surface,"E","pushback",[0],{extended:true,alternatives:true});
+ assert.ok(candidates.length>=2);assert.deepEqual([...new Set(candidates.map(c=>c.networkSourceNode))].sort(),[1,2]);
+ for(const c of candidates){assert.equal(c.samples[0].heading,180);assert.deepEqual(c.samples.at(-1).coordinates,c.taxiSamples[0].coordinates);assert.ok(Math.abs((c.samples.at(-1).heading-c.taxiSamples[0].heading+540)%360-180)<1e-6);}
+});
