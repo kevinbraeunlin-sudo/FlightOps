@@ -102,3 +102,34 @@ test("XA-TST MMMX to MMMY native departure, cruise and approach handoff",()=>{
  assert.deepEqual(r.actual,row.actual);assert.deepEqual(r.groundPreview.pose,g.pose);assert.equal(JSON.stringify([mex.pack,mty.pack]),before);
  report.airFlight.replayVerified=true;save();
 });
+
+
+import {landingOwners} from "../src/progressiveLanding.js";
+import {liveRunwayIntrusion} from "../src/liveAircraftGround.js";
+test("XA-TST MMMY native touchdown and complete runway clearance to Ground",()=>{
+ const before=JSON.stringify([mex.pack,mty.pack]);
+ const stage=stageXpPoeDeparture(mex.pack,mex.source,mex.preview,{modelId,runwayEnd:"05R",towerTrial:true});
+ assert.equal(stage.status,"ready");
+ const home=mex.airport,destination=mty.airport,start=Date.UTC(2026,11,7),minute=60000,scheduled=start+300*minute,target=scheduled+180*minute;
+ const route={id:1,origin:home,destination,flightNumber:"101",departure:"05:00",days:[0],timeBasis:"utc",modelIds:[modelId],blockMinutes:95,enabled:true,motionMode:"performance",configuredAt:start-86400000};
+ const profile={airlineIcao:"TST",homebase:home,fleet:[{id:1,modelId,location:home,acquiredAt:start,registration,options:{},testFunded:true}],routes:[route],airportPreferences:[],groundProfiles:[],blockHistory:[],unlimitedTestFunds:true};
+ // MMMY source has zero displaced thresholds on both runways. Do not reuse
+ // departure endpoints for landing at airports with displaced thresholds.
+ assert.ok(mty.source.runways.every(r=>r.ends.every(e=>Number(e.displacedM??e.displacedThresholdM??0)===0)));
+ const scenario={profile,assignments:{1:1}},environmentAt=at=>({wall:at,runways:{42:xpDepartureRunways(mex.source),43:xpDepartureRunways(mty.source)},winds:{},stands:{42:[stage.stand],43:[]},runwayConditions:{43:"Dry"}});
+ const ctx={profile,data:mex.pack,groundByAirport:{42:mex.pack,43:mty.pack},mappedAirports:[home,destination],environmentAt,towerEnabled:true,departureEnabled:true,centerEnabled:true,approachEnabled:true,landingEnabled:true,runwayExitEnabled:true,taxiInEnabled:false,earlyStandEnabled:false,xpStagingDeparture:stage,xpStagingAirTrial:{originId:42,destinationId:43,destinationFetchedAt:mty.pack.fetchedAt,modelId,landingAndExit:true,operational:false,productionReady:false}};
+ const initial=initLiveProgressiveDayFromOccupancy(scenario,[{aircraftId:1,airportId:42,stand:stage.stand}],start,target);
+ const mid=advanceLiveProgressiveDay(initial,scheduled+45*minute,ctx);
+ const restored=advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),target,ctx),final=advanceLiveProgressiveDay(initial,target,ctx);
+ const row=Object.values(final.records)[0],r=Object.values(restored.records)[0],g=row.groundPreview,l=g?.landing;
+ const barriers=runwayBarriers(mty.pack,destination),intrusion=g?.pose&&!g.pose.airborne?liveRunwayIntrusion(g.pose,modelId,destination,barriers):null;
+ const owners=landingOwners(final,43,destination).filter(o=>o.id===1);
+ report.landingTrial={actual:row.actual,phase:final.tails[0].phase,stage:g?.stage,reason:g?.reason,landing:l?.stage,landingReason:l?.reason,exitReason:l?.exitReason,runway:l?.plan?.ident,touchdownAt:l?.touchdownAt,vacatedAt:l?.vacatedAt,releaseAt:l?.releaseAt,exit:l?.exit?{ref:l.exit.exitRef,releaseNodeId:l.exit.releaseNodeId,entrySpeedKt:l.exit.entrySpeedKt,highSpeed:l.exit.highSpeed,chain:l.exit.chain}:null,pose:g?.pose,intrusion,owners:owners.map(o=>({key:o.key,stage:o.stage})),actualIN:false,fullFlightAccepted:false};save();
+ console.log("B77W landing trial",JSON.stringify(report.landingTrial));
+ assert.ok(row.actual.OUT>=scheduled&&row.actual.OFF>row.actual.OUT&&row.actual.ON>row.actual.OFF,"Missing actual touchdown");
+ assert.equal(l?.plan?.ident,"29");assert.ok(Number.isFinite(l.vacatedAt)&&l.vacatedAt>row.actual.ON,"Runway not fully cleared");
+ assert.equal(final.tails[0].phase,"Taxi-in");assert.equal(final.tails[0].airportId,43);
+ assert.equal(l.stage,"Vacated");assert.deepEqual(intrusion,[]);assert.equal(owners.length,0);
+ assert.equal(row.actual.IN,undefined);assert.deepEqual(r.actual,row.actual);assert.deepEqual(r.groundPreview.pose,g.pose);assert.equal(JSON.stringify([mex.pack,mty.pack]),before);
+ report.landingTrial.replayVerified=true;save();
+});

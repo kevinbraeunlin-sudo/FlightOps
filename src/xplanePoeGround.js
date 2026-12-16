@@ -97,11 +97,12 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
 
 function admission(ctx,route,modelId,stand,runways){
  const d=ctx.data,p=ctx.xpStagingDeparture;
- // Explicit isolated air exercise: no native landing or production admission.
+ // Explicit isolated air or landing/exit exercise; no production admission.
  // Require the matched staged destination, airport scopes and exact owner-selected flight.
  const target=ctx.groundByAirport?.[route.destination?.id],air=ctx.xpStagingAirTrial;
  const airTrial=air?.operational===false&&air?.productionReady===false&&air.originId===d?.airportId&&air.destinationId===route.destination?.id&&air.modelId===modelId&&d?.code==="MMMX"&&target?.code==="MMMY"&&isStaging(target)&&target.airportId===route.destination?.id&&air.destinationFetchedAt===target.fetchedAt&&ctx.mappedAirports?.some(a=>a.id===target.airportId&&a.icao===target.code)&&ctx.departureEnabled===true&&ctx.centerEnabled===true&&ctx.approachEnabled===true&&ctx.earlyStandEnabled===false;
- return isStaging(d)&&(ctx.towerEnabled===false||ctx.towerEnabled===true&&p?.towerTrial===true&&ctx.landingEnabled===false&&(ctx.departureEnabled===false||airTrial))&&p?.status==="ready"&&p.productionReady===false&&p.operational===false&&p.airportId===d.airportId&&p.code===d.code&&p.fetchedAt===d.fetchedAt&&route.origin.id===d.airportId&&modelId===p.modelId&&stand?.id===p.stand.id&&samePose({...stand.position,heading:stand.heading},{...p.stand.position,heading:p.stand.heading})&&runways.some(r=>r.ident===p.runwayEnd)?p:null;
+ const landingTrial=airTrial&&air.landingAndExit===true&&ctx.landingEnabled===true&&ctx.runwayExitEnabled===true&&ctx.taxiInEnabled===false;
+ return isStaging(d)&&(ctx.towerEnabled===false||ctx.towerEnabled===true&&p?.towerTrial===true&&(ctx.landingEnabled===false&&(ctx.departureEnabled===false||airTrial)||landingTrial))&&p?.status==="ready"&&p.productionReady===false&&p.operational===false&&p.airportId===d.airportId&&p.code===d.code&&p.fetchedAt===d.fetchedAt&&route.origin.id===d.airportId&&modelId===p.modelId&&stand?.id===p.stand.id&&samePose({...stand.position,heading:stand.heading},{...p.stand.position,heading:p.stand.heading})&&runways.some(r=>r.ident===p.runwayEnd)?p:null;
 }
 export function prepareXpPoeGround(ctx,route,modelId,stand,at,runways){
  const p=admission(ctx,route,modelId,stand,runways);
