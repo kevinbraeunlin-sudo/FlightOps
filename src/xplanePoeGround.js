@@ -29,17 +29,18 @@ function pavementClear(path,limit,surface,allowRunway=false){
 export function xpDepartureRunways(source){
  return source.runways.map(r=>({le:r.ends[0].ident,he:r.ends[1].ident,lePoint:point(r.ends[0].coordinates),hePoint:point(r.ends[1].coordinates),lengthFt:distance(point(r.ends[0].coordinates),point(r.ends[1].coordinates))*6076.12,surface:r.surface==="1"?"ASP":r.surface==="2"?"CON":"",closed:false}));
 }
-function mappedLineUp(data,candidate,network,points,source,runwayEnd){
+// Shared intersection logic: actual remaining runway is evaluated by native Tower.
+export function mappedLineUp(data,candidate,network,points,source,runwayEnd){
  const feature=data.features.find(f=>f.id===candidate.runwayId),raw=source.runways.find(r=>r.ends.some(e=>e.ident===runwayEnd));
- if(!feature||!raw)return null;
+ if(!feature||!raw)throw Error("Missing mapped runway");
  const threshold=point(raw.ends.find(e=>e.ident===runwayEnd).coordinates),opposite=point(raw.ends.find(e=>e.ident!==runwayEnd).coordinates);
  const entry=points.at(-1),length=metres(threshold,opposite),remaining=metres(entry,opposite);
- // Use near-threshold entries only for the initial full-length departure.
- if(metres(threshold,entry)>Math.min(463,length*.15)||remaining<length*.85)return null;
+ if(!Number.isFinite(remaining)||remaining<=0||Math.abs(metres(threshold,entry)+remaining-length)>1)throw Error("Entry is not on physical runway axis");
  const nodes=feature.nodeIds,i=nodes.indexOf(network.runwayNodeId),heading=bearing(entry,opposite);
- if(i<0||turn(bearing(points.at(-2),entry),heading)>105)return null;
+ if(i<0)throw Error("Entry absent from mapped runway chain");
+ if(turn(bearing(points.at(-2),entry),heading)>105)throw Error("Runway entry requires excessive turn");
  const next=[nodes[i-1],nodes[i+1]].filter(n=>n!=null).find(n=>{const p=coord(data.graph.nodes[n]);return metres(p,opposite)<remaining&&turn(bearing(entry,p),heading)<2&&data.graph.edges.some(e=>e.kind==="runway"&&(e.from===network.runwayNodeId&&e.to===n||e.oneway!=="yes"&&e.to===network.runwayNodeId&&e.from===n));});
- if(next==null)return null;
+ if(next==null)throw Error("No mapped forward runway continuation");
  // Stay on the exact mapped runway chain, continuing across consecutive
  // short segments as needed. No invented taxi link or threshold snap.
  const dir=nodes.indexOf(next)-i,line=[...points];let budget=85;
@@ -48,7 +49,8 @@ function mappedLineUp(data,candidate,network,points,source,runwayEnd){
   if(m<.05||turn(bearing(a,q),heading)>2||!data.graph.edges.some(e=>e.kind==="runway"&&(e.from===from&&e.to===to||e.oneway!=="yes"&&e.to===from&&e.from===to)))return null;
   if(m>=budget){line.push(interpolate(a,q,budget/m));budget=0;}else{line.push(q);budget-=m;}
  }
- return budget===0?line:null;
+ if(budget!==0)throw Error("Insufficient mapped runway for alignment");
+ return line;
 }
 
 export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd="05R",towerTrial=false,modelId="a320-200"}={}){
@@ -59,8 +61,8 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
  const departureTrials=xpBaselineDepartureTrials(data,source,preview,modelId);
  const choices=standId?[standId]:[...new Set(departureTrials.map(a=>a.standId))];
  for(const id of choices){
-  const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,modelId,departureTrials,includeDepartureAlternatives:towerTrial});
-  if(candidate.status!=="baseline-paths-ready"){failures.push({standId:id,reason:"No connected baseline path"});continue;}
+  const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,modelId,departureTrials,departureOnly:towerTrial,includeDepartureAlternatives:towerTrial});
+  if(candidate.status!=="baseline-paths-ready"){failures.push({standId:id,reason:"No connected baseline path",details:candidate.failures});continue;}
   const {departure}=candidate,raw=source.stands[Number(id.split("/")[1])];
   if(candidate.modelId!==modelId)throw Error("Staged departure model mismatch");
   for(const entry of towerTrial?departure.alternatives:[departure.network])try{
@@ -77,16 +79,18 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
    if(pushLimit.kind!=="pushback complete"||pushLimit.distance!==push.length)throw Error("Pushback runway protection: "+pushLimit.kind);
    if(taxiLimit.kind!=="holding point"||taxiLimit.distance<.1)throw Error("Taxi runway protection: "+taxiLimit.kind);
    if(!pavementClear(push,push.length,surface)||!pavementClear(taxi,taxiLimit.distance,surface))throw Error("Native centerline off mapped pavement before hold");
+   let takeoff=null;
    if(towerTrial){
     if(!pavementClear(taxi,taxi.length,surface,true))throw Error("Native line-up centerline outside mapped pavement");
     // Pure geometric preflight uses exactly the normal Tower planner;
     // actual clearance/roll/OFF are generated only by the live lifecycle.
     const environmentAt=at=>({wall:at,runways:{[airport.id]:xpDepartureRunways(source)},winds:{}});
     const plan=towerPlan({profile:{homebase:airport},environmentAt},{origin:airport,destination:livePose(taxi,taxi.length)},{modelId},{taxi:{runwayEnd},motion:{kind:"holding point",complete:true,v:0,s:taxiLimit.distance}},taxi,barriers,0);
-    if(!plan)throw Error("Native Tower rejected mapped line-up or takeoff corridor");
+    if(!plan)throw Error("Native Tower rejected alignment, remaining runway or protected corridor");
+    takeoff={remainingM:metres(plan.start,plan.runwayEndPoint),modeledRollM:plan.perf.rollM};
    }
-   return {status:"ready",towerTrial,airportId:data.airportId,code:data.code,fetchedAt:data.fetchedAt,modelId,stand,runwayEnd,reverse,taxi:{points,speedKt:22.5,runwayEnd,runwayNodeId:entry.runwayNodeId,distanceM:taxi.length,route:taxiRouteInfo(network,{rank:0,wayIds:[]},undefined,data)},failures,operational:false,productionReady:false};
-  }catch(e){failures.push({standId:id,reason:String(e?.message||e)});}
+   return {status:"ready",towerTrial,...(takeoff?{takeoff}:{}),airportId:data.airportId,code:data.code,fetchedAt:data.fetchedAt,modelId,stand,runwayEnd,reverse,taxi:{points,speedKt:22.5,runwayEnd,runwayNodeId:entry.runwayNodeId,distanceM:taxi.length,route:taxiRouteInfo(network,{rank:0,wayIds:[]},undefined,data)},failures,operational:false,productionReady:false};
+  }catch(e){failures.push({standId:id,runwayNodeId:entry.runwayNodeId,reason:String(e?.message||e)});}
  }
  return {status:"blocked",airportId:data.airportId,modelId,runwayEnd,failures,operational:false,productionReady:false};
 }

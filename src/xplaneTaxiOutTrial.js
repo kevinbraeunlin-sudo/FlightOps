@@ -1,10 +1,11 @@
 // XP preview only. Join aligned reverse movement to a forward source-network path.
 import {xpAlignedPushbackMarker} from "./xplanePushbackTrial.js";
-const xy=c=>[(c[0]+99.072)*105000,(c[1]-19.436)*111320],ll=p=>[p[0]/105000-99.072,p[1]/111320+19.436];
 const d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],heading=(a,b)=>(Math.atan2(b[0]-a[0],b[1]-a[1])*180/Math.PI+360)%360,angle=(a,b)=>Math.abs((a-b+540)%360-180);
 function inside(p,r){let hit=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;}
 function project(p,a,b){const x=b[0]-a[0],y=b[1]-a[1],l=x*x+y*y;return mix(a,b,l?Math.max(0,Math.min(1,((p[0]-a[0])*x+(p[1]-a[1])*y)/l)):0);}
 export function attachXpTaxiOut(candidates,a,pavement,runways,options={}){
+ const reference=options.reference??{lat:19.436,lng:-99.072},scale=options.reference?111320*Math.cos(reference.lat*Math.PI/180):105000;
+ const xy=c=>[(c[0]-reference.lng)*scale,(c[1]-reference.lat)*111320],ll=p=>[p[0]/scale+reference.lng,p[1]/111320+reference.lat];
  const minimumCode=options.minimumCode||"C";if(!/^[A-F]$/.test(minimumCode))throw Error("Invalid diagnostic aircraft code");
  const polys=pavement.map(f=>f.geometry.coordinates.map(r=>r.map(xy))).map(r=>({r,minX:Math.min(...r[0].map(p=>p[0])),maxX:Math.max(...r[0].map(p=>p[0])),minY:Math.min(...r[0].map(p=>p[1])),maxY:Math.max(...r[0].map(p=>p[1]))}));
  const rw=runways.map(f=>f.geometry.coordinates[0].map(xy));

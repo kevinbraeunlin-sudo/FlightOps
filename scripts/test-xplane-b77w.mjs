@@ -32,21 +32,14 @@ test("XA-TST Code E source inventory and independent arrival access MMMY",()=>{
  assert.equal(a.productionReady,false);
  assert.equal(a.status,"arrival-candidates-ready",JSON.stringify(a.excluded));
 });
-test("XA-TST native POE outbound MMMX 05R or explicit alternate, no fabricated OFF",()=>{
+for(const runwayEnd of ["05R","23L"])test("XA-TST actual native POE departure MMMX "+runwayEnd,()=>{
  const before=JSON.stringify(mex.pack),trials=xpBaselineDepartureTrials(mex.pack,mex.source,mex.preview,modelId);
  report.localDepartureTrials=trials.map(t=>({id:t.standId,stand:t.trial.name,towCode:t.trial.towSourceCode,taxiCodes:[...new Set(t.trial.taxiOut.sourceEdges.map(e=>e.code))]}));
- const attempted=[];
- let stage=null;
- // Report the requested 05R separately; alternate 23L is a different
- // scenario, not an assertion that the requested runway worked.
- for(const runwayEnd of ["05R","23L"]){
-  const s=stageXpPoeDeparture(mex.pack,mex.source,mex.preview,{modelId,runwayEnd,towerTrial:true});
-  attempted.push({runwayEnd,status:s.status,stand:s.stand?.label,failures:s.failures});
-  if(s.status==="ready"){stage=s;break;}
- }
- report.departure={attempted,actualOFF:false};save();
- console.log("B77W departure admission",JSON.stringify(report.departure));
- assert.ok(stage,"No verified Code E native Tower departure; see failure report");
+ const stage=stageXpPoeDeparture(mex.pack,mex.source,mex.preview,{modelId,runwayEnd,towerTrial:true});
+ report.departures??={};const departure=report.departures[runwayEnd]={runwayEnd,status:stage.status,stand:stage.stand?.label,takeoff:stage.takeoff,failures:stage.failures,actualOFF:false};save();
+ console.log("B77W departure admission",JSON.stringify(departure));
+ assert.equal(stage.status,"ready","No verified Code E native Tower departure on "+runwayEnd+"; see failure report");
+ assert.ok(stage.takeoff.remainingM>stage.takeoff.modeledRollM);
  const home=mex.airport,destination=mty.airport,start=Date.UTC(2026,11,7),minute=60000,scheduled=start+300*minute,target=start+390*minute;
  const route={id:1,origin:home,destination,flightNumber:"101",departure:"05:00",days:[0],timeBasis:"utc",modelIds:[modelId],blockMinutes:95,enabled:true,motionMode:"performance",configuredAt:start-86400000};
  const profile={airlineIcao:"TST",homebase:home,fleet:[{id:1,modelId,location:home,acquiredAt:start,registration,options:{},testFunded:true}],routes:[route],airportPreferences:[],groundProfiles:[],blockHistory:[],unlimitedTestFunds:true};
@@ -56,10 +49,32 @@ test("XA-TST native POE outbound MMMX 05R or explicit alternate, no fabricated O
  const mid=advanceLiveProgressiveDay(initial,scheduled+60*1000,ctx);
  const restored=advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),target,ctx),final=advanceLiveProgressiveDay(initial,target,ctx);
  const row=Object.values(final.records)[0],r=Object.values(restored.records)[0],g=row.groundPreview,z=g?.tower;
- Object.assign(report.departure,{stand:stage.stand.label,runway:stage.runwayEnd,stage:g?.stage,reason:g?.reason,towerWait:g?.towerWait,actual:row.actual,pose:g?.pose,actualOFF:Number.isFinite(row.actual.OFF),handoff:z?.stage});save();
+ Object.assign(departure,{stand:stage.stand.label,runway:stage.runwayEnd,stage:g?.stage,reason:g?.reason,towerWait:g?.towerWait,actual:row.actual,pose:g?.pose,actualOFF:Number.isFinite(row.actual.OFF),handoff:z?.stage});save();
  console.log("B77W native departure",JSON.stringify({stand:stage.stand.label,runway:stage.runwayEnd,stage:g?.stage,reason:g?.reason,towerWait:g?.towerWait,actual:row.actual,pose:g?.pose}));
  assert.equal(z?.stage,"Handoff");assert.ok(row.actual.OUT>=scheduled&&row.actual.OFF>row.actual.OUT);assert.ok(g.pose.airborne&&g.pose.aglFt>=1000);
  assert.equal(row.actual.ON,undefined);assert.equal(row.actual.IN,undefined);
  assert.deepEqual(r.actual,row.actual);assert.deepEqual(r.groundPreview.pose,g.pose);assert.equal(JSON.stringify(mex.pack),before);
- report.departure.replayVerified=true;save();
+ departure.replayVerified=true;save();
+});
+
+
+import {mappedLineUp} from "../src/xplanePoeGround.js";
+import {towerPlan} from "../src/progressiveTower.js";
+import {liveGroundPath,liveRunwayLimit,runwayBarriers} from "../src/liveAircraftGround.js";
+import {offset} from "../src/runwayPlanning.js";
+test("Generic intersection departure requires sufficient remaining runway",()=>{
+ const origin={id:1,lat:48.69,lng:9.22,elevationFt:1200,icao:"TEST"},p=m=>offset(origin,90,m/1852),opposite=p(3000);
+ const source={runways:[{surface:"1",ends:[{ident:"09",coordinates:[origin.lng,origin.lat]},{ident:"27",coordinates:[opposite.lng,opposite.lat]}]}]};
+ const runway={id:"xp-runway/0",kind:"runway",ref:"09/27",nodeIds:[1,2,3,4],geometry:[origin,p(900),p(2500),opposite].map(q=>({lat:q.lat,lon:q.lng}))};
+ const nodes=Object.fromEntries(runway.geometry.map((q,i)=>[i+1,q]));
+ const data={features:[runway],graph:{nodes,edges:[1,2,3].map(from=>({kind:"runway",from,to:from+1,oneway:"no"}))}};
+ const ctx={profile:{homebase:origin},environmentAt:at=>({wall:at,runways:{1:xpDepartureRunways(source)},winds:{}})};
+ const route={origin,destination:p(50000)},barriers=runwayBarriers(data,origin);
+ for(const [node,allowed] of [[2,true],[3,false]]){
+  const n=nodes[node],entry={lat:n.lat,lng:n.lon},south=offset(entry,180,200/1852);
+  const points=mappedLineUp(data,{runwayId:runway.id},{runwayNodeId:node},[south,entry],source,"09");
+  const path=liveGroundPath(points,modelId,22.5),limit=liveRunwayLimit(path,barriers,origin,"09");
+  const plan=towerPlan(ctx,route,{modelId},{taxi:{runwayEnd:"09"},motion:{s:limit.distance,v:0,complete:true,kind:limit.kind}},path,barriers,0);
+  assert.equal(!!plan,allowed);
+ }
 });

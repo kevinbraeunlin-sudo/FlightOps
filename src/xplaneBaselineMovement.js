@@ -9,17 +9,18 @@ import {surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
 // Explicit model-specific staged trials. Never reuse Code C local access for Code E.
 export function xpBaselineDepartureTrials(pack,source,preview,modelId){
- if(modelId==="a320-200")return pack.xpStandAccess||[];
- if(modelId!=="777-300er"||pack.code!=="MMMX"||pack.eligibleForProduction!==false)throw Error("Unsupported staged departure model/airport");
- const code=aircraftCode(getAircraft(modelId)?.wingspanM),options={minimumCode:code,diagnostic:true},index=xpSourceNodeIndex(pack);
- if(code!=="E")throw Error("Unexpected B77W size");
+ if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false||pack.code!==(source.metadata?.icao_id||source.metadata?.icao_code||source.ident)||preview.airportId!==pack.airportId)throw Error("Matched staging source required");
+ if(modelId==="a320-200"&&pack.code==="MMMX")return pack.xpStandAccess||[];
+ if(!["a320-200","777-300er"].includes(modelId))throw Error("Unsupported staged departure model");
+ const code=aircraftCode(getAircraft(modelId)?.wingspanM),options={minimumCode:code,diagnostic:true,...(pack.code==="MMMX"?{}:{reference:{lat:pack.lat,lng:pack.lng}})},index=xpSourceNodeIndex(pack);
+ if(!code)throw Error("Unknown model code");
  return attachXpTaxiOut(inferXpPushbacks(source,preview.pavement,preview.runways,options),source,preview.pavement,preview.runways,options).filter(t=>t.aligned&&t.taxiOut&&t.towSourceCode>=code&&t.taxiOut.sourceEdges.every(e=>e.code&&e.code>=code)).map(trial=>({standId:"xp-stand/"+trial.standIndex,trial,networkEndNode:index.get(trial.taxiOut.networkEndNode),verified:false,departureOnly:true}));
 }
-export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",standId=null,runwayEnd="05R",includeDepartureAlternatives=false,departureTrials=null}={}){
+export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",standId=null,runwayEnd="05R",includeDepartureAlternatives=false,departureTrials=null,departureOnly=false}={}){
  // First functional slice: use existing A320 stand trial and independent forward arrival.
  // This is a staged controller input candidate, not an operational pack or ATC clearance.
  if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false)throw Error("Staging pack required");
- if(!["a320-200","777-300er"].includes(modelId)||modelId==="777-300er"&&pack.code!=="MMMX")throw Error("Unsupported baseline movement model/airport");
+ if(!["a320-200","777-300er"].includes(modelId))throw Error("Unsupported baseline movement model");
  const model=getAircraft(modelId),code=aircraftCode(model?.wingspanM);
  const runway=pack.features.find(f=>f.id.startsWith("xp-runway/")&&f.ref.split("/").includes(runwayEnd));
  if(!runway||!surfaceRunwayAllowed(pack,runwayEnd,modelId))throw Error("Runway not permitted");
@@ -34,10 +35,10 @@ export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",
   const i=a.trial.standIndex,stand=source.stands[i],match=xpDiagnosticStandCompatibility(pack,source,model,i);
   if(!match.eligible||!stand||a.standId!=="xp-stand/"+i)continue;
   if(modelId==="777-300er"&&(!a.trial.towSourceCode||a.trial.towSourceCode<code||!a.trial.taxiOut.sourceEdges?.length||a.trial.taxiOut.sourceEdges.some(e=>!e.code||e.code<code)))continue;
-  const [arrival]=recoverXpStandAccessCandidates(source,surface,code,"arrival",[i]);
-  if(!arrival){failures.push({standId:a.standId,reason:"arrival-unresolved"});continue;}
-  const push=a.trial.aligned.samples,out=a.trial.taxiOut.samples,ins=arrival.samples,arrNode=index.get(arrival.networkSourceNode),depNode=a.networkEndNode;
-  if(!arrNode||index.get(a.trial.taxiOut.networkEndNode)!==depNode||distance(push[0].coordinates,stand.coordinates)>.5||distance(push.at(-1).coordinates,out[0].coordinates)>.5||turn(push.at(-1).heading,out[0].heading)>2||distance(out.at(-1).coordinates,coordinates(depNode))>.5||distance(ins[0].coordinates,coordinates(arrNode))>.5||distance(ins.at(-1).coordinates,stand.coordinates)>.5){
+  const arrival=departureOnly?null:recoverXpStandAccessCandidates(source,surface,code,"arrival",[i])[0];
+  if(!departureOnly&&!arrival){failures.push({standId:a.standId,reason:"arrival-unresolved"});continue;}
+  const push=a.trial.aligned.samples,out=a.trial.taxiOut.samples,ins=arrival?.samples,arrNode=arrival?index.get(arrival.networkSourceNode):null,depNode=a.networkEndNode;
+  if(index.get(a.trial.taxiOut.networkEndNode)!==depNode||distance(push[0].coordinates,stand.coordinates)>.5||distance(push.at(-1).coordinates,out[0].coordinates)>.5||turn(push.at(-1).heading,out[0].heading)>2||distance(out.at(-1).coordinates,coordinates(depNode))>.5||!departureOnly&&(!arrNode||distance(ins[0].coordinates,coordinates(arrNode))>.5||distance(ins.at(-1).coordinates,stand.coordinates)>.5)){
    failures.push({standId:a.standId,reason:"discontinuous-stand-path"});continue;
   }
   const routeFor=(direction,node,local)=>{
@@ -58,9 +59,10 @@ export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",
    results.sort((a,b)=>a.path.distanceM-b.path.distanceM||a.runwayNodeId-b.runwayNodeId);
    return direction==="departure"&&includeDepartureAlternatives?results:results[0]||null;
   };
-  const dep=routeFor("departure",depNode,out.at(-1)),arr=routeFor("arrival",arrNode,ins[0]);
-  if(!dep||Array.isArray(dep)&&!dep.length||!arr){failures.push({standId:a.standId,reason:"native-route-unresolved"});continue;}
-  return {status:"baseline-paths-ready",standId:a.standId,modelId,runwayEnd,runwayId:runway.id,departure:{pushback:push,taxiOut:out,network:Array.isArray(dep)?dep[0]:dep,...(includeDepartureAlternatives?{alternatives:dep}:{})},arrival:{network:arr,taxiIn:ins},blockers:["native-controller-acceptance","runway-hold-and-release"],operational:false,productionReady:false};
+  const dep=routeFor("departure",depNode,out.at(-1)),arr=departureOnly?null:routeFor("arrival",arrNode,ins[0]);
+  if(!dep||Array.isArray(dep)&&!dep.length){failures.push({standId:a.standId,reason:"native-departure-route-unresolved"});continue;}
+  if(!departureOnly&&!arr){failures.push({standId:a.standId,reason:"native-arrival-route-unresolved"});continue;}
+  return {status:"baseline-paths-ready",standId:a.standId,modelId,runwayEnd,runwayId:runway.id,departure:{pushback:push,taxiOut:out,network:Array.isArray(dep)?dep[0]:dep,...(includeDepartureAlternatives?{alternatives:dep}:{})},arrival:departureOnly?null:{network:arr,taxiIn:ins},blockers:["native-controller-acceptance","runway-hold-and-release"],operational:false,productionReady:false};
  }
  return {status:"no-baseline-paths",modelId,runwayEnd,failures,operational:false,productionReady:false};
 }

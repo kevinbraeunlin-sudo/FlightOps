@@ -3,7 +3,8 @@
 export function inferXpPushbacks(a,pavement,runways,options={}){
  const minimumCode=options.minimumCode||"C",diagnostic=options.diagnostic===true;
  if(!/^[A-F]$/.test(minimumCode))throw Error("Invalid diagnostic aircraft code");
- const xy=c=>[(c[0]+99.072)*105000,(c[1]-19.436)*111320],ll=p=>[p[0]/105000-99.072,p[1]/111320+19.436];
+ const reference=options.reference??{lat:19.436,lng:-99.072},scale=options.reference?111320*Math.cos(reference.lat*Math.PI/180):105000;
+ const xy=c=>[(c[0]-reference.lng)*scale,(c[1]-reference.lat)*111320],ll=p=>[p[0]/scale+reference.lng,p[1]/111320+reference.lat];
  const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],cross=(a,b)=>a[0]*b[1]-a[1]*b[0],dot=(a,b)=>a[0]*b[0]+a[1]*b[1],norm=p=>Math.hypot(...p);
  const inside=(p,r)=>{let hit=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
  const polys=pavement.map(f=>f.geometry.coordinates.map(r=>r.map(xy))).map(r=>({r,minX:Math.min(...r[0].map(p=>p[0])),maxX:Math.max(...r[0].map(p=>p[0])),minY:Math.min(...r[0].map(p=>p[1])),maxY:Math.max(...r[0].map(p=>p[1]))}));
@@ -27,7 +28,7 @@ export function inferXpPushbacks(a,pavement,runways,options={}){
     if(i>0&&stands.some((z,j)=>j!==index&&norm(sub(z,p))>5&&norm(sub(z,m))<12)){ok=false;break;}
    }
    if(!ok||best&&best.lengthM<=t)continue;
-   const turns=[nodes.get(e.from),nodes.get(e.to)].map(end=>roundedReverse(p,q,end,paved)).filter(Boolean).sort((x,y)=>x.turnDeg-y.turnDeg);const chosen=/^T2 (Gate|Spot) (6[2-9]|7[0-9]|8[01])$/.test(s.name)?turns.find(t=>t.taxiHeading>=270&&t.taxiHeading<=360):turns[0];
+   const turns=[nodes.get(e.from),nodes.get(e.to)].map(end=>roundedReverse(p,q,end,paved)).filter(Boolean).sort((x,y)=>x.turnDeg-y.turnDeg);const chosen=!options.reference&&/^T2 (Gate|Spot) (6[2-9]|7[0-9]|8[01])$/.test(s.name)?turns.find(t=>t.taxiHeading>=270&&t.taxiHeading<=360):turns[0];
    best={aligned:chosen?{length:chosen.length,turnDeg:chosen.turnDeg,taxiHeading:chosen.taxiHeading,samples:chosen.samples.map(x=>({coordinates:ll(x.p),heading:x.heading,s:x.s}))}:null,standIndex:index,name:s.name,code:minimumCode,sourceCode:s.maxCode,towSourceNodes:[e.from,e.to],towSourceCode:e.maxCode,path:[s.coordinates,ll(q)],lengthM:t,taxiway:e.name,connection:"inferred-reverse-ray",operational:false,heading:s.headingTrue};
   }
   if(best)candidates.push({...best,lengthM:Math.round(best.lengthM)});
