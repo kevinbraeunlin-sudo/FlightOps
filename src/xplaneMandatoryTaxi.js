@@ -1,3 +1,5 @@
+import {buildNodeTaxiSegment,validateProgrammedSegment} from "./programmedTaxi.js";
+import {surfaceEdgeAllowed} from "./airportSurfacePolicy.js";
 import {computeMandatoryTaxiSection} from "./taxiRouting.js";
 // Simulation-only mandatory taxi policy foundation. No live dispatch integration.
 // A pending airport requirement deliberately has no approved routes.
@@ -42,4 +44,25 @@ export function stagedMandatoryTaxi(pack, request, modelCode, compute, policies=
  const path=compute(pack,{standId:request.standId,modelId:request.modelId,runwayId:request.runwayId,runwayNodeId:request.runwayNodeId,direction:request.direction,speedKt:request.speedKt,routeMode:"network",wayIds:[],blockedWayIds:[...blockedWays],blockedEdges:[...blockedEdges],blockedNodeIds:request.blockedNodeIds||[]});
  if(!Array.isArray(path?.edges)||path.edges.length!==segments.length||path.edges.some((e,i)=>key(e)!==key(segments[i])))throw Error("Mandatory taxi route could not be followed exactly");
  return {...path,mandatoryRule:record.id};
+}
+
+// Explicit node chain authoring: draft only, review is a separate step.
+export function draftXpMandatorySection(pack,request,anchors,provenance){
+ if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false)throw Error("Staging pack required");
+ if(typeof provenance!=="string"||!provenance.trim()||!["arrival","departure"].includes(request.direction)||!request.modelId)throw Error("Missing route review context");
+ const runway=pack.features.find(f=>f.id===request.runwayId&&f.kind==="runway");
+ if(!runway||!request.runwayEnd||!runway.ref.split("/").includes(request.runwayEnd))throw Error("Select exact runway end");
+ const stand=request.standId==null?null:pack.features.find(f=>f.id===request.standId&&f.kind==="parking_position");
+ if(request.standId!=null&&!stand)throw Error("Unknown stand");
+ const path=buildNodeTaxiSegment(pack,anchors);
+ validateProgrammedSegment(path.segment,true);
+ // Only fully tapped adjacent chains can become review candidates. Do not
+ // promote automatically interpolated connectors to chart-approved edges.
+ if(path.nodes.length!==anchors.length||path.nodes.some((n,i)=>n!==anchors[i]))throw Error("Tap every mapped node of the mandatory section");
+ const segments=path.segment.map(e=>{
+  const f=pack.features.find(f=>f.id===e.wayId&&["taxiway","taxilane"].includes(f.kind));
+  if(!f||!surfaceEdgeAllowed(pack,e,request.modelId))throw Error("Mandatory draft exceeds source aircraft restriction");
+  return {...e,fingerprint:JSON.stringify([f.ref,f.xpSourceNodes,f.xpMaxCode,f.oneway,f.geometry])};
+ });
+ return {id:request.id||"draft-"+request.modelId+"-"+request.runwayEnd+"-"+request.direction,modelId:request.modelId,standId:request.standId??null,runwayId:request.runwayId,runwayEnd:request.runwayEnd,runwayNodeId:request.runwayNodeId??null,direction:request.direction,scope:"section",status:"draft",provenance,runwayFingerprint:JSON.stringify([runway.ref,runway.geometry,runway.nodeIds]),...(stand?{standFingerprint:JSON.stringify([stand.ref,stand.geometry,stand.xpHeading])}:{}),segments};
 }

@@ -137,3 +137,32 @@ test("MMMX owner chart model-specific stand permissions match pinned source with
  assert.equal(p.standCapacities.find(s=>s.featureId==="xp-stand/167").code,"E");
  assert.ok(!c.stands.some(s=>s.label==="34A"));
 });
+
+import {draftXpMandatorySection} from "../src/xplaneMandatoryTaxi.js";
+import {auditXpAirportMotion,auditXpGroundMotion} from "../src/xplaneTaxiNetworkAudit.js";
+test("MMMX reusable motion audit and actual node authoring on pinned airport graph",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200);
+ const p=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),before=JSON.stringify(p);
+ const a=p.xpStandAccess.find(a=>a.networkEndNode),runway=p.features.find(f=>f.id==="xp-runway/1"),data={...p,graph:{...p.graph,positions:p.graph.positions.map(s=>s.featureId===a.standId?{...s,connectedNodeIds:[a.networkEndNode]}:s)}};
+ const candidate=auditXpTaxiNetwork(p,{standId:a.standId,modelId:"a320-200",runwayId:runway.id}).paths.find(x=>x.direction==="departure"&&x.path?.nodes.length>=5);
+ assert.ok(candidate);
+ const anchors=candidate.path.nodes.slice(1,4),request={id:"MMMX-network-test-only",standId:a.standId,modelId:"a320-200",runwayId:runway.id,runwayEnd:"05R",runwayNodeId:candidate.runwayNodeId,direction:"departure",speedKt:22.5};
+ const draft=draftXpMandatorySection(p,request,anchors,"Synthetic network test, not a chart approval");
+ assert.equal(draft.status,"draft");assert.deepEqual(draft.segments.map(e=>e.from),anchors.slice(0,-1));
+ const policies=[{airport:"MMMX",code:"C",routes:[draft]}];
+ assert.throws(()=>stagedMandatoryTaxi(data,request,"C",computeTaxiRoute,policies),/not verified/);
+ const verifiedForTest={...policies[0],routes:[{...draft,status:"verified"}]},path=stagedMandatoryTaxi(data,request,"C",computeTaxiRoute,[verifiedForTest]);
+ assert.deepEqual(path.edges.slice(path.mandatorySection.firstEdge,path.mandatorySection.firstEdge+path.mandatorySection.edgeCount).map(({from,to,wayId})=>({from,to,wayId})),draft.segments.map(({from,to,wayId})=>({from,to,wayId})));
+ assert.throws(()=>stagedMandatoryTaxi(data,{...request,blockedEdges:[draft.segments[0].from+":"+draft.segments[0].to]},"C",computeTaxiRoute,[verifiedForTest]));
+ const motion=auditXpGroundMotion(data,path,"a320-200","departure");assert.equal(motion.status,"motion-sampled");assert.ok(motion.samples>0);
+ const report=auditXpAirportMotion(p,["a320-200","767-300er","a350-900","747-8","a380-800"]);
+ assert.equal(report.totalStands,205);assert.equal(report.productionReady,false);assert.equal(report.summary.length,5);
+ assert.ok(report.summary[0].passed>0);assert.equal(report.summary[0].passed+report.summary[0].failed,3120);
+ assert.equal(report.summary[3].passed,0);assert.equal(report.summary[3].blockedStands,7);
+ assert.equal(report.summary[4].passed,0);assert.equal(report.summary[4].blockedStands,2);
+ console.log("XP airport motion audit",JSON.stringify({airport:report.airport,summary:report.summary,productionReady:report.productionReady}));
+ for(const failure of report.failures)console.log("XP motion audit failure",JSON.stringify(failure));
+ for(const item of report.blocked)console.log("XP motion audit blocker",JSON.stringify(item));
+ assert.equal(JSON.stringify(p),before);
+});

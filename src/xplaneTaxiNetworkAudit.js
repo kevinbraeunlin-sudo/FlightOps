@@ -1,3 +1,5 @@
+import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
+import {distance} from "./runwayPlanning.js";
 import {aircraftCode,CODE_LIMITS} from "./standCodes.js";
 import {getAircraft} from "./aircraft.js";
 import {surfaceEdgeAllowed,surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
@@ -40,4 +42,47 @@ export function auditXpAirportInventory(pack,modelIds){
   return {modelId,code,...(chartStands?{chartApprovedStands:chartStands.map(s=>s.label),chartMatchedCount:chartStands.length,chartRouteStatus:chart.routeStatus}:{}),compatibleTaxiEdges:allowed.length,compatibleStands:compatible.length,compatibleGates:compatible.filter(s=>s.kind==="gate").length,standHandoffs:compatible.filter(s=>s.status==="diagnostic-handoff").length,eligibleRunwayConnections:eligibleNodes.length,mutuallyReachable:counts.length>0&&counts.every(c=>c===eligibleNodes.length),connections,operational:false};
  });
  return {airport:pack.code,total:inventory.length,byKind:count(inventory,"kind"),bySourceCode:count(inventory,"sourceCode"),byEffectiveCode:count(inventory,"effectiveCode"),byStatus:count(inventory,"status"),gatesByStatus:count(inventory.filter(s=>s.kind==="gate"),"status"),ambiguousNames:inventory.filter(s=>s.ambiguousName).length,holdingCandidates:(pack.xpHoldingCandidates||[]).length,verifiedHoldingPoints:(pack.xpHoldingCandidates||[]).filter(s=>s.verified).length,operationalStands:0,inventory,models};
+}
+
+// Native rounded motion, sampled along the staged network; not swept-clearance or live ATC.
+export function auditXpGroundMotion(pack,path,modelId,direction){
+ if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false)throw Error("Staging pack required");
+ if(!["arrival","departure"].includes(direction)||!Array.isArray(path?.nodes)||path.nodes.length<2||new Set(path.nodes).size!==path.nodes.length||!Array.isArray(path.edges)||path.edges.length!==path.nodes.length-1)throw Error("Invalid motion audit path");
+ const points=path.nodes.map(id=>{const p=pack.graph.nodes[id];if(!p)throw Error("Missing mapped motion node");return {lat:p.lat,lng:p.lon};});
+ for(const [i,e] of path.edges.entries()){
+  if(e.from!==path.nodes[i]||e.to!==path.nodes[i+1]||!surfaceEdgeAllowed(pack,e,modelId))throw Error("Motion path edge mismatch or restriction");
+  const source=pack.graph.edges.find(x=>x.wayId===e.wayId&&["taxiway","taxilane"].includes(x.kind)&&(x.from===e.from&&x.to===e.to&&["","no","0","false","yes","1","true"].includes(String(x.oneway||"").toLowerCase())||x.from===e.to&&x.to===e.from&&["","no","0","false","-1"].includes(String(x.oneway||"").toLowerCase())));
+  if(!source)throw Error("Motion path directed edge missing");
+ }
+ const plan=buildSmoothGroundPlan(points,22.5,modelId,direction==="arrival","forward",1,1);
+ const first=smoothGroundPosition(plan,0),last=smoothGroundPosition(plan,plan.durationMs+1);
+ if(distance(first,points[0])*1852>.1||distance(last,points.at(-1))*1852>.1||last.groundSpeedKt>.1)throw Error("Motion endpoints or final stop mismatch");
+ let samples=0;for(let t=0;t<=plan.durationMs;t+=1000){const p=smoothGroundPosition(plan,t);if(![p.lat,p.lng,p.heading,p.groundSpeedKt].every(Number.isFinite)||p.groundSpeedKt<0||p.groundSpeedKt>25.01)throw Error("Invalid motion sample");samples++;}
+ return {status:"motion-sampled",distanceM:plan.distanceM,durationMs:plan.durationMs,samples,operational:false};
+}
+export function auditXpAirportMotion(pack,modelIds){
+ const inventory=auditXpAirportInventory(pack,modelIds),runways=pack.features.filter(f=>f.kind==="runway"&&f.id.startsWith("xp-runway/")),access=new Map((pack.xpStandAccess||[]).map(a=>[a.standId,a.networkEndNode]));
+ const cases=[],blocked=[];
+ for(const model of inventory.models){
+  const chartAllowed=model.chartApprovedStands?new Set(model.chartApprovedStands):null;
+  for(const s of inventory.inventory){
+   const chartEntry=pack.xpHeavyChart?.stands.find(c=>c.standId===s.id&&c.status==="matched"),eligible=chartAllowed?chartEntry&&chartAllowed.has(chartEntry.label):Object.hasOwn(CODE_LIMITS,s.effectiveCode)&&CODE_LIMITS[s.effectiveCode]>=CODE_LIMITS[model.code];
+   if(!eligible)continue;
+   if(s.status!=="diagnostic-handoff"){blocked.push({modelId:model.modelId,standId:s.id,reason:s.status});continue;}
+   if(model.chartRouteStatus&&model.chartRouteStatus!=="verified"){blocked.push({modelId:model.modelId,standId:s.id,reason:"mandatory-chart-crosswalk-pending"});continue;}
+   // A320 handoffs are screened only for A320, so heavier model runs
+   // remain topology/motion diagnostics from that node, not gate access.
+   const node=access.get(s.id),data={...pack,graph:{...pack.graph,positions:pack.graph.positions.map(p=>p.featureId===s.id?{...p,connectedNodeIds:[node]}:p)}};
+   for(const runway of runways){
+    const connections=model.connections.find(c=>c.runway===runway.ref);
+    for(const runwayNodeId of connections?.eligibleNodes||[])for(const direction of ["arrival","departure"]){
+     const key={modelId:model.modelId,standId:s.id,runway:runway.ref,runwayNodeId,direction};
+     try{const path=computeTaxiRoute(data,{standId:s.id,modelId:model.modelId,runwayId:runway.id,runwayNodeId,direction,speedKt:22.5,routeMode:"network",wayIds:[]});const motion=auditXpGroundMotion(data,path,model.modelId,direction);cases.push({...key,status:"passed",...motion});}
+     catch(e){cases.push({...key,status:"failed",reason:String(e.message),operational:false});}
+    }
+   }
+  }
+ }
+ const failures=cases.filter(x=>x.status==="failed"),summary=modelIds.map(modelId=>({modelId,passed:cases.filter(c=>c.modelId===modelId&&c.status==="motion-sampled").length,failed:failures.filter(c=>c.modelId===modelId).length,blockedStands:blocked.filter(c=>c.modelId===modelId).length}));
+ return {airport:pack.code,operational:false,productionReady:false,totalStands:inventory.total,summary,failures,blocked};
 }
