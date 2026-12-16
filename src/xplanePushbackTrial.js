@@ -60,3 +60,38 @@ export function xpAlignedPushbackMarker(candidate,elapsed){
  const done=elapsed>=dock+seconds+release,phase=done?"Test complete":elapsed<dock?"Coupling tug":at>=seconds?"Disconnecting tug":"Pushback",engagement=phase==="Coupling tug"?Math.max(0,elapsed/dock):phase==="Disconnecting tug"?Math.max(0,1-(at-seconds)/release):1;
  return {...xpPushbackMarker(candidate,0),lng:a.coordinates[0]+(b.coordinates[0]-a.coordinates[0])*t,lat:a.coordinates[1]+(b.coordinates[1]-a.coordinates[1])*t,heading,phase,groundTowActive:!done,towEngagement:engagement,towTugHeading:heading,groundSpeedKt:phase==="Pushback"?2.9:0,done};
 }
+
+export function auditXpHeavyStandRays(source,pavement,runways,chartStands){
+ // Independent geometric evidence only. A reverse ray is not a validated tow or arrival.
+ const lat0=source.runways[0].ends[0].coordinates[1],lon0=source.runways[0].ends[0].coordinates[0],xScale=111320*Math.cos(lat0*Math.PI/180);
+ const xy=c=>[(c[0]-lon0)*xScale,(c[1]-lat0)*111320],ll=p=>[p[0]/xScale+lon0,p[1]/111320+lat0];
+ const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],cross=(a,b)=>a[0]*b[1]-a[1]*b[0],norm=p=>Math.hypot(...p);
+ const inside=(p,r)=>{let hit=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
+ const polys=pavement.map(f=>f.geometry.coordinates.map(r=>r.map(xy))),rw=runways.map(f=>f.geometry.coordinates[0].map(xy));
+ const paved=p=>polys.some(b=>inside(p,b[0])&&!b.slice(1).some(r=>inside(p,r)))&&!rw.some(r=>inside(p,r));
+ const nodes=new Map(source.nodes.map(n=>[n.id,xy(n.coordinates)])),runwayNodes=new Set(source.edges.filter(e=>e.kind==="runway").flatMap(e=>[e.from,e.to]));
+ return chartStands.map(record=>{
+  const matches=source.stands.map((s,i)=>({s,i})).filter(({s})=>s.name===record.name&&s.coordinates[0]===record.lon&&s.coordinates[1]===record.lat&&Math.abs(s.headingTrue-record.heading)<1e-8&&s.maxCode===record.sourceCode);
+  if(matches.length!==1)return {label:record.label,modelIds:record.modelIds,status:"source-conflict",candidates:[],operational:false};
+  const {s,i}=matches[0],p=xy(s.coordinates),h=(s.headingTrue+180)*Math.PI/180,u=[Math.sin(h),Math.cos(h)],candidates=[];
+  const requiredTaxiway=["26","33A","35A"].includes(record.label)?"B":null;
+  for(const [edgeIndex,e] of source.edges.entries()){
+   if(e.kind!=="taxiway"||!nodes.has(e.from)||!nodes.has(e.to))continue;
+   const a=nodes.get(e.from),b=nodes.get(e.to),v=sub(b,a),w=sub(a,p),den=cross(u,v);
+   if(Math.abs(den)<1e-8)continue;
+   const t=cross(w,v)/den,k=cross(w,u)/den;if(t<10||t>250||k<0||k>1)continue;
+   const q=[p[0]+u[0]*t,p[1]+u[1]*t],steps=Math.ceil(t/2);
+   const centerlinePaved=Array.from({length:steps+1},(_,j)=>paved([p[0]+u[0]*t*j/steps,p[1]+u[1]*t*j/steps])).every(Boolean);
+   const blockers=[];
+   if(e.maxCode!=="F")blockers.push("source-code-not-F");
+   if(requiredTaxiway&&e.name!==requiredTaxiway)blockers.push("chart-tow-way-mismatch");
+   if(requiredTaxiway&&u[1]>=0)blockers.push("chart-south-direction-mismatch");
+   if(!centerlinePaved)blockers.push("centerline-off-pavement");
+   if(e.oneway||e.zones?.length||runwayNodes.has(e.from)||runwayNodes.has(e.to))blockers.push("restricted-edge");
+   const turns=blockers.length?[]:[e.from,e.to].map(id=>({id,turn:roundedReverse(p,q,nodes.get(id),paved)})).filter(x=>x.turn).map(({id,turn})=>({towardSourceNode:id,lengthM:turn.length,turnDeg:turn.turnDeg,taxiHeading:turn.taxiHeading,samples:turn.samples.map(s=>({coordinates:ll(s.p),heading:s.heading,s:s.s}))}));
+   candidates.push({edgeIndex,taxiway:e.name,sourceNodes:[e.from,e.to],sourceCode:e.maxCode,rayLengthM:Math.round(t),intersection:ll(q),centerlinePaved,blockers,turns,operational:false});
+  }
+  candidates.sort((a,b)=>a.rayLengthM-b.rayLengthM||a.edgeIndex-b.edgeIndex);
+  return {label:record.label,standIndex:i,modelIds:record.modelIds,requiredTaxiway,status:candidates.some(c=>!c.blockers.length)?"ray-candidate":"unresolved",candidates,operational:false};
+ });
+}

@@ -204,3 +204,17 @@ test("MMMX all 205 stands have source-indexed access evidence, including wide ma
  const {rows,...summary}=report;console.log("MMMX full stand access evidence",JSON.stringify(summary));for(const row of rows)console.log("XP stand access evidence",JSON.stringify(row));
  assert.equal(JSON.stringify(source),before);
 });
+
+test("MMMX seven heavy chart stands have separate geometry evidence without widening taxiways",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),before=JSON.stringify(source);
+ const p=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),rows=p.xpHeavyAccess;
+ assert.equal(rows.length,7);assert.equal(rows.filter(r=>r.status==="ray-candidate").length,5);
+ assert.deepEqual(rows.filter(r=>r.status==="unresolved").map(r=>r.label),["26","35A"]);
+ assert.ok(rows.find(r=>r.label==="26").candidates.some(c=>c.taxiway==="B"&&c.blockers.includes("source-code-not-F")));
+ assert.ok(rows.find(r=>r.label==="33A").candidates.some(c=>c.taxiway==="B"&&!c.blockers.length));
+ assert.ok(rows.every(r=>!r.operational&&r.candidates.every(c=>!c.operational)));
+ assert.ok(rows.flatMap(r=>r.candidates).flatMap(c=>c.turns).every(t=>t.samples.length>1&&t.samples.every((s,i)=>!i||s.s>t.samples[i-1].s)));
+ assert.ok(p.graph.positions.every(s=>!s.connectedNodeIds.length));assert.equal(JSON.stringify(source),before);
+ console.log("MMMX heavy access geometry",JSON.stringify(rows.map(r=>({...r,candidates:r.candidates.map(c=>({...c,turns:c.turns.map(({samples,...t})=>t)}))}))));
+});
