@@ -69,3 +69,26 @@ export function contourProbePoints(contour,spacingM=3){
  }
  return result;
 }
+
+export function diagnosticGroundContacts(model,towAttached=false){
+ const m=diagnosticContourModel(model);if(!m)return null;
+ const L=m.lengthM,W=m.wingspanM,id=m.id;
+ // Provisional game contact-group proxies, not manufacturer wheelbase/track measurements.
+ // Longitudinal offsets use the same mid-length reference as the contour.
+ let nose=.34,main=-.12,track=.15;
+ if(id.startsWith("747")||id==="a380-800"){nose=.36;main=-.13;track=.16;}
+ else if(id.startsWith("crj")||id==="challenger-350"){nose=.35;main=-.06;track=.13;}
+ else if(id.startsWith("dash-8")||id.startsWith("c-130")){nose=.32;main=-.04;track=.18;}
+ else if(["cessna-172","cessna-208","tbm-930","pa-28","xcub"].includes(id)){nose=.30;main=-.04;track=.10;}
+ const contacts=[];
+ if(id==="xcub"){contacts.push({name:"tail-contact",x:0,y:-.39*L});main=.08;}
+ else contacts.push({name:"nose-contact",x:0,y:nose*L});
+ for(const sign of [-1,1]){
+  const side=sign<0?"left":"right";
+  contacts.push({name:side+"-main-contact",x:sign*W*track,y:main*L});
+  if(id.startsWith("747")||id==="a380-800")contacts.push({name:side+"-body-contact",x:sign*W*.065,y:(main-.045)*L});
+ }
+ const tug=towAttached?gameTugForAircraft(m):null;
+ if(tug)for(const sign of [-1,1])for(const offset of [.22,.78])contacts.push({name:"tug-contact",x:sign*tug.widthM*.33,y:L/2+4+offset*tug.lengthM});
+ return {status:"estimated-contact-groups",approximate:true,contacts,verified:false};
+}

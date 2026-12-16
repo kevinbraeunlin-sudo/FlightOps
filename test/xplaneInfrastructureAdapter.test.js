@@ -349,3 +349,29 @@ test("Extended stand access recovers distant candidates without relaxing size or
  assert.equal(recoverXpStandAccessCandidates(source,surface,"D","arrival",[0]).length,0);
  assert.equal(recoverXpStandAccessCandidates({...source,edges:[{...source.edges[0],zones:[{runways:["05"]}]}]},surface,"C","arrival",[0]).length,0);
 });
+
+import {diagnosticGroundContacts} from "../src/aircraftContourDiagnostics.js";
+import {auditXpContourPath} from "../src/xplaneFleetContourAudit.js";
+import {buildXpObstacleProbe} from "../src/xplaneObstacleDiagnostics.js";
+test("Every aircraft has explicitly estimated wheel contact probes, separate from aircraft contour",()=>{
+ for(const model of contourCatalog){const a=diagnosticGroundContacts(model),b=diagnosticGroundContacts(model,true);
+  assert.equal(a.verified,false);assert.equal(a.status,"estimated-contact-groups");
+  assert.ok(a.contacts.length>=3&&a.contacts.every(c=>Number.isFinite(c.x)&&Number.isFinite(c.y)));
+  assert.equal(b.contacts.filter(c=>c.name==="tug-contact").length,4);
+ }
+});
+test("Obstacle polygon crossing and interior hit detection do not certify absent coverage",()=>{
+ const xy=c=>({x:c[0],y:c[1]}),shape=[{x:-1,y:-1},{x:1,y:-1},{x:1,y:1},{x:-1,y:1}];
+ const probe=buildXpObstacleProbe([{id:"small",ring:[[.1,.1],[.2,.1],[.2,.2],[.1,.2]]},{id:"cross",ring:[[-2,-.1],[2,-.1],[2,.1],[-2,.1]]}],xy);
+ assert.deepEqual(probe.hits(shape),["small","cross"]);assert.equal(probe.coverageVerified,false);
+ assert.equal(buildXpObstacleProbe([],xy).status,"no-obstacle-data");
+});
+test("Contour audit separates estimated ground contact from lateral overhang and obstacle evidence",()=>{
+ const model=contourCatalog.find(m=>m.id==="747-8"),samples=[{coordinates:[0,0],heading:0,s:0},{coordinates:[0,4],heading:0,s:4}],xy=c=>({x:c[0],y:c[1]});
+ const surface={xy,paved:p=>Math.abs(p.x)<12,runway:()=>false,obstacles:buildXpObstacleProbe([],xy)};
+ const a=auditXpContourPath(model,samples,surface,false);
+ assert.equal(a.gearOutside,0);assert.ok(a.overhangWithContactsOnPavement>0);assert.ok(a.coupledOutside>0);
+ assert.equal(a.gearClearance,"unverified");assert.equal(a.obstacleDataStatus,"no-obstacle-data");assert.equal(a.obstacleClearance,"unverified");
+ const b=auditXpContourPath(model,samples,{...surface,paved:p=>Math.abs(p.x)<2,obstacles:buildXpObstacleProbe([{id:"obstacle",ring:[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]]}],xy)},false);
+ assert.ok(b.gearOutside>0&&b.obstacleOverlap>0);assert.deepEqual(b.obstacleIds,["obstacle"]);assert.equal(b.operational,false);
+});

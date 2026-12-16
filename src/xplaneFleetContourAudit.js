@@ -1,23 +1,25 @@
+import {buildXpObstacleProbe} from "./xplaneObstacleDiagnostics.js";
 import {recoverXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
 import {inferXpPushbacks} from "./xplanePushbackTrial.js";
 import {attachXpTaxiOut} from "./xplaneTaxiOutTrial.js";
 import {CODE_LIMITS} from "./standCodes.js";
 import {AIRCRAFT} from "./aircraft.js";
-import {aircraftContour,diagnosticContourModel,contourProbePoints} from "./aircraftContourDiagnostics.js";
+import {aircraftContour,diagnosticContourModel,contourProbePoints,diagnosticGroundContacts} from "./aircraftContourDiagnostics.js";
 import {projectAirportMetres} from "./aircraftFootprints.js";
 import {aircraftCode} from "./standCodes.js";
-export function xpContourSurface(preview,origin){
+export function xpContourSurface(preview,origin,obstacles=[]){
  const xy=c=>projectAirportMetres({lat:c[1],lng:c[0]},origin);
  const polygons=preview.pavement.map(f=>f.geometry.coordinates.map(r=>r.map(xy))).map(r=>({r,minX:Math.min(...r[0].map(p=>p.x)),maxX:Math.max(...r[0].map(p=>p.x)),minY:Math.min(...r[0].map(p=>p.y)),maxY:Math.max(...r[0].map(p=>p.y))})),runways=preview.runways.map(f=>f.geometry.coordinates[0].map(xy));
  const inside=(p,r)=>{let hit=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)hit=!hit;}return hit;};
  const ll=p=>[origin.lng+p.x/(111195*Math.cos(origin.lat*Math.PI/180)),origin.lat+p.y/111195];
- return {xy,ll,paved:p=>polygons.some(b=>p.x>=b.minX&&p.x<=b.maxX&&p.y>=b.minY&&p.y<=b.maxY&&inside(p,b.r[0])&&!b.r.slice(1).some(r=>inside(p,r))),runway:p=>runways.some(r=>inside(p,r))};
+ return {xy,ll,obstacles:buildXpObstacleProbe(obstacles,xy),paved:p=>polygons.some(b=>p.x>=b.minX&&p.x<=b.maxX&&p.y>=b.minY&&p.y<=b.maxY&&inside(p,b.r[0])&&!b.r.slice(1).some(r=>inside(p,r))),runway:p=>runways.some(r=>inside(p,r))};
 }
 export function auditXpContourPath(model,samples,surface,towAttached=true){
  const m=diagnosticContourModel(model);if(!m)return {status:"missing-dimensions",operational:false};
  if(!samples?.length)throw Error("No contour samples");
  let aircraftOutside=0,tugOutside=0,coupledOutside=0,runwayOverlap=0,firstOutsideM=null;const parts=new Set();
- let count=0,tugId=null,centerlineOutside=0,overhangOnly=0;
+ let count=0,tugId=null,centerlineOutside=0,overhangOnly=0,gearOutside=0,tugContactOutside=0,obstacleOverlap=0,overhangWithContactsOnPavement=0;
+ const obstacleIds=new Set(),contactModel=diagnosticGroundContacts(m,towAttached);
  const base=aircraftContour(m,{x:0,y:0,heading:0},towAttached),probes=contourProbePoints(base,4);tugId=base.tugId;
  for(let i=0;i<samples.length;i++){
   const a=samples[i],b=samples[Math.min(i+1,samples.length-1)],p=surface.xy(a.coordinates),q=surface.xy(b.coordinates),dh=(b.heading-a.heading+540)%360-180;
@@ -26,17 +28,24 @@ export function auditXpContourPath(model,samples,surface,towAttached=true){
   for(let j=0;j<steps;j++){
    const t=j/steps,pose={x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,heading:a.heading+dh*t};
    const h=pose.heading*Math.PI/180,cos=Math.cos(h),sin=Math.sin(h),centerOff=!surface.paved(pose);if(centerOff)centerlineOutside++;
+   const world=point=>({x:pose.x+point.x*cos+point.y*sin,y:pose.y-point.x*sin+point.y*cos});
+   let gearOff=false,tugContactOff=false;
+   for(const contact of contactModel.contacts)if(!surface.paved(world(contact))){if(contact.name==="tug-contact")tugContactOff=true;else gearOff=true;}
+   if(gearOff)gearOutside++;if(tugContactOff)tugContactOutside++;
+   let obstacleHit=false;
+   if(surface.obstacles?.count)for(const shape of base.shapes)for(const id of surface.obstacles.hits(shape.points.map(world))){obstacleHit=true;obstacleIds.add(id);}
+   if(obstacleHit)obstacleOverlap++;
    let outside=false,towOutside=false,rw=false,lateralOnly=true;
    for(const probe of probes){
     const point={x:pose.x+probe.x*cos+probe.y*sin,y:pose.y-probe.x*sin+probe.y*cos};
     if(!surface.paved(point)){parts.add(probe.part);if(probe.part==="tug")towOutside=true;else outside=true;if(!/wing|engine|propeller/.test(probe.part))lateralOnly=false;}
     if(surface.runway(point))rw=true;
    }
-   if(outside&&lateralOnly&&!centerOff&&!towOutside)overhangOnly++;
+   if(outside&&lateralOnly&&!centerOff&&!towOutside){overhangOnly++;if(!gearOff&&!tugContactOff)overhangWithContactsOnPavement++;}
    count++;if(outside)aircraftOutside++;if(towOutside)tugOutside++;if(outside||towOutside){coupledOutside++;if(firstOutsideM===null)firstOutsideM=Number.isFinite(a.s)&&Number.isFinite(b.s)?a.s+(b.s-a.s)*t:null;}if(rw)runwayOverlap++;
   }
  }
- return {status:"contour-sampled",modelId:m.id,dimensionStatus:m.dimensionStatus,tugId,samples:count,aircraftOutside,tugOutside,coupledOutside,runwayOverlap,firstOutsideM,centerlineOutside,overhangOnly,gearClearance:"unverified",obstacleClearance:"unverified",parts:[...parts].sort(),approximate:true,operational:false};
+ return {status:"contour-sampled",modelId:m.id,dimensionStatus:m.dimensionStatus,tugId,samples:count,aircraftOutside,tugOutside,coupledOutside,runwayOverlap,firstOutsideM,centerlineOutside,overhangOnly,gearClearance:"unverified",gearContactStatus:contactModel.status,gearOutside,tugContactOutside,overhangWithContactsOnPavement,obstacleClearance:"unverified",obstacleDataStatus:surface.obstacles?.status??"no-obstacle-data",obstacleOverlap,obstacleIds:[...obstacleIds].sort(),parts:[...parts].sort(),approximate:true,operational:false};
 }
 // Every catalog type is included; the shared A320-derived path is a geometry
 // stress test, NOT permission for other models to use that gate or taxiway.
@@ -111,7 +120,7 @@ export function auditXpCompatibleStandContours(pack,source,preview,models=AIRCRA
   if(!out){rows.push({...eligible,status:"pushback-sampled",reason:"taxi-out-unresolved",pushback});continue;}
   if(out.sourceEdges.some(e=>!e.code||e.code<code)||t.towSourceCode<code)throw Error("Diagnostic path exceeds source size");
   const taxiOut=auditXpContourPath(model,out.samples,surface,false);
-  const flagged=[pushback,taxiOut].some(x=>x.coupledOutside||x.runwayOverlap);
+  const flagged=[pushback,taxiOut].some(x=>x.coupledOutside||x.runwayOverlap||x.gearOutside||x.tugContactOutside||x.obstacleOverlap);
   rows.push({...eligible,status:flagged?"departure-geometry-flagged":"departure-sampled",reason:flagged?"sampled-contour-flag":"arrival-and-controller-unverified",pushback,taxiOut,networkEndSourceNode:out.networkEndNode});
  }
  const eligible=rows.filter(r=>r.status!=="excluded");
@@ -133,7 +142,7 @@ export function auditXpIndependentStandAccess(pack,source,preview,models=AIRCRAF
   function inspect(candidate){
    if(!candidate)return {status:"no-access-candidate"};
    const contour=auditXpContourPath(model,candidate.samples,surface,false);
-   return {status:contour.coupledOutside||contour.runwayOverlap||contour.centerlineOutside?"geometry-flagged":"geometry-sampled",networkSourceNode:candidate.networkSourceNode,edgeIndex:candidate.edgeIndex,directedSourceNodes:candidate.directedSourceNodes,sourceCode:candidate.sourceCode,lengthM:candidate.lengthM,minimumRadiusM:candidate.minimumRadiusM,searchStage:candidate.searchStage,contour,operational:false};
+   return {status:contour.coupledOutside||contour.runwayOverlap||contour.centerlineOutside||contour.gearOutside||contour.tugContactOutside||contour.obstacleOverlap?"geometry-flagged":"geometry-sampled",networkSourceNode:candidate.networkSourceNode,edgeIndex:candidate.edgeIndex,directedSourceNodes:candidate.directedSourceNodes,sourceCode:candidate.sourceCode,lengthM:candidate.lengthM,minimumRadiusM:candidate.minimumRadiusM,searchStage:candidate.searchStage,contour,operational:false};
   }
   const arrival=inspect(g.arrival.get(i)),departure=stand.kind==="tie_down"&&!chart?inspect(g.departure.get(i)):{status:chart?"mandatory-procedure-pending":"pushback-procedure-required"};
   rows.push({modelId:model.id,standId:"xp-stand/"+i,standName:stand.name,standKind:stand.kind,code:match.code,scope:match.scope,arrival,departure,blockers:["gear-and-obstacle-clearance","controller-and-network-connection",...(chart?["mandatory-chart-route"]:[])],operational:false});
