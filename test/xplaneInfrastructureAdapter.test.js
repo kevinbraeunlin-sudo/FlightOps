@@ -410,3 +410,40 @@ test("MMMX first functional A320 slice joins independent stand paths to native t
  assert.throws(()=>buildXpBaselineMovement(pack,source,preview,{modelId:"747-8"}));
  console.log("MMMX first functional slice",JSON.stringify({stand:result.standId,model:result.modelId,runway:result.runwayEnd,departureNodes:result.departure.network.path.nodes,arrivalNodes:result.arrival.network.path.nodes,blockers:result.blockers}));
 });
+
+
+import {stageXpPoeDeparture} from "../src/xplanePoeGround.js";
+import {initLiveProgressiveDayFromOccupancy,advanceLiveProgressiveDay} from "../src/progressiveLiveLab.js";
+import {prepareProgressiveGround as prepareXpNativeGround} from "../src/progressiveGround.js";
+test("MMMX staged A320 enters native POE tug and taxi lifecycle and stops before Tower",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200);
+ const home={id:42,icao:"MMMX",ident:"MMMX",iata:"MEX",lat:19.436,lng:-99.072,type:"large_airport",zone:"UTC"};
+ const pack=stageXpInfrastructure(source,home,1),preview=contourPreview(source,42),before=JSON.stringify(pack);
+ const stage=stageXpPoeDeparture(pack,source,preview);
+ console.log("MMMX native POE admission",JSON.stringify({status:stage.status,stand:stage.stand?.id,failures:stage.failures}));
+ assert.equal(stage.status,"ready",JSON.stringify(stage.failures));
+ assert.equal(stage.productionReady,false);
+ const start=Date.UTC(2026,11,7),minute=60000,scheduled=start+300*minute,target=start+420*minute;
+ const destination={id:43,icao:"MMMY",ident:"MMMY",iata:"MTY",lat:25.778,lng:-100.107,zone:"UTC"};
+ const route={id:1,origin:home,destination,flightNumber:"1001",departure:"05:00",days:[0],timeBasis:"utc",modelIds:["a320-200"],blockMinutes:110,enabled:true,motionMode:"performance",configuredAt:start-86400000};
+ const profile={airlineIcao:"TST",homebase:home,fleet:[{id:1,modelId:"a320-200",location:home,acquiredAt:start,registration:"XP-TEST",options:{},testFunded:true}],routes:[route],airportPreferences:[],groundProfiles:[],blockHistory:[],unlimitedTestFunds:true};
+ const scenario={profile,assignments:{1:1}},runways=source.runways.map(r=>({le:r.ends[0].ident,he:r.ends[1].ident,lePoint:{lat:r.ends[0].coordinates[1],lng:r.ends[0].coordinates[0]},hePoint:{lat:r.ends[1].coordinates[1],lng:r.ends[1].coordinates[0]},surface:"ASP",closed:false}));
+ const environmentAt=at=>({wall:at,runways:{42:runways},winds:{},stands:{42:[stage.stand]}});
+ const ctx={profile,data:pack,mappedAirports:[home],environmentAt,towerEnabled:false,xpStagingDeparture:stage};
+ assert.equal(prepareXpNativeGround({...ctx,towerEnabled:true},route,"a320-200",stage.stand,scheduled).stage,"Blocked");
+ assert.equal(prepareXpNativeGround({...ctx,xpStagingDeparture:undefined},route,"a320-200",stage.stand,scheduled).stage,"Blocked");
+ assert.equal(prepareXpNativeGround(ctx,route,"747-8",stage.stand,scheduled).stage,"Blocked");
+ const initial=initLiveProgressiveDayFromOccupancy(scenario,[{aircraftId:1,airportId:42,stand:stage.stand}],start,target);
+ assert.equal(Object.keys(initial.records).length,1);
+ const midway=advanceLiveProgressiveDay(initial,scheduled+60*1000,ctx);
+ const restored=advanceLiveProgressiveDay(JSON.parse(JSON.stringify(midway)),target,ctx);
+ const final=advanceLiveProgressiveDay(initial,target,ctx);
+ const row=Object.values(final.records)[0],r=Object.values(restored.records)[0],g=row.groundPreview;
+ console.log("MMMX native POE outbound",JSON.stringify({stand:stage.stand.id,phase:final.tails[0].phase,stage:g?.stage,reason:g?.reason,actual:row.actual,pose:g?.pose,limit:g?.motion?.kind}));
+ assert.equal(final.tails[0].phase,"Holding point",JSON.stringify({stage:g?.stage,reason:g?.reason,actual:row.actual}));
+ assert.equal(g.motion.complete,true);assert.equal(g.motion.v,0);assert.equal(g.motion.kind,"holding point");assert.equal(g.tugService,undefined);
+ assert.ok(row.actual.OUT>=scheduled);assert.equal(row.actual.OFF,undefined);assert.equal(row.actual.ON,undefined);assert.equal(row.actual.IN,undefined);
+ assert.deepEqual(g.runwayIntrusion,[]);assert.deepEqual(r.actual,row.actual);assert.deepEqual(r.groundPreview.pose,g.pose);assert.deepEqual(r.groundPreview.motion,g.motion);
+ assert.equal(JSON.stringify(pack),before);
+});

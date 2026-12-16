@@ -5,6 +5,7 @@ import {planGroundDeparture,planGroundDepartureFromRelease} from "./groundMoveme
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 import {airportRunwaySelection,bearing,distance} from "./runwayPlanning.js";
 import {requiredDepartureTow} from "./airportSurfacePolicy.js";
+import {prepareXpPoeGround,completeXpPoePushback} from "./xplanePoeGround.js";
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((a-b+540)%360-180);
 const point=n=>({lat:n.lat,lng:n.lon});
 const coord=p=>({lat:p.lat,lng:p.lng});
@@ -73,6 +74,7 @@ function variants(probe){
 export function prepareProgressiveGround(ctx,route,modelId,stand,at,load=null){
  const data=ctx.data;
  if(requiredDepartureTow(route.origin,stand,modelId))return {stage:"Blocked",stand,reason:"Published special towing procedure required before self-taxi; verified release point not configured"};
+ if(data?.source==="x-plane-apt.dat")return prepareXpPoeGround(ctx,route,modelId,stand,at,runwayChoices(ctx,route,modelId,at));
  if(!stand?.position||stand.parkingVersion!==2||!stand.accessPath?.length)return {stage:"Blocked",reason:"No verified mapped stand"};
  const options=[];
  for(const [rank,runway] of runwayChoices(ctx,route,modelId,at).entries()){
@@ -103,6 +105,7 @@ export function finishProgressivePushback(ctx,route,modelId,g,at,load=null){
  return completeProgressivePushback(ctx,route,modelId,g,at,groundPreviewPose(g,at),load);
 }
 export function completeProgressivePushback(ctx,route,modelId,g,at,pose,load=null){
+ if(ctx.data?.source==="x-plane-apt.dat")return completeXpPoePushback(ctx,route,modelId,g,at,pose,runwayChoices(ctx,route,modelId,at));
  const release=releaseAnchor(ctx.data,g.reverse,pose);
  const base={...g,pose,release,routeComputedAt:at,stage:"Blocked"};
  if(!release)return {...base,reason:"No verified release anchor"};
@@ -147,7 +150,7 @@ export function forwardRecoveryAnchor(data,edgeIds,pose){
  const {distance:prefixDistanceM,...anchor}=unique[0];return {...anchor,prefixDistanceM};
 }
 export function planProgressiveRecovery(ctx,route,modelId,g,at,anchor,blockedEdges){
- if(!anchor||!blockedEdges.length||!g.taxi?.runwayEnd)return null;
+ if(ctx.data?.source==="x-plane-apt.dat"||!anchor||!blockedEdges.length||!g.taxi?.runwayEnd)return null;
  const runway=runwayChoices(ctx,route,modelId,at).find(r=>r.ident===g.taxi.runwayEnd);
  if(!runway)return null;
  const next=planGroundDepartureFromRelease(ctx.data,ctx.profile,route.origin.id,modelId,g.stand,runway,route.id,anchor,blockedEdges);
