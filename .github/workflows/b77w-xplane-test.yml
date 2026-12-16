@@ -1,0 +1,29 @@
+name: FlightOps XA-TST B77W staged test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/b77w-xplane-test.yml'
+      - 'scripts/test-xplane-b77w.mjs'
+permissions:
+  contents: read
+jobs:
+  b77w:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Test actual Code E source and isolated native Tower
+        run: node --test scripts/test-xplane-b77w.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xa-tst-b77w-report
+          path: b77w-trial-report.json
+          if-no-files-found: warn
+          retention-days: 30

@@ -109,3 +109,7 @@ Owner-selected destination for the first full A320-200 test flight MMMX→MMMY. 
 
 ## Generic route-triggered acquisition (owner decision, 2026-12-16)
 The target is every supported scheduled-service route endpoint, rather than a bespoke workflow for every airport. Use the same licensed/versioned source archive, index ICAO once, and generate/cache small immutable per-airport source and staged packs with hashes and provenance. Request/prefetch both endpoints when the player creates a route; the existing airport activation worker loads validated packs when due, independently of camera. Show pending/unavailable states and retry; retain planned routes, do not invent operations or silently fall back. The static Pages client must never contain a GitHub PAT or write credential. Prefer a prepublished source index/packs where feasible; remote on-demand staging requires a trusted authenticated request service, deduplication by ICAO/source version, rate limits, and atomic publication to main or a versioned data store. Data extraction does not imply supported live movement. No automatic migration of existing saves.
+
+
+## XA-TST B77W trial
+Owner requested the first widebody exercise MMMX→MMMY using 777-300er. Run .github/workflows/b77w-xplane-test.yml; preserve Code E local and graph restrictions, report blocked admission and separate source candidates from actual OFF/ON/IN. Full flight acceptance remains open.

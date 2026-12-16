@@ -2,7 +2,7 @@
 // native routing only; no movement authority, stand reservation or arrival clearance.
 import {getAircraft} from "./aircraft.js";
 import {aircraftCode,CODE_LIMITS} from "./standCodes.js";
-import {xpContourSurface} from "./xplaneFleetContourAudit.js";
+import {xpContourSurface,xpDiagnosticStandCompatibility} from "./xplaneFleetContourAudit.js";
 import {recoverXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
 import {xpSourceNodeIndex} from "./xplaneMandatoryTaxi.js";
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
@@ -13,9 +13,9 @@ const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((a-b+540)%360-180);
 export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200"}={}){
  if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false||pack.code!==(source.metadata?.icao_id||source.metadata?.icao_code||source.ident)||preview.airportId!==pack.airportId)throw Error("Matched staging source required");
  const model=getAircraft(modelId),code=aircraftCode(model?.wingspanM);
- if(modelId!=="a320-200"||!code)throw Error("Initial arrival slice supports A320-200 only");
+ if(!["a320-200","777-300er"].includes(modelId)||!code)throw Error("Unsupported staged arrival model");
  const airport={id:pack.airportId,icao:pack.code,lat:pack.lat,lng:pack.lng},surface=xpContourSurface(preview,airport),index=xpSourceNodeIndex(pack),barriers=runwayBarriers(pack,airport);
- const stands=source.stands.map((s,i)=>({s,i})).filter(({s})=>s.kind==="gate"&&Object.hasOwn(CODE_LIMITS,s.maxCode)&&CODE_LIMITS[s.maxCode]>=CODE_LIMITS[code]);
+ const stands=source.stands.map((s,i)=>({s,i})).filter(({s,i})=>s.kind==="gate"&&Object.hasOwn(CODE_LIMITS,s.maxCode)&&CODE_LIMITS[s.maxCode]>=CODE_LIMITS[code]&&(modelId==="a320-200"||xpDiagnosticStandCompatibility(pack,source,model,i).eligible));
  const result=[],excluded=[];
  const runwayFeatures=pack.features.filter(f=>f.id.startsWith("xp-runway/")),allRunwayNodes=[...new Set(runwayFeatures.flatMap(f=>f.nodeIds))];
  for(const {s,i} of stands){

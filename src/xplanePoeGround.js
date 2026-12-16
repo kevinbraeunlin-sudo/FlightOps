@@ -1,6 +1,6 @@
 // Explicit, isolated X-Plane-to-POE departure handoff. Not a production pack,
 // not another movement controller, and never an authorization to enter a runway.
-import {buildXpBaselineMovement} from "./xplaneBaselineMovement.js";
+import {buildXpBaselineMovement,xpBaselineDepartureTrials} from "./xplaneBaselineMovement.js";
 import {xpContourSurface} from "./xplaneFleetContourAudit.js";
 import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from "./liveAircraftGround.js";
 import {distance,bearing,interpolate} from "./runwayPlanning.js";
@@ -51,14 +51,15 @@ function mappedLineUp(data,candidate,network,points,source,runwayEnd){
  return budget===0?line:null;
 }
 
-export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd="05R",towerTrial=false}={}){
+export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd="05R",towerTrial=false,modelId="a320-200"}={}){
  if(!isStaging(data))throw Error("Explicit X-Plane staging pack required");
  const airport={id:data.airportId,icao:data.code,lat:data.lat,lng:data.lng};
  const surface=xpContourSurface(preview,airport),barriers=runwayBarriers(data,airport);
  const failures=[];
- const choices=standId?[standId]:[...new Set((data.xpStandAccess||[]).map(a=>a.standId))];
+ const departureTrials=xpBaselineDepartureTrials(data,source,preview,modelId);
+ const choices=standId?[standId]:[...new Set(departureTrials.map(a=>a.standId))];
  for(const id of choices){
-  const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,includeDepartureAlternatives:towerTrial});
+  const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,modelId,departureTrials,includeDepartureAlternatives:towerTrial});
   if(candidate.status!=="baseline-paths-ready"){failures.push({standId:id,reason:"No connected baseline path"});continue;}
   const {modelId,departure}=candidate,raw=source.stands[Number(id.split("/")[1])];
   for(const entry of towerTrial?departure.alternatives:[departure.network])try{
@@ -86,7 +87,7 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
    return {status:"ready",towerTrial,airportId:data.airportId,code:data.code,fetchedAt:data.fetchedAt,modelId,stand,runwayEnd,reverse,taxi:{points,speedKt:22.5,runwayEnd,runwayNodeId:entry.runwayNodeId,distanceM:taxi.length,route:taxiRouteInfo(network,{rank:0,wayIds:[]},undefined,data)},failures,operational:false,productionReady:false};
   }catch(e){failures.push({standId:id,reason:String(e?.message||e)});}
  }
- return {status:"blocked",airportId:data.airportId,runwayEnd,failures,operational:false,productionReady:false};
+ return {status:"blocked",airportId:data.airportId,modelId,runwayEnd,failures,operational:false,productionReady:false};
 }
 
 function admission(ctx,route,modelId,stand,runways){
