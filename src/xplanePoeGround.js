@@ -53,12 +53,12 @@ export function mappedLineUp(data,candidate,network,points,source,runwayEnd){
  return line;
 }
 
-export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd="05R",towerTrial=false,modelId="a320-200"}={}){
+export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd="05R",towerTrial=false,modelId="a320-200",departureTrials:preparedTrials=null}={}){
  if(!isStaging(data))throw Error("Explicit X-Plane staging pack required");
  const airport={id:data.airportId,icao:data.code,lat:data.lat,lng:data.lng};
  const surface=xpContourSurface(preview,airport),barriers=runwayBarriers(data,airport);
  const failures=[];
- const departureTrials=xpBaselineDepartureTrials(data,source,preview,modelId);
+ const departureTrials=preparedTrials??xpBaselineDepartureTrials(data,source,preview,modelId);
  const choices=standId?[standId]:[...new Set(departureTrials.map(a=>a.standId))];
  for(const id of choices){
   const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,modelId,departureTrials,departureOnly:towerTrial,includeDepartureAlternatives:towerTrial});

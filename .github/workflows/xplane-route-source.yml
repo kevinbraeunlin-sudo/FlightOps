@@ -1,0 +1,35 @@
+name: X-Plane route acquisition and Monterrey inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/xplane-route-source.yml'
+      - 'src/xpSourceAcquisition.js'
+      - 'src/networkInfrastructure.js'
+      - 'src/flightEnvironment.js'
+      - 'src/xplanePoeGround.js'
+      - 'public/xplane-preview/index.json'
+      - 'scripts/audit-mmmy-full.mjs'
+      - 'test/xpSourceAcquisition.test.js'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/xpSourceAcquisition.test.js test/networkInfrastructure.test.js test/routeAirportPreflight.test.js
+      - run: node scripts/audit-mmmy-full.mjs
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mmmy-full-airport-audit
+          path: mmmy-full-airport-audit.json
+          if-no-files-found: warn
