@@ -1,3 +1,4 @@
+import {buildXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
 import {inferXpPushbacks} from "./xplanePushbackTrial.js";
 import {attachXpTaxiOut} from "./xplaneTaxiOutTrial.js";
 import {CODE_LIMITS} from "./standCodes.js";
@@ -9,7 +10,8 @@ export function xpContourSurface(preview,origin){
  const xy=c=>projectAirportMetres({lat:c[1],lng:c[0]},origin);
  const polygons=preview.pavement.map(f=>f.geometry.coordinates.map(r=>r.map(xy))).map(r=>({r,minX:Math.min(...r[0].map(p=>p.x)),maxX:Math.max(...r[0].map(p=>p.x)),minY:Math.min(...r[0].map(p=>p.y)),maxY:Math.max(...r[0].map(p=>p.y))})),runways=preview.runways.map(f=>f.geometry.coordinates[0].map(xy));
  const inside=(p,r)=>{let hit=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)hit=!hit;}return hit;};
- return {xy,paved:p=>polygons.some(b=>p.x>=b.minX&&p.x<=b.maxX&&p.y>=b.minY&&p.y<=b.maxY&&inside(p,b.r[0])&&!b.r.slice(1).some(r=>inside(p,r))),runway:p=>runways.some(r=>inside(p,r))};
+ const ll=p=>[origin.lng+p.x/(111195*Math.cos(origin.lat*Math.PI/180)),origin.lat+p.y/111195];
+ return {xy,ll,paved:p=>polygons.some(b=>p.x>=b.minX&&p.x<=b.maxX&&p.y>=b.minY&&p.y<=b.maxY&&inside(p,b.r[0])&&!b.r.slice(1).some(r=>inside(p,r))),runway:p=>runways.some(r=>inside(p,r))};
 }
 export function auditXpContourPath(model,samples,surface,towAttached=true){
  const m=diagnosticContourModel(model);if(!m)return {status:"missing-dimensions",operational:false};
@@ -114,4 +116,28 @@ export function auditXpCompatibleStandContours(pack,source,preview,models=AIRCRA
  }
  const eligible=rows.filter(r=>r.status!=="excluded");
  return {airport:pack.code,total:rows.length,models:models.length,stands:source.stands.length,eligible:eligible.length,byStatus:count(rows,"status"),excludedByReason:count(rows.filter(r=>r.status==="excluded"),"reason"),blockedByReason:count(eligible.filter(r=>r.status==="blocked"),"reason"),rows,productionReady:false};
+}
+
+export function auditXpIndependentStandAccess(pack,source,preview,models=AIRCRAFT){
+ if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false)throw Error("Staging pack required");
+ const surface=xpContourSurface(preview,{lat:pack.lat,lng:pack.lng}),groups=new Map(),rows=[],eligible=[];
+ for(const model of models)for(let i=0;i<source.stands.length;i++){
+  const match=xpDiagnosticStandCompatibility(pack,source,model,i);if(match.eligible)eligible.push({model,i,match});
+ }
+ for(const code of new Set(eligible.map(x=>x.match.code))){
+  const indices=[...new Set(eligible.filter(x=>x.match.code===code).map(x=>x.i))],remote=indices.filter(i=>source.stands[i].kind==="tie_down");
+  groups.set(code,{arrival:new Map(buildXpStandAccessCandidates(source,surface,code,"arrival",indices).map(x=>[x.standIndex,x])),departure:new Map(buildXpStandAccessCandidates(source,surface,code,"departure",remote).map(x=>[x.standIndex,x]))});
+ }
+ for(const {model,i,match} of eligible){
+  const stand=source.stands[i],g=groups.get(match.code),chart=match.scope==="chart-model-match";
+  function inspect(candidate){
+   if(!candidate)return {status:"no-access-candidate"};
+   const contour=auditXpContourPath(model,candidate.samples,surface,false);
+   return {status:contour.coupledOutside||contour.runwayOverlap||contour.centerlineOutside?"geometry-flagged":"geometry-sampled",networkSourceNode:candidate.networkSourceNode,edgeIndex:candidate.edgeIndex,directedSourceNodes:candidate.directedSourceNodes,sourceCode:candidate.sourceCode,lengthM:candidate.lengthM,minimumRadiusM:candidate.minimumRadiusM,contour,operational:false};
+  }
+  const arrival=inspect(g.arrival.get(i)),departure=stand.kind==="tie_down"&&!chart?inspect(g.departure.get(i)):{status:chart?"mandatory-procedure-pending":"pushback-procedure-required"};
+  rows.push({modelId:model.id,standId:"xp-stand/"+i,standName:stand.name,standKind:stand.kind,code:match.code,scope:match.scope,arrival,departure,blockers:["gear-and-obstacle-clearance","controller-and-network-connection",...(chart?["mandatory-chart-route"]:[])],operational:false});
+ }
+ const counts=direction=>rows.reduce((o,r)=>(o[r[direction].status]=(o[r[direction].status]||0)+1,o),{});
+ return {airport:pack.code,eligible:rows.length,arrival:counts("arrival"),departure:counts("departure"),rows,productionReady:false};
 }

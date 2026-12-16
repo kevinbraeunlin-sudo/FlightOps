@@ -306,3 +306,37 @@ test("MMMX complete catalog stand matrix screens size, source type, chart models
   console.log("MMMX model stand contour",JSON.stringify({modelId:model.id,counts,blocked:rows.filter(r=>r.status==="blocked"||r.status==="departure-geometry-flagged").map(r=>({standId:r.standId,reason:r.reason}))}));
  }
 });
+
+import {auditXpIndependentStandAccess,xpContourSurface as accessSurface} from "../src/xplaneFleetContourAudit.js";
+import {buildXpStandAccessCandidates} from "../src/xplaneStandAccessTrial.js";
+test("Independent forward stand access respects directed edges, capacity and hotzones",()=>{
+ const surface={xy:c=>({x:c[0],y:c[1]}),ll:p=>[p.x,p.y],paved:p=>p.x>=-100&&p.x<=300&&p.y>=-200&&p.y<=200,runway:()=>false};
+ const source={"nodes":[{"id":1,"coordinates":[0,0]},{"id":2,"coordinates":[120,0]}],"edges":[{"from":1,"to":2,"kind":"taxiway","maxCode":"C","oneway":true,"zones":[]}],"stands":[{"name":"Arrival","coordinates":[100,100],"headingTrue":0,"maxCode":"C"},{"name":"Departure","coordinates":[20,-100],"headingTrue":0,"maxCode":"C"}]};
+ const [arrival]=buildXpStandAccessCandidates(source,surface,"C","arrival",[0]),[departure]=buildXpStandAccessCandidates(source,surface,"C","departure",[1]);
+ assert.equal(arrival.networkSourceNode,1);assert.equal(departure.networkSourceNode,2);
+ assert.deepEqual(arrival.samples.at(-1).coordinates,[100,100]);assert.deepEqual(departure.samples[0].coordinates,[20,-100]);
+ assert.equal(buildXpStandAccessCandidates(source,surface,"D","arrival").length,0);
+ assert.equal(buildXpStandAccessCandidates({...source,edges:[{...source.edges[0],zones:[{runways:["05"]}]}]},surface,"C","arrival").length,0);
+});
+test("MMMX independent forward arrival and remote departure candidates for the full compatible fleet",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(x=>/^1\s/.test(x)),raw.findIndex(x=>/^99\s*$/.test(x))),1200),before=JSON.stringify(source);
+ const pack=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),preview=contourPreview(source,42),surface=accessSurface(preview,{lat:pack.lat,lng:pack.lng});
+ const candidates=buildXpStandAccessCandidates(source,surface,"C","arrival");
+ assert.ok(candidates.length>0);
+ for(const c of candidates){const s=source.stands[c.standIndex],last=c.samples.at(-1),e=source.edges[c.edgeIndex];
+  assert.ok(Math.hypot(last.coordinates[0]-s.coordinates[0],last.coordinates[1]-s.coordinates[1])<1e-8);
+  assert.ok(Math.abs((last.heading-s.headingTrue+540)%360-180)<1e-6);
+  assert.ok(c.samples.every((p,i)=>!i||p.s>c.samples[i-1].s));
+  assert.ok(e.maxCode>="C"&&!e.zones.length);assert.equal(c.operational,false);
+ }
+ const q=auditXpIndependentStandAccess(pack,source,preview,contourCatalog);
+ assert.equal(q.eligible,5188);assert.equal(q.productionReady,false);
+ assert.equal(Object.values(q.arrival).reduce((a,b)=>a+b,0),q.eligible);
+ assert.equal(Object.values(q.departure).reduce((a,b)=>a+b,0),q.eligible);
+ assert.ok(q.rows.every(r=>!r.operational&&r.blockers.includes("gear-and-obstacle-clearance")));
+ assert.ok(q.rows.filter(r=>r.scope==="chart-model-match").every(r=>r.departure.status==="mandatory-procedure-pending"&&r.blockers.includes("mandatory-chart-route")));
+ assert.ok(pack.graph.positions.every(p=>!p.connectedNodeIds.length));assert.equal(JSON.stringify(source),before);
+ console.log("MMMX independent stand access matrix",JSON.stringify({eligible:q.eligible,arrival:q.arrival,departure:q.departure}));
+ for(const m of contourCatalog){const rows=q.rows.filter(r=>r.modelId===m.id),count=k=>rows.reduce((o,r)=>(o[r[k].status]=(o[r[k].status]||0)+1,o),{});console.log("MMMX model independent access",JSON.stringify({modelId:m.id,arrival:count("arrival"),departure:count("departure"),unresolved:rows.filter(r=>r.arrival.status==="no-access-candidate").map(r=>r.standId)}));}
+});
