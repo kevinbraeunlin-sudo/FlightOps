@@ -7,11 +7,11 @@ export function stagedMandatoryTaxi(pack, request, modelCode, compute, policies=
  const applicable=policies.filter(p=>p.airport===pack.code&&p.code===modelCode);
  if(!applicable.length)return compute(pack,request);
  if(applicable.length!==1)throw Error("Conflicting mandatory taxi policies");
- const rule=applicable[0], matches=rule.routes.filter(x=>x.modelId===request.modelId&&x.standId===request.standId&&x.runwayId===request.runwayId&&x.runwayNodeId===request.runwayNodeId&&x.direction===request.direction);
+ const rule=applicable[0], matches=rule.routes.filter(x=>x.modelId===request.modelId&&x.standId===request.standId&&x.runwayId===request.runwayId&&x.runwayNodeId===request.runwayNodeId&&x.runwayEnd===request.runwayEnd&&x.direction===request.direction);
  if(matches.length!==1||matches[0].status!=="verified"||!matches[0].provenance?.trim())throw Error("Mandatory taxi route not verified");
  const record=matches[0],segments=record.segments;
  const stand=pack.features.find(f=>f.id===request.standId&&f.kind==="parking_position"),runway=pack.features.find(f=>f.id===request.runwayId&&f.kind==="runway");
- if(!stand||!runway||record.standFingerprint!==JSON.stringify([stand.ref,stand.geometry,stand.xpHeading])||record.runwayFingerprint!==JSON.stringify([runway.ref,runway.geometry,runway.nodeIds]))throw Error("Mandatory taxi endpoint fingerprint changed");
+ if(!stand||!runway||!request.runwayEnd||!runway.ref.split("/").includes(request.runwayEnd)||record.standFingerprint!==JSON.stringify([stand.ref,stand.geometry,stand.xpHeading])||record.runwayFingerprint!==JSON.stringify([runway.ref,runway.geometry,runway.nodeIds]))throw Error("Mandatory taxi endpoint fingerprint changed");
  if(!Array.isArray(segments)||!segments.length||segments.length>500||!["arrival","departure"].includes(request.direction))throw Error("Invalid mandatory taxi segments");
  const key=e=>JSON.stringify([e.wayId,e.from,e.to]);
  const wanted=new Set(),nodes=[segments[0].from];
