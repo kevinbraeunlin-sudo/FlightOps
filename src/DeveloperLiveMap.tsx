@@ -10,7 +10,7 @@ export default function DeveloperLiveMap({session,focus,markers,selected,onSelec
  const [mode,setMode]=useState<"vector"|"raster"|"geometry">(navigator.onLine===false?"geometry":"vector"),[warning,setWarning]=useState(""),[ready,setReady]=useState(false);
  const ground=useMemo(()=>session.packages?Object.fromEntries(Object.entries(session.packages).map(([id,p]:any)=>[id,p.ground])):({[airport.id]:session.ground}),[session.packages,session.ground,airport.id]);
  const taxiways=useMemo(()=>cachedTaxiwayGeoJSON(ground),[ground]),runways=useMemo(()=>cachedRunwayGeometry(ground,session.packages?Object.fromEntries(Object.entries(session.packages).map(([id,p]:any)=>[id,p.runways])):{[airport.id]:session.runways}),[ground,session.packages,session.runways,airport.id]);
- const stands=useMemo(()=>airports.flatMap((a:any)=>standCatalog(ground[a.id],a.icao)),[ground,session.scenario.mappedAirports]);
+ const stands=useMemo(()=>airports.flatMap((a:any)=>session.scenario.xpRotation?session.packages?.[a.id]?.stands??[]:standCatalog(ground[a.id],a.icao)),[ground,session.scenario.mappedAirports,session.packages,session.scenario.xpRotation]);
  useEffect(()=>{const v={lat:airport.lat,lng:airport.lng,zoom:12};view.current=v;controls.current?.jump?.(v);},[airport.id]);
  const aircraft=useMemo(()=>markers.map(m=>({...m,icao:getAircraft(m.modelId)?.icao,registration:session.scenario.profile.fleet.find((a:any)=>a.id===m.id)?.registration??"LAB-"+m.id,route:m.ghost?"GHOST":"POE",altitudeReference:"MSL"})),[markers,session.scenario.profile.fleet]);
  const prefs:MapPrefs={mode:mode==="raster"?"raster":"vector",style:"dark",runways:true,taxiways:true};

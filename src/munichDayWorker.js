@@ -6,7 +6,8 @@ import {queueGhostWave,processGhostQueue} from "./poeGhostTraffic.js";
 import {labWind,DAY_END} from "./airportLabScenario.js";
 import {canonicalizeLabAirports,activateDueAirports,inspectActivationPack} from "./airportActivation.js";
 import {readInfrastructure} from "./infrastructureClient.js";
-let lifecycle=null,scenario=null,environment=null,change=true,baseURL=null;
+import {fetchXpRotationLab,advanceXpRotationLab} from "./xpRotationLab.js";
+let lifecycle=null,scenario=null,environment=null,change=true,baseURL=null,xpLab=null;
 const progress=message=>self.postMessage({progress:message});
 async function loadAirport(a){
  const runways=environment.runways[a.id];
@@ -17,7 +18,10 @@ async function loadAirport(a){
 function snapshotPackages(){return Object.fromEntries((scenario.mappedAirports??[scenario.profile.homebase]).map(a=>[a.id,{ground:environment.ground[a.id],runways:environment.runways[a.id]}]));}
 async function activate(){return activateDueAirports(lifecycle,scenario,environment,loadAirport,{progress});}
 self.onmessage=async({data:m})=>{try{
- if(m.type==="init"){
+ if(m.type==="initXpRotation"){
+  lifecycle=null;xpLab=await fetchXpRotationLab(m.baseURL,progress);({scenario,lifecycle}=xpLab);
+  self.postMessage({ok:true,scenario,ground:xpLab.ground,packages:xpLab.packages,lifecycle});
+ }else if(m.type==="init"){xpLab=null;
   lifecycle=null;baseURL=m.baseURL;
   const ground=m.cached||await fetchStaticPack(m.airport,m.baseURL,{progress:message=>self.postMessage({progress:message})});
   let packages=null;
@@ -33,10 +37,13 @@ self.onmessage=async({data:m})=>{try{
   lifecycle=initPoeAirportLab(scenario,environment);
   if(scenario.dynamicActivation){await activate();packages=snapshotPackages();}
   self.postMessage({ok:true,scenario,ground,packages,lifecycle});
+ }else if(m.type==="wave"&&lifecycle&&xpLab){self.postMessage({ok:true,lifecycle,commandError:"Ghost injection unavailable in isolated XA-TST scenario"});
  }else if(m.type==="wave"&&lifecycle){
   try{lifecycle=queueGhostWave(lifecycle,m.command);}catch(e){self.postMessage({ok:true,lifecycle,commandError:String(e?.message||e)});return;}
   processGhostQueue(lifecycle,scenario,{...environment,wall:lifecycle.cursor,winds:Object.fromEntries((scenario.mappedAirports??[scenario.profile.homebase]).map(a=>[a.id,labWind(lifecycle.cursor,change,a.icao)]))});
   self.postMessage({ok:true,lifecycle,scenario});
+ }else if(m.type==="step"&&lifecycle&&xpLab){
+  lifecycle=advanceXpRotationLab(xpLab,lifecycle,Math.min(m.target,lifecycle.cursor+3600000));self.postMessage({ok:true,lifecycle});
  }else if(m.type==="step"&&lifecycle){
   const target=Math.min(DAY_END,m.target,lifecycle.cursor+3600000);
   const process=()=>processGhostQueue(lifecycle,scenario,{...environment,wall:lifecycle.cursor,winds:Object.fromEntries((scenario.mappedAirports??[scenario.profile.homebase]).map(a=>[a.id,labWind(lifecycle.cursor,change,a.icao)]))});
