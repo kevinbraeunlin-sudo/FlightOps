@@ -1,0 +1,53 @@
+import {getAircraft} from "./aircraft.js";
+import {xpContourSurface,xpDiagnosticStandCompatibility} from "./xplaneFleetContourAudit.js";
+import {xpSourceNodeIndex} from "./xplaneMandatoryTaxi.js";
+import {recoverXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
+import {surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
+import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
+export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",standId=null,runwayEnd="05R"}={}){
+ // First functional slice: use existing A320 stand trial and independent forward arrival.
+ // This is a staged controller input candidate, not an operational pack or ATC clearance.
+ if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false)throw Error("Staging pack required");
+ if(modelId!=="a320-200")throw Error("Initial baseline movement supports A320-200 only");
+ const runway=pack.features.find(f=>f.id.startsWith("xp-runway/")&&f.ref.split("/").includes(runwayEnd));
+ if(!runway||!surfaceRunwayAllowed(pack,runwayEnd,modelId))throw Error("Runway not permitted");
+ const surface=xpContourSurface(preview,{lat:pack.lat,lng:pack.lng}),index=xpSourceNodeIndex(pack);
+ const distance=(a,b)=>{const p=surface.xy(a),q=surface.xy(b);return Math.hypot(p.x-q.x,p.y-q.y);};
+ const coordinates=n=>{const p=pack.graph.nodes[n];if(!p)throw Error("Missing mapped node");return [p.lon,p.lat];};
+ const bearing=(a,b)=>{const p=surface.xy(a),q=surface.xy(b);return (Math.atan2(q.x-p.x,q.y-p.y)*180/Math.PI+360)%360;};
+ const turn=(a,b)=>Math.abs((a-b+540)%360-180);
+ const choices=(pack.xpStandAccess||[]).filter(a=>a.trial?.aligned?.samples?.length&&a.trial?.taxiOut?.samples?.length&&a.networkEndNode&&(!standId||a.standId===standId));
+ const failures=[];
+ for(const a of choices){
+  const i=a.trial.standIndex,stand=source.stands[i],match=xpDiagnosticStandCompatibility(pack,source,getAircraft(modelId),i);
+  if(!match.eligible||!stand||a.standId!=="xp-stand/"+i)continue;
+  const [arrival]=recoverXpStandAccessCandidates(source,surface,"C","arrival",[i]);
+  if(!arrival){failures.push({standId:a.standId,reason:"arrival-unresolved"});continue;}
+  const push=a.trial.aligned.samples,out=a.trial.taxiOut.samples,ins=arrival.samples,arrNode=index.get(arrival.networkSourceNode),depNode=a.networkEndNode;
+  if(!arrNode||index.get(a.trial.taxiOut.networkEndNode)!==depNode||distance(push[0].coordinates,stand.coordinates)>.5||distance(push.at(-1).coordinates,out[0].coordinates)>.5||turn(push.at(-1).heading,out[0].heading)>2||distance(out.at(-1).coordinates,coordinates(depNode))>.5||distance(ins[0].coordinates,coordinates(arrNode))>.5||distance(ins.at(-1).coordinates,stand.coordinates)>.5){
+   failures.push({standId:a.standId,reason:"discontinuous-stand-path"});continue;
+  }
+  const routeFor=(direction,node,local)=>{
+   const data={...pack,graph:{...pack.graph,positions:pack.graph.positions.map(p=>p.featureId===a.standId?{...p,connectedNodeIds:[node]}:p)}};
+   // Initial slice uses a single runway without crossing any other runway.
+   // Native controller will still be needed to release/hold at this runway.
+   const allRunwayNodes=[...new Set(pack.features.filter(f=>f.id.startsWith("xp-runway/")).flatMap(f=>f.nodeIds))],results=[];
+   for(const runwayNodeId of runwayConnections(data,runway.id)){
+    try{
+     const path=computeTaxiRoute(data,{standId:a.standId,modelId,runwayId:runway.id,runwayEnd,runwayNodeId,direction,routeMode:"network",wayIds:[],speedKt:22.5,blockedNodeIds:allRunwayNodes.filter(n=>n!==runwayNodeId)});
+     const expected=direction==="arrival"?[runwayNodeId,node]:[node,runwayNodeId];
+     if(path.nodes[0]!==expected[0]||path.nodes.at(-1)!==expected[1]||path.nodes.length<2)continue;
+     const h=direction==="arrival"?bearing(coordinates(path.nodes.at(-2)),coordinates(node)):bearing(coordinates(node),coordinates(path.nodes[1]));
+     if(turn(h,local.heading)>90)continue;
+     results.push({path,runwayNodeId,headingChangeDeg:turn(h,local.heading)});
+    }catch{}
+   }
+   results.sort((a,b)=>a.path.distanceM-b.path.distanceM||a.runwayNodeId-b.runwayNodeId);
+   return results[0]||null;
+  };
+  const dep=routeFor("departure",depNode,out.at(-1)),arr=routeFor("arrival",arrNode,ins[0]);
+  if(!dep||!arr){failures.push({standId:a.standId,reason:"native-route-unresolved"});continue;}
+  return {status:"baseline-paths-ready",standId:a.standId,modelId,runwayEnd,runwayId:runway.id,departure:{pushback:push,taxiOut:out,network:dep},arrival:{network:arr,taxiIn:ins},blockers:["native-controller-acceptance","runway-hold-and-release"],operational:false,productionReady:false};
+ }
+ return {status:"no-baseline-paths",modelId,runwayEnd,failures,operational:false,productionReady:false};
+}

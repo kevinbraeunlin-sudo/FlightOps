@@ -394,3 +394,19 @@ test("Default contour audit does not require estimated wheel geometry or drop ex
  assert.equal(a.gearContactStatus,"not-requested");assert.equal(a.gearOutside,null);assert.ok(a.overhangOnly>0&&a.coupledOutside>0);assert.equal(a.obstacleClearance,"unverified");assert.equal(a.operational,false);
  const b=auditXpContourPath(model,samples,surface,false,{includeEstimatedContacts:true});assert.equal(b.gearOutside,0);assert.equal(b.coupledOutside,a.coupledOutside);assert.equal(b.overhangOnly,a.overhangOnly);
 });
+
+import {buildXpBaselineMovement} from "../src/xplaneBaselineMovement.js";
+test("MMMX first functional A320 slice joins independent stand paths to native taxi routes without enabling production",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),before=JSON.stringify(source);
+ const pack=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),preview=contourPreview(source,42),graphBefore=JSON.stringify(pack.graph);
+ const result=buildXpBaselineMovement(pack,source,preview,{runwayEnd:"05R"});
+ assert.equal(result.status,"baseline-paths-ready",JSON.stringify(result.failures));assert.equal(result.operational,false);
+ assert.equal(result.modelId,"a320-200");assert.ok(result.departure.pushback.length>1&&result.departure.taxiOut.length>1&&result.arrival.taxiIn.length>1);
+ assert.ok(result.departure.network.path.nodes.length>1&&result.arrival.network.path.nodes.length>1);
+ assert.ok(result.departure.network.headingChangeDeg<=90&&result.arrival.network.headingChangeDeg<=90);
+ assert.ok(result.blockers.includes("native-controller-acceptance"));
+ assert.equal(JSON.stringify(pack.graph),graphBefore);assert.equal(JSON.stringify(source),before);
+ assert.throws(()=>buildXpBaselineMovement(pack,source,preview,{modelId:"747-8"}));
+ console.log("MMMX first functional slice",JSON.stringify({stand:result.standId,model:result.modelId,runway:result.runwayEnd,departureNodes:result.departure.network.path.nodes,arrivalNodes:result.arrival.network.path.nodes,blockers:result.blockers}));
+});

@@ -1,6 +1,10 @@
 # FlightOps airport validation standard
 
-Status: required development procedure for new and updated airport packages; MMMX is the reference fixture, NOT a completed or operationally cleared X-Plane airport. This is a simulator, not a real-world aviation clearance tool.
+Status: playable baseline first (owner scope decision 2026-12-16). MMMX is the reference fixture, not a completed X-Plane airport. This is a simulator, not a real-world aviation clearance tool.
+
+## Required baseline versus optional fidelity
+
+Start with a small working subset (e.g. one aircraft model, several compatible stands and a runway), connect it to the existing POE engine and test an actual departure and arrival before expanding. Required: source identity, stand/taxiway compatibility codes, directed mapped connectivity, automatic pushback/taxi-in/taxi-out, native movement and protected footprints, runway/ATC coordination, real flight lifecycle and save/reload. Preserve all existing live protections and applicable airport restrictions. Missing stand/model combinations may be excluded explicitly rather than blocking the entire airport. Full catalog checks are useful coverage and must expand over time, but exhaustive geometry perfection is not a prerequisite for the first playable subset. Detailed gear, individual silhouettes, building/obstacle/height maps and survey-grade swept clearance are optional future fidelity work at all airports. Do not interpret absence of these optional data as surveyed clearance; do not make them a baseline gate.
 
 ## Start here (including new chats)
 
@@ -41,11 +45,11 @@ Status: required development procedure for new and updated airport packages; MMM
 - Code: src/xplaneGroundTrial.js, src/xplanePushbackTrial.js, src/xplaneTaxiOutTrial.js, src/xplaneStandAccessTrial.js, src/xplaneFleetContourAudit.js (auditXpIndependentStandAccess).
 - Pass evidence: physically supported and direction-specific gate/network connections, model-compatible path and verified departure/release procedure. Unresolved arrivals or departures remain non-operational.
 
-## Stage 5 — external aircraft geometry, clearance and obstacles
+## Stage 5 — existing protection (optional detailed contour/obstacle diagnostics)
 
 - Owner decision 2026-12-16: prioritize the external aircraft outline (nose, fuselage, wings, tail, engines and propeller envelope where applicable) and the existing tug contour at sampled positions/headings. Preserve the existing conservative live 5 m collision protection; do not replace it with approximate outlines. Detailed wheelbase, track and individual landing gear coordinates are not required for the game's baseline. Estimated contact probes remain opt-in historical diagnostics only.
 - Distinguish reference centerline off pavement, external tug envelope, lateral overhang, tail/fuselage/nose overhang, runway overlap and collision with supplied obstacle polygons. Overhang alone is not proof of collision; lack of obstacle data is not proof of clearance. Do not treat estimated wheel contacts as a readiness blocker. Existing path, size and runway checks remain mandatory.
-- Improve model-specific external planforms and acquire licensed airport building/obstacle/height data for final validation. Validate swept clearance, occupied adjacent stands, tug clearance and existing game maneuver limits. No presumed obstacle absence.
+- Preserve existing live footprint and occupancy protection, tug coupling, movement/path and runway checks. Optional later fidelity: improve external planforms or acquire licensed building/obstacle/height data if the owner requests it. No detailed obstacle mapping is required for baseline acceptance.
 - Code: src/aircraftContourDiagnostics.js, src/aircraftFootprints.js, src/xplaneFleetContourAudit.js (auditXpContourPath, summarizeXpAccessFindings), src/xplaneObstacleDiagnostics.js.
 - Current planforms are estimates; sampled polygon overlap is 2-D, not continuous swept or surveyed clearance. Record contour accuracy and obstacle coverage separately from flags. Optional contact estimates are not authoritative.
 
@@ -61,7 +65,7 @@ Status: required development procedure for new and updated airport packages; MMM
 - Reuse POE Apron/Ground/Tower/Approach/Departure/Center, not the legacy simulation as a fallback. Verify initial stand allocation, pushback/tug coupling and release, directed taxi movement, hold-short, line-up, takeoff, landing, exit, taxi-in and actual on-block events.
 - Test parallel runway operations, wake/separation, exclusive runway occupancy when appropriate, crossing authorization for each runway, no conflict with landing or departures, no unsafe release on go-around. Validate runway exit braking and occupancy release from full protected footprint. Use high-speed exits where applicable.
 - Test simultaneous pushbacks and taxi movements, opposing traffic, junction locks, queues, blocked exits, occupied stands, rerouting and recovery. No teleportation, duplicate allocations, fake OUT/OFF/ON/IN or silent fallback. Mandatory path blockage must cause hold/explicit failure, not bypass.
-- Refer to docs/PROGRESSIVE_OPERATIONS.md and existing native regression tests. Integrate verified XP data only after appropriate geometry evidence. Do not activate production simply because a network route exists.
+- Refer to docs/PROGRESSIVE_OPERATIONS.md and existing native regression tests. Integrate a tested subset of XP data with mapped, continuous local access and compatible routes first; use existing game protection rather than requiring detailed obstacle or silhouette data. Do not activate production simply because a network route exists.
 
 ## Stage 8 — automated day/endurance and acceptance
 
@@ -87,13 +91,13 @@ For each airport record: ICAO, source revision/license/hash, code commit, model 
 1. Reproduce the exact failure with fixed source and seed. Separate parser/import, source conflict, access, routing, geometry, controller and performance failures.
 2. Make a deterministic general fix if supported; use narrow airport/model/direction-specific corrections only with evidence. Add regression for fixed and unaffected cases, negative/blocked variants and old saves where affected.
 3. Rerun focused tests, inspect CI logs for exact commit; report cancellation, failures, skipped tests and unavailable local tools. Never adjust tests simply to hide a real defect.
-4. Only mark an airport ready when all intended usable combinations and runways have evidence, exclusions/limitations are explicit, required chart/contour/obstacle/controller checks pass, 24-hour acceptance and regression are complete, and owner accepts production migration. Keep unresolved cases disabled. No silent production switch or data deletion.
+4. Mark a supported baseline subset ready only after its intended stand/model/runway combinations have usable mapped routes, applicable mandatory restrictions and existing protection/controller checks pass, actual end-to-end operation, regression and save/reload are verified, and the owner accepts production migration. Run progressively larger traffic tests up to a representative 24h scenario before broader airport acceptance. Explicitly exclude unresolved cases. Optional detailed gear, silhouette and obstacle diagnostics are not readiness requirements. No silent production switch or data deletion.
 
 ## Current reference: MMMX (2026-12-16)
 
 - 205 positions (100 gates, 105 non-gates), 75 catalog models, 15,375 total pairs, 5,188 eligible. 52 original diagnostic handoffs. 3,720 sampled network motions for A320/B767/A350 and four heavy D corridor samples passed; not complete model/runway coverage.
 - Full compatibility/contour CI 49752290644: 29/29. Independent access CI 49754260792: 31/31. Extended-search CI 49755185516: 32/32 focused tests; deployment cancelled by newer push.
 - Extended access: 2,766 unflagged / 1,727 flagged / 695 unresolved arrivals; 1,040 unflagged / 418 flagged / 1,219 unresolved remote forward departures; other 2,502 pushback and nine chart-procedure combinations. No operational stand access asserted.
-- Owner chart: 747-8 at 26,33A,35A,41A,43,45,46A; A380 at 33A,35A; AN-124 at 41A,46A (not catalog integrated). Chart-controlled runway 05R/23L. Gate26 narrow B747-8 departure tow exception only, original E source retained. B7 crossing both runways needs controller permission; onward self-taxi not yet cleared. Gate35A curved reverse candidate, not operational. Exact chart routes, external contour/obstacle geometry and native controller/day acceptance open.
+- Owner chart: 747-8 at 26,33A,35A,41A,43,45,46A; A380 at 33A,35A; AN-124 at 41A,46A (not catalog integrated). Chart-controlled runway 05R/23L. Gate26 narrow B747-8 departure tow exception only, original E source retained. B7 crossing both runways needs controller permission; onward self-taxi not yet cleared. Gate35A curved reverse candidate, not operational. Exact applicable chart routes and native controller/day acceptance open; detailed external contour/obstacle improvements deferred.
 - CI 49755563050: 34/35; synthetic wing-only test also included tail overhang at 12 m half-width; correct test surface to 15 m, verified isolated before commit. No production geometry relaxed.
-- Next prioritize actionable access/contour findings, validated external contour/obstacle data, chart node crosswalk and actual native controller integration. Economics (fixed direction fares/capacity-aware demand) deferred.
+- Next prioritize the actual native POE movement integration for a tested subset of ordinary aircraft and compatible stands. Use src/xplaneBaselineMovement.js to connect independent local stand access with native taxi routing in staging; controller integration and actual flight acceptance remain open. Expand supported stands/models, resolve applicable mandatory chart paths before enabling heavy models. Detailed gear, building and obstacle mapping deferred. Economics (fixed direction fares/capacity-aware demand) deferred until baseline flight operation.
