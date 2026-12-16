@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "source": "FlightGear WS3 (X-Plane-derived apt.dat)",
+  "airports": [
+    {
+      "icao": "MMMX",
+      "path": "MMMX.dat",
+      "gitBlobSha": "9432ed6df74ff9c82b62c0c666503f4f485a3104",
+      "format": 1200,
+      "status": "staged"
+    },
+    {
+      "icao": "MMMY",
+      "path": "MMMY/MMMY.dat",
+      "gitBlobSha": "c666d019572ca89babd8be18dd4890fae99209fe",
+      "format": 1200,
+      "status": "staged"
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+// Source-only cache, never an operational airport admission.
+import {parseAirport,previewXpAirport} from "./xplanePreview.js";
+import {createDatabaseConnection} from "./databaseConnection.js";
+const LIMIT=12*1024*1024,ICAO=/^[A-Z][A-Z0-9]{3}$/;
+export function xpAirportCode(a){return [a?.icao,a?.ident,a?.gps].find(c=>typeof c==="string"&&ICAO.test(c))??null;}
+export function normalizeXpSourceIndex(raw){
+ if(raw?.schema!==1||!Array.isArray(raw.airports)||raw.airports.length>30000)throw Error("Invalid X-Plane source index");
+ const entries=new Map();
+ for(const e of raw.airports){
+  if(!ICAO.test(e.icao)||entries.has(e.icao)||![e.icao+".dat",e.icao+"/"+e.icao+".dat"].includes(e.path)||e.status!=="staged"||!/^[a-f0-9]{40}$/.test(e.gitBlobSha)||![1130,1200].includes(e.format))throw Error("Invalid X-Plane source index entry");
+  entries.set(e.icao,{...e});
+ }return entries;
+}
+export async function verifyXpSourceBytes(bytes,entry,airport){
+ if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>LIMIT)throw Error("Invalid X-Plane source size");
+ const header=new TextEncoder().encode("blob "+bytes.length+"\0"),input=new Uint8Array(header.length+bytes.length);
+ input.set(header);input.set(bytes,header.length);
+ const sha=Array.from(new Uint8Array(await globalThis.crypto.subtle.digest("SHA-1",input)),x=>x.toString(16).padStart(2,"0")).join("");
+ if(sha!==entry.gitBlobSha)throw Error("X-Plane source checksum mismatch");
+ const raw=new TextDecoder("utf-8",{fatal:true}).decode(bytes),lines=raw.split(/\r?\n/),first=lines.findIndex(s=>/^1\s/.test(s)),last=lines.findIndex(s=>/^99\s*$/.test(s));
+ if(first<0||last<=first||lines.slice(first+1,last).some(s=>/^1\s/.test(s)))throw Error("Expected one complete airport source");
+ const parsed=parseAirport(lines.slice(first,last),entry.format),code=xpAirportCode(airport);
+ if(code!==entry.icao||(parsed.metadata?.icao_id||parsed.metadata?.icao_code||parsed.ident)!==code)throw Error("X-Plane airport identity mismatch");
+ previewXpAirport(parsed,airport.id,{icao:code,lat:airport.lat,lng:airport.lng});
+ return {icao:code,raw,gitBlobSha:sha,format:entry.format,summary:{runways:parsed.runways.length,stands:parsed.stands.length,edges:parsed.edges.length,issues:parsed.issues.length},eligibleForProduction:false};
+}
+async function boundedResponse(url,fetcher,limit){
+ const res=await fetcher(url,{cache:"no-cache",signal:AbortSignal.timeout(30000)});
+ if(!res.ok)throw Error("X-Plane HTTP "+res.status);
+ if(Number(res.headers.get("content-length"))>limit)throw Error("X-Plane source too large");
+ const reader=res.body?.getReader();
+ if(!reader){const bytes=new Uint8Array(await res.arrayBuffer());if(bytes.length>limit)throw Error("X-Plane source too large");return bytes;}
+ const chunks=[];let total=0;
+ for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>limit){await reader.cancel();throw Error("X-Plane source too large");}chunks.push(value);}
+ const bytes=new Uint8Array(total);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.length;}return bytes;
+}
+export function createXpSourceRequester({baseURL,fetcher=fetch,read=async()=>null,write=async()=>false}){
+ let index=null,indexAt=0,indexTask=null;const pending=new Map(),session=new Map();
+ async function entries(){
+  if(index&&Date.now()-indexAt<60000)return index;
+  if(!indexTask)indexTask=(async()=>{const bytes=await boundedResponse(new URL("xplane-preview/index.json",baseURL),fetcher,2*1024*1024);index=normalizeXpSourceIndex(JSON.parse(new TextDecoder().decode(bytes)));indexAt=Date.now();return index;})().finally(()=>{indexTask=null;});
+  return indexTask;
+ }
+ function request(airport,progress=()=>{}){
+  const code=xpAirportCode(airport);if(!code)return Promise.resolve({status:"unavailable",reason:"No ICAO identity"});
+  if(pending.has(code))return pending.get(code);
+  const task=(async()=>{
+   const entry=(await entries()).get(code);
+   if(!entry)return {icao:code,status:"not-published",reason:"X-Plane source not published; server-side extraction required"};
+   const cached=session.get(code)??await read(code);
+   if(cached?.gitBlobSha===entry.gitBlobSha&&cached.eligibleForProduction===false){
+    try{const source=await verifyXpSourceBytes(new TextEncoder().encode(cached.raw),entry,airport);return {...source,status:"staged",persistent:!session.has(code)};}catch{}
+   }
+   progress("Downloading X-Plane source "+code+"…");
+   const bytes=await boundedResponse(new URL("xplane-preview/"+entry.path,baseURL),fetcher,LIMIT);
+   const source=await verifyXpSourceBytes(bytes,entry,airport);
+   let persistent=false;try{persistent=await write(source);}catch{}
+   if(!persistent)session.set(code,source);else session.delete(code);
+   return {...source,status:"staged",persistent};
+  })().finally(()=>pending.delete(code));
+  pending.set(code,task);return task;
+ }return {request};
+}
+const DB=createDatabaseConnection({name:"flightops-xplane-source",version:1,upgrade:db=>db.createObjectStore("sources",{keyPath:"icao"})});
+async function read(code){try{const tx=await DB.start("sources");return await new Promise((resolve,reject)=>{const req=tx.objectStore("sources").get(code);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}catch{return null;}}
+async function write(source){const tx=await DB.start("sources","readwrite");return new Promise((resolve,reject)=>{tx.objectStore("sources").put(source);tx.oncomplete=()=>resolve(true);tx.onabort=()=>reject(tx.error);tx.onerror=()=>{};});}
+let requester;
+export function requestXpSource(airport,progress){
+ requester??=createXpSourceRequester({baseURL:new URL(import.meta.env.BASE_URL,document.baseURI),read,write});
+ return requester.request(airport,progress);
+}

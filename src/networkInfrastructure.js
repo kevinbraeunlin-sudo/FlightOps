@@ -1,4 +1,5 @@
 // Shared entry point for homebase and the future persisted route editor.
+import {requestXpSource} from "./xpSourceAcquisition.js";
 import {airportDetailsAsync} from "./airportClient.js";
 import {publishedPackCodes,packAvailability} from "./staticInfrastructure.js";
 import {standCatalog} from "./gatePlanning.js";
@@ -11,7 +12,9 @@ export function networkAirportIds(homebase,routes=[]){
  return [...new Set(ids.filter(id=>Number.isSafeInteger(id)&&id>0))];
 }
 let desired=[],generation=0,running=false,timer=null,attempted=new Set(),statuses=new Map(),listeners=new Set(),waiting=new Map();let lastIndexCheck=0;
-export function networkStatus(id){return statuses.get(id)||null;}
+const xpStatuses=new Map();
+export function networkStatus(id){const s=statuses.get(id),xp=xpStatuses.get(id);return s||xp?{...s,xp}:null;}
+function xpUpdate(id,value){xpStatuses.set(id,value);for(const fn of listeners)fn(id);}
 export function subscribeNetworkStatus(fn){listeners.add(fn);return ()=>listeners.delete(fn);}
 function update(id,state,message=""){statuses.set(id,{state,message});for(const fn of listeners)fn(id);}
 function loaded(id,data,persistent,airport){
@@ -27,7 +30,9 @@ async function pump(){
   update(id,"checking");const details=await airportDetailsAsync(id);
   if(token!==generation||!desired.includes(id))return;
   if(!details){attempted.add(id);update(id,"error","Airport not found in current catalog");return;}
-  const a=details.airport;airport=a;const cached=await readInfrastructure(a);
+  const a=details.airport;airport=a;
+  try{const xp=await requestXpSource(a,message=>{if(desired.includes(id))xpUpdate(id,{status:"downloading",reason:message});});if(desired.includes(id))xpUpdate(id,{status:xp.status,summary:xp.summary,persistent:xp.persistent,reason:xp.reason});}catch(e){if(desired.includes(id))xpUpdate(id,{status:"error",reason:String(e?.message||e)});}
+  const cached=await readInfrastructure(a);
   if(token!==generation||!desired.includes(id))return;
   if(cacheMatches(cached.data,a)){waiting.delete(id);attempted.add(id);loaded(id,cached.data,cached.persistent,a);return;}
   if(navigator.onLine===false||document.visibilityState==="hidden"){update(id,"queued");return;}
@@ -41,6 +46,7 @@ export function syncNetworkInfrastructure(homebase,routes=[]){
  if(JSON.stringify(ids)===JSON.stringify(desired))return;
  generation++;desired=ids;attempted=new Set([...attempted].filter(id=>ids.includes(id)));protectNetworkAirports(ids);
  for(const id of [...statuses.keys()])if(!ids.includes(id))statuses.delete(id);
+ for(const id of [...xpStatuses.keys()])if(!ids.includes(id))xpStatuses.delete(id);
  for(const id of [...waiting.keys()])if(!ids.includes(id))waiting.delete(id);
  for(const id of ids)if(!statuses.has(id))update(id,"queued");
  clearTimeout(timer);if(ids.length)later(1500);
