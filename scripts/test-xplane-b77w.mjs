@@ -78,3 +78,27 @@ test("Generic intersection departure requires sufficient remaining runway",()=>{
   assert.equal(!!plan,allowed);
  }
 });
+
+
+test("XA-TST MMMX to MMMY native departure, cruise and approach handoff",()=>{
+ const before=JSON.stringify([mex.pack,mty.pack]);
+ const stage=stageXpPoeDeparture(mex.pack,mex.source,mex.preview,{modelId,runwayEnd:"05R",towerTrial:true});
+ assert.equal(stage.status,"ready");
+ const home=mex.airport,destination=mty.airport,start=Date.UTC(2026,11,7),minute=60000,scheduled=start+300*minute,target=scheduled+180*minute;
+ const route={id:1,origin:home,destination,flightNumber:"101",departure:"05:00",days:[0],timeBasis:"utc",modelIds:[modelId],blockMinutes:95,enabled:true,motionMode:"performance",configuredAt:start-86400000};
+ const profile={airlineIcao:"TST",homebase:home,fleet:[{id:1,modelId,location:home,acquiredAt:start,registration,options:{},testFunded:true}],routes:[route],airportPreferences:[],groundProfiles:[],blockHistory:[],unlimitedTestFunds:true};
+ const scenario={profile,assignments:{1:1}},environmentAt=at=>({wall:at,runways:{42:xpDepartureRunways(mex.source),43:xpDepartureRunways(mty.source)},winds:{},stands:{42:[stage.stand],43:[]}});
+ const ctx={profile,data:mex.pack,groundByAirport:{42:mex.pack,43:mty.pack},mappedAirports:[home,destination],environmentAt,towerEnabled:true,departureEnabled:true,centerEnabled:true,approachEnabled:true,landingEnabled:false,earlyStandEnabled:false,xpStagingDeparture:stage,xpStagingAirTrial:{originId:42,destinationId:43,destinationFetchedAt:mty.pack.fetchedAt,modelId,operational:false,productionReady:false}};
+ const initial=initLiveProgressiveDayFromOccupancy(scenario,[{aircraftId:1,airportId:42,stand:stage.stand}],start,target);
+ const mid=advanceLiveProgressiveDay(initial,scheduled+45*minute,ctx);
+ const restored=advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),target,ctx),final=advanceLiveProgressiveDay(initial,target,ctx);
+ const row=Object.values(final.records)[0],r=Object.values(restored.records)[0],g=row.groundPreview;
+ report.airFlight={actual:row.actual,stage:g?.stage,reason:g?.reason,tower:g?.tower?.stage,departure:g?.departure?.stage,center:g?.center?.stage,approach:g?.approach?.stage,approachReason:g?.approach?.reason,runway:g?.approach?.runway?.ident,landingHandoff:g?.landingHandoff,pose:g?.pose,fullFlightAccepted:false};save();
+ console.log("B77W air flight",JSON.stringify(report.airFlight));
+ assert.ok(row.actual.OUT>=scheduled&&row.actual.OFF>row.actual.OUT);
+ assert.equal(g.departure?.stage,"Complete");assert.equal(g.center?.stage,"Complete");
+ assert.equal(g.approach?.stage,"Complete");assert.equal(g.landingHandoff?.destinationId,43);
+ assert.ok(g.pose.airborne);assert.equal(row.actual.ON,undefined);assert.equal(row.actual.IN,undefined);
+ assert.deepEqual(r.actual,row.actual);assert.deepEqual(r.groundPreview.pose,g.pose);assert.equal(JSON.stringify([mex.pack,mty.pack]),before);
+ report.airFlight.replayVerified=true;save();
+});
