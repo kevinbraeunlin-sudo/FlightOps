@@ -1,8 +1,8 @@
 // Persist the exact directed mapped edges, not entire selected taxiway features.
-export function validateProgrammedSegment(raw){
+export function validateProgrammedSegment(raw,allowXp=false){
  if(raw==null)return undefined;
  if(!Array.isArray(raw)||!raw.length||raw.length>500)throw Error("Invalid programmed taxi segment");
- const out=raw.map(e=>{if(!e||!Number.isSafeInteger(e.from)||e.from<=0||!Number.isSafeInteger(e.to)||e.to<=0||e.from===e.to||typeof e.wayId!=="string"||!/^way\/[1-9][0-9]{0,15}$/.test(e.wayId))throw Error("Invalid programmed taxi edge");return {from:e.from,to:e.to,wayId:e.wayId};});
+ const out=raw.map(e=>{if(!e||!Number.isSafeInteger(e.from)||e.from<=0||!Number.isSafeInteger(e.to)||e.to<=0||e.from===e.to||typeof e.wayId!=="string"||(!/^way\/[1-9][0-9]{0,15}$/.test(e.wayId)&&!(allowXp===true&&/^xp-edge\/(?:0|[1-9][0-9]{0,8})$/.test(e.wayId))))throw Error("Invalid programmed taxi edge");return {from:e.from,to:e.to,wayId:e.wayId};});
  if(out.some((e,i)=>i>0&&out[i-1].to!==e.from)||new Set([out[0].from,...out.map(e=>e.to)]).size!==out.length+1)throw Error("Programmed segment must be continuous and loop-free");
  return out;
 }

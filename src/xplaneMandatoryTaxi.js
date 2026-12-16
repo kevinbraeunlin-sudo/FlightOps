@@ -1,3 +1,4 @@
+import {computeMandatoryTaxiSection} from "./taxiRouting.js";
 // Simulation-only mandatory taxi policy foundation. No live dispatch integration.
 // A pending airport requirement deliberately has no approved routes.
 export const XP_MANDATORY_TAXI_POLICIES=Object.freeze([{airport:"MMMX",code:"F",routes:Object.freeze([])}]);
@@ -7,11 +8,12 @@ export function stagedMandatoryTaxi(pack, request, modelCode, compute, policies=
  const applicable=policies.filter(p=>p.airport===pack.code&&p.code===modelCode);
  if(!applicable.length)return compute(pack,request);
  if(applicable.length!==1)throw Error("Conflicting mandatory taxi policies");
- const rule=applicable[0], matches=rule.routes.filter(x=>x.modelId===request.modelId&&x.standId===request.standId&&x.runwayId===request.runwayId&&x.runwayNodeId===request.runwayNodeId&&x.runwayEnd===request.runwayEnd&&x.direction===request.direction);
+ const rule=applicable[0], matches=rule.routes.filter(x=>x.modelId===request.modelId&&(x.standId===request.standId||x.scope==="section"&&x.standId==null)&&x.runwayId===request.runwayId&&(x.runwayNodeId===request.runwayNodeId||x.scope==="section"&&x.runwayNodeId==null)&&x.runwayEnd===request.runwayEnd&&x.direction===request.direction);
  if(matches.length!==1||matches[0].status!=="verified"||!matches[0].provenance?.trim())throw Error("Mandatory taxi route not verified");
- const record=matches[0],segments=record.segments;
+ const record=matches[0],segments=record.segments,section=record.scope==="section";
+ if(record.scope!=null&&!section&&record.scope!=="full")throw Error("Invalid mandatory taxi scope");
  const stand=pack.features.find(f=>f.id===request.standId&&f.kind==="parking_position"),runway=pack.features.find(f=>f.id===request.runwayId&&f.kind==="runway");
- if(!stand||!runway||!request.runwayEnd||!runway.ref.split("/").includes(request.runwayEnd)||record.standFingerprint!==JSON.stringify([stand.ref,stand.geometry,stand.xpHeading])||record.runwayFingerprint!==JSON.stringify([runway.ref,runway.geometry,runway.nodeIds]))throw Error("Mandatory taxi endpoint fingerprint changed");
+ if(!stand||!runway||!request.runwayEnd||!runway.ref.split("/").includes(request.runwayEnd)||(!section||record.standId!=null)&&record.standFingerprint!==JSON.stringify([stand.ref,stand.geometry,stand.xpHeading])||record.runwayFingerprint!==JSON.stringify([runway.ref,runway.geometry,runway.nodeIds]))throw Error("Mandatory taxi endpoint fingerprint changed");
  if(!Array.isArray(segments)||!segments.length||segments.length>500||!["arrival","departure"].includes(request.direction))throw Error("Invalid mandatory taxi segments");
  const key=e=>JSON.stringify([e.wayId,e.from,e.to]);
  const wanted=new Set(),nodes=[segments[0].from];
@@ -21,6 +23,12 @@ export function stagedMandatoryTaxi(pack, request, modelCode, compute, policies=
   const e=pack.graph.edges.find(e=>e.wayId===s.wayId&&(e.from===s.from&&e.to===s.to&&["","no","0","false","yes","1","true"].includes(String(e.oneway||"").toLowerCase())||e.from===s.to&&e.to===s.from&&["","no","0","false","-1"].includes(String(e.oneway||"").toLowerCase())));
   if(!e)throw Error("Mandatory taxi segment not mapped in required direction");
   wanted.add(key(s));nodes.push(s.to);
+ }
+ if(section){
+  const path=computeMandatoryTaxiSection(pack,request,segments);
+  const at=path.edges.findIndex(e=>key(e)===key(segments[0]));
+  if(at<0||segments.some((e,i)=>!path.edges[at+i]||key(e)!==key(path.edges[at+i])))throw Error("Mandatory taxi section could not be followed exactly");
+  return {...path,mandatoryRule:record.id,mandatorySection:{startNode:nodes[0],endNode:nodes.at(-1),firstEdge:at,edgeCount:segments.length}};
  }
  const standNodes=pack.graph.positions.find(p=>p.featureId===request.standId)?.connectedNodeIds||[];
  const arrival=request.direction==="arrival";

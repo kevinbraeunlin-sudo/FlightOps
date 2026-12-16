@@ -1,7 +1,7 @@
 import {expandProgrammedEdges} from "./standConnectionRepairs.js";
 import {validateProgrammedSegment,programmedSegmentNodes} from "./programmedTaxi.js";
 import {smartTaxiProfile,smartTaxiEdgeCost,estimatedTaxiSeconds} from "./smartTaxiCost.js";
-import {surfaceEdgeAllowed} from "./airportSurfacePolicy.js";
+import {surfaceEdgeAllowed,surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
 // Simulation-only routes on shared OSM nodes. Never infer geometric links.
 export const DEFAULT_TAXI_SPEED=22.5;
 export function taxiMinutes(distanceM,speedKt=DEFAULT_TAXI_SPEED){
@@ -91,8 +91,15 @@ export function computeTaxiRoute(data,route){
  const path=solveTaxiRoute(data,route,false);
  return ordered||runwayCorridor?{...path,corridorPreserved:false}:path;
 }
+export function computeMandatoryTaxiSection(data,request,segments){
+ if(data?.source!=="x-plane-apt.dat"||data.eligibleForProduction!==false)throw Error("Staging pack required");
+ const runway=data.features.find(f=>f.id===request.runwayId&&f.kind==="runway");
+ if(!runway||!request.runwayEnd||!runway.ref.split("/").includes(request.runwayEnd)||!surfaceRunwayAllowed(data,request.runwayEnd,request.modelId))throw Error("Mandatory taxi runway not permitted");
+ return solveTaxiRoute(data,{standId:request.standId,modelId:request.modelId,runwayId:request.runwayId,runwayEnd:request.runwayEnd,runwayNodeId:request.runwayNodeId,direction:request.direction,speedKt:request.speedKt,routeMode:"mandatory-section",programmedSegment:validateProgrammedSegment(segments,true),wayIds:[],blockedWayIds:request.blockedWayIds,blockedEdges:request.blockedEdges,blockedNodeIds:request.blockedNodeIds},false);
+}
 function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null,arrivalRelease=null,loopCandidate=false){
- const fixed=route.routeMode==="programmed"?validateProgrammedSegment(route.programmedSegment):null,fixedNodes=new Set(programmedSegmentNodes(fixed));
+ const mandatorySection=route.routeMode==="mandatory-section";
+ const fixed=route.routeMode==="programmed"||mandatorySection?validateProgrammedSegment(route.programmedSegment,mandatorySection):null,fixedNodes=new Set(programmedSegmentNodes(fixed));
  const corridor=route.routeMode==="corridor",network=route.routeMode==="network"||corridor||!!fixed,preferred=preferredTaxiwayCorridor(data,route.wayIds||[]),blocked=new Set(route.blockedWayIds||[]);
  const partial=route.routeMode==="partial";
  const blockedNodes=new Set(route.blockedNodeIds||[]),blockedEdges=new Set(route.blockedEdges||[]);
@@ -115,7 +122,8 @@ function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null,arrivalRel
  const starts=route.direction==="arrival"?[exit]:standNodes,targets=new Set(route.direction==="arrival"?standNodes:[exit]);
  // Keep incoming edge in the search state only for ordinary automatic routing.
  // Explicit saved corridors retain their existing priority and semantics.
- const smart=route.routeMode==="network"&&!selected.length&&!fixed&&!corridor?smartTaxiProfile(route.modelId,route.speedKt):null;
+ const smart=(mandatorySection||route.routeMode==="network"&&!selected.length&&!fixed&&!corridor)?smartTaxiProfile(route.modelId,route.speedKt):null;
+ if(mandatorySection&&!smart)throw Error("Mandatory taxi aircraft turn profile unavailable");
  const runwayNodes=smart?new Set(data.features.filter(f=>f.kind==="runway"&&!f.area).flatMap(f=>f.nodeIds||[])):null;
  const key=(node,i,previous)=>node+":"+i+(smart?":"+(previous?.from??"start"):""),dist=new Map(),prev=new Map(),heap=[];
  for(const node of starts){if(blockedNodes.has(node)||fixed&&fixedNodes.has(node)&&node!==fixed[0].from)continue;const k=key(node,0,null);dist.set(k,0);heapPush(heap,{node,i:0,cost:0,k,incoming:null});}
