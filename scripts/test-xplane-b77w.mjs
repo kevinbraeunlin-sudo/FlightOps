@@ -124,8 +124,21 @@ test("XA-TST MMMY native touchdown and complete runway clearance to Ground",()=>
  const row=Object.values(final.records)[0],r=Object.values(restored.records)[0],g=row.groundPreview,l=g?.landing;
  const barriers=runwayBarriers(mty.pack,destination),intrusion=g?.pose&&!g.pose.airborne?liveRunwayIntrusion(g.pose,modelId,destination,barriers):null;
  const owners=landingOwners(final,43,destination).filter(o=>o.id===1);
- report.landingTrial={actual:row.actual,phase:final.tails[0].phase,stage:g?.stage,reason:g?.reason,landing:l?.stage,landingReason:l?.reason,exitReason:l?.exitReason,runway:l?.plan?.ident,touchdownAt:l?.touchdownAt,vacatedAt:l?.vacatedAt,releaseAt:l?.releaseAt,exit:l?.exit?{ref:l.exit.exitRef,releaseNodeId:l.exit.releaseNodeId,entrySpeedKt:l.exit.entrySpeedKt,highSpeed:l.exit.highSpeed,chain:l.exit.chain}:null,pose:g?.pose,intrusion,owners:owners.map(o=>({key:o.key,stage:o.stage})),actualIN:false,fullFlightAccepted:false};save();
+ report.landingTrial={actual:row.actual,lastMissedApproach:g?.lastMissedApproach,approachReason:g?.approach?.reason,approachGoAroundReason:g?.approach?.goAroundReason,goAroundCount:g?.approach?.goAroundCount,decisionEvidence:l?.decisionEvidence,clearance:l?.clearance,phase:final.tails[0].phase,stage:g?.stage,reason:g?.reason,landing:l?.stage,landingReason:l?.reason,exitReason:l?.exitReason,runway:l?.plan?.ident,touchdownAt:l?.touchdownAt,vacatedAt:l?.vacatedAt,releaseAt:l?.releaseAt,exit:l?.exit?{ref:l.exit.exitRef,releaseNodeId:l.exit.releaseNodeId,entrySpeedKt:l.exit.entrySpeedKt,highSpeed:l.exit.highSpeed,chain:l.exit.chain}:null,pose:g?.pose,intrusion,owners:owners.map(o=>({key:o.key,stage:o.stage})),actualIN:false,fullFlightAccepted:false};save();
  console.log("B77W landing trial",JSON.stringify(report.landingTrial));
+ // Capture the first actual missed-approach decision before a later retry
+ // can replace its controller state. No altered separation or landing rules.
+ if(!Number.isFinite(row.actual.ON)){
+  let trace=advanceLiveProgressiveDay(initial,scheduled+65*minute,ctx);
+  for(let at=scheduled+65*minute+5000;at<=scheduled+100*minute;at+=5000){
+   trace=advanceLiveProgressiveDay(trace,at,ctx);
+   const rr=Object.values(trace.records)[0],gg=rr?.groundPreview,ll=gg?.landing;
+   if(ll?.stage==="Go-around"||gg?.lastMissedApproach||gg?.approach?.stage==="Go-around"){
+    report.landingTrial.firstMissed={at,stage:gg.stage,pose:gg.pose,landingReason:ll?.reason,decisionEvidence:ll?.decisionEvidence,clearance:ll?.clearance,lastMissedApproach:gg.lastMissedApproach,approachReason:gg.approach?.goAroundReason,approachSequence:gg.approach?.sequence};save();
+    console.log("B77W first missed",JSON.stringify(report.landingTrial.firstMissed));break;
+   }
+  }
+ }
  assert.ok(row.actual.OUT>=scheduled&&row.actual.OFF>row.actual.OUT&&row.actual.ON>row.actual.OFF,"Missing actual touchdown");
  assert.equal(l?.plan?.ident,"29");assert.ok(Number.isFinite(l.vacatedAt)&&l.vacatedAt>row.actual.ON,"Runway not fully cleared");
  assert.equal(final.tails[0].phase,"Taxi-in");assert.equal(final.tails[0].airportId,43);

@@ -107,17 +107,18 @@ export function stepLanding(l,pose,at,command=null){
  const positionM=-c.alongNm*1852,remaining=p.lengthM-positionM;
  const needed=stoppingDistanceM(speed,p.braking??landingBrakeProfile(l.modelId))+getAircraft(l.modelId).lengthM/2+10;
  const stable=Math.abs(c.crossNm)*1852<=12&&Math.abs(departureHeadingError(heading,p.heading))<=5&&ias>=p.vappIasKt-10&&ias<=p.vappIasKt+10;
+ const decisionEvidence=()=>({at,aglFt:agl,positionM,crossTrackM:c.crossNm*1852,headingErrorDeg:departureHeadingError(heading,p.heading),iasKt:ias,vappIasKt:p.vappIasKt,groundSpeedKt:speed,remainingRunwayM:remaining,requiredStoppingM:needed,stable,clearance:l.clearance??null});
  // Runway clearance is rechecked by live Tower every second. If it
  // is still withheld when crossing the 200ft AGL gate, do not descend
  // into a touchdown. Continue to recheck even after a granted gate.
  // Standalone kinematic/legacy fixtures without a clearance remain valid.
  if(l.clearance?.granted===false&&agl<=LANDING_DECISION_AGL_FT){
-  return {pose:{...nextPose,altitudeFt:Math.max(p.fieldFt+1,nextPose.altitudeFt),aglFt:Math.max(1,agl)},landing:{...l,stage:"Go-around",lastAt:at,goAroundAt:at,decisionAglFt:agl,reason:l.clearance.reason+" at/below "+LANDING_DECISION_AGL_FT+" ft AGL"}};
+  return {pose:{...nextPose,altitudeFt:Math.max(p.fieldFt+1,nextPose.altitudeFt),aglFt:Math.max(1,agl)},landing:{...l,stage:"Go-around",lastAt:at,goAroundAt:at,decisionAglFt:agl,decisionEvidence:decisionEvidence(),reason:l.clearance.reason+" at/below "+LANDING_DECISION_AGL_FT+" ft AGL"}};
  }
  const touchdown=agl<=1e-6&&positionM>=LANDING_TOUCHDOWN_M-1&&positionM<=700&&stable&&remaining>=needed;
  if(touchdown)return {pose:{...nextPose,altitudeFt:p.fieldFt,aglFt:0,airborne:false},landing:{...l,stage:"Landing roll",lastAt:at,touchdownAt:at,touchdownPose:{...nextPose,altitudeFt:p.fieldFt,aglFt:0,airborne:false},rollM:0,remainingRunwayM:remaining},touchdown:true};
  const failed=positionM>700||agl<=1e-6||at-l.startedAt>8*60000;
- if(failed)return {pose:{...nextPose,altitudeFt:Math.max(p.fieldFt+1,nextPose.altitudeFt),aglFt:Math.max(1,agl)},landing:{...l,stage:"Go-around",lastAt:at,goAroundAt:at,reason:"Unstable touchdown geometry or speed"}};
+ if(failed)return {pose:{...nextPose,altitudeFt:Math.max(p.fieldFt+1,nextPose.altitudeFt),aglFt:Math.max(1,agl)},landing:{...l,stage:"Go-around",lastAt:at,goAroundAt:at,decisionEvidence:decisionEvidence(),reason:"Unstable touchdown geometry or speed"}};
  return {pose:nextPose,landing:{...l,lastAt:at,targetIasKt:targetIas,alongNm:c.alongNm,crossNm:c.crossNm,verticalRateFpm:(agl-oldAgl)*60/dt}};
 }
 

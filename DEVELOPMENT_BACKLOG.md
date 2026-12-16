@@ -2056,3 +2056,8 @@ Suggested next implementation order: confirm latest combined CI and deployment f
 ### XA-TST native landing and Ground release (2026-12-16)
 - Air exercise run 49796935618 passed 5/5: actual OUT/OFF, native Departure/Center/Approach complete, runway 29 handoff 7.97 NM, IAS 180 kt, destination AGL 2552 ft, deterministic replay. No ON/IN. Reported pose.aglFt remains zero airborne in this handoff; use destinationAglFt for actual modeled approach height.
 - Owner confirmed Tower only through landing and protected runway clearance, then Ground. Existing native advanceLandings/transferExitToGround performs full-footprint and remaining exit sweep clearance and continuous transfer when safe. Extend only the exact MMMX/MMMY matched staged test to actual landing/exit; taxi-in and stand allocation still disabled. Test ON, runway vacated, Taxi-in phase, no runway owner, no intrusion, checkpoint replay, unchanged packs; actual IN remains open. MMMY 29 has zero displaced threshold; no general landing-threshold conversion in this change. Local full checkout unavailable; remote results pending.
+
+
+### XA-TST landing investigation (2026-12-16)
+- Run 49798088921: 5/6 passed. Actual OUT/OFF and approach complete, but no ON; end state airborne Go-around, runway 11/29 protected. Existing touchdown/runway-exit assertions failed, not a Ground/taxi-in failure.
+- Preserve touchdown decision evidence (position, alignment, IAS, stopping margin, clearance) on failed landing and missed-approach rejoin. Capture first actual go-around in staged test, rather than only final state after repeated attempts. No altered landing thresholds, speed, separation or fabricated ON. Rerun to identify cause before any functional fix; taxi-in remains off.

@@ -193,7 +193,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const runway=previous?.runway??{ident:l.plan.ident,heading:l.plan.heading,threshold:l.plan.threshold,opposite:l.plan.opposite,lengthFt:l.plan.lengthM/.3048,operatingFlow:l.plan.operatingFlow};
   const seed={...previous,version:1,flightKey:l.flightKey,routeId:l.routeId,modelId:l.modelId,actualOff:l.actualOff,destinationId:r.destinationId,destination:previous?.destination??{lat:route(r).destination.lat,lng:route(r).destination.lng},runway,fieldFt:l.plan.fieldFt,goAroundAt:l.goAroundAt,goAroundReason:l.reason,goAroundCount:(previous?.goAroundCount??0)+1};
   g.lastMissedHandoff=g.landingHandoff??g.lastMissedHandoff;delete g.landingHandoff;
-  g.lastMissedApproach={at,reason:l.reason,runway:runway.ident};delete g.landing;
+  g.lastMissedApproach={at,reason:l.reason,runway:runway.ident,...(l.decisionEvidence?{decisionEvidence:l.decisionEvidence}:{})};delete g.landing;
   g.approach=rejoinMissedApproach(seed,g.pose,at);g.stage="Approach entry";
  }
  // Once the full aircraft and remaining exit geometry are clear, hand
