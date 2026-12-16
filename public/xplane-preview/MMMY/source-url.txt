@@ -1,0 +1,1 @@
+https://gitlab.com/flightgear/fgdata/-/raw/next/Airports/apt.dat.ws3.gz

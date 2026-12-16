@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "sourceSha256": "f5594bc6baeda5af62927377faf2caaedc672149a4e59b0128c93a1abf6941b2",
+  "format": 1200,
+  "mode": "audit-only",
+  "airports": [
+    {
+      "ident": "MMMY",
+      "sourceIdent": "MMMY",
+      "runways": 2,
+      "nodes": 376,
+      "edges": 230,
+      "stands": 72,
+      "issues": [
+        {
+          "code": "unused-nodes",
+          "line": null
+        }
+      ],
+      "audit": {
+        "weakComponents": 1,
+        "unverifiedStands": 72,
+        "runwayEdges": 18,
+        "unknownTaxiWidths": 0,
+        "eligibleForProduction": false
+      }
+    }
+  ],
+  "missing": []
+}
