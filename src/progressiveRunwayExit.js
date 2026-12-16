@@ -86,13 +86,23 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       if(!brake||!stopped&&smooth.entrySpeedKt<15||liveRunwayIntrusion(end,landing.modelId,origin,barriers).length)return null;
       const rollout=stopped?[]:[straightSweep(liveShape({...pose,heading},landing.modelId,origin),metres(pose,brakeTarget))];
       const exitShapes=liveSweep(path,0,path.length,origin,true),shapes=[...rollout,...exitShapes];
-      if(liveShapesConflict(shapes,foreign.map(b=>b.shape))||liveShapesConflict(shapes,occupied)||liveShapesConflict(shapes,other))return null;
+      if(liveShapesConflict(shapes,occupied)||liveShapesConflict(shapes,other))return null;
+      // Tower may coordinate an intersection crossed on the landing roll
+      // or a mapped, size-compatible taxiway exit. Reserve each affected
+      // physical runway, not merely the intersection rectangle, until
+      // the full aircraft and remaining exit sweep are clear of all.
+      // No longitudinal foreign runway graph edges or unknown identities.
+      const touched=foreign.filter(b=>liveShapesConflict(shapes,[b.shape]));
+      if(touched.some(b=>!b.key))return null;
+      const crossingKeys=[...new Set(touched.map(b=>b.key))].sort();
+      const crossingShapes=foreign.filter(b=>crossingKeys.includes(b.key)).map(b=>b.shape);
+      if(crossingKeys.length&&(owners.some(o=>o.id!==id&&crossingKeys.includes(o.key))||liveShapesConflict(crossingShapes,occupied)||liveShapesConflict(crossingShapes,other)))return null;
       // Entire straight lead stays on the verified own runway; curve may depart only once.
       if(!liveShapesConflict([liveShape({...brakeTarget,heading},landing.modelId,origin)],own.map(b=>b.shape)))return null;
       let clear=false,returns=false;
       for(let s=0;s<=path.length;s+=2){const on=liveShapesConflict(liveSweep(path,s,Math.min(path.length,s+2),origin),own.map(b=>b.shape));if(!on)clear=true;else if(clear)returns=true;}
       if(returns)return null;
-      return {node,runwayId:rw.id,releaseNodeId:last,chain:[...chain],entry,points,heading,start:brakeTarget,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,brakeTarget),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:stopped?0:smooth.entrySpeedKt,exitAngle,exitRef,entryAlongM:entryM,highSpeed:!stopped&&highSpeed,shapes,modelId:landing.modelId};
+      return {node,runwayId:rw.id,releaseNodeId:last,chain:[...chain],entry,points,heading,start:brakeTarget,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,brakeTarget),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:stopped?0:smooth.entrySpeedKt,exitAngle,exitRef,entryAlongM:entryM,highSpeed:!stopped&&highSpeed,shapes,crossingKeys,crossingShapes,modelId:landing.modelId};
      }catch{return null;}};
      const candidate=buildCandidate(chain);
      if(candidate){
@@ -134,8 +144,8 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
  for(const e of candidates){
   e.clearMs=e.durationMs;
   for(let ms=Math.ceil(e.brake.seconds)*1000;ms<e.durationMs;ms+=1000){
-   const q=exitPose(e,ms,plan.fieldFt);
-   if(!liveRunwayIntrusion(q,e.modelId,origin,own).length&&!liveShapesConflict(exitRemainingShapes(e,q,ms,origin),own.map(b=>b.shape))){e.clearMs=ms;break;}
+   const q=exitPose(e,ms,plan.fieldFt),protectedRunways=barriers.filter(b=>b.key===plan.key||e.crossingKeys?.includes(b.key));
+   if(!liveRunwayIntrusion(q,e.modelId,origin,barriers).length&&!liveShapesConflict(exitRemainingShapes(e,q,ms,origin),protectedRunways.map(b=>b.shape))){e.clearMs=ms;break;}
   }
  }
  return candidates.sort((a,b)=>a.clearMs-b.clearMs||a.durationMs-b.durationMs||a.node-b.node);

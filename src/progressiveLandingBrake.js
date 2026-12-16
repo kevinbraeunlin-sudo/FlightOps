@@ -37,6 +37,9 @@ export function progressiveBrakeAt(plan,seconds){
 export function stoppingBrakePlan(speedKt,profile,initialDecel=0,delay=profile.delay){
  return trajectory(speedKt,0,profile,profile.max,initialDecel,delay);
 }
+export function normalStoppingBrakePlan(speedKt,profile){
+ return trajectory(speedKt,0,profile,profile.normal);
+}
 export function stoppingDistanceM(speedKt,profile){
  if(speedKt===0)return 0;
  return stoppingBrakePlan(speedKt,profile)?.distanceM??Infinity;

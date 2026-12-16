@@ -169,17 +169,20 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const vehicles=localVehicles(),owners=localOwners(),candidates=mode=>progressiveExitCandidates(ctx.data,origin,barriers,l,g.pose,vehicles,owners,t.id,mode,a,delay);
   const gate=e=>predictedArrivalTaxiDistance(ctx,t,r,e,exitPose(e,e.durationMs,l.plan.fieldFt),barriers);
   const normal=candidates("Normal");
-  const urgent=old||!normal.length||rolloutUrgent(traffic,at,normal[0].clearMs);
-  // If no rapid exit is reachable at normal braking, consider the
-  // higher modeled braking limit before falling back to a right angle.
-  const needsRapidSearch=!normal.some(e=>e.highSpeed);
-  if(urgent||needsRapidSearch){
-   const fast=candidates("Expedite");
-   const choice=chooseRollout(fast.length?[...normal,...fast]:normal,traffic,at,stand,gate,!!urgent);
-   if(choice&&(!normal.length||old))choice.decision={...choice.decision,mode:"Expedite Vacate",reason:old?"Traffic increased; evaluated verified braking from actual pose":"Normal braking cannot reach a verified exit"};
-   return choice;
+  const urgent=!!old||rolloutUrgent(traffic,at,normal[0]?.clearMs??0);
+  // A later normally reachable exit is preferred over a higher brake
+  // setting merely to catch an earlier or high-speed exit. Escalate
+  // only for a concrete traffic deadline or a verified need to vacate.
+  const normalChoice=chooseRollout(normal,traffic,at,stand,gate);
+  const deadlineMissed=traffic.nextArrivalAt!=null&&(!normalChoice||normalChoice.decision.predictedClearAt+5000>=traffic.nextArrivalAt);
+  if(urgent&&(!normalChoice||deadlineMissed)){
+   const fast=candidates("Expedite"),choice=chooseRollout(fast,traffic,at,stand,gate,true);
+   if(choice&&(!normalChoice||choice.decision.predictedClearAt<normalChoice.decision.predictedClearAt)){
+    choice.decision={...choice.decision,mode:"Expedite Vacate",reason:"Traffic requires earlier verified clearance"};
+    return choice;
+   }
   }
-  const choice=chooseRollout(normal,traffic,at,stand,gate);
+  const choice=normalChoice;
   if(choice?.decision.mode==="Long Rollout Permitted"){
    const comfort=candidates("Comfort").find(e=>e.node===choice.exit.node&&e.releaseNodeId===choice.exit.releaseNodeId&&e.chain.join(",")===choice.exit.chain.join(","));
    if(comfort&&comfort.clearMs<=normal[0].clearMs+60000&&!rolloutUrgent(traffic,at,comfort.clearMs)){
@@ -264,7 +267,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     const wasClear=l.stage==="Runway clear";
     if(!wasClear){
      l.stage=elapsed>=e.brake.seconds*1000?"Runway exit":"Landing roll";g.stage=l.stage;
-     const own=barriers.filter(b=>b.key===l.plan.key);
+     const own=barriers.filter(b=>b.key===l.plan.key||e.crossingKeys?.includes(b.key));
      const clear=l.stage==="Runway exit"&&own.length&&l.plan.airportId===origin.id&&!liveRunwayIntrusion(pose,t.modelId,origin,barriers).length&&!liveShapesConflict(exitRemainingShapes(e,pose,elapsed,origin),own.map(b=>b.shape));
      if(clear){
       l.stage="Runway clear";l.vacatedAt=at;g.stage="Runway clear · exit corridor";delete g.motion;delete g.taxi;g.crossingYields=[];paths.delete(id);

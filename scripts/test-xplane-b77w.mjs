@@ -124,7 +124,7 @@ test("XA-TST MMMY native touchdown and complete runway clearance to Ground",()=>
  const row=Object.values(final.records)[0],r=Object.values(restored.records)[0],g=row.groundPreview,l=g?.landing;
  const barriers=runwayBarriers(mty.pack,destination),intrusion=g?.pose&&!g.pose.airborne?liveRunwayIntrusion(g.pose,modelId,destination,barriers):null;
  const owners=landingOwners(final,43,destination).filter(o=>o.id===1);
- report.landingTrial={actual:row.actual,lastMissedApproach:g?.lastMissedApproach,approachReason:g?.approach?.reason,approachGoAroundReason:g?.approach?.goAroundReason,goAroundCount:g?.approach?.goAroundCount,decisionEvidence:l?.decisionEvidence,clearance:l?.clearance,phase:final.tails[0].phase,stage:g?.stage,reason:g?.reason,landing:l?.stage,landingReason:l?.reason,exitReason:l?.exitReason,runway:l?.plan?.ident,touchdownAt:l?.touchdownAt,vacatedAt:l?.vacatedAt,releaseAt:l?.releaseAt,exit:l?.exit?{ref:l.exit.exitRef,releaseNodeId:l.exit.releaseNodeId,entrySpeedKt:l.exit.entrySpeedKt,highSpeed:l.exit.highSpeed,chain:l.exit.chain}:null,pose:g?.pose,intrusion,owners:owners.map(o=>({key:o.key,stage:o.stage})),actualIN:false,fullFlightAccepted:false};save();
+ report.landingTrial={actual:row.actual,lastMissedApproach:g?.lastMissedApproach,approachReason:g?.approach?.reason,approachGoAroundReason:g?.approach?.goAroundReason,goAroundCount:g?.approach?.goAroundCount,decisionEvidence:l?.decisionEvidence,clearance:l?.clearance,phase:final.tails[0].phase,stage:g?.stage,reason:g?.reason,landing:l?.stage,landingReason:l?.reason,exitReason:l?.exitReason,runway:l?.plan?.ident,touchdownAt:l?.touchdownAt,vacatedAt:l?.vacatedAt,releaseAt:l?.releaseAt,exit:l?.exit?{ref:l.exit.exitRef,releaseNodeId:l.exit.releaseNodeId,entrySpeedKt:l.exit.entrySpeedKt,highSpeed:l.exit.highSpeed,chain:l.exit.chain,crossingKeys:l.exit.crossingKeys,brakeMode:l.exit.brake.mode,peakDecel:l.exit.brake.peakDecel,normalCap:l.plan.braking.normal}:null,pose:g?.pose,intrusion,owners:owners.map(o=>({key:o.key,stage:o.stage})),actualIN:false,fullFlightAccepted:false};save();
  console.log("B77W landing trial",JSON.stringify(report.landingTrial));
  // Capture the first actual missed-approach decision before a later retry
  // can replace its controller state. No altered separation or landing rules.
@@ -143,6 +143,8 @@ test("XA-TST MMMY native touchdown and complete runway clearance to Ground",()=>
  assert.equal(l?.plan?.ident,"29");assert.ok(Number.isFinite(l.vacatedAt)&&l.vacatedAt>row.actual.ON,"Runway not fully cleared");
  assert.equal(final.tails[0].phase,"Taxi-in");assert.equal(final.tails[0].airportId,43);
  assert.equal(l.stage,"Vacated");assert.deepEqual(intrusion,[]);assert.equal(owners.length,0);
+ assert.ok(l.exit?.brake.mode==="Normal"||l.exit?.brake.mode==="Comfort"||l.exit?.brake.mode==="Taxi from stop","No traffic pressure: normal braking preferred");
+ if(l.exit?.brake.version===1)assert.ok(l.exit.brake.peakDecel<=l.plan.braking.normal+1e-6);
  assert.equal(row.actual.IN,undefined);assert.deepEqual(r.actual,row.actual);assert.deepEqual(r.groundPreview.pose,g.pose);assert.equal(JSON.stringify([mex.pack,mty.pack]),before);
  report.landingTrial.replayVerified=true;save();
 });

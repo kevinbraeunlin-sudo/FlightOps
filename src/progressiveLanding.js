@@ -8,7 +8,7 @@ import {physicalRunway} from "./runwayIdentity.js";
 import {getAircraft} from "./aircraft.js";
 import {liveShape,liveShapesConflict,liveStoppingShapes} from "./liveAircraftGround.js";
 import {exitRemainingShapes} from "./progressiveRunwayExit.js";
-import {landingBrakeProfile,stoppingBrakePlan,stoppingDistanceM,progressiveBrakeAt} from "./progressiveLandingBrake.js";
+import {landingBrakeProfile,stoppingBrakePlan,normalStoppingBrakePlan,stoppingDistanceM,progressiveBrakeAt} from "./progressiveLandingBrake.js";
 import {LANDING_DECISION_AGL_FT,FINAL_GLIDE_FT_PER_NM,MODELED_TOUCHDOWN_M} from "./finalDecision.js";
 const KT=.514444,clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),norm=h=>((h%360)+360)%360;
 export const LANDING_TOUCHDOWN_M=MODELED_TOUCHDOWN_M,LANDING_BRAKE_M_S2=2.5;
@@ -52,8 +52,9 @@ export function landingOwners(state,airportId=null,origin=null){
    if(r.groundPreview.motion?.kind==="exit ground")return [];
    const shapes=exitRemainingShapes(exit,pose,elapsed,origin);return [{id:r.aircraftId,...l.plan,key:null,stage:"Exit corridor",shapes,fullShapes:shapes,grantedAt:l.grantedAt}];
   }
-  const shapes=verified?exitRemainingShapes(exit,pose,elapsed,origin):l.plan.shapes;
-  return [{id:r.aircraftId,...l.plan,shapes,fullShapes:exit?[...l.plan.shapes,...exit.shapes]:l.plan.fullShapes,stage:l.stage==="Final"?"Landing final":l.stage,grantedAt:l.grantedAt,exitVerified:verified,vacateAt:verified?(exit.startedAt??l.touchdownAt)+(exit.clearMs??exit.durationMs):null,currentShape:verified?liveShape(pose,l.modelId,origin):null}];
+  const extra=exit?.crossingShapes??[];
+  const shapes=[...(verified?exitRemainingShapes(exit,pose,elapsed,origin):l.plan.shapes),...extra];
+  return [{id:r.aircraftId,...l.plan,shapes,fullShapes:exit?[...l.plan.shapes,...exit.shapes,...extra]:l.plan.fullShapes,stage:l.stage==="Final"?"Landing final":l.stage,grantedAt:l.grantedAt,exitVerified:verified,vacateAt:verified?(exit.startedAt??l.touchdownAt)+(exit.clearMs??exit.durationMs):null,currentShape:verified?liveShape(pose,l.modelId,origin):null}];
  });
 }
 // Airborne same-direction finals are sequencing intents, not physical
@@ -77,7 +78,8 @@ export function stepLanding(l,pose,at,command=null){
  const coords=finalCoordinates(p,pose);
  if(l.stage==="Landing roll"){
   const profile=p.braking??landingBrakeProfile(l.modelId),startedAt=l.stopBrakeStartedAt??l.lastAt;
-  const brake=l.stopBrake??stoppingBrakePlan(pose.groundSpeedKt,profile);
+  const normal=normalStoppingBrakePlan(pose.groundSpeedKt,profile),remainingAtStart=p.lengthM+coords.alongNm*1852;
+  const brake=l.stopBrake??(normal&&normal.distanceM+getAircraft(l.modelId).lengthM/2+15<=remainingAtStart?normal:stoppingBrakePlan(pose.groundSpeedKt,profile));
   if(!brake){return {pose,landing:{...l,stage:"Rollout unresolved",lastAt:at,reason:"Invalid stopping trajectory"}};}
   const before=progressiveBrakeAt(brake,(l.lastAt-startedAt)/1000),after=progressiveBrakeAt(brake,(at-startedAt)/1000),m=Math.max(0,after.distanceM-before.distanceM);
   const point=offset(pose,pose.heading,m/1852),q=finalCoordinates(p,point),remaining=p.lengthM+q.alongNm*1852;
