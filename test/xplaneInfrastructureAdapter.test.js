@@ -78,3 +78,12 @@ test("staged mandatory taxi uses the existing router without unrestricted fallba
  assert.throws(()=>stagedMandatoryTaxi(changed,request,"F",computeTaxiRoute,policies),/changed/);
  assert.equal(JSON.stringify(pack),before);
 });
+
+import {buildNodeTaxiSegment,validateProgrammedSegment} from "../src/programmedTaxi.js";
+test("node route builder uses exact mapped directed links and supports removed waypoints",()=>{
+ const data={features:[{kind:"runway",nodeIds:[5]}],graph:{nodes:Object.fromEntries([1,2,3,4,5].map(n=>[n,{}])),edges:[[1,2,"way/1",1],[2,3,"way/2",1],[3,4,"way/3",1],[1,4,"way/4",10],[2,5,"way/5",1]].map(([from,to,wayId,lengthM])=>({from,to,wayId,lengthM,kind:"taxiway",oneway:"yes"}))}};
+ const path=buildNodeTaxiSegment(data,[1,3,4]);assert.deepEqual(path.nodes,[1,2,3,4]);assert.deepEqual(validateProgrammedSegment(path.segment),path.segment);
+ assert.deepEqual(buildNodeTaxiSegment(data,[1,4]).nodes,[1,4]);
+ assert.deepEqual(buildNodeTaxiSegment(data,[1,2,5]).nodes,[1,2,5]);
+ assert.throws(()=>buildNodeTaxiSegment(data,[4,1]));assert.throws(()=>buildNodeTaxiSegment(data,[1,2,1]));assert.throws(()=>buildNodeTaxiSegment(data,[1,4,2]));
+});
