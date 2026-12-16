@@ -1,3 +1,4 @@
+import {auditXpContourPath,xpContourSurface} from "./xplaneFleetContourAudit.js";
 import {auditXpCurvedHeavyPushbacks} from "./xplanePushbackTrial.js";
 import {surfaceEdgeAllowed} from "./airportSurfacePolicy.js";
 import {getAircraft} from "./aircraft.js";
@@ -35,5 +36,6 @@ export function auditXpGate26Sequence(pack,source,preview,chartStands){
  }
  for(const id of route){const refs=[...new Set(source.edges.filter(e=>e.kind==="runway"&&(e.from===id||e.to===id)).map(e=>e.name))];for(const runway of refs)crossings.push({sourceNode:id,runway,clearance:"required-not-granted"});}
  const forwardAllowed=surfaceEdgeAllowed(pack,{...edge,from:edge.to,to:edge.from},modelId);
- return {status:"diagnostic",modelId,standId,tugId:tug.id,sourceCode:f.xpMaxCode,effectiveTowCode:towAllowed?"F":f.xpMaxCode,towAllowed,straightLeadM:c.straightLeadM,pushbackLengthM:c.lengthM,minimumRadiusM:c.minimumRadiusM,finalHeading:last.heading,forwardHeading,headingDelta,forwardToB7M:Math.hypot(to.x-from.x,to.y-from.y),forwardAllowed,route,links,crossings,envelope:{samples:c.samples.length,aircraftOutside,coupledOutside,runwayOverlap,firstOutside,method:"sampled native rectangular protection shape; not surveyed clearance"},phases:["couple","straight-reverse","curved-reverse","stop","release-pending","forward-to-B7-pending","runway-crossings-pending"],operational:false};
+ const contour=auditXpContourPath(model,c.samples,xpContourSurface(preview,origin),true);
+ return {status:"diagnostic",modelId,standId,tugId:tug.id,sourceCode:f.xpMaxCode,effectiveTowCode:towAllowed?"F":f.xpMaxCode,towAllowed,straightLeadM:c.straightLeadM,pushbackLengthM:c.lengthM,minimumRadiusM:c.minimumRadiusM,finalHeading:last.heading,forwardHeading,headingDelta,forwardToB7M:Math.hypot(to.x-from.x,to.y-from.y),forwardAllowed,route,links,crossings,contour,envelope:{samples:c.samples.length,aircraftOutside,coupledOutside,runwayOverlap,firstOutside,method:"sampled native rectangular protection shape; not surveyed clearance"},phases:["couple","straight-reverse","curved-reverse","stop","release-pending","forward-to-B7-pending","runway-crossings-pending"],operational:false};
 }

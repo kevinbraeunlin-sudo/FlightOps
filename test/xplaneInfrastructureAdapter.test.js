@@ -257,3 +257,30 @@ test("MMMX Gate 26 scoped 747-8 pushback and eastbound B7 candidate sequence",()
  assert.ok(p.graph.positions.every(s=>!s.connectedNodeIds.length));assert.equal(JSON.stringify(source),before);
  console.log("MMMX Gate 26 pushback sequence",JSON.stringify(q));
 });
+
+import {AIRCRAFT as contourCatalog} from "../src/aircraft.js";
+import {aircraftContour,diagnosticContourModel,contourProbePoints} from "../src/aircraftContourDiagnostics.js";
+import {auditXpFleetContours} from "../src/xplaneFleetContourAudit.js";
+import {previewMMMX as contourPreview} from "../src/xplanePreview.js";
+test("Every aircraft catalog model has a distinct scaled diagnostic contour and tug",()=>{
+ for(const model of contourCatalog){
+  const m=diagnosticContourModel(model);assert.ok(m,model.id);
+  const c=aircraftContour(model,{x:0,y:0,heading:0}),all=c.shapes.flatMap(s=>s.points);
+  assert.ok(Math.abs(Math.max(...all.map(x=>x.x))-m.wingspanM/2)<1e-8,model.id);
+  assert.ok(Math.abs(Math.max(...all.map(x=>x.y))-m.lengthM/2)<1e-8,model.id);
+  const tow=aircraftContour(model,{x:100,y:200,heading:135},true);
+  assert.ok(tow.tugId&&tow.shapes.some(s=>s.name==="tug"));
+  assert.ok(contourProbePoints(tow).every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)));
+  assert.equal(tow.approximate,true);
+ }
+ assert.equal(diagnosticContourModel({id:"unmapped"}),null);
+});
+test("MMMX shared-path contour stress test includes every aircraft model, not operational clearance",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),before=JSON.stringify(source);
+ const p=contourPreview(source,42),q=auditXpFleetContours({code:"MMMX",source:"x-plane-apt.dat",eligibleForProduction:false,lat:19.436,lng:-99.072},p);
+ assert.equal(q.total,contourCatalog.length);assert.equal(q.sampled,q.total);assert.equal(q.missing,0);
+ assert.ok(q.rows.every(r=>!r.operational&&r.pushback.tugId&&r.taxiOut.tugId===null&&r.pushback.samples>0&&r.taxiOut.samples>0));
+ assert.equal(JSON.stringify(source),before);
+ console.log("MMMX complete fleet contour diagnostic",JSON.stringify({total:q.total,sampled:q.sampled,rows:q.rows.map(r=>({modelId:r.modelId,dimensionStatus:r.pushback.dimensionStatus,pushback:r.pushback.coupledOutside,taxiOut:r.taxiOut.coupledOutside,runway:r.pushback.runwayOverlap+r.taxiOut.runwayOverlap}))}));
+});
