@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/b77w-xplane-test.yml'
       - 'scripts/test-xplane-b77w.mjs'
+      - 'src/xplanePoeGround.js'
+      - 'src/xplaneBaselineMovement.js'
+      - 'src/xplanePoeArrival.js'
 permissions:
   contents: read
 jobs:

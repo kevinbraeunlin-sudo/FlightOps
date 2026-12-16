@@ -61,7 +61,8 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
  for(const id of choices){
   const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,modelId,departureTrials,includeDepartureAlternatives:towerTrial});
   if(candidate.status!=="baseline-paths-ready"){failures.push({standId:id,reason:"No connected baseline path"});continue;}
-  const {modelId,departure}=candidate,raw=source.stands[Number(id.split("/")[1])];
+  const {departure}=candidate,raw=source.stands[Number(id.split("/")[1])];
+  if(candidate.modelId!==modelId)throw Error("Staged departure model mismatch");
   for(const entry of towerTrial?departure.alternatives:[departure.network])try{
    const reverse=departure.pushback.map(p=>point(p.coordinates)),local=departure.taxiOut.map(p=>point(p.coordinates)),network=entry.path;
    const nodePoints=network.nodes.map(n=>coord(data.graph.nodes[n]));
