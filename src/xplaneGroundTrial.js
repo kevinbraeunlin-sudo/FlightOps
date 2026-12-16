@@ -5,7 +5,8 @@ const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),mix=(a,b,t)=>[a[0]+(b[0]-a[0])
 function project(p,a,b){const d=dist(a,b)**2;return mix(a,b,d?Math.max(0,Math.min(1,((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/d)):0);}
 function inside(p,ring){let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;}
 const heading=(a,b)=>(Math.atan2(b[0]-a[0],b[1]-a[1])*180/Math.PI+360)%360,angle=(a,b)=>Math.abs((a-b+540)%360-180);
-const codes=new Set(["1","7","51","57","101","105"]);
+// Wide centerlines (10/60) from apt.dat 1100, retained in source files; 101/105 are centerline lights.
+const codes=new Set(["1","7","10","51","57","60","101","105"]);
 export function buildXpGroundTrial(a,pavement,runways){
  const polys=pavement.map(f=>f.geometry.coordinates.map(r=>r.map(xy))).map(r=>({r,minX:Math.min(...r[0].map(p=>p[0])),maxX:Math.max(...r[0].map(p=>p[0])),minY:Math.min(...r[0].map(p=>p[1])),maxY:Math.max(...r[0].map(p=>p[1]))}));
  const rw=runways.map(f=>f.geometry.coordinates[0].map(xy));
@@ -26,7 +27,7 @@ export function buildXpGroundTrial(a,pavement,runways){
     const ids=[u];while(parent.has(ids[0]))ids.unshift(parent.get(ids[0]));const path=[p,...ids.map(i=>coords[i]),j.q,end].filter((x,i,arr)=>!i||dist(x,arr[i-1])>0.05);
     const first=path.find(x=>dist(p,x)>=1);if(!first||angle(heading(p,first),(s.headingTrue+180)%360)>65||!path.slice(1).every((x,i)=>safe(path[i],x)))continue;
     const length=path.slice(1).reduce((sum,x,i)=>sum+dist(path[i],x),0);if(length<25||length>450)continue;
-    return {standIndex:index,name:s.name,code:s.maxCode,path:path.map(ll),lengthM:Math.round(length),taxiway:j.e.name,connection:"candidate",operational:false};
+    return {standIndex:index,name:s.name,code:s.maxCode,path:path.map(ll),lengthM:Math.round(length),taxiway:j.e.name,sourceEdgeNodes:[j.e.from,j.e.to],networkEndNode:dist(end,graph.get(j.e.from))<.01?j.e.from:j.e.to,connection:"candidate",operational:false};
    }
    for(const [v,w] of adj[u]){const n=d+w;if(n<(best.get(v)??Infinity)){best.set(v,n);parent.set(v,u);if(!queue.includes(v))queue.push(v);}}
   }return null;

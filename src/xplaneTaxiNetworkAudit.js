@@ -96,3 +96,23 @@ export function auditXpNamedTaxiways(pack,names,modelId){
   return {name,edges,matched:edges.length,compatible:edges.filter(e=>e.compatible).length,status:!edges.length?"missing-exact-name":edges.some(e=>e.compatible)?"candidate-review":"no-compatible-edge",operational:false};
  });
 }
+
+// Complete actionable stand evidence; inferred paths never promote a stand to operational.
+export function auditXpStandEvidence(pack){
+ if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false)throw Error("Staging pack required");
+ const stands=pack.features.filter(f=>f.kind==="parking_position"),source=new Map();
+ for(const e of pack.xpStandEvidence||[]){if(source.has(e.standId))throw Error("Duplicate stand evidence");source.set(e.standId,e);}
+ const rows=stands.map(s=>{
+  const e=source.get(s.id);
+  if(e&&e.sourceName!==s.ref)throw Error("Stand evidence mismatch");
+  const mark=e?.markingCandidate;
+  const status=e?.diagnosticHandoff?"diagnostic-handoff":e?.pushbackCandidate?"pushback-only":mark?"marking-candidate":e?.markingNearby?"near-marking-no-connection":e?"no-near-marking":"not-screened";
+  const required=[];
+  if(!e?.diagnosticHandoff)required.push("departure-access");
+  required.push("arrival-access","aircraft-envelope","controller-validation");
+  if(pack.xpHeavyChart?.stands.some(x=>x.standId===s.id&&x.status==="matched"))required.push("mandatory-chart-route","model-specific-gate-procedure");
+  return {standId:s.id,name:s.ref,kind:e?.sourceKind??(s.remote?"non-gate":"gate"),sourceCode:s.xpMaxCode,status,nearestMarkingM:e?.nearestMarkingM??null,nearestCompatibleTaxiM:e?.nearestCompatibleTaxiM??null,markingCandidate:mark?{taxiway:mark.taxiway,lengthM:mark.lengthM,sourceEdgeNodes:mark.sourceEdgeNodes,networkEndNode:mark.networkEndNode,nativeEndNode:mark.nativeEndNode}:null,required,operational:false};
+ });
+ const byStatus=rows.reduce((o,e)=>(o[e.status]=(o[e.status]||0)+1,o),{});
+ return {airport:pack.code,total:rows.length,screened:rows.filter(r=>r.status!=="not-screened").length,byStatus,markingCandidates:rows.filter(r=>r.markingCandidate).length,productionReady:false,rows};
+}

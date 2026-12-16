@@ -189,3 +189,18 @@ test("MMMX exact source node crosswalk and heavy-aircraft taxiway D movement can
  console.log("MMMX chart name crosswalk",JSON.stringify(names.map(({edges,...rest})=>rest)));
  console.log("MMMX heavy D movement candidates",JSON.stringify(rows));assert.equal(JSON.stringify(p),before);
 });
+
+import {auditXpStandEvidence} from "../src/xplaneTaxiNetworkAudit.js";
+test("MMMX all 205 stands have source-indexed access evidence, including wide markings",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200);
+ const before=JSON.stringify(source),p=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),report=auditXpStandEvidence(p);
+ assert.equal(report.total,205);assert.equal(report.screened,205);assert.equal(report.byStatus["diagnostic-handoff"],52);assert.equal(report.byStatus["pushback-only"],4);
+ assert.equal(report.markingCandidates,2);assert.equal(report.productionReady,false);
+ assert.equal(new Set(p.xpStandEvidence.map(e=>e.standId)).size,205);
+ assert.ok(p.xpStandEvidence.every(e=>e.standId==="xp-stand/"+e.sourceIndex&&e.sourceName===source.stands[e.sourceIndex].name&&!e.operational));
+ assert.ok(p.xpStandEvidence.filter(e=>e.markingCandidate).every(e=>e.markingCandidate.nativeEndNode&&p.graph.nodes[e.markingCandidate.nativeEndNode]));
+ assert.ok(report.rows.every(e=>e.required.includes("arrival-access")&&!e.operational));assert.ok(p.graph.positions.every(s=>!s.connectedNodeIds.length));
+ const {rows,...summary}=report;console.log("MMMX full stand access evidence",JSON.stringify(summary));for(const row of rows)console.log("XP stand access evidence",JSON.stringify(row));
+ assert.equal(JSON.stringify(source),before);
+});
