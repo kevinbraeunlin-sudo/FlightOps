@@ -334,7 +334,7 @@ test("MMMX independent forward arrival and remote departure candidates for the f
  assert.equal(q.eligible,5188);assert.equal(q.productionReady,false);
  assert.equal(Object.values(q.arrival).reduce((a,b)=>a+b,0),q.eligible);
  assert.equal(Object.values(q.departure).reduce((a,b)=>a+b,0),q.eligible);
- assert.ok(q.rows.every(r=>!r.operational&&r.blockers.includes("gear-and-obstacle-clearance")));
+ assert.ok(q.rows.every(r=>!r.operational&&r.blockers.includes("external-contour-and-obstacle-clearance")));
  assert.ok(q.rows.filter(r=>r.scope==="chart-model-match").every(r=>r.departure.status==="mandatory-procedure-pending"&&r.blockers.includes("mandatory-chart-route")));
  assert.ok(pack.graph.positions.every(p=>!p.connectedNodeIds.length));assert.equal(JSON.stringify(source),before);
  console.log("MMMX independent stand access matrix",JSON.stringify({eligible:q.eligible,arrival:q.arrival,departure:q.departure}));
@@ -371,18 +371,26 @@ test("Obstacle polygon crossing and interior hit detection do not certify absent
 test("Contour audit separates estimated ground contact from lateral overhang and obstacle evidence",()=>{
  const model=contourCatalog.find(m=>m.id==="747-8"),samples=[{coordinates:[0,0],heading:0,s:0},{coordinates:[0,4],heading:0,s:4}],xy=c=>({x:c[0],y:c[1]});
  const surface={xy,paved:p=>Math.abs(p.x)<15,runway:()=>false,obstacles:buildXpObstacleProbe([],xy)};
- const a=auditXpContourPath(model,samples,surface,false);
+ const a=auditXpContourPath(model,samples,surface,false,{includeEstimatedContacts:true});
  assert.equal(a.gearOutside,0);assert.ok(a.overhangWithContactsOnPavement>0);assert.ok(a.coupledOutside>0);
  assert.equal(a.gearClearance,"unverified");assert.equal(a.obstacleDataStatus,"no-obstacle-data");assert.equal(a.obstacleClearance,"unverified");
- const b=auditXpContourPath(model,samples,{...surface,paved:p=>Math.abs(p.x)<2,obstacles:buildXpObstacleProbe([{id:"obstacle",ring:[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]]}],xy)},false);
+ const b=auditXpContourPath(model,samples,{...surface,paved:p=>Math.abs(p.x)<2,obstacles:buildXpObstacleProbe([{id:"obstacle",ring:[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]]}],xy)},false,{includeEstimatedContacts:true});
  assert.ok(b.gearOutside>0&&b.obstacleOverlap>0);assert.deepEqual(b.obstacleIds,["obstacle"]);assert.equal(b.operational,false);
 });
 
 import {summarizeXpAccessFindings} from "../src/xplaneFleetContourAudit.js";
-test("Access findings distinguish missing access, ground contacts, obstacle and lateral overhang",()=>{
- const c={gearClearance:"unverified",obstacleClearance:"unverified",obstacleDataStatus:"no-obstacle-data",coupledOutside:2,overhangWithContactsOnPavement:2};
- const rows=[{arrival:{status:"no-access-candidate"}},{arrival:{contour:c}},{arrival:{contour:{...c,gearOutside:1}}},{arrival:{contour:{...c,obstacleOverlap:1,gearOutside:1}}}].map((r,i)=>({...r,standId:"s"+i,modelId:"m",departure:{status:"pushback-procedure-required"}}));
+test("Access findings prioritize external contour, centerline and obstacles, not estimated wheel contacts",()=>{
+ const c={gearClearance:"unverified",obstacleClearance:"unverified",obstacleDataStatus:"no-obstacle-data",coupledOutside:2,overhangOnly:2,gearOutside:1,approximate:true};
+ const rows=[{arrival:{status:"no-access-candidate"}},{arrival:{contour:c}},{arrival:{contour:{...c,centerlineOutside:1}}},{arrival:{contour:{...c,obstacleOverlap:1,gearOutside:1}}}].map((r,i)=>({...r,standId:"s"+i,modelId:"m",departure:{status:"pushback-procedure-required"}}));
  const f=summarizeXpAccessFindings({eligible:4,rows});
- assert.deepEqual(f.arrival.counts,{"no-access-candidate":1,"lateral-overhang-only":1,"estimated-ground-contact-or-centerline":1,"mapped-obstacle-overlap":1});
- assert.equal(f.arrival.coverage.obstacleDataMissing,3);assert.equal(f.arrival.coverage.gearUnverified,3);assert.equal(f.productionReady,false);
+ assert.deepEqual(f.arrival.counts,{"no-access-candidate":1,"lateral-overhang-only":1,"centerline-off-pavement":1,"mapped-obstacle-overlap":1});
+ assert.equal(f.arrival.coverage.obstacleDataMissing,3);assert.equal(f.arrival.coverage.contourApproximate,3);assert.equal(f.productionReady,false);
+});
+
+test("Default contour audit does not require estimated wheel geometry or drop external protection",()=>{
+ const model=contourCatalog.find(m=>m.id==="747-8"),samples=[{coordinates:[0,0],heading:0,s:0},{coordinates:[0,4],heading:0,s:4}],xy=c=>({x:c[0],y:c[1]});
+ const surface={xy,paved:p=>Math.abs(p.x)<15,runway:()=>false,obstacles:buildXpObstacleProbe([],xy)};
+ const a=auditXpContourPath(model,samples,surface,false);
+ assert.equal(a.gearContactStatus,"not-requested");assert.equal(a.gearOutside,null);assert.ok(a.overhangOnly>0&&a.coupledOutside>0);assert.equal(a.obstacleClearance,"unverified");assert.equal(a.operational,false);
+ const b=auditXpContourPath(model,samples,surface,false,{includeEstimatedContacts:true});assert.equal(b.gearOutside,0);assert.equal(b.coupledOutside,a.coupledOutside);assert.equal(b.overhangOnly,a.overhangOnly);
 });

@@ -31,3 +31,5 @@
 
 ## Airport validation (required for new or updated airports)
 - Before any airport integration or audit, read [docs/AIRPORT_VALIDATION.md](docs/AIRPORT_VALIDATION.md). Follow its staged checklist, use existing shared systems, record actual test evidence and remaining blockers in DEVELOPMENT_BACKLOG.md and a per-airport record. MMMX is the reference fixture, not a fully approved airport. Do not mark ready solely because CI or geometric diagnostics pass. Preserve existing production/save and release-policy constraints.
+
+- Owner clarification (2026-12-16): detailed landing-gear geometry is not a baseline milestone or airport readiness requirement. Focus on external aircraft outline (nose, fuselage, wings, tail, engines/propellers as appropriate), tug, obstacle clearance and existing protected footprint. Do not remove live protection, centerline/pavement, size, or runway rules. Optional estimated gear diagnostics are historical only.

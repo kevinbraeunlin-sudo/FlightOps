@@ -14,12 +14,13 @@ export function xpContourSurface(preview,origin,obstacles=[]){
  const ll=p=>[origin.lng+p.x/(111195*Math.cos(origin.lat*Math.PI/180)),origin.lat+p.y/111195];
  return {xy,ll,obstacles:buildXpObstacleProbe(obstacles,xy),paved:p=>polygons.some(b=>p.x>=b.minX&&p.x<=b.maxX&&p.y>=b.minY&&p.y<=b.maxY&&inside(p,b.r[0])&&!b.r.slice(1).some(r=>inside(p,r))),runway:p=>runways.some(r=>inside(p,r))};
 }
-export function auditXpContourPath(model,samples,surface,towAttached=true){
+export function auditXpContourPath(model,samples,surface,towAttached=true,options={}){
  const m=diagnosticContourModel(model);if(!m)return {status:"missing-dimensions",operational:false};
  if(!samples?.length)throw Error("No contour samples");
  let aircraftOutside=0,tugOutside=0,coupledOutside=0,runwayOverlap=0,firstOutsideM=null;const parts=new Set();
  let count=0,tugId=null,centerlineOutside=0,overhangOnly=0,gearOutside=0,tugContactOutside=0,obstacleOverlap=0,overhangWithContactsOnPavement=0;
- const obstacleIds=new Set(),contactModel=diagnosticGroundContacts(m,towAttached);
+ // Owner: external planform and existing live protection are the baseline. Estimated wheel groups are opt-in historical diagnostics only.
+ const obstacleIds=new Set(),contactModel=options.includeEstimatedContacts===true?diagnosticGroundContacts(m,towAttached):null;
  const base=aircraftContour(m,{x:0,y:0,heading:0},towAttached),probes=contourProbePoints(base,4);tugId=base.tugId;
  for(let i=0;i<samples.length;i++){
   const a=samples[i],b=samples[Math.min(i+1,samples.length-1)],p=surface.xy(a.coordinates),q=surface.xy(b.coordinates),dh=(b.heading-a.heading+540)%360-180;
@@ -30,7 +31,7 @@ export function auditXpContourPath(model,samples,surface,towAttached=true){
    const h=pose.heading*Math.PI/180,cos=Math.cos(h),sin=Math.sin(h),centerOff=!surface.paved(pose);if(centerOff)centerlineOutside++;
    const world=point=>({x:pose.x+point.x*cos+point.y*sin,y:pose.y-point.x*sin+point.y*cos});
    let gearOff=false,tugContactOff=false;
-   for(const contact of contactModel.contacts)if(!surface.paved(world(contact))){if(contact.name==="tug-contact")tugContactOff=true;else gearOff=true;}
+   for(const contact of contactModel?.contacts||[])if(!surface.paved(world(contact))){if(contact.name==="tug-contact")tugContactOff=true;else gearOff=true;}
    if(gearOff)gearOutside++;if(tugContactOff)tugContactOutside++;
    let obstacleHit=false;
    if(surface.obstacles?.count)for(const shape of base.shapes)for(const id of surface.obstacles.hits(shape.points.map(world))){obstacleHit=true;obstacleIds.add(id);}
@@ -41,11 +42,11 @@ export function auditXpContourPath(model,samples,surface,towAttached=true){
     if(!surface.paved(point)){parts.add(probe.part);if(probe.part==="tug")towOutside=true;else outside=true;if(!/wing|engine|propeller/.test(probe.part))lateralOnly=false;}
     if(surface.runway(point))rw=true;
    }
-   if(outside&&lateralOnly&&!centerOff&&!towOutside){overhangOnly++;if(!gearOff&&!tugContactOff)overhangWithContactsOnPavement++;}
+   if(outside&&lateralOnly&&!centerOff&&!towOutside){overhangOnly++;if(contactModel&&!gearOff&&!tugContactOff)overhangWithContactsOnPavement++;}
    count++;if(outside)aircraftOutside++;if(towOutside)tugOutside++;if(outside||towOutside){coupledOutside++;if(firstOutsideM===null)firstOutsideM=Number.isFinite(a.s)&&Number.isFinite(b.s)?a.s+(b.s-a.s)*t:null;}if(rw)runwayOverlap++;
   }
  }
- return {status:"contour-sampled",modelId:m.id,dimensionStatus:m.dimensionStatus,tugId,samples:count,aircraftOutside,tugOutside,coupledOutside,runwayOverlap,firstOutsideM,centerlineOutside,overhangOnly,gearClearance:"unverified",gearContactStatus:contactModel.status,gearOutside,tugContactOutside,overhangWithContactsOnPavement,obstacleClearance:"unverified",obstacleDataStatus:surface.obstacles?.status??"no-obstacle-data",obstacleOverlap,obstacleIds:[...obstacleIds].sort(),parts:[...parts].sort(),approximate:true,operational:false};
+ return {status:"contour-sampled",modelId:m.id,dimensionStatus:m.dimensionStatus,tugId,samples:count,aircraftOutside,tugOutside,coupledOutside,runwayOverlap,firstOutsideM,centerlineOutside,overhangOnly,gearClearance:contactModel?"unverified":"not-required-for-game-contour",gearContactStatus:contactModel?.status??"not-requested",gearOutside:contactModel?gearOutside:null,tugContactOutside:contactModel?tugContactOutside:null,overhangWithContactsOnPavement:contactModel?overhangWithContactsOnPavement:null,obstacleClearance:"unverified",obstacleDataStatus:surface.obstacles?.status??"no-obstacle-data",obstacleOverlap,obstacleIds:[...obstacleIds].sort(),parts:[...parts].sort(),approximate:true,operational:false};
 }
 // Every catalog type is included; the shared A320-derived path is a geometry
 // stress test, NOT permission for other models to use that gate or taxiway.
@@ -120,7 +121,7 @@ export function auditXpCompatibleStandContours(pack,source,preview,models=AIRCRA
   if(!out){rows.push({...eligible,status:"pushback-sampled",reason:"taxi-out-unresolved",pushback});continue;}
   if(out.sourceEdges.some(e=>!e.code||e.code<code)||t.towSourceCode<code)throw Error("Diagnostic path exceeds source size");
   const taxiOut=auditXpContourPath(model,out.samples,surface,false);
-  const flagged=[pushback,taxiOut].some(x=>x.coupledOutside||x.runwayOverlap||x.gearOutside||x.tugContactOutside||x.obstacleOverlap);
+  const flagged=[pushback,taxiOut].some(x=>x.coupledOutside||x.runwayOverlap||x.centerlineOutside||x.obstacleOverlap);
   rows.push({...eligible,status:flagged?"departure-geometry-flagged":"departure-sampled",reason:flagged?"sampled-contour-flag":"arrival-and-controller-unverified",pushback,taxiOut,networkEndSourceNode:out.networkEndNode});
  }
  const eligible=rows.filter(r=>r.status!=="excluded");
@@ -142,10 +143,10 @@ export function auditXpIndependentStandAccess(pack,source,preview,models=AIRCRAF
   function inspect(candidate){
    if(!candidate)return {status:"no-access-candidate"};
    const contour=auditXpContourPath(model,candidate.samples,surface,false);
-   return {status:contour.coupledOutside||contour.runwayOverlap||contour.centerlineOutside||contour.gearOutside||contour.tugContactOutside||contour.obstacleOverlap?"geometry-flagged":"geometry-sampled",networkSourceNode:candidate.networkSourceNode,edgeIndex:candidate.edgeIndex,directedSourceNodes:candidate.directedSourceNodes,sourceCode:candidate.sourceCode,lengthM:candidate.lengthM,minimumRadiusM:candidate.minimumRadiusM,searchStage:candidate.searchStage,contour,operational:false};
+   return {status:contour.coupledOutside||contour.runwayOverlap||contour.centerlineOutside||contour.obstacleOverlap?"geometry-flagged":"geometry-sampled",networkSourceNode:candidate.networkSourceNode,edgeIndex:candidate.edgeIndex,directedSourceNodes:candidate.directedSourceNodes,sourceCode:candidate.sourceCode,lengthM:candidate.lengthM,minimumRadiusM:candidate.minimumRadiusM,searchStage:candidate.searchStage,contour,operational:false};
   }
   const arrival=inspect(g.arrival.get(i)),departure=stand.kind==="tie_down"&&!chart?inspect(g.departure.get(i)):{status:chart?"mandatory-procedure-pending":"pushback-procedure-required"};
-  rows.push({modelId:model.id,standId:"xp-stand/"+i,standName:stand.name,standKind:stand.kind,code:match.code,scope:match.scope,arrival,departure,blockers:["gear-and-obstacle-clearance","controller-and-network-connection",...(chart?["mandatory-chart-route"]:[])],operational:false});
+  rows.push({modelId:model.id,standId:"xp-stand/"+i,standName:stand.name,standKind:stand.kind,code:match.code,scope:match.scope,arrival,departure,blockers:["external-contour-and-obstacle-clearance","controller-and-network-connection",...(chart?["mandatory-chart-route"]:[])],operational:false});
  }
  const counts=direction=>rows.reduce((o,r)=>(o[r[direction].status]=(o[r[direction].status]||0)+1,o),{});
  return {airport:pack.code,eligible:rows.length,arrival:counts("arrival"),departure:counts("departure"),rows,productionReady:false};
@@ -155,18 +156,18 @@ export function auditXpIndependentStandAccess(pack,source,preview,models=AIRCRAF
 export function summarizeXpAccessFindings(report){
  const directions=["arrival","departure"],result={eligible:report.eligible,productionReady:false};
  for(const direction of directions){
-  const counts={},coverage={gearUnverified:0,obstacleDataMissing:0,obstacleClearanceUnverified:0},issues=[];
+  const counts={},coverage={contourApproximate:0,obstacleDataMissing:0,obstacleClearanceUnverified:0},issues=[];
   for(const row of report.rows){
    const entry=row[direction],c=entry?.contour;let reason=entry?.status||"unreported";
    if(c){
-    if(c.gearClearance!=="verified")coverage.gearUnverified++;
+    if(c.approximate!==false)coverage.contourApproximate++;
     if(c.obstacleDataStatus==="no-obstacle-data")coverage.obstacleDataMissing++;
     if(c.obstacleClearance!=="verified")coverage.obstacleClearanceUnverified++;
     if(c.obstacleOverlap>0)reason="mapped-obstacle-overlap";
     else if(c.runwayOverlap>0)reason="runway-overlap";
-    else if(c.gearOutside>0||c.tugContactOutside>0||c.centerlineOutside>0)reason="estimated-ground-contact-or-centerline";
+    else if(c.centerlineOutside>0)reason="centerline-off-pavement";
     else if(c.tugOutside>0)reason="tug-envelope-overhang";
-    else if(c.coupledOutside>0)reason=c.overhangWithContactsOnPavement===c.coupledOutside?"lateral-overhang-only":"other-envelope-overhang";
+    else if(c.coupledOutside>0)reason=c.overhangOnly===c.coupledOutside?"lateral-overhang-only":"other-envelope-overhang";
     else reason="sampled-no-geometry-flag";
    }
    counts[reason]=(counts[reason]||0)+1;
