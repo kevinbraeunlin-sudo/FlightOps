@@ -91,7 +91,7 @@ export function computeTaxiRoute(data,route){
  const path=solveTaxiRoute(data,route,false);
  return ordered||runwayCorridor?{...path,corridorPreserved:false}:path;
 }
-function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null,arrivalRelease=null){
+function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null,arrivalRelease=null,loopCandidate=false){
  const fixed=route.routeMode==="programmed"?validateProgrammedSegment(route.programmedSegment):null,fixedNodes=new Set(programmedSegmentNodes(fixed));
  const corridor=route.routeMode==="corridor",network=route.routeMode==="network"||corridor||!!fixed,preferred=preferredTaxiwayCorridor(data,route.wayIds||[]),blocked=new Set(route.blockedWayIds||[]);
  const partial=route.routeMode==="partial";
@@ -159,9 +159,46 @@ function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null,arrivalRel
  const edges=[];let k=end.k;while(prev.has(k)){const p=prev.get(k);edges.push(p.edge);k=p.key;}edges.reverse();
  if(!edges.length)throw Error("No taxi movement between the selected endpoints.");
  const path=[edges[0].from,...edges.map(e=>e.to)];
- if(new Set(path).size!==path.length)throw Error("Preferred taxiways require a loop; change their order or selection.");
  const distanceM=edges.reduce((s,e)=>s+e.lengthM,0);
- return {nodes:path,edges,distanceM,minutes:taxiMinutes(distanceM,route.speedKt),...(smart?{estimatedTaxiSeconds:estimatedTaxiSeconds(smart,end.cost),smartRouting:true}:{}),...((network||preferred.size)?{routingCost:end.cost,preferredDistanceM:edges.filter(e=>preferred.has(e.wayId)).reduce((sum,e)=>sum+e.lengthM,0)}:{})};
+ const result={nodes:path,edges,distanceM,minutes:taxiMinutes(distanceM,route.speedKt),...(smart?{estimatedTaxiSeconds:estimatedTaxiSeconds(smart,end.cost),smartRouting:true}:{}),...((network||preferred.size)?{routingCost:end.cost,preferredDistanceM:edges.filter(e=>preferred.has(e.wayId)).reduce((sum,e)=>sum+e.lengthM,0)}:{})};
+ if(new Set(path).size!==path.length&&!loopCandidate){
+  if(smart)return retryLoopFreeSmartTaxi(data,route,strictCorridor,runwayCorridor,arrivalRelease,result);
+  throw Error("Preferred taxiways require a loop; change their order or selection.");
+ }
+ return result;
+}
+
+// Only the automatic smart search can revisit a node with a different incoming
+// heading. Branch on one directed edge of the first cycle: every simple path
+// must omit at least one such edge. Each retry uses the same native solver and
+// all original restrictions. Bound the rare fallback; never return a loop.
+function retryLoopFreeSmartTaxi(data,route,strictCorridor,runwayCorridor,arrivalRelease,initial){
+ const base=new Set(route.blockedEdges||[]),seen=new Set(["[]"]),queue=[{path:initial,extra:[],cost:initial.routingCost}];
+ let attempts=0,best=null;
+ const MAX_RETRIES=32;
+ while(queue.length&&attempts<MAX_RETRIES){
+  queue.sort((a,b)=>a.cost-b.cost);
+  const cur=queue.shift();
+  if(best&&cur.cost>=best.routingCost)break;
+  const first=new Map();let cycle=[];
+  for(const [i,n] of cur.path.nodes.entries()){
+   if(first.has(n)){cycle=cur.path.edges.slice(first.get(n),i);break;}
+   first.set(n,i);
+  }
+  for(const e of cycle){
+   if(attempts>=MAX_RETRIES)break;
+   const extra=[...cur.extra,e.from+":"+e.to].sort(),id=JSON.stringify(extra);
+   if(seen.has(id))continue;seen.add(id);attempts++;
+   let path;
+   try{path=solveTaxiRoute(data,{...route,blockedEdges:[...base,...extra]},strictCorridor,runwayCorridor,arrivalRelease,true);}
+   catch(error){if(!["No connected taxi route satisfies this selection and mapped directions.","No taxi movement between the selected endpoints.","Route search limit reached. Select fewer preferred taxiways."].includes(error.message))throw error;continue;}
+   if(best&&path.routingCost>=best.routingCost)continue;
+   if(new Set(path.nodes).size===path.nodes.length)best=path;
+   else queue.push({path,extra,cost:path.routingCost});
+  }
+ }
+ if(!best)throw Error("No loop-free taxi route found within bounded search.");
+ return best;
 }
 
 // Resolve the best available profile; exact runway end and type override generic preferences.
