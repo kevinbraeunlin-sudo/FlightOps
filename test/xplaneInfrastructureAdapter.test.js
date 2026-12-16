@@ -338,6 +338,8 @@ test("MMMX independent forward arrival and remote departure candidates for the f
  assert.ok(q.rows.filter(r=>r.scope==="chart-model-match").every(r=>r.departure.status==="mandatory-procedure-pending"&&r.blockers.includes("mandatory-chart-route")));
  assert.ok(pack.graph.positions.every(p=>!p.connectedNodeIds.length));assert.equal(JSON.stringify(source),before);
  console.log("MMMX independent stand access matrix",JSON.stringify({eligible:q.eligible,arrival:q.arrival,departure:q.departure}));
+ const findings=summarizeXpAccessFindings(q);
+ for(const direction of ["arrival","departure"]){assert.equal(Object.values(findings[direction].counts).reduce((a,b)=>a+b,0),q.eligible);console.log("MMMX access findings",JSON.stringify({direction,counts:findings[direction].counts,coverage:findings[direction].coverage}));}
  for(const m of contourCatalog){const rows=q.rows.filter(r=>r.modelId===m.id),count=k=>rows.reduce((o,r)=>(o[r[k].status]=(o[r[k].status]||0)+1,o),{});console.log("MMMX model independent access",JSON.stringify({modelId:m.id,arrival:count("arrival"),departure:count("departure"),unresolved:rows.filter(r=>r.arrival.status==="no-access-candidate").map(r=>r.standId)}));}
 });
 
@@ -368,10 +370,19 @@ test("Obstacle polygon crossing and interior hit detection do not certify absent
 });
 test("Contour audit separates estimated ground contact from lateral overhang and obstacle evidence",()=>{
  const model=contourCatalog.find(m=>m.id==="747-8"),samples=[{coordinates:[0,0],heading:0,s:0},{coordinates:[0,4],heading:0,s:4}],xy=c=>({x:c[0],y:c[1]});
- const surface={xy,paved:p=>Math.abs(p.x)<12,runway:()=>false,obstacles:buildXpObstacleProbe([],xy)};
+ const surface={xy,paved:p=>Math.abs(p.x)<15,runway:()=>false,obstacles:buildXpObstacleProbe([],xy)};
  const a=auditXpContourPath(model,samples,surface,false);
  assert.equal(a.gearOutside,0);assert.ok(a.overhangWithContactsOnPavement>0);assert.ok(a.coupledOutside>0);
  assert.equal(a.gearClearance,"unverified");assert.equal(a.obstacleDataStatus,"no-obstacle-data");assert.equal(a.obstacleClearance,"unverified");
  const b=auditXpContourPath(model,samples,{...surface,paved:p=>Math.abs(p.x)<2,obstacles:buildXpObstacleProbe([{id:"obstacle",ring:[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]]}],xy)},false);
  assert.ok(b.gearOutside>0&&b.obstacleOverlap>0);assert.deepEqual(b.obstacleIds,["obstacle"]);assert.equal(b.operational,false);
+});
+
+import {summarizeXpAccessFindings} from "../src/xplaneFleetContourAudit.js";
+test("Access findings distinguish missing access, ground contacts, obstacle and lateral overhang",()=>{
+ const c={gearClearance:"unverified",obstacleClearance:"unverified",obstacleDataStatus:"no-obstacle-data",coupledOutside:2,overhangWithContactsOnPavement:2};
+ const rows=[{arrival:{status:"no-access-candidate"}},{arrival:{contour:c}},{arrival:{contour:{...c,gearOutside:1}}},{arrival:{contour:{...c,obstacleOverlap:1,gearOutside:1}}}].map((r,i)=>({...r,standId:"s"+i,modelId:"m",departure:{status:"pushback-procedure-required"}}));
+ const f=summarizeXpAccessFindings({eligible:4,rows});
+ assert.deepEqual(f.arrival.counts,{"no-access-candidate":1,"lateral-overhang-only":1,"estimated-ground-contact-or-centerline":1,"mapped-obstacle-overlap":1});
+ assert.equal(f.arrival.coverage.obstacleDataMissing,3);assert.equal(f.arrival.coverage.gearUnverified,3);assert.equal(f.productionReady,false);
 });

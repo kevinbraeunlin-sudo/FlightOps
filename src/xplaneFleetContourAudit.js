@@ -150,3 +150,29 @@ export function auditXpIndependentStandAccess(pack,source,preview,models=AIRCRAF
  const counts=direction=>rows.reduce((o,r)=>(o[r[direction].status]=(o[r[direction].status]||0)+1,o),{});
  return {airport:pack.code,eligible:rows.length,arrival:counts("arrival"),departure:counts("departure"),rows,productionReady:false};
 }
+
+// Prioritized diagnostic categories are not operational clearance. Missing coverage remains separate.
+export function summarizeXpAccessFindings(report){
+ const directions=["arrival","departure"],result={eligible:report.eligible,productionReady:false};
+ for(const direction of directions){
+  const counts={},coverage={gearUnverified:0,obstacleDataMissing:0,obstacleClearanceUnverified:0},issues=[];
+  for(const row of report.rows){
+   const entry=row[direction],c=entry?.contour;let reason=entry?.status||"unreported";
+   if(c){
+    if(c.gearClearance!=="verified")coverage.gearUnverified++;
+    if(c.obstacleDataStatus==="no-obstacle-data")coverage.obstacleDataMissing++;
+    if(c.obstacleClearance!=="verified")coverage.obstacleClearanceUnverified++;
+    if(c.obstacleOverlap>0)reason="mapped-obstacle-overlap";
+    else if(c.runwayOverlap>0)reason="runway-overlap";
+    else if(c.gearOutside>0||c.tugContactOutside>0||c.centerlineOutside>0)reason="estimated-ground-contact-or-centerline";
+    else if(c.tugOutside>0)reason="tug-envelope-overhang";
+    else if(c.coupledOutside>0)reason=c.overhangWithContactsOnPavement===c.coupledOutside?"lateral-overhang-only":"other-envelope-overhang";
+    else reason="sampled-no-geometry-flag";
+   }
+   counts[reason]=(counts[reason]||0)+1;
+   if(reason!=="sampled-no-geometry-flag")issues.push({modelId:row.modelId,standId:row.standId,reason});
+  }
+  result[direction]={counts,coverage,issues};
+ }
+ return result;
+}

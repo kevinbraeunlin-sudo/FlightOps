@@ -1,0 +1,99 @@
+# FlightOps airport validation standard
+
+Status: required development procedure for new and updated airport packages; MMMX is the reference fixture, NOT a completed or operationally cleared X-Plane airport. This is a simulator, not a real-world aviation clearance tool.
+
+## Start here (including new chats)
+
+1. Read AGENTS.md, this document, docs/PROGRESSIVE_OPERATIONS.md, docs/SMART_TAXI_PLANNING.md and the relevant entries in DEVELOPMENT_BACKLOG.md.
+2. Inspect the current main HEAD and its actual GitHub Actions job results. Do not rely on a previous chat or an old successful run. Record exact commit, source revision, airport ICAO and test environment.
+3. Reuse the staged X-Plane adapter, shared aircraft catalog, taxi router, node editor, ground/tower authorities and simulation clock. Do not build a parallel production engine or duplicate settings. Keep the existing save, historical flight events and working production airport packages unchanged.
+4. Work through the checklist below, record evidence, resolve blockers, rerun affected tests and regressions. Never fabricate a missing edge or widen a size limit to make a test green. Keep airport-specific corrections separate from source geometry, with provenance and source fingerprints.
+5. The owner wants main-only development. Test before pushing where possible; report when a full local checkout is unavailable. Follow existing release policy in AGENTS.md. Airport readiness is independent of Pages deployment. Do not change workflow triggers or deployment policy implicitly.
+
+## Stage 1 — source and identity
+
+- Obtain a legally usable, pinned X-Plane apt.dat airport source (1130/1200 as supported), record provenance, license, checksum/revision and ICAO. Keep original source immutable. Load only relevant scheduled airports for normal gameplay; special test fixtures can remain.
+- Parse runway ends, width, headings, elevation, directed taxi edges, source node IDs, A–F codes, hotzones, markings, ramp types, operations and airline metadata. Check malformed rows, duplicate IDs, disconnected components, missing size and runway metadata, source-to-native node bijection and stable stand identity. Duplicate display names must not alias separate stands.
+- Inventory every stand (gate/tie_down/misc); do not equate every ramp position with a passenger gate. Validate airport ID and all feature references. Do not auto-connect stands by distance.
+- Code: src/xplanePreview.js (parseAirport), src/xplaneInfrastructureAdapter.js (stageXpInfrastructure), src/xplaneMandatoryTaxi.js (xpSourceNodeIndex), src/xplaneTaxiNetworkAudit.js (auditXpAirportInventory, auditXpStandEvidence).
+- Tests: test/xplanePreview.test.js, test/xplaneGroundTrial.test.js, test/xplaneInfrastructureAdapter.test.js.
+- Pass evidence: source integrity, directed topology, documented duplicate/unknown data; no unreviewed stand connections. Unresolved data stays blocked.
+
+## Stage 2 — size, aircraft and stand compatibility
+
+- Audit the full current AIRCRAFT catalog, not just sample models. Use dimensions, A–F classification, source ramp aircraft type and explicit model/stand exceptions; distinguish missing data, incompatible, eligible and verified. Use all registered aircraft models, including regional, turboprop and non-airliner catalog types in diagnostic coverage. Do not imply all may operate at every airport.
+- Record the full model × stand matrix; validate source/effective code, operation/stand type, model-specific restrictions, adjacent stand occupancy and parking pose. Confirm actual tug fit and aircraft dimensions for operational use. Supplemental dimension references and normalized contours are diagnostic only.
+- Code: src/aircraft.js, src/standCodes.js, src/aircraftContourDiagnostics.js, src/xplaneCorrections.js, src/xplaneFleetContourAudit.js (xpDiagnosticStandCompatibility, auditXpCompatibleStandContours).
+- Pass evidence: every combination explicitly classified; no generic widening of a model-specific permission; exclusions have reasons. Eligible does not mean usable.
+
+## Stage 3 — taxi network, runway and holding points
+
+- For each eligible model/stand and permitted runway end, test directed arrival and departure paths from appropriate access nodes. Test runway exits, high-speed exits where suitable, intersection departures, runway crossings and holding points against source/chart evidence. A runway connection node is not a verified hold-short point.
+- Use the existing native computeTaxiRoute and movement calculation. Check direction, edge size, exact endpoints, no repeated nodes, no impossible turns, hotzone restrictions, blocked edges/nodes and no unrestricted fallback. Review approach to runway threshold, exit geometry, speed and wake compatibility.
+- Code: src/taxiRouting.js, src/airportSurfacePolicy.js, src/smartTaxiCost.js, src/xplaneTaxiNetworkAudit.js (auditXpTaxiNetwork, auditXpAirportMotion, auditXpGroundMotion).
+- Current motion audit covers diagnostic handoffs and selected models; full per-model/per-runway-end coverage is a remaining requirement. The historical 3,120 A320 cases are not a full airport clearance.
+
+## Stage 4 — stand access and pushback
+
+- Validate parking position and orientation, forward arrival lead-in, stop, pushback or verified self-taxi departure from each permitted stand. Arrival is independent, not reversed pushback. Use actual markings and network evidence; check heading/tangent continuity, acceleration/braking, tow coupling, release and forward continuation. Remote stand does not automatically imply a pushback or self-taxi permission.
+- Run the bounded standard and extended searches; preserve successful first-pass candidates. Record unsuccessful search as unresolved, not proof of impossibility. Avoid unbounded search. Screen wide markings and exact source identities; do not assume all candidates are valid lead-ins.
+- Check every compatible model with the relevant path and tug. Distinguish shared geometry stress tests, local stand access, full taxi route and controller execution. Do not combine them into a single pass statistic.
+- Code: src/xplaneGroundTrial.js, src/xplanePushbackTrial.js, src/xplaneTaxiOutTrial.js, src/xplaneStandAccessTrial.js, src/xplaneFleetContourAudit.js (auditXpIndependentStandAccess).
+- Pass evidence: physically supported and direction-specific gate/network connections, model-compatible path and verified departure/release procedure. Unresolved arrivals or departures remain non-operational.
+
+## Stage 5 — ground contact, clearance and obstacles
+
+- Check aircraft contour (fuselage, wings, tail, engines, propeller envelope), landing gear and tug separately at sampled position/heading along complete maneuvers. Preserve the existing conservative live 5 m collision protection; do not replace it with approximate outlines.
+- Distinguish wheel contact off pavement, tug contact, reference centerline, lateral overhang, tail/fuselage overhang, runway overlap, and collision with supplied obstacle polygons. Wing overhang alone is not proof of collision; lack of obstacle data is not proof of clearance.
+- Acquire model-specific wheelbase/track/contact geometry and licensed airport building/obstacle/height data for final validation. Validate swept clearance, including occupied adjacent stands, tug clearance, steering limits and relevant separation rules. No presumed obstacle absence.
+- Code: src/aircraftContourDiagnostics.js, src/aircraftFootprints.js, src/xplaneFleetContourAudit.js (auditXpContourPath, summarizeXpAccessFindings), src/xplaneObstacleDiagnostics.js.
+- Current contact groups and planforms are estimates; sampled polygon overlap is 2-D, not continuous swept or surveyed clearance. Record coverage and evidence separately from flags.
+
+## Stage 6 — Preferred and Mandatory node routes
+
+- Use the same node-to-node editor and underlying route representation (src/OperatingProfiles.tsx, src/AirportInfrastructurePage.tsx, src/programmedTaxi.js). First node = collector, last node = end; automatic legal connectors before/after. Preferred route can fall back if permitted; Mandatory must never be bypassed.
+- Map each chart direction, exact runway end, aircraft model, stand or approved section to directed source node IDs. Do not infer the opposite direction by reversal or silently interpolate a chart-approved section. Record provenance, source fingerprints, verification and all applicable restrictions. Source changes invalidate stale records.
+- Code: src/xplaneMandatoryTaxi.js (draftXpMandatorySourceSection, stagedMandatoryTaxi), src/taxiRouting.js (computeMandatoryTaxiSection). Drafts are not verified; actual XP editor/dispatcher integration remains open.
+- Test exact stored segment order, edit/undo/delete, saved persistence, automatic connectors, correct runway/direction/model scope, blocked mandatory segment, wrong direction, source drift, unavailable collector and no prohibited alternative. Do not invent real chart crosswalks. Airport-specific exceptions must be exact and purpose-scoped.
+
+## Stage 7 — native controller integration (not yet complete for MMMX XP)
+
+- Reuse POE Apron/Ground/Tower/Approach/Departure/Center, not the legacy simulation as a fallback. Verify initial stand allocation, pushback/tug coupling and release, directed taxi movement, hold-short, line-up, takeoff, landing, exit, taxi-in and actual on-block events.
+- Test parallel runway operations, wake/separation, exclusive runway occupancy when appropriate, crossing authorization for each runway, no conflict with landing or departures, no unsafe release on go-around. Validate runway exit braking and occupancy release from full protected footprint. Use high-speed exits where applicable.
+- Test simultaneous pushbacks and taxi movements, opposing traffic, junction locks, queues, blocked exits, occupied stands, rerouting and recovery. No teleportation, duplicate allocations, fake OUT/OFF/ON/IN or silent fallback. Mandatory path blockage must cause hold/explicit failure, not bypass.
+- Refer to docs/PROGRESSIVE_OPERATIONS.md and existing native regression tests. Integrate verified XP data only after appropriate geometry evidence. Do not activate production simply because a network route exists.
+
+## Stage 8 — automated day/endurance and acceptance
+
+- Build deterministic airport scenario with actual mapped airport pack, mixed compatible aircraft, traffic in both runway operating directions, arrival/departure peaks, remote stands, heavy exceptions, scheduled traffic and ghost traffic. Start with low traffic, increase to 20 then 100 ghosts where suitable; run 24 simulated hours and repeat/checkpoint at 1x and accelerated speed (including 10x owner acceptance where supported). Do not require an airport to handle more traffic than its capacity; record demand and delays.
+- Validate no collision, unauthorized runway entry, deadlock, endless holding, leaked reservations, stuck tug, lost flight or unexplained delay. Track counts, actual OOOI, runway utilization, queues, turnaround and recovery, performance, checkpoint/save/reload determinism and mobile rendering. Distinguish expected traffic delays from simulation errors.
+- Existing scripts/verify-munich-endurance.mjs, scripts/verify-munich-day.mjs, scripts/verify-stuttgart-day.mjs, scripts/verify-ghost-map.mjs and scripts/verify-world-map.mjs are reference implementations using existing mapped packs. Adapt via shared entry points; do not claim they already run any XP airport. Existing manual workflows: .github/workflows/munich-endurance.yml, .github/workflows/full-regression.yml.
+- Full generic XP controller/day harness and production acceptance are future work. A successful geometry test or CI run alone is insufficient.
+
+## Run and record tests
+
+Use Node 22 and installed dependencies in a complete checkout:
+    npm install --no-audit --no-fund
+    node --test test/xplanePreview.test.js test/xplaneGroundTrial.test.js test/xplaneInfrastructureAdapter.test.js
+    npm test
+    npm run build
+
+Existing Pages workflow currently runs the three focused XP tests before build; AGENTS.md records an older no-automated-gates owner instruction. This procedure does not change either workflow or release policy; reconcile any change with owner explicitly. Manual full regression uses existing OSM fixtures and is not equivalent to full XP acceptance. MMMX preview and several projection/procedure helpers are currently airport-specific; generalize or configure them for a new ICAO, with regression on MMMX, before reusing them. Do not relabel MMMX-specific tests as generic by changing only ICAO.
+
+For each airport record: ICAO, source revision/license/hash, code commit, model count, stand inventory, excluded/eligible combinations, each direction's candidate/missing/flag counts, exact failing model/stand/runway/end/edge, geometry evidence, chart and gear/obstacle coverage, controller scenario and seed, runtime and test run link, owner acceptance, remaining blockers. Keep a versioned per-airport record (docs/airports/ICAO.md recommended) and concise DEVELOPMENT_BACKLOG.md entry. A future generalized runner should export JSON evidence and failure cases as artifacts, not just a successful test count.
+
+## Failure handling and readiness gate
+
+1. Reproduce the exact failure with fixed source and seed. Separate parser/import, source conflict, access, routing, geometry, controller and performance failures.
+2. Make a deterministic general fix if supported; use narrow airport/model/direction-specific corrections only with evidence. Add regression for fixed and unaffected cases, negative/blocked variants and old saves where affected.
+3. Rerun focused tests, inspect CI logs for exact commit; report cancellation, failures, skipped tests and unavailable local tools. Never adjust tests simply to hide a real defect.
+4. Only mark an airport ready when all intended usable combinations and runways have evidence, exclusions/limitations are explicit, required chart/gear/obstacle/controller checks pass, 24-hour acceptance and regression are complete, and owner accepts production migration. Keep unresolved cases disabled. No silent production switch or data deletion.
+
+## Current reference: MMMX (2026-12-16)
+
+- 205 positions (100 gates, 105 non-gates), 75 catalog models, 15,375 total pairs, 5,188 eligible. 52 original diagnostic handoffs. 3,720 sampled network motions for A320/B767/A350 and four heavy D corridor samples passed; not complete model/runway coverage.
+- Full compatibility/contour CI 49752290644: 29/29. Independent access CI 49754260792: 31/31. Extended-search CI 49755185516: 32/32 focused tests; deployment cancelled by newer push.
+- Extended access: 2,766 unflagged / 1,727 flagged / 695 unresolved arrivals; 1,040 unflagged / 418 flagged / 1,219 unresolved remote forward departures; other 2,502 pushback and nine chart-procedure combinations. No operational stand access asserted.
+- Owner chart: 747-8 at 26,33A,35A,41A,43,45,46A; A380 at 33A,35A; AN-124 at 41A,46A (not catalog integrated). Chart-controlled runway 05R/23L. Gate26 narrow B747-8 departure tow exception only, original E source retained. B7 crossing both runways needs controller permission; onward self-taxi not yet cleared. Gate35A curved reverse candidate, not operational. Exact chart routes, actual gear/obstacle geometry and native controller/day acceptance open.
+- CI 49755563050: 34/35; synthetic wing-only test also included tail overhang at 12 m half-width; correct test surface to 15 m, verified isolated before commit. No production geometry relaxed.
+- Next prioritize actionable access/contour findings, validated gear/obstacle data, chart node crosswalk and actual native controller integration. Economics (fixed direction fares/capacity-aware demand) deferred.
