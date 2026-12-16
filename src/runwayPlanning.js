@@ -40,10 +40,13 @@ export function rankedRunways(runways,wind,preferredHeading=0,{airport,operation
  const ends=[];
  for(const r of runways||[]){
   if(r.closed||!point(r.lePoint)||!point(r.hePoint)||distance(r.lePoint,r.hePoint)<.05)continue;
-  for(const [ident,threshold,opposite] of [[r.le,r.lePoint,r.hePoint],[r.he,r.hePoint,r.lePoint]]){
+  for(const [ident,physicalThreshold,opposite,displaced] of [[r.le,r.lePoint,r.hePoint,r.leDisplacedM],[r.he,r.hePoint,r.lePoint,r.heDisplacedM]]){
    if(typeof ident!=="string"||!/^(0[1-9]|[12][0-9]|3[0-6])[LRC]?$/.test(ident)||!runwayAllowed(airport,ident,operation,modelId))continue;
+   const physicalM=distance(physicalThreshold,opposite)*1852;
+   if(operation==="arrival"&&displaced!=null&&(!Number.isFinite(displaced)||displaced<0||displaced>=physicalM-100))continue;
+   const threshold=operation==="arrival"&&displaced>0?offset(physicalThreshold,bearing(physicalThreshold,opposite),displaced/1852):physicalThreshold;
    const heading=bearing(threshold,opposite),c=windComponents(heading,wind);
-   ends.push({ident,threshold,opposite,heading,lengthFt:r.lengthFt||distance(threshold,opposite)*6076.12,hard:/ASP|CON|BIT|PAV|MAC|TARM/i.test(r.surface||""),wind:wind||null,headwindKt:c?.headwindKt??null,crosswindKt:c?.crosswindKt??null});
+   ends.push({ident,threshold,opposite,heading,lengthFt:operation==="arrival"&&displaced>0?Math.min(r.lengthFt||Infinity,distance(threshold,opposite)*6076.12):r.lengthFt||distance(threshold,opposite)*6076.12,hard:/ASP|CON|BIT|PAV|MAC|TARM/i.test(r.surface||""),wind:wind||null,headwindKt:c?.headwindKt??null,crosswindKt:c?.crosswindKt??null});
   }
  }
  // Prefer paved runways when present; no claim of aircraft-specific performance clearance.

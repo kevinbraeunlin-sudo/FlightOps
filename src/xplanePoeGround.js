@@ -27,7 +27,7 @@ function pavementClear(path,limit,surface,allowRunway=false){
 // Source runway endpoints are physical pavement ends (departure). Landing
 // displacement must be handled separately by the later arrival integration.
 export function xpDepartureRunways(source){
- return source.runways.map(r=>({le:r.ends[0].ident,he:r.ends[1].ident,lePoint:point(r.ends[0].coordinates),hePoint:point(r.ends[1].coordinates),lengthFt:distance(point(r.ends[0].coordinates),point(r.ends[1].coordinates))*6076.12,surface:r.surface==="1"?"ASP":r.surface==="2"?"CON":"",closed:false}));
+ return source.runways.map(r=>({le:r.ends[0].ident,he:r.ends[1].ident,lePoint:point(r.ends[0].coordinates),hePoint:point(r.ends[1].coordinates),lengthFt:distance(point(r.ends[0].coordinates),point(r.ends[1].coordinates))*6076.12,leDisplacedM:r.ends[0].displacedM,heDisplacedM:r.ends[1].displacedM,surface:r.surface==="1"?"ASP":r.surface==="2"?"CON":"",closed:false}));
 }
 // Shared intersection logic: actual remaining runway is evaluated by native Tower.
 export function mappedLineUp(data,candidate,network,points,source,runwayEnd){
@@ -96,12 +96,12 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
 }
 
 function admission(ctx,route,modelId,stand,runways){
- const d=ctx.data,p=ctx.xpStagingDeparture;
+ const d=ctx.data,p=ctx.xpStagingDepartures?.[d?.airportId]??ctx.xpStagingDeparture;
  // Explicit isolated air or landing/exit exercise; no production admission.
  // Require the matched staged destination, airport scopes and exact owner-selected flight.
- const target=ctx.groundByAirport?.[route.destination?.id],air=ctx.xpStagingAirTrial;
- const airTrial=air?.operational===false&&air?.productionReady===false&&air.originId===d?.airportId&&air.destinationId===route.destination?.id&&air.modelId===modelId&&d?.code==="MMMX"&&target?.code==="MMMY"&&isStaging(target)&&target.airportId===route.destination?.id&&air.destinationFetchedAt===target.fetchedAt&&ctx.mappedAirports?.some(a=>a.id===target.airportId&&a.icao===target.code)&&ctx.departureEnabled===true&&ctx.centerEnabled===true&&ctx.approachEnabled===true;
- const arrival=ctx.xpStagingArrival;
+ const target=ctx.groundByAirport?.[route.destination?.id],air=ctx.xpStagingAirTrials?.[d?.airportId]??ctx.xpStagingAirTrial;
+ const airTrial=air?.operational===false&&air?.productionReady===false&&air.originId===d?.airportId&&air.destinationId===route.destination?.id&&air.modelId===modelId&&((d?.code==="MMMX"&&target?.code==="MMMY")||(d?.code==="MMMY"&&target?.code==="MMMX"&&air?.arrivalTaxi===true))&&isStaging(target)&&target.airportId===route.destination?.id&&air.destinationFetchedAt===target.fetchedAt&&ctx.mappedAirports?.some(a=>a.id===target.airportId&&a.icao===target.code)&&ctx.departureEnabled===true&&ctx.centerEnabled===true&&ctx.approachEnabled===true;
+ const arrival=ctx.xpStagingArrivals?.[target?.airportId]??ctx.xpStagingArrival;
  const arrivalTrial=airTrial&&air.arrivalTaxi===true&&ctx.taxiInEnabled===true&&arrival?.status==="ready"&&arrival.airportId===target.airportId&&arrival.icao===target.code&&arrival.fetchedAt===target.fetchedAt&&arrival.modelId===modelId&&arrival.operational===false&&arrival.productionReady===false;
  const landingTrial=airTrial&&air.landingAndExit===true&&ctx.landingEnabled===true&&ctx.runwayExitEnabled===true&&(ctx.taxiInEnabled===false&&ctx.earlyStandEnabled===false||arrivalTrial);
  return isStaging(d)&&(ctx.towerEnabled===false||ctx.towerEnabled===true&&p?.towerTrial===true&&(ctx.landingEnabled===false&&(ctx.departureEnabled===false||airTrial&&ctx.earlyStandEnabled===false)||landingTrial))&&p?.status==="ready"&&p.productionReady===false&&p.operational===false&&p.airportId===d.airportId&&p.code===d.code&&p.fetchedAt===d.fetchedAt&&route.origin.id===d.airportId&&modelId===p.modelId&&stand?.id===p.stand.id&&samePose({...stand.position,heading:stand.heading},{...p.stand.position,heading:p.stand.heading})&&runways.some(r=>r.ident===p.runwayEnd)?p:null;

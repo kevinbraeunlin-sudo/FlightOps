@@ -202,7 +202,7 @@ test("XA-TST actual native on-block MMMY 207-208 with individual 22 kt taxi sett
  const mid=advanceLiveProgressiveDay(initial,scheduled+60*minute,ctx);
  const restored=advanceLiveProgressiveDay(JSON.parse(JSON.stringify(mid)),target,ctx),final=advanceLiveProgressiveDay(mid,target,ctx);
  const row=Object.values(final.records)[0],r=Object.values(restored.records)[0],g=row.groundPreview;
- report.onBlock={actual:row.actual,phase:final.tails[0].phase,stage:g?.stage,reason:g?.reason,arrivalStand:row.arrivalStand?.status,stand:row.arrivalStand?.stand?.label,standReason:row.arrivalStand?.reason,landing:g?.landing?.stage,exit:g?.landing?.exit?{ref:g.landing.exit.exitRef,releaseNodeId:g.landing.exit.releaseNodeId,chain:g.landing.exit.chain}:null,rollingJoin:g?.taxiIn?.exitPrefix===true,taxiSpeedKt:g?.taxiIn?.maxTaxiSpeedKt,pose:g?.pose,parked:final.parkedStands?.[1],productionReady:false};save();
+ report.onBlock={actual:row.actual,phase:final.tails[0].phase,stage:g?.stage,reason:g?.reason,arrivalStand:row.arrivalStand?.status,stand:row.arrivalStand?.stand?.label,standReason:row.arrivalStand?.reason,landing:g?.landing?.stage,exit:g?.landing?.exit?{ref:g.landing.exit.exitRef,releaseNodeId:g.landing.exit.releaseNodeId,chain:g.landing.exit.chain}:null,rollingJoin:g?.taxiIn?.exitPrefix===true,rollingReason:g?.rollingTaxiInReason,taxiSpeedKt:g?.taxiIn?.maxTaxiSpeedKt,pose:g?.pose,parked:final.parkedStands?.[1],productionReady:false};save();
  console.log("B77W on-block trial",JSON.stringify(report.onBlock));
  assert.ok(row.actual.OUT>=scheduled&&row.actual.OFF>row.actual.OUT&&row.actual.ON>row.actual.OFF&&row.actual.IN>row.actual.ON,"Actual OUT/OFF/ON/IN required");
  assert.equal(g.taxiIn.stand.id,stand.id);assert.equal(g.taxiIn.maxTaxiSpeedKt,22);
@@ -211,4 +211,35 @@ test("XA-TST actual native on-block MMMY 207-208 with individual 22 kt taxi sett
  assert.deepEqual(liveRunwayIntrusion(g.pose,modelId,destination,runwayBarriers(mty.pack,destination)),[]);
  assert.deepEqual(r.actual,row.actual);assert.deepEqual(r.groundPreview.pose,g.pose);assert.equal(JSON.stringify([mex.pack,mty.pack]),before);
  report.onBlock.replayVerified=true;report.fullFlightAccepted=true;save();
+});
+
+
+test("XA-TST return departure preflight from exact MMMY 207-208",()=>{
+ const arrival=stageXpArrivalStands(mty.pack,mty.source,mty.preview,modelId),stand=arrival.stands.find(s=>s.id==="xp-stand/69");
+ assert.ok(stand);
+ const departures=["29","11"].map(runwayEnd=>stageXpPoeDeparture(mty.pack,mty.source,mty.preview,{modelId,standId:stand.id,runwayEnd,towerTrial:true}));
+ const ready=departures.find(s=>s.status==="ready");
+ const mexArrival=stageXpArrivalStands(mex.pack,mex.source,mex.preview,modelId);
+ report.returnPreflight={departures:departures.map(s=>({runway:s.runwayEnd,status:s.status,failures:s.failures,takeoff:s.takeoff})),destinationStands:mexArrival.stands.map(s=>({id:s.id,label:s.label,code:s.standCode})),destinationExcluded:mexArrival.excluded,ready:!!ready,actualReturn:false};save();
+ console.log("B77W return preflight",JSON.stringify(report.returnPreflight));
+ if(!ready||!mexArrival.stands.length){assert.fail("Return preflight blocked: no verified exact-stand departure or destination arrival");}
+ assert.equal(ready.stand.id,stand.id);
+ assert.ok(distance(ready.stand.position,stand.position)*1852<.1);
+ const home=mex.airport,destination=mty.airport,start=Date.UTC(2026,11,7),minute=60000,scheduled=start+300*minute,target=scheduled+390*minute;
+ const out=stageXpPoeDeparture(mex.pack,mex.source,mex.preview,{modelId,runwayEnd:"05R",towerTrial:true});assert.equal(out.status,"ready");
+ const route={id:1,origin:home,destination,flightNumber:"101",departure:"05:00",days:[0],timeBasis:"utc",modelIds:[modelId],blockMinutes:95,enabled:true,motionMode:"performance",configuredAt:start-86400000};
+ const back={...route,id:2,origin:destination,destination:home,flightNumber:"102",departure:"09:00"};
+ const profile={airlineIcao:"TST",homebase:home,fleet:[{id:1,modelId,location:home,acquiredAt:start,registration,options:{},maxTaxiSpeedKt:22,testFunded:true}],routes:[route,back],airportPreferences:[],groundProfiles:[],blockHistory:[],unlimitedTestFunds:true};
+ const scenario={profile,assignments:{1:1,2:1},mappedAirports:[home,destination]},environmentAt=at=>({wall:at,runways:{42:xpDepartureRunways(mex.source),43:xpDepartureRunways(mty.source)},winds:{},stands:{42:mexArrival.stands,43:[stand]},runwayConditions:{42:"Dry",43:"Dry"}});
+ const ctx={profile,data:mex.pack,groundByAirport:{42:mex.pack,43:mty.pack},mappedAirports:[home,destination],environmentAt,towerEnabled:true,departureEnabled:true,centerEnabled:true,approachEnabled:true,landingEnabled:true,runwayExitEnabled:true,taxiInEnabled:true,earlyStandEnabled:true,xpStagingDepartures:{42:out,43:ready},xpStagingArrivals:{42:mexArrival,43:arrival},xpStagingAirTrials:{42:{originId:42,destinationId:43,destinationFetchedAt:mty.pack.fetchedAt,modelId,landingAndExit:true,arrivalTaxi:true,operational:false,productionReady:false},43:{originId:43,destinationId:42,destinationFetchedAt:mex.pack.fetchedAt,modelId,landingAndExit:true,arrivalTaxi:true,operational:false,productionReady:false}}};
+ const initial=initLiveProgressiveDayFromOccupancy(scenario,[{aircraftId:1,airportId:42,stand:out.stand}],start,target);
+ const first=advanceLiveProgressiveDay(initial,scheduled+180*minute,ctx);
+ const final=advanceLiveProgressiveDay(first,target,ctx),replay=advanceLiveProgressiveDay(JSON.parse(JSON.stringify(first)),target,ctx);
+ const rows=Object.values(final.records).sort((a,b)=>a.scheduled-b.scheduled),[a,b]=rows;
+ report.rotation={legs:rows.map(r=>({number:r.number,actual:r.actual,aircraftId:r.aircraftId,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason,stand:r.arrivalStand?.stand?.label,rollingJoin:r.groundPreview?.taxiIn?.exitPrefix===true,rollingReason:r.groundPreview?.rollingTaxiInReason,turnaround:r.turnaround?.onBlockAt})),productionReady:false};save();
+ console.log("B77W rotation",JSON.stringify(report.rotation));
+ assert.ok(a.actual.IN&&b?.actual.OUT>a.actual.IN&&b.actual.OFF>b.actual.OUT&&b.actual.ON>b.actual.OFF&&b.actual.IN>b.actual.ON,"Actual two-leg rotation required");
+ assert.equal(a.aircraftId,b.aircraftId);assert.equal(b.turnaround.onBlockAt,a.actual.IN);assert.equal(final.tails[0].airportId,42);
+ assert.deepEqual(Object.values(replay.records).map(r=>r.actual),Object.values(final.records).map(r=>r.actual));
+ report.returnPreflight.actualReturn=true;save();
 });

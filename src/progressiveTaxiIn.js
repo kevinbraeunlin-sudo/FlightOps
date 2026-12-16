@@ -125,22 +125,24 @@ export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehic
 // actual pose. The joined path is admitted from the exact current progress.
 export function prepareRollingTaxiIn(ctx,state,tail,record,at,barriers,vehicles=[],owners=[]){
  const g=record.groundPreview,l=g?.landing,e=l?.exit,origin=ctx.profile.homebase;
+ const fail=reason=>{if(ctx.xpStagingArrival||ctx.xpStagingArrivals)g.rollingTaxiInReason=reason;return null;};
  if(tail.phase!=="Taxi-in"||l?.stage!=="Runway clear"||!e?.path)return null;
  const prefix=exitGroundPath(e),motion=g.motion?.kind==="exit ground"?g.motion:null;
  const s=motion?.s??exitPathProgress(e,l.lastAt-(e.startedAt??l.touchdownAt)),v=g.pose.groundSpeedKt*.514444;
- if(!Number.isFinite(s)||s>=prefix.length-1e-6||v<0)return null;
+ if(!Number.isFinite(s)||s>=prefix.length-1e-6||v<0)return fail("Exit prefix already completed or invalid");
  const releasePose={...livePose(prefix,prefix.length,0),altitudeFt:l.plan.fieldFt,aglFt:0,airborne:false};
  const seed={...record,groundPreview:{...g,pose:releasePose,landing:{...l,stage:"Vacated"}}};
  const plan=prepareProgressiveTaxiIn(ctx,state,tail,seed,at,barriers,vehicles,true);
- if(!plan)return null;
+ if(!plan)return fail("No verified onward route at exit endpoint");
  const path=joinLiveGroundPaths(prefix,plan.path);
- if(!path||s>path.unchangedUntilM+1e-6)return null;
+ if(!path||s>path.unchangedUntilM+1e-6)return fail(!path?"Exit and taxi geometry cannot be joined":"Aircraft already past safe rounding start");
  const projected=livePose(path,s,v);
- if(metres(projected,g.pose)>.1||turn(projected.heading,g.pose.heading)>.5)return null;
+ if(metres(projected,g.pose)>.1||turn(projected.heading,g.pose.heading)>.5)return fail("Joined path does not preserve current pose");
  const limit=verifiedTaxiInLimit(path,barriers,origin,s);
- if(!limit||!liveGroundCanContinue(path,s,v,limit.distance))return null;
+ if(!limit||!liveGroundCanContinue(path,s,v,limit.distance))return fail(!limit?"Joined path lacks verified runway clearance":"Insufficient braking distance at current speed");
  const envelope=liveStoppingShapes({id:tail.id,modelId:tail.modelId,pose:g.pose,path,s,v,end:limit.distance},origin);
- if(vehicles.some(o=>o.id!==tail.id&&liveShapesConflict(envelope,liveStoppingShapes(o,origin)))||owners.some(o=>o.id!==tail.id&&liveShapesConflict(envelope,o.shapes??[])))return null;
+ if(vehicles.some(o=>o.id!==tail.id&&liveShapesConflict(envelope,liveStoppingShapes(o,origin)))||owners.some(o=>o.id!==tail.id&&liveShapesConflict(envelope,o.shapes??[])))return fail("Ground or Tower envelope conflict");
+ delete g.rollingTaxiInReason;
  return {...plan,path,limit,exitPrefix:true,initialPose:{...g.pose},motionStart:{s,v}};
 }
 

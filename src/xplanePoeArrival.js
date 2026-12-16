@@ -62,7 +62,7 @@ export function stageXpArrivalStands(pack,source,preview,modelId){
 // Admission belongs to the exact staged destination and model. Never use
 // source-only stand IDs for a normal OSM or production airport.
 export function xpArrivalStandAdmitted(ctx,stand,modelId){
- const data=ctx.data,trial=ctx.xpStagingArrival,air=ctx.xpStagingAirTrial;
+ const data=ctx.data,trial=ctx.xpStagingArrivals?.[data?.airportId]??ctx.xpStagingArrival,air=Object.values(ctx.xpStagingAirTrials??{}).find(a=>a.destinationId===data?.airportId&&a.modelId===modelId)??ctx.xpStagingAirTrial;
  if(!stand?.xpArrivalOnly||data?.source!=="x-plane-apt.dat"||data.eligibleForProduction!==false||air?.arrivalTaxi!==true||air?.operational!==false||air?.productionReady!==false||air.destinationId!==data.airportId||air.destinationFetchedAt!==data.fetchedAt||air.modelId!==modelId||trial?.status!=="ready"||trial.airportId!==data.airportId||trial.icao!==data.code||trial.fetchedAt!==data.fetchedAt||trial.modelId!==modelId||trial.operational!==false||trial.productionReady!==false)return false;
  const feature=data.features.find(f=>f.id===stand.id&&f.kind==="parking_position");
  if(!feature||feature.ref!==stand.label||feature.xpMaxCode!==stand.standCode||!data.graph.nodes[stand.nodeId])return false;

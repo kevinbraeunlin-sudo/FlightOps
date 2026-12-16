@@ -274,7 +274,12 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
       // Release Tower now, rather than at the end of the taxiway.
       if(elapsed>=e.durationMs){l.stage="Vacated";l.releaseAt=at;g.stage="Awaiting taxi-in";}
       else transferExitToGround(t,g,at,elapsed);
-      event(id,"RUNWAY_VACATED",at);continue;
+      event(id,"RUNWAY_VACATED",at);
+      if(ctx.taxiInEnabled!==false){
+       const tail=s.tails.find(x=>x.id===id),rr=record(tail),gg=rr?.groundPreview;
+       if(gg?.landing?.stage==="Runway clear")admitRollingArrival(tail,rr,gg,at);
+      }
+      continue;
      }
     }
     if(elapsed>=e.durationMs){
@@ -467,6 +472,15 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const path=liveGroundPreviewPath(t,g);
   paths.set(t.id,{stage:g.stage,path});return path;
  }
+ function admitRollingArrival(t,r,g,now){
+  const plan=prepareRollingTaxiIn(ctx,s,t,r,now,barriers,localVehicles(),localOwners());
+  if(!plan)return false;
+  r.arrivalStand=groundArrivalReservation(r,t,plan.stand,now);
+  const {path,limit,motionStart,...snapshot}=plan;
+  g.taxiIn={...snapshot,assignedAt:now};g.landing.stage="Vacated";g.landing.releaseAt=now;g.landing.lastAt=now;
+  g.stage="Taxi-in";g.motion={...motionStart,end:limit.distance,kind:limit.kind,complete:false};g.blocker=null;g.crossingYields=[];g.reason=null;g.towerWait=null;delete g.rollingTaxiInRetryAt;delete g.taxiInRetryAt;
+  paths.set(t.id,{stage:g.stage,path});return true;
+ }
  function prepareGround(now){
   updateTowService(s,origin.id,now);
   for(const id of local().map(t=>t.id)){
@@ -479,14 +493,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    const r=record(t),g=r?.groundPreview;
    if(t.phase!=="Taxi-in"||g?.taxiIn)continue;
    if(g?.landing?.stage==="Runway clear"&&now>=(g.rollingTaxiInRetryAt??0)){
-    const plan=prepareRollingTaxiIn(ctx,s,t,r,now,barriers,localVehicles(),localOwners());
-    if(plan){
-     r.arrivalStand=groundArrivalReservation(r,t,plan.stand,now);
-     const {path,limit,motionStart,...snapshot}=plan;
-     g.taxiIn={...snapshot,assignedAt:now};g.landing.stage="Vacated";g.landing.releaseAt=now;g.landing.lastAt=now;
-     g.stage="Taxi-in";g.motion={...motionStart,end:limit.distance,kind:limit.kind,complete:false};g.blocker=null;g.crossingYields=[];g.reason=null;g.towerWait=null;delete g.rollingTaxiInRetryAt;delete g.taxiInRetryAt;
-     paths.set(t.id,{stage:g.stage,path});continue;
-    }
+    if(admitRollingArrival(t,r,g,now))continue;
     // A real obstruction, missing stand or unverified join may still
     // require a stop; keep the already protected fallback trajectory.
     g.rollingTaxiInRetryAt=now+5000;
