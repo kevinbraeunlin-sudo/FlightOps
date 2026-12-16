@@ -124,7 +124,7 @@ test("XA-TST MMMY native touchdown and complete runway clearance to Ground",()=>
  const row=Object.values(final.records)[0],r=Object.values(restored.records)[0],g=row.groundPreview,l=g?.landing;
  const barriers=runwayBarriers(mty.pack,destination),intrusion=g?.pose&&!g.pose.airborne?liveRunwayIntrusion(g.pose,modelId,destination,barriers):null;
  const owners=landingOwners(final,43,destination).filter(o=>o.id===1);
- report.landingTrial={actual:row.actual,lastMissedApproach:g?.lastMissedApproach,approachReason:g?.approach?.reason,approachGoAroundReason:g?.approach?.goAroundReason,goAroundCount:g?.approach?.goAroundCount,decisionEvidence:l?.decisionEvidence,clearance:l?.clearance,phase:final.tails[0].phase,stage:g?.stage,reason:g?.reason,landing:l?.stage,landingReason:l?.reason,exitReason:l?.exitReason,runway:l?.plan?.ident,touchdownAt:l?.touchdownAt,vacatedAt:l?.vacatedAt,releaseAt:l?.releaseAt,exit:l?.exit?{ref:l.exit.exitRef,releaseNodeId:l.exit.releaseNodeId,entrySpeedKt:l.exit.entrySpeedKt,highSpeed:l.exit.highSpeed,chain:l.exit.chain,crossingKeys:l.exit.crossingKeys,brakeMode:l.exit.brake.mode,peakDecel:l.exit.brake.peakDecel,normalCap:l.plan.braking.normal}:null,pose:g?.pose,intrusion,owners:owners.map(o=>({key:o.key,stage:o.stage})),actualIN:false,fullFlightAccepted:false};save();
+ report.landingTrial={actual:row.actual,lastMissedApproach:g?.lastMissedApproach,approachReason:g?.approach?.reason,approachGoAroundReason:g?.approach?.goAroundReason,goAroundCount:g?.approach?.goAroundCount,decisionEvidence:l?.decisionEvidence,clearance:l?.clearance,phase:final.tails[0].phase,stage:g?.stage,reason:g?.reason,landing:l?.stage,landingReason:l?.reason,exitReason:l?.exitReason,runway:l?.plan?.ident,touchdownAt:l?.touchdownAt,vacatedAt:l?.vacatedAt,releaseAt:l?.releaseAt,exit:l?.exit?{ref:l.exit.exitRef,releaseNodeId:l.exit.releaseNodeId,entrySpeedKt:l.exit.entrySpeedKt,highSpeed:l.exit.highSpeed,chain:l.exit.chain,crossingKeys:l.exit.crossingKeys,brakeMode:l.exit.brake.mode,peakDecel:l.exit.brake.peakDecel,normalCap:l.plan.braking.normal,crossingReleasedAt:l.exit.crossingReleasedAt}:null,pose:g?.pose,intrusion,owners:owners.map(o=>({key:o.key,stage:o.stage})),actualIN:false,fullFlightAccepted:false};save();
  console.log("B77W landing trial",JSON.stringify(report.landingTrial));
  // Capture the first actual missed-approach decision before a later retry
  // can replace its controller state. No altered separation or landing rules.
@@ -145,6 +145,8 @@ test("XA-TST MMMY native touchdown and complete runway clearance to Ground",()=>
  assert.equal(l.stage,"Vacated");assert.deepEqual(intrusion,[]);assert.equal(owners.length,0);
  assert.ok(l.exit?.brake.mode==="Normal"||l.exit?.brake.mode==="Comfort"||l.exit?.brake.mode==="Taxi from stop","No traffic pressure: normal braking preferred");
  if(l.exit?.brake.version===1)assert.ok(l.exit.brake.peakDecel<=l.plan.braking.normal+1e-6);
+ if(l.exit?.highSpeed)assert.ok(l.exit.entrySpeedKt<=30.01);
+ for(const key of l.exit?.crossingKeys??[])assert.ok(l.exit.crossingReleasedAt?.[key]>row.actual.ON&&l.exit.crossingReleasedAt[key]<=l.vacatedAt,"Crossing must be released by actual clearance");
  assert.equal(row.actual.IN,undefined);assert.deepEqual(r.actual,row.actual);assert.deepEqual(r.groundPreview.pose,g.pose);assert.equal(JSON.stringify([mex.pack,mty.pack]),before);
  report.landingTrial.replayVerified=true;save();
 });
@@ -164,4 +166,21 @@ test("Physical runway protection extends beyond taxi graph without inventing con
  assert.equal(landingPlan(h,modelId,origin,runwayBarriers(invalid,origin),"Dry"),null,"Mismatched physical geometry must not be accepted");
  assert.equal(JSON.stringify(mty.pack),before);
  console.log("B77W physical runway preflight",JSON.stringify({runway:"29",lengthM:plan.lengthM,stoppingM:plan.stoppingM,oldProtectionRejected:true,physicalProtectionAccepted:true}));
+});
+
+
+import {canReserveLanding} from "../src/progressiveLanding.js";
+test("Crossing runway ownership blocks landing until independently released",()=>{
+ const shape={x:1000,y:1000,u:{x:1,y:0},v:{x:0,y:1},halfLength:50,halfWidth:40};
+ const own={...shape,x:0,y:0};
+ const plan={airportId:43,key:"11/29",ident:"29",shapes:[own],fullShapes:[own]};
+ const crossing={airportId:43,key:"16/34",ident:"34",shapes:[shape]};
+ const exit={shapes:[own],crossingKeys:["16/34"],crossingProtection:[{key:"16/34",shapes:[shape]}],startedAt:10};
+ const l={stage:"Landing roll",plan,exit,lastAt:20,touchdownAt:10};
+ const state={records:{one:{aircraftId:1,groundPreview:{landing:l}}}};
+ let owners=landingOwners(state,43);
+ assert.ok(owners.some(o=>o.key==="16/34"&&o.stage==="Runway crossing"));assert.equal(canReserveLanding(crossing,2,owners),false);
+ l.exit.crossingReleasedAt={"16/34":21};owners=landingOwners(state,43);
+ assert.equal(owners.some(o=>o.key==="16/34"),false);assert.equal(canReserveLanding(crossing,2,owners),true);
+ assert.equal(canReserveLanding(plan,2,owners),false);
 });

@@ -26,7 +26,7 @@ import {beginApproach,stepApproach,approachActive,makeLandingHandoff,reassessApp
 import {coordinateApproaches,approachRunwayKey,finalTrafficGap,coordinateFinalSpeeds,finalGoAroundReason,untrackedHandoffHistory} from "./progressiveApproachControl.js";
 import {retainFinalSpeedInstruction,finalSpeedGate} from "./finalSpeed.js";
 import {landingPlan,beginLanding,stepLanding,landingActive,landingOwners,landingOwnsRunway,canReserveLanding,landingConflictOwners,landingClearance} from "./progressiveLanding.js";
-import {progressiveExitCandidates,exitPose,exitRemainingShapes,lineUpBehindExit,exitPathProgress,exitGroundPath} from "./progressiveRunwayExit.js";
+import {progressiveExitCandidates,exitPose,exitRemainingShapes,lineUpBehindExit,exitPathProgress,exitGroundPath,releaseExitCrossings} from "./progressiveRunwayExit.js";
 import {rolloutTraffic,rolloutUrgent,chooseRollout} from "./progressiveRolloutControl.js";
 import {progressiveBrakeAt} from "./progressiveLandingBrake.js";
 import {liveGroundPreviewPath} from "./liveGroundPreviewPath.js";
@@ -263,7 +263,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
      }
     }
     const e=l.exit,elapsed=at-(e.startedAt??l.touchdownAt),pose=exitPose(e,elapsed,l.plan.fieldFt);
-    g.pose=pose;l.lastAt=at;if(e.brake.version===1)l.brakeDeceleration=elapsed<e.brake.seconds*1000?progressiveBrakeAt(e.brake,elapsed/1000).deceleration:0;
+    g.pose=pose;l.lastAt=at;releaseExitCrossings(e,pose,elapsed,origin,at);if(e.brake.version===1)l.brakeDeceleration=elapsed<e.brake.seconds*1000?progressiveBrakeAt(e.brake,elapsed/1000).deceleration:0;
     const wasClear=l.stage==="Runway clear";
     if(!wasClear){
      l.stage=elapsed>=e.brake.seconds*1000?"Runway exit":"Landing roll";g.stage=l.stage;

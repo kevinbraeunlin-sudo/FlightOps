@@ -52,9 +52,14 @@ export function landingOwners(state,airportId=null,origin=null){
    if(r.groundPreview.motion?.kind==="exit ground")return [];
    const shapes=exitRemainingShapes(exit,pose,elapsed,origin);return [{id:r.aircraftId,...l.plan,key:null,stage:"Exit corridor",shapes,fullShapes:shapes,grantedAt:l.grantedAt}];
   }
-  const extra=exit?.crossingShapes??[];
+  // Legacy plans lacked keyed protection: keep their conservative reservation.
+  const protections=(exit?.crossingProtection??[]).filter(p=>exit.crossingReleasedAt?.[p.key]==null);
+  const extra=exit?.crossingProtection?[]:exit?.crossingShapes??[];
   const shapes=[...(verified?exitRemainingShapes(exit,pose,elapsed,origin):l.plan.shapes),...extra];
-  return [{id:r.aircraftId,...l.plan,shapes,fullShapes:exit?[...l.plan.shapes,...exit.shapes,...extra]:l.plan.fullShapes,stage:l.stage==="Final"?"Landing final":l.stage,grantedAt:l.grantedAt,exitVerified:verified,vacateAt:verified?(exit.startedAt??l.touchdownAt)+(exit.clearMs??exit.durationMs):null,currentShape:verified?liveShape(pose,l.modelId,origin):null}];
+  const primary={id:r.aircraftId,...l.plan,shapes,fullShapes:exit?[...l.plan.shapes,...exit.shapes,...extra]:l.plan.fullShapes,stage:l.stage==="Final"?"Landing final":l.stage,grantedAt:l.grantedAt,exitVerified:verified,vacateAt:verified?(exit.startedAt??l.touchdownAt)+(exit.clearMs??exit.durationMs):null,currentShape:verified?liveShape(pose,l.modelId,origin):null};
+  // Separate physical ownership makes crossings visible to all Tower and
+  // Approach scopes. Releasing one runway never releases the landing runway.
+  return [primary,...protections.map(p=>({id:r.aircraftId,airportId:l.plan.airportId,key:p.key,ident:p.key,stage:"Runway crossing",shapes:p.shapes,fullShapes:p.shapes,grantedAt:exit.startedAt??l.touchdownAt}))];
  });
 }
 // Airborne same-direction finals are sequencing intents, not physical
