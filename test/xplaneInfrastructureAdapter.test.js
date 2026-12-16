@@ -12,3 +12,26 @@ test("MMMX staging preserves graph directions and never invents stand links",()=
  for(const [i,e] of source.edges.entries()){const f=p.features[i];assert.equal(f.oneway,e.oneway?"yes":"no");assert.equal(f.xpMaxCode,e.maxCode);assert.deepEqual(f.xpZones,e.zones);}
  assert.throws(()=>stageXpInfrastructure(source,{id:42,icao:"EDDM",lat:48,lng:11}));
 });
+
+import {auditXpTaxiNetwork} from "../src/xplaneTaxiNetworkAudit.js";
+test("MMMX systematic A320 network audit across stands and both runways",()=>{
+ const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
+ const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200);
+ const p=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1);
+ const runways=p.features.filter(f=>f.id.startsWith("xp-runway/"));
+ assert.equal(runways.length,2);
+ const before=JSON.stringify(p.graph.positions);
+ const summary={stands:p.counts.parking_position,handoffs:0,arrival:{ok:0,failed:0},departure:{ok:0,failed:0}};
+ for(const a of p.xpStandAccess){
+  if(!a.networkEndNode)continue;summary.handoffs++;
+  for(const runway of runways){
+   const audit=auditXpTaxiNetwork(p,{standId:a.standId,modelId:"a320-200",runwayId:runway.id});
+   assert.equal(audit.operational,false);
+   for(const result of audit.paths){assert.equal(result.operational,false);summary[result.direction][result.path?"ok":"failed"]++;}
+  }
+ }
+ console.log("MMMX network audit",JSON.stringify(summary));
+ assert.ok(summary.handoffs>0);
+ assert.ok(summary.arrival.ok>0&&summary.departure.ok>0);
+ assert.equal(JSON.stringify(p.graph.positions),before);
+});
