@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {FIRST_AIRPORT_BATCH,planXpAuditBatch} from "../src/xpAuditBatchPlan.js";
+const a=(id,icao,type="large_airport",scheduled=true)=>({id,icao,type,scheduled});
+const catalogue=[a(1,"AAAA"),a(2,"BBBB","medium_airport"),a(3,"CCCC","large_airport",false),a(4,"DDDD","small_airport"),a(5,"EEEE"),a(6,"EEEE")];
+const index=new Map([["AAAA",{icao:"AAAA",path:"AAAA.dat"}],["EEEE",{icao:"EEEE"}]]);
+test("first batch contains seven agreed airports",()=>assert.deepEqual(FIRST_AIRPORT_BATCH,["MMMX","MMMY","MMGL","EDDM","EDDF","EDDS","EDDK"]));
+test("explicit batch retains missing and ambiguous identities without guessing",()=>{const p=planXpAuditBatch(catalogue,index,{codes:["AAAA","BBBB","EEEE","FFFF"]});assert.deepEqual(p.entries.map(e=>e.status),["ready-for-audit","source-unavailable","blocked","blocked"]);assert.equal(p.entries[1].airport.id,2);});
+test("stable pagination prioritizes scheduled large then medium, excludes small",()=>{const p=planXpAuditBatch(catalogue,index,{limit:2});assert.deepEqual(p.entries.map(e=>e.icao),["AAAA","EEEE"]);assert.equal(p.totalLargeMedium,4);assert.equal(p.nextOffset,2);const q=planXpAuditBatch(catalogue,index,{offset:p.nextOffset,limit:2});assert.deepEqual(q.entries.map(e=>e.icao),["BBBB","CCCC"]);assert.equal(q.nextOffset,null);});
+test("reject malformed inputs",()=>{for(const opts of [{codes:["AAAA","AAAA"]},{codes:["../X"]},{limit:21},{offset:-1}])assert.throws(()=>planXpAuditBatch(catalogue,index,opts));});

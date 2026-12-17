@@ -1,0 +1,98 @@
+name: X-Plane airport batch diagnostics
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/xplane-airport-batch.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: First seven, explicit ICAOs, or paged large/medium catalogue
+        type: choice
+        options: [first, explicit, catalogue]
+        default: first
+      codes:
+        description: Space separated ICAO codes for explicit mode (max 20)
+        type: string
+        default: ''
+      offset:
+        description: Catalogue offset
+        type: number
+        default: 0
+      limit:
+        description: Catalogue batch size (1–20)
+        type: number
+        default: 7
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      has_airports: ${{ steps.plan.outputs.has_airports }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/xpAuditBatchPlan.test.js test/airportAdmission.test.js
+      - run: npm run data:airports
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/flightops-xp-source/apt.dat.gz
+          key: flightgear-ws3-82df60d737257f183b9a3c53aaaaf24ec5658a5f82656de7986ae9304afb6cce
+      - name: Prepare pinned source catalogue
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/flightops-xp-source"
+          mkdir -p "$dir"
+          if [ ! -f "$dir/apt.dat.gz" ]; then
+            curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 240 --max-filesize 268435456 --output "$dir/apt.dat.gz" 'https://gitlab.com/flightgear/fgdata/-/raw/next/Airports/apt.dat.ws3.gz'
+          fi
+          python3 scripts/publish-xp-airport-source.py "$dir/apt.dat.gz" src/generated/airports.json public/xplane-preview 82df60d737257f183b9a3c53aaaaf24ec5658a5f82656de7986ae9304afb6cce
+      - id: plan
+        env:
+          AUDIT_MODE: ${{ inputs.mode || 'first' }}
+          AUDIT_CODES: ${{ inputs.codes }}
+          AUDIT_OFFSET: ${{ inputs.offset || 0 }}
+          AUDIT_LIMIT: ${{ inputs.limit || 7 }}
+        run: node scripts/prepare-xp-audit-batch.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xp-audit-input
+          path: xp-audit-input
+          if-no-files-found: error
+  audit:
+    needs: prepare
+    if: needs.prepare.outputs.has_airports == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        icao: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: xp-audit-input
+          path: xp-audit-input
+      - name: Audit airport (source, all model/stand pairs, native preflight)
+        env:
+          ICAO: ${{ matrix.icao }}
+        run: timeout --signal=TERM 32m node scripts/audit-xp-airport-batch.mjs "$ICAO"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xp-audit-${{ matrix.icao }}
+          path: xp-audit-results/${{ matrix.icao }}
+          if-no-files-found: warn
