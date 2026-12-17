@@ -1,7 +1,7 @@
 // One session worker owns the catalog and index; return only bounded search results.
 let worker=null,ready=null,serial=0;
 const pending=new Map(),cache=new Map();
-export function searchKey(query="",filters={},limit=60){return JSON.stringify([query.trim().toLowerCase(),filters.type||"all",!!filters.scheduled,limit]);}
+export function searchKey(query="",filters={},limit=60){return JSON.stringify([query.trim().toLowerCase(),filters.type||"all",!!filters.scheduled,filters.diagnostic===true,limit]);}
 function fail(error){if(worker)worker.terminate();worker=null;ready=null;cache.clear();for(const p of pending.values()){clearTimeout(p.timer);p.reject(error);}pending.clear();}
 function send(type,extra={}){
  return new Promise((resolve,reject)=>{
