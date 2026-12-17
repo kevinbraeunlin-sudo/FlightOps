@@ -2196,3 +2196,8 @@ Suggested next implementation order: confirm latest combined CI and deployment f
 
 ### v194 deployment recovery (2026-12-17)
 - Pages run 49998637893 failed isolated MMMX preview/ground suite: 38/40 passed, two pinned eligible-count assertions expected 5188 but observed 6224 after Airbus reference dimensions. Updated both exact baselines in 70af1bc; retained model-specific heavy restrictions, non-operational flags, coverage and geometry assertions. New CI pending; no claim of successful deployment or validation of new native aircraft. Generic endurance expansion was not committed and remains open.
+
+
+### Manufacturer weight audit — first tranche (2026-12-17)
+- e24af23: six pending Airbus models receive manufacturer structural weight sets (A220-100, A321LR, A321XLR WV100, A340-300 WV024, A340-600 WV101, A310-300 WV013). Source URLs stored. Nine pending models still need complete official weight sets. No purchase/dispatch activation.
+- d8b611b: six existing Airbus models receive separate manufacturerWeightReference sets (A320-200, A320neo, A321-200, A321neo, A350-900 WV022, A350-1000 WV006). Existing IF-derived active values unchanged until payload/cabin/save migration tested. A350-900 existing fuel corresponds to ULR; do not silently mix standard and ULR. Manufacturer variant choice is a game baseline, not a claim all other certified variants are wrong. Boeing official plan manuals https://www.boeing.com/commercial/airports/plan-manuals identified; Boeing and regional weight audit pending. Remaining aircraft catalogue, native dynamics, pricing and market release pending; artwork explicitly deferred. CI not checked for these commits.
