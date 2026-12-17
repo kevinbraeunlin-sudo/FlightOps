@@ -21,7 +21,16 @@ const rows=[
  ["a350-1000",155000,322000,236000,261800,138200,69900,480,73.79,64.75,10259,.85,43100],
  ["a380-800",276600,575000,395000,393700,254100,51400,854,72.57,79.75,7991,.85,43000]
 ];
+// Separate official reference from legacy active IF-derived limits until payload/save migration is tested.
+const manufacturerWeightReference={
+ "a320-200":{mtowKg:78000,mlwKg:66000,structuralMzfwKg:62500,maxRampWeightKg:78400,fuelCapacityL:27200,source:"https://www.aircraft.airbus.com/en/aircraft/a320-family/a320ceo"},
+ "a320neo":{mtowKg:79000,mlwKg:68400,structuralMzfwKg:65300,maxRampWeightKg:79400,fuelCapacityL:26730,source:"https://www.aircraft.airbus.com/en/aircraft/a320-family/a320neo"},
+ "a321-200":{mtowKg:93500,mlwKg:77800,structuralMzfwKg:73800,maxRampWeightKg:93900,fuelCapacityL:30030,source:"https://www.aircraft.airbus.com/en/aircraft/a320-family/a321ceo"},
+ "a321neo":{mtowKg:97000,mlwKg:79200,structuralMzfwKg:75600,maxRampWeightKg:97400,fuelCapacityL:32940,source:"https://www.aircraft.airbus.com/en/aircraft/a320-family/a321neo"},
+ "a350-900":{mtowKg:280000,mlwKg:207000,structuralMzfwKg:194000,maxRampWeightKg:280900,fuelCapacityL:138000,fuelKg:108330,variant:"WV022",source:"https://aircraft.airbus.com/sites/g/files/jlcbta126/files/2025-07/AC_A350_20250715.pdf"},
+ "a350-1000":{mtowKg:319000,mlwKg:236000,structuralMzfwKg:223000,maxRampWeightKg:319900,fuelCapacityL:158790,fuelKg:124650,variant:"WV006",source:"https://aircraft.airbus.com/sites/g/files/jlcbta126/files/2025-07/AC_A350_20250715.pdf"}
+};
 export const AIRBUS_PROFILES=Object.freeze({...AIRBUS_REFERENCE_PROFILES,...Object.fromEntries(rows.map(([id,emptyWeightKg,mtowKg,mlwKg,observedZeroFuelKg,fuelKg,cargoKg,maxPassengers,lengthM,wingspanM,rangeNm,cruiseMach,ceilingFt])=>[id,Object.freeze({
- emptyWeightKg,mtowKg,mlwKg,observedZeroFuelKg,fuelKg,cargoKg,maxPassengers,lengthM,wingspanM,rangeNm,cruiseMach,ceilingFt,structuralMzfwKg:null,passengerWeightKg:77,passengerWeightVerified:id==="a220-300",emptyWeightInferred:id==="a220-300",fuelReadingUncertain:["a320-200","a330-300","a330-900neo"].includes(id),weightSource:"IF in-simulator user measurements (rounded)",performanceSource:"Infinite Flight public fleet reference",geometrySource:"Real aircraft reference dimensions",geometryNote:["a319-100","a320-200","a321-200"].includes(id)?"Wingtip fences; sharklet option span 35.8 m":null
+ ...(manufacturerWeightReference[id]?{manufacturerWeightReference:Object.freeze(manufacturerWeightReference[id])}:{}),emptyWeightKg,mtowKg,mlwKg,observedZeroFuelKg,fuelKg,cargoKg,maxPassengers,lengthM,wingspanM,rangeNm,cruiseMach,ceilingFt,structuralMzfwKg:null,passengerWeightKg:77,passengerWeightVerified:id==="a220-300",emptyWeightInferred:id==="a220-300",fuelReadingUncertain:["a320-200","a330-300","a330-900neo"].includes(id),weightSource:"IF in-simulator user measurements (rounded)",performanceSource:"Infinite Flight public fleet reference",geometrySource:"Real aircraft reference dimensions",geometryNote:["a319-100","a320-200","a321-200"].includes(id)?"Wingtip fences; sharklet option span 35.8 m":null
 })]))});
 export const aircraftWingspan=(model,options={})=>model.geometryNote&&options.wingtip==="sharklet"?35.8:model.wingspanM;
