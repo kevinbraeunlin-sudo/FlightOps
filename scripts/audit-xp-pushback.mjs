@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+import {parseAirport,previewXpAirport} from '../src/xplanePreview.js';
+import {stageXpInfrastructure} from '../src/xplaneInfrastructureAdapter.js';
+import {auditXpAirportPushbacks} from '../src/xplaneAirportPushbackReport.js';
+const [code='MMMY',id='43',lat='25.778',lng='-100.107']=process.argv.slice(2);
+if(!/^[A-Z0-9]{4}$/.test(code)||![id,lat,lng].every(x=>Number.isFinite(Number(x))))throw Error('Expected ICAO, airport id, latitude, longitude');
+const raw=fs.readFileSync(`public/xplane-preview/${code}/${code}.dat`,'utf8').split(/\r?\n/),first=raw.findIndex(s=>/^1\s/.test(s)),last=raw.findIndex(s=>/^99\s*$/.test(s)),format=Number(raw.find(s=>/^(1130|1200)\s/.test(s))?.split(/\s+/)[0]);
+if(first<0||last<=first||![1130,1200].includes(format))throw Error('Invalid airport source');
+const source=parseAirport(raw.slice(first,last),format),airport={id:Number(id),icao:code,lat:Number(lat),lng:Number(lng),type:'large_airport',elevationFt:source.elevationFt};
+const pack=stageXpInfrastructure(source,airport,1),preview=previewXpAirport(source,airport.id,airport),report=auditXpAirportPushbacks(pack,source,preview);
+fs.writeFileSync(`${code.toLowerCase()}-pushback-audit.json`,JSON.stringify(report,null,2));
+console.log(code,'pushback audit',JSON.stringify(report.coverage));

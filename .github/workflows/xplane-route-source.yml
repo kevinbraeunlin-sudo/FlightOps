@@ -11,10 +11,17 @@ on:
       - 'src/xplanePoeGround.js'
       - 'src/xplaneBaselineMovement.js'
       - 'src/xplaneStandAccessTrial.js'
+      - 'src/xplaneStandPushbackAudit.js'
+      - 'src/xplaneNativePushbackCheck.js'
+      - 'src/xplaneAirportPushbackReport.js'
       - 'test/xpCurvedPushback.test.js'
       - 'public/xplane-preview/index.json'
+      - 'public/xplane-preview/MMMY/MMMY.dat'
       - 'scripts/audit-mmmy-full.mjs'
+      - 'scripts/audit-xp-pushback.mjs'
       - 'test/xpSourceAcquisition.test.js'
+      - 'test/xpStandPushbackAudit.test.js'
+      - 'test/xpNativePushbackCheck.test.js'
 permissions:
   contents: read
 jobs:
@@ -27,12 +34,16 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/xpCurvedPushback.test.js test/xpSourceAcquisition.test.js test/networkInfrastructure.test.js test/routeAirportPreflight.test.js
+      - run: node --test test/xpCurvedPushback.test.js test/xpSourceAcquisition.test.js test/networkInfrastructure.test.js test/routeAirportPreflight.test.js test/xpStandPushbackAudit.test.js test/xpNativePushbackCheck.test.js
       - run: node scripts/audit-mmmy-full.mjs
+        if: always()
+      - run: node scripts/audit-xp-pushback.mjs MMMY 43 25.778 -100.107
         if: always()
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: mmmy-full-airport-audit
-          path: mmmy-full-airport-audit.json
+          path: |
+            mmmy-full-airport-audit.json
+            mmmy-pushback-audit.json
           if-no-files-found: warn
