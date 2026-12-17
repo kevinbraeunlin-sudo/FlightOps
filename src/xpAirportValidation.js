@@ -2,6 +2,7 @@
 // Bump when airport audit, movement rules or native aircraft profiles change.
 import {createDatabaseConnection} from './databaseConnection.js';
 export const XP_AUDIT_VERSION=1;
+const recentReports=new Map();
 export function summarizeXpAirportAudit(report,icao){
  if(report?.airport!==icao||report.productionReady!==false||report.operational!==false||!Array.isArray(report.rows)||!Array.isArray(report.gates)||!Array.isArray(report.remoteAccess)||report.coverage?.cases!==report.rows.length||report.coverage.gates!==report.gates.length||report.coverage.stands*report.coverage.models!==report.rows.length)throw Error('Incomplete X-Plane audit report');
  const count=(rows,p)=>rows.filter(p).length,passed=new Set(report.rows.filter(r=>r.status==='passed').map(r=>r.standId));
@@ -24,6 +25,8 @@ export function createXpAirportValidator({run,read=async()=>null,write=async()=>
     progress('Validating '+icao+' gates and stand access…');
     const report=await run(airport,source);summary=summarizeXpAirportAudit(report,icao);
     try{persistent=await write({icao,key,report});}catch{}
+    if(!persistent){recentReports.delete(icao);recentReports.set(icao,{icao,key,report});while(recentReports.size>2)recentReports.delete(recentReports.keys().next().value);}
+    else recentReports.delete(icao);
    }
    const result={status:'audited',summary,persistent,productionReady:false};
    session.set(icao,{key,result});return result;
@@ -44,3 +47,14 @@ function run(airport,source){return new Promise((resolve,reject)=>{
  try{worker.postMessage({airport,source});}catch(e){finish(e);}
 });}
 export const validateXpAirport=createXpAirportValidator({run,read,write});
+
+// Reports contain source/stand/aircraft diagnostics, never the player's save.
+export async function readXpAirportAudit(airport){
+ const icao=[airport.icao,airport.ident,airport.gps].find(c=>typeof c==='string'&&/^[A-Z][A-Z0-9]{3}$/.test(c));
+ let record=recentReports.get(icao);if(!record)record=await read(icao);
+ if(!record)throw Error('No airport audit available. Retry automatic validation.');
+ const [version,code,sha,id,lat,lng,format]=JSON.parse(record.key);
+ if(version!==XP_AUDIT_VERSION||code!==icao||id!==airport.id||lat!==airport.lat||lng!==airport.lng||!/^[a-f0-9]{40}$/.test(sha)||![1130,1200].includes(format))throw Error('Airport audit is outdated. Retry automatic validation.');
+ summarizeXpAirportAudit(record.report,icao);
+ return {version,icao,sourceSha:sha,format,airportId:id,report:record.report};
+}
