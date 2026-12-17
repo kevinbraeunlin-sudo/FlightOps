@@ -23,6 +23,11 @@ const rows=[
 ];
 // Separate official reference from legacy active IF-derived limits until payload/save migration is tested.
 const manufacturerWeightReference={
+ "a220-300":{"mtowKg":70900,"mlwKg":61000,"structuralMzfwKg":58000,"maxRampWeightKg":71200,"fuelCapacityL":21508,"rangeNm":3400,"maxPassengers":160,"source":"https://www.aircraft.airbus.com/en/aircraft/a220/a220-300"},
+ "a330-300":{"mtowKg":242000,"mlwKg":187000,"structuralMzfwKg":175000,"maxRampWeightKg":242900,"fuelCapacityL":139090,"rangeNm":6350,"maxPassengers":440,"source":"https://www.aircraft.airbus.com/en/aircraft/a330/a330-300"},
+ "a330-800neo":{"mtowKg":251000,"mlwKg":186000,"structuralMzfwKg":176000,"maxRampWeightKg":251900,"fuelCapacityL":139090,"rangeNm":8100,"maxPassengers":406,"source":"https://www.aircraft.airbus.com/en/aircraft/a330/a330-800"},
+ "a330-900neo":{"mtowKg":253000,"mlwKg":191000,"structuralMzfwKg":183000,"maxRampWeightKg":253900,"fuelCapacityL":139090,"rangeNm":7350,"maxPassengers":465,"source":"https://www.aircraft.airbus.com/en/aircraft/a330/a330-900"},
+ "a319-100":{"mtowKg":75500,"mlwKg":62500,"structuralMzfwKg":58500,"maxRampWeightKg":75900,"fuelCapacityL":24209,"fuelKg":19004,"fuelDensityKgL":0.785,"variant":"WV002 passenger CFM engine","source":"https://aircraft.airbus.com/sites/g/files/jlcbta126/files/2025-07/AC_A319_20250715.pdf#page=36"},
  "a320-200":{mtowKg:78000,mlwKg:66000,structuralMzfwKg:62500,maxRampWeightKg:78400,fuelCapacityL:27200,source:"https://www.aircraft.airbus.com/en/aircraft/a320-family/a320ceo"},
  "a320neo":{mtowKg:79000,mlwKg:68400,structuralMzfwKg:65300,maxRampWeightKg:79400,fuelCapacityL:26730,source:"https://www.aircraft.airbus.com/en/aircraft/a320-family/a320neo"},
  "a321-200":{mtowKg:93500,mlwKg:77800,structuralMzfwKg:73800,maxRampWeightKg:93900,fuelCapacityL:30030,source:"https://www.aircraft.airbus.com/en/aircraft/a320-family/a321ceo"},
