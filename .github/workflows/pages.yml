@@ -43,6 +43,10 @@ jobs:
           fi
           python3 scripts/test-publish-xp-airport-source.py
           python3 scripts/publish-xp-airport-source.py "$dir/apt.dat.gz" src/generated/airports.json public/xplane-preview 82df60d737257f183b9a3c53aaaaf24ec5658a5f82656de7986ae9304afb6cce
+      - name: Test airport import, preview and published source checksums
+        run: |
+          node --test test/xpAirportTestPreview.test.js test/xpSourceAcquisition.test.js test/xpAirportValidation.test.js test/networkInfrastructure.test.js test/routeAirportPreflight.test.js
+          node scripts/check-xp-source-catalog.mjs
       - run: npx vite build
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'

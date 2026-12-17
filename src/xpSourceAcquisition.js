@@ -42,15 +42,17 @@ export function createXpSourceRequester({baseURL,fetcher=fetch,read=async()=>nul
   if(!indexTask)indexTask=(async()=>{const bytes=await boundedResponse(new URL("xplane-preview/index.json",baseURL),fetcher,2*1024*1024);index=normalizeXpSourceIndex(JSON.parse(new TextDecoder().decode(bytes)));indexAt=Date.now();return index;})().finally(()=>{indexTask=null;});
   return indexTask;
  }
- async function staged(source,airport,progress,persistent){
+ async function staged(source,airport,progress,persistent,sourceReady){
+  sourceReady(source);
   const result={...source,status:"staged",persistent};
   if(validate){try{result.validation=await validate(airport,source,progress);}catch(e){result.validation={status:"error",reason:String(e?.message??e),productionReady:false};}}
   return result;
  }
- function request(airport,progress=()=>{}){
+ function request(airport,progress=()=>{},onSource=()=>{}){
   const code=xpAirportCode(airport);if(!code)return Promise.resolve({status:"unavailable",reason:"No ICAO identity"});
-  if(pending.has(code)){const p=pending.get(code);p.listeners.add(progress);if(p.last)progress(p.last);return p.task;}
-  const state={listeners:new Set([progress]),last:"",task:null};
+  if(pending.has(code)){const p=pending.get(code);p.listeners.add(progress);p.sources.add(onSource);if(p.last)progress(p.last);if(p.source){try{onSource(p.source);}catch{}}return p.task;}
+  const state={listeners:new Set([progress]),sources:new Set([onSource]),last:"",source:null,task:null};
+  const sourceReady=source=>{state.source=source;for(const fn of state.sources){try{fn(source);}catch{}}};
   const notify=message=>{state.last=message;for(const listener of state.listeners){try{listener(message);}catch{}}};
   const task=(async()=>{
    notify("Checking "+code+" source catalogue…");
@@ -59,7 +61,7 @@ export function createXpSourceRequester({baseURL,fetcher=fetch,read=async()=>nul
    notify("Checking "+code+" local source…");
    const cached=session.get(code)??await read(code);
    if(cached?.gitBlobSha===entry.gitBlobSha&&cached.eligibleForProduction===false){
-    try{const source=await verifyXpSourceBytes(new TextEncoder().encode(cached.raw),entry,airport);return staged(source,airport,notify,!session.has(code));}catch{}
+    try{const source=await verifyXpSourceBytes(new TextEncoder().encode(cached.raw),entry,airport);return staged(source,airport,notify,!session.has(code),sourceReady);}catch{}
    }
    notify("Downloading X-Plane source "+code+"…");
    const bytes=await boundedResponse(new URL("xplane-preview/"+entry.path,baseURL),fetcher,LIMIT);
@@ -67,7 +69,7 @@ export function createXpSourceRequester({baseURL,fetcher=fetch,read=async()=>nul
    const source=await verifyXpSourceBytes(bytes,entry,airport);
    let persistent=false;try{persistent=await write(source);}catch{}
    if(!persistent)session.set(code,source);else session.delete(code);
-   return staged(source,airport,notify,persistent);
+   return staged(source,airport,notify,persistent,sourceReady);
   })().finally(()=>pending.delete(code));
   state.task=task;pending.set(code,state);return task;
  }return {request};
@@ -76,7 +78,7 @@ const DB=createDatabaseConnection({name:"flightops-xplane-source",version:1,upgr
 async function read(code){try{const tx=await DB.start("sources");return await new Promise((resolve,reject)=>{const req=tx.objectStore("sources").get(code);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}catch{return null;}}
 async function write(source){const tx=await DB.start("sources","readwrite");return new Promise((resolve,reject)=>{tx.objectStore("sources").put(source);tx.oncomplete=()=>resolve(true);tx.onabort=()=>reject(tx.error);tx.onerror=()=>{};});}
 let requester;
-export function requestXpSource(airport,progress){
+export function requestXpSource(airport,progress,onSource){
  requester??=createXpSourceRequester({baseURL:new URL(import.meta.env.BASE_URL,document.baseURI),read,write,validate:validateXpAirport});
- return requester.request(airport,progress);
+ return requester.request(airport,progress,onSource);
 }

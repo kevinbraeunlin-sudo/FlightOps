@@ -20,3 +20,8 @@ test("a second observer sees the current airport stage and later worker progress
  const requester=createXpSourceRequester({baseURL:"https://example.test/",fetcher:async url=>{if(String(url).endsWith("index.json"))return new Response(JSON.stringify(raw));downloads++;return new Response(bytes);},validate:async(a,s,progress)=>{progress("Validating gates 1/58");started();await gate;progress("Validating gates 58/58");return {status:"audited",productionReady:false};}});
  const a=requester.request(airport,m=>first.push(m));await entered;const b=requester.request(airport,m=>second.push(m));assert.deepEqual(second,["Validating gates 1/58"]);release();await Promise.all([a,b]);assert.equal(downloads,1);assert.deepEqual(second,["Validating gates 1/58","Validating gates 58/58"]);assert.equal(first.at(-1),second.at(-1));
 });
+test('verified source is available to late preview observers before audit completion',async()=>{
+ let release,entered;const gate=new Promise(r=>release=r),ready=new Promise(r=>entered=r),first=[],second=[];let downloads=0;
+ const requester=createXpSourceRequester({baseURL:'https://example.test/',fetcher:async url=>{if(String(url).endsWith('index.json'))return new Response(JSON.stringify(raw));downloads++;return new Response(bytes);},validate:async()=>{entered();await gate;return {status:'audited',productionReady:false};}});
+ const a=requester.request(airport,()=>{},s=>first.push(s.gitBlobSha));await ready;const b=requester.request(airport,()=>{},s=>second.push(s.gitBlobSha));assert.deepEqual(first,[index.get('MMMY').gitBlobSha]);assert.deepEqual(second,first);release();await Promise.all([a,b]);assert.equal(downloads,1);
+});
