@@ -12,3 +12,5 @@ test('all candidates tested even after success, and incompatible models not exer
 test('adapter failures cannot silently disappear or become success',()=>{
  const r=auditXpStandPushbacks({...input,prepare:m=>{if(m.id==='E')throw Error('unsupported');return input.prepare(m);},validate:()=>({})});assert.equal(r.gates[0].status,'blocked');assert.equal(r.rows.find(x=>x.modelId==='E'&&x.standId==='xp-stand/0').reason,'unsupported');assert.equal(r.rows.find(x=>x.modelId==='C'&&x.standId==='xp-stand/0').attempts[0].status,'blocked');
 });
+
+test('unknown dimensions, stand capacity and identity are blockers rather than exclusions',()=>{for(const reason of ['missing-dimensions','unknown-stand-size','source-identity-mismatch']){const r=auditXpStandPushbacks({...input,compatibility:()=>({eligible:false,reason})});assert.ok(r.rows.every(x=>x.status==='blocked'));assert.ok(r.gates.every(x=>x.status==='blocked'));}});

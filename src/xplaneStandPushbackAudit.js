@@ -14,7 +14,7 @@ export function auditXpStandPushbacks({stands,models,compatibility,prepare,valid
    const base={standId,standName:stand.name,standKind:stand.kind,modelId:model.id,operational:false};
    let match;
    try{match=compatibility(model,index);}catch(e){rows.push({...base,status:'blocked',reason:String(e?.message??e)});continue;}
-   if(!match?.eligible){rows.push({...base,status:'excluded',reason:match?.reason??'Compatibility unknown'});continue;}
+   if(!match?.eligible){const unknown=match?.reason==='missing-dimensions'||match?.reason==='unknown-stand-size'||match?.reason==='source-identity-mismatch'||!match?.reason;rows.push({...base,status:unknown?'blocked':'excluded',reason:match?.reason==='missing-dimensions'?'Native aircraft dimensions or movement profile missing':match?.reason??'Compatibility unknown'});continue;}
    if(stand.kind!=='gate'){rows.push({...base,status:'not-exercised',reason:'Stand procedure must be classified before pushback'});continue;}
    const p=prepared.get(model.id);
    if(p.error){rows.push({...base,status:'blocked',reason:p.error});continue;}
