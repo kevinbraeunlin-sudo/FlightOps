@@ -13,6 +13,10 @@ on:
       - 'src/progressiveRunwayExit.js'
       - 'src/progressiveLanding.js'
       - 'src/progressiveLiveLab.js'
+      - 'src/progressiveTower.js'
+      - 'src/towerIntersectionProtection.js'
+      - 'test/towerIntersectionNative.test.js'
+      - 'test/towerIntersectionProtection.test.js'
       - 'src/progressiveTaxiIn.js'
       - 'src/runwayPlanning.js'
       - 'src/xpRotationLab.js'
@@ -34,6 +38,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - name: Test native crossing coordination
+        run: node --test test/towerIntersectionNative.test.js test/towerIntersectionProtection.test.js test/progressiveTower.test.js
       - name: Test actual Code E source and isolated native Tower
         run: node --test scripts/test-xplane-b77w.mjs
       - name: Test purchase taxi configuration persistence

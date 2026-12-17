@@ -5,6 +5,7 @@ import {lineUpBehindExit} from "./progressiveRunwayExit.js";
 import {bearing,distance,offset,airportRunwayCandidates} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {crossingOwners} from "./progressiveRunwayCrossing.js";
+import {departureIntersectionKeys,intersectionOwnerConflict,departureIntersectionOwners} from "./towerIntersectionProtection.js";
 import {livePose,liveShape,liveSweep,liveStoppingShapes,liveShapesConflict} from "./liveAircraftGround.js";
 const KT=.514444,EPS=1e-6,turn=(a,b)=>Math.abs((a-b+540)%360-180);
 const field=a=>Number.isFinite(a.elevationFt)?a.elevationFt:0;
@@ -20,7 +21,8 @@ export function towerQueue(requests){
 }
 // Verify the actual line-up endpoint is on the selected runway axis, and
 // the entire roll is inside identified mapped runway protection. Reject
-// incomplete data, opposite/closed direction or crossing another runway.
+// incomplete data or opposite/closed direction. Mapped intersections during
+// forward roll/climb are coordinated by physical runway ownership.
 export function towerPlan(ctx,route,t,g,path,barriers,at){
  const origin=ctx.profile.homebase,ident=g.taxi?.runwayEnd,key=physicalRunway(ident);
  if(!key||g.motion?.kind!=="holding point"||!g.motion.complete||g.motion.v>EPS||path.reverse)return null;
@@ -45,7 +47,6 @@ export function towerPlan(ctx,route,t,g,path,barriers,at){
  // A conservative continuous straight roll rectangle.
  const mid=liveShape({...offset(start,heading,perf.rollM/2/1852),heading},t.modelId,origin);
  mid.halfLength+=perf.rollM/2+2;mid.halfWidth+=2;
- if(liveShapesConflict([mid],others.map(b=>b.shape)))return null;
  const climbSeconds=Math.ceil(1000/perf.climbFpm*60);
  const clearM=remaining-perf.rollM+model.lengthM+30;
  const climbDistance=Math.max(clearM,perf.targetKt*KT*climbSeconds);
@@ -57,10 +58,12 @@ export function towerPlan(ctx,route,t,g,path,barriers,at){
  // Keep the runway protected during initial climb; intersecting physical
  // runways are conservatively unavailable while this corridor is occupied.
  const shapes=[...line,mid,climbMid];
- return {airportId:origin.id,modelId:t.modelId,ident,key,heading,start:{lat:start.lat,lng:start.lng},rotation,handoff,runwayEndPoint:{...runway.opposite},perf,handoffSeconds,shapes,lineShapes:line,readyShapes:[liveShape(start,t.modelId,origin)],lineEnd:path.length,fieldFt:field(origin)};
+ const crossedRunwayKeys=departureIntersectionKeys(key,others,[mid,climbMid],liveShapesConflict);
+ if(crossedRunwayKeys===null)return null;
+ return {crossedRunwayKeys,airportId:origin.id,modelId:t.modelId,ident,key,heading,start:{lat:start.lat,lng:start.lng},rotation,handoff,runwayEndPoint:{...runway.opposite},perf,handoffSeconds,shapes,lineShapes:line,readyShapes:[liveShape(start,t.modelId,origin)],lineEnd:path.length,fieldFt:field(origin)};
 }
 export function towerCanGrant(plan,owners,vehicles,id,origin){
- if(!plan||owners.some(o=>o.key===plan.key||liveShapesConflict(o.shapes,plan.shapes)))return false;
+ if(!plan||owners.some(o=>o.key===plan.key||intersectionOwnerConflict(plan,o)||liveShapesConflict(o.shapes,plan.shapes)))return false;
  return vehicles.every(v=>v.id===id||!liveShapesConflict(plan.shapes,liveStoppingShapes(v,origin)));
 }
 export function towerRollPose(plan,elapsed){
@@ -98,7 +101,8 @@ export function towerOwners(state,airportId=null){
  return [...crossingOwners(state,airportId),...Object.values(state.records).flatMap(r=>{
   const z=r.groundPreview?.tower;if(!z||z.stage==="Handoff"||airportId!=null&&(z.plan.airportId??r.originId)!==airportId)return [];
   const plan=z.plan,shapes=z.stage==="Line-up"?plan.lineShapes:z.stage==="Line-up ready"?plan.readyShapes:plan.shapes;
-  return [{id:r.aircraftId,...plan,airportId:plan.airportId??r.originId,fullShapes:plan.shapes,shapes:shapes||plan.shapes,stage:z.stage,grantedAt:z.grantedAt}];
+  const primary={id:r.aircraftId,...plan,airportId:plan.airportId??r.originId,fullShapes:plan.shapes,shapes:shapes||plan.shapes,stage:z.stage,grantedAt:z.grantedAt};
+  return [primary,...departureIntersectionOwners(primary)];
  })];
 }
 const behind=(candidate,leader)=>{
@@ -116,7 +120,7 @@ export function towerCanLineUp(plan,owners,vehicles,id,origin,conditionalIds=[])
   if(o.key===plan.key){
    if(conditionalIds.includes(o.id)&&lineUpBehindExit(plan,o))continue;
    if(["Runway crossing","Landing final","Landing roll","Runway exit","Awaiting runway exit","Go-around","Rollout unresolved"].includes(o.stage)||!behind(plan,o)||liveShapesConflict(plan.lineShapes,occupied)||liveShapesConflict(plan.readyShapes,occupied))return false;
-  }else if(liveShapesConflict(plan.shapes,occupied))return false;
+  }else if(intersectionOwnerConflict(plan,o)||liveShapesConflict(plan.shapes,occupied))return false;
  }
  // The first entrant must have its full corridor clear, later entrants only
  // their line-up/standing area: the predecessor occupies their future roll.
@@ -140,7 +144,7 @@ export function towerTakeoffWait(plan,owners,vehicles,id,origin,now,wakeUntil){
   if(o.key===plan.key){
    if(["Runway crossing","Landing final","Landing roll","Runway exit","Awaiting runway exit","Go-around","Rollout unresolved"].includes(o.stage)||o.ident!==plan.ident||o.stage==="Takeoff"||o.stage==="Initial climb"||!behind(o,plan))return "Preceding runway traffic";
   }
-  if(liveShapesConflict(shapes,o.shapes))return "Runway corridor occupied";
+  if(intersectionOwnerConflict(plan,o)||liveShapesConflict(shapes,o.shapes))return "Runway corridor occupied";
  }
  if(vehicles.some(v=>v.id!==id&&liveShapesConflict(shapes,liveStoppingShapes(v,origin))))return "Runway corridor occupied";
  return null;
