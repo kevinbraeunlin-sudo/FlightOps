@@ -1,0 +1,125 @@
+// Provisional external reference dimensions, not a native movement or dispatch profile.
+const rows=[
+  [
+    "a220-100",
+    35,
+    35.1,
+    "https://www.aircraft.airbus.com/en/aircraft/a220/a220-100",
+    {}
+  ],
+  [
+    "a319neo",
+    33.84,
+    35.8,
+    "https://learningzone.eurocontrol.int/Ilp/Customs/ATCPFDB/details.aspx?ICAO=A19N",
+    {}
+  ],
+  [
+    "a321lr",
+    44.51,
+    35.8,
+    "https://www.aircraft.airbus.com/en/aircraft/a320-family/a321neo",
+    {
+      "mtowKg": 97000,
+      "rangeNm": 4000,
+      "maxPassengers": 244
+    }
+  ],
+  [
+    "a321xlr",
+    44.51,
+    35.8,
+    "https://www.aircraft.airbus.com/en/aircraft/a320-family/a321xlr",
+    {
+      "mtowKg": 101500,
+      "rangeNm": 4700,
+      "maxPassengers": 244
+    }
+  ],
+  [
+    "a340-200",
+    59.42,
+    60.3,
+    "https://planesizes.com/families/airbus-a340/",
+    {
+      "mtowKg": 275000
+    }
+  ],
+  [
+    "a340-300",
+    63.69,
+    60.3,
+    "https://planesizes.com/families/airbus-a340/",
+    {
+      "mtowKg": 276500
+    }
+  ],
+  [
+    "a340-500",
+    67.93,
+    63.45,
+    "https://planesizes.com/families/airbus-a340/",
+    {
+      "mtowKg": 380000
+    }
+  ],
+  [
+    "a340-600",
+    75.36,
+    63.45,
+    "https://planesizes.com/families/airbus-a340/",
+    {
+      "mtowKg": 380000
+    }
+  ],
+  [
+    "a300b2",
+    53.61,
+    44.83,
+    "https://planesizes.com/families/airbus-a300/",
+    {}
+  ],
+  [
+    "a300b4",
+    53.61,
+    44.84,
+    "https://www.howmany.travel/pages/airplane_models/airbus-a300.php",
+    {}
+  ],
+  [
+    "a300-600",
+    54.08,
+    44.85,
+    "https://planesizes.com/families/airbus-a300/",
+    {}
+  ],
+  [
+    "a300-600r",
+    54.08,
+    44.84,
+    "https://www.howmany.travel/pages/airplane_models/airbus-a300.php",
+    {}
+  ],
+  [
+    "a310-200",
+    46.66,
+    43.9,
+    "https://learningzone.eurocontrol.int/Ilp/Customs/ATCPFDB/details.aspx?ICAO=A310",
+    {}
+  ],
+  [
+    "a310-300",
+    46.66,
+    43.9,
+    "https://planesizes.com/families/airbus-a300/",
+    {}
+  ],
+  [
+    "a320-100",
+    37.57,
+    34.1,
+    "https://learningzone.eurocontrol.int/Ilp/Customs/ATCPFDB/details.aspx?ICAO=A320",
+    {}
+  ]
+];
+export const AIRBUS_REFERENCE_PROFILES=Object.freeze(Object.fromEntries(rows.map(([id,lengthM,wingspanM,geometrySource,fields])=>[id,Object.freeze({lengthM,wingspanM,geometrySource,dimensionStatus:"provisional-reference",weightSource:fields.mtowKg?geometrySource:null,performanceSource:fields.rangeNm?geometrySource:null,...fields})])));

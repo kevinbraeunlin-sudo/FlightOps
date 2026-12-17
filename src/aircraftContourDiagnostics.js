@@ -12,6 +12,7 @@ export function diagnosticContourModel(model){
 function family(model){
  const id=model.id;
  if(id==="a380-800")return [0.105,0.19,-0.16,0.37,0.19,4];
+ if(id.startsWith("a340"))return [0.095,0.15,-0.16,0.34,0.16,4];
  if(id.startsWith("747"))return [0.085,0.16,-0.18,0.36,0.18,4];
  if(id.startsWith("dash-8")||id.startsWith("c-130"))return [0.085,0.13,0.02,0.32,0.16,id.startsWith("c-130")?4:2];
  if(id.startsWith("crj")||id==="challenger-350")return [0.085,0.03,-0.19,0.36,0.16,2];
