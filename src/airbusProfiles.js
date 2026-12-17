@@ -23,6 +23,9 @@ const rows=[
 ];
 // Separate official reference from legacy active IF-derived limits until payload/save migration is tested.
 const manufacturerWeightReference={
+ "a318-100":{"mtowKg":68000,"mlwKg":57500,"structuralMzfwKg":54500,"maxRampWeightKg":68400,"variant":"WV005 passenger","source":"https://aircraft.airbus.com/sites/g/files/jlcbta126/files/2025-01/AC_A318_0624.pdf#page=29"},
+ "a330-200":{"mtowKg":242000,"mlwKg":182000,"structuralMzfwKg":166000,"maxRampWeightKg":242900,"variant":"WV081","source":"https://www.aircraft.airbus.com/sites/default/files/2025-12/AC_A330_20251201.pdf#page=53"},
+ "a380-800":{"mtowKg":575000,"mlwKg":394000,"structuralMzfwKg":369000,"maxRampWeightKg":577000,"variant":"WV008","source":"https://www.aircraft.airbus.com/sites/default/files/2025-12/AC_A380_20251201.pdf#page=30"},
  "a220-300":{"mtowKg":70900,"mlwKg":61000,"structuralMzfwKg":58000,"maxRampWeightKg":71200,"fuelCapacityL":21508,"rangeNm":3400,"maxPassengers":160,"source":"https://www.aircraft.airbus.com/en/aircraft/a220/a220-300"},
  "a330-300":{"mtowKg":242000,"mlwKg":187000,"structuralMzfwKg":175000,"maxRampWeightKg":242900,"fuelCapacityL":139090,"rangeNm":6350,"maxPassengers":440,"source":"https://www.aircraft.airbus.com/en/aircraft/a330/a330-300"},
  "a330-800neo":{"mtowKg":251000,"mlwKg":186000,"structuralMzfwKg":176000,"maxRampWeightKg":251900,"fuelCapacityL":139090,"rangeNm":8100,"maxPassengers":406,"source":"https://www.aircraft.airbus.com/en/aircraft/a330/a330-800"},
