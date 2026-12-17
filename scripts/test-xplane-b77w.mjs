@@ -240,6 +240,8 @@ test("XA-TST return departure preflight from exact MMMY 207-208",()=>{
  console.log("B77W rotation",JSON.stringify(report.rotation));
  assert.ok(a.actual.IN&&b?.actual.OUT>a.actual.IN&&b.actual.OFF>b.actual.OUT&&b.actual.ON>b.actual.OFF&&b.actual.IN>b.actual.ON,"Actual two-leg rotation required");
  assert.equal(a.aircraftId,b.aircraftId);assert.equal(b.turnaround.onBlockAt,a.actual.IN);assert.equal(final.tails[0].airportId,42);
+ for(const row of rows){assert.equal(row.groundPreview?.taxiIn?.exitPrefix,true,"Expected continuous exit to taxi-in: "+row.number+" · "+row.groundPreview?.rollingTaxiInReason);assert.equal(row.groundPreview.taxiIn.maxTaxiSpeedKt,22);}
+ assert.deepEqual(replay,final);
  assert.deepEqual(Object.values(replay.records).map(r=>r.actual),Object.values(final.records).map(r=>r.actual));
  report.returnPreflight.actualReturn=true;save();
 });

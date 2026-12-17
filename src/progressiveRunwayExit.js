@@ -107,18 +107,21 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
      }catch{return null;}};
      const candidate=buildCandidate(chain);
      if(candidate){
-      // A dense HST often clears the footprint at an intermediate map
-      // node. Keep a safe stopping buffer along the same forward exit
-      // instead of targeting a stop immediately at the first clear node.
+      // A dense exit often clears the footprint at an intermediate map
+      // node. Keep a safe stopping buffer along the same forward exit.
+      // X-Plane names one physical taxiway across multiple source edges;
+      // follow only an unambiguous forward continuation, including on
+      // ordinary exits. Each directed edge and the entire longer path
+      // must still pass the original size, movement and protection checks.
       // If the extension is not verified, keep the original safe exit.
       let selected=candidate;
-      if(candidate.highSpeed){
+      if(candidate.highSpeed||!stopped&&data.source==="x-plane-apt.dat"){
        const extended=[...chain];let extra=0;
        while(extended.length<MAX_NODES&&extra<240){
-        const prev=extended.at(-2),last=extended.at(-1),way=adj.get(prev)?.find(e=>e.to===last)?.wayId;
-        if(way==null)break;
+        const prev=extended.at(-2),last=extended.at(-1),prior=adj.get(prev)?.find(e=>e.to===last);
+        if(!prior)break;
         const here=coord(nodes[last]),incoming=bearing(coord(nodes[prev]),here);
-        const links=(adj.get(last)||[]).filter(e=>e.wayId===way&&!extended.includes(e.to)&&!runwayNodes.has(e.to)&&metres(entry,coord(nodes[e.to]))<=MAX_EXIT_DISTANCE_M&&turn(incoming,bearing(here,coord(nodes[e.to])))<=45);
+        const links=(adj.get(last)||[]).filter(e=>(e.wayId===prior.wayId||data.source==="x-plane-apt.dat"&&prior.ref&&e.ref===prior.ref)&&!extended.includes(e.to)&&!runwayNodes.has(e.to)&&metres(entry,coord(nodes[e.to]))<=MAX_EXIT_DISTANCE_M&&turn(incoming,bearing(here,coord(nodes[e.to])))<=45);
         if(links.length!==1)break;
         const next=links[0].to;extra+=metres(here,coord(nodes[next]));extended.push(next);
        }
