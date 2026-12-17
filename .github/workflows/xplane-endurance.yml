@@ -1,0 +1,29 @@
+name: X-Plane native 48h endurance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/xplane-endurance.yml'
+permissions:
+  contents: read
+jobs:
+  native-endurance:
+    name: MMMX-MMMY · same tail · 48 simulated hours
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Run actual native 48-hour lifecycle
+        run: timeout --signal=TERM 80m node scripts/verify-xp-endurance.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xp-native-48h-endurance
+          path: xp-endurance-results/
+          if-no-files-found: warn
+          retention-days: 30
