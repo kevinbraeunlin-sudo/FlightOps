@@ -32,11 +32,13 @@ async function pump(){
   if(token!==generation||!desired.includes(id))return;
   if(!details){attempted.add(id);update(id,"error","Airport not found in current catalog");return;}
   const a=details.airport;airport=a;
-  let xp=null;
-  try{xp=await requestXpSource(a,message=>{if(desired.includes(id))xpUpdate(id,{status:message.startsWith("Validating ")?"validating":"downloading",reason:message});});if(desired.includes(id))xpUpdate(id,{status:xp.status,summary:xp.summary,persistent:xp.persistent,validation:xp.validation,reason:xp.validation?.reason??xp.reason});}catch(e){if(desired.includes(id))xpUpdate(id,{status:"error",reason:String(e?.message||e)});}
+  // An existing operational package should not hold up the newly opened airport.
   const cached=await readInfrastructure(a);
   if(token!==generation||!desired.includes(id))return;
   if(cacheMatches(cached.data,a)){waiting.delete(id);attempted.add(id);loaded(id,cached.data,cached.persistent,a);return;}
+  let xp=null;
+  try{xp=await requestXpSource(a,message=>{if(desired.includes(id))xpUpdate(id,{status:message.startsWith("Validating ")?"validating":"downloading",reason:message});});if(desired.includes(id))xpUpdate(id,{status:xp.status,summary:xp.summary,persistent:xp.persistent,validation:xp.validation,reason:xp.validation?.reason??xp.reason});}catch(e){if(desired.includes(id))xpUpdate(id,{status:"error",reason:String(e?.message||e)});}
+  if(token!==generation||!desired.includes(id))return;
   // New X-Plane airports stay staged until admission. Do not fetch a second, legacy layout automatically.
   if(xp?.status==="staged"){waiting.delete(id);attempted.add(id);update(id,xp.validation?.status==="audited"?"staged":"error",xp.validation?.status==="audited"?"Local audit complete · live admission pending":xp.validation?.reason??"Airport validation incomplete");return;}
   if(navigator.onLine===false||document.visibilityState==="hidden"){update(id,"queued");return;}

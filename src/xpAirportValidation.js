@@ -17,13 +17,15 @@ export function createXpAirportValidator({run,read=async()=>null,write=async()=>
   const memory=session.get(icao);if(memory?.key===key)return Promise.resolve(memory.result);
   if(pending.has(key))return pending.get(key);
   // One worker at a time on mobile, even if both route endpoints are new.
+  progress("Validating "+icao+" · waiting for audit worker…");
   const task=queue.then(async()=>{
    let cached=null;try{cached=await read(icao);}catch{}
    let summary,persistent=false;
    if(cached?.key===key){try{summary=summarizeXpAirportAudit(cached.report,icao);persistent=true;}catch{}}
    if(!summary){
     progress('Validating '+icao+' gates and stand access…');
-    const report=await run(airport,source);summary=summarizeXpAirportAudit(report,icao);
+    const report=await run(airport,source,progress);summary=summarizeXpAirportAudit(report,icao);
+    progress("Validating "+icao+" · saving audit results…");
     try{persistent=await write({icao,key,report});}catch{}
     if(!persistent){recentReports.delete(icao);recentReports.set(icao,{icao,key,report});while(recentReports.size>2)recentReports.delete(recentReports.keys().next().value);}
     else recentReports.delete(icao);
@@ -37,11 +39,11 @@ export function createXpAirportValidator({run,read=async()=>null,write=async()=>
 const DB=createDatabaseConnection({name:'flightops-xplane-audit',version:1,upgrade:db=>db.createObjectStore('audits',{keyPath:'icao'})});
 async function read(icao){const tx=await DB.start('audits');return new Promise((resolve,reject)=>{const req=tx.objectStore('audits').get(icao);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 async function write(record){const tx=await DB.start('audits','readwrite');return new Promise((resolve,reject)=>{tx.objectStore('audits').put(record);tx.oncomplete=()=>resolve(true);tx.onabort=()=>reject(tx.error);tx.onerror=()=>{};});}
-function run(airport,source){return new Promise((resolve,reject)=>{
+function run(airport,source,progress=()=>{}){return new Promise((resolve,reject)=>{
  const worker=new Worker(new URL('./xpAirportValidationWorker.js',import.meta.url),{type:'module'});
  const finish=(error,report)=>{clearTimeout(timer);worker.terminate();error?reject(error):resolve(report);};
  const timer=setTimeout(()=>finish(Error('Airport audit timed out; retry validation')),300000);
- worker.onmessage=e=>e.data?.ok===true?finish(null,e.data.report):finish(Error(e.data?.error||'Airport audit failed'));
+ worker.onmessage=e=>{if(typeof e.data?.progress==="string"){progress("Validating "+source.icao+" · "+e.data.progress);return;}e.data?.ok===true?finish(null,e.data.report):finish(Error(e.data?.error||'Airport audit failed'));};
  worker.onerror=e=>finish(Error(e.message||'Airport audit worker failed'));
  worker.onmessageerror=()=>finish(Error('Airport audit response unreadable'));
  try{worker.postMessage({airport,source});}catch(e){finish(e);}

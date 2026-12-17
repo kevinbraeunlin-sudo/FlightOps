@@ -7,7 +7,9 @@ self.onmessage=({data:{airport,source}})=>{
   const lines=source.raw.split(/\r?\n/),first=lines.findIndex(s=>/^1\s/.test(s)),last=lines.findIndex(s=>/^99\s*$/.test(s));
   if(first<0||last<=first)throw Error('Incomplete X-Plane airport source');
   const parsed=parseAirport(lines.slice(first,last),source.format),a={...airport,icao:source.icao};
+  const progress=message=>self.postMessage({progress:message});
+  progress("Preparing taxiway and runway geometry…");
   const pack=stageXpInfrastructure(parsed,a,1),preview=previewXpAirport(parsed,a.id,a);
-  self.postMessage({ok:true,report:auditXpAirportPushbacks(pack,parsed,preview)});
+  self.postMessage({ok:true,report:auditXpAirportPushbacks(pack,parsed,preview,undefined,progress)});
  }catch(e){self.postMessage({ok:false,error:String(e?.message??e)});}
 };

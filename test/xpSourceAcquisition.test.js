@@ -14,3 +14,9 @@ test("Import automatically invokes validation on downloaded and cached source, n
  const retry=await requester.request(airport);assert.equal(retry.validation.status,"audited");assert.equal(retry.eligibleForProduction,false);assert.equal(downloads,1);assert.equal(checks,2);
  assert.equal((await requester.request({...airport,icao:"MMGL"})).status,"not-published");assert.equal(checks,2);
 });
+
+test("a second observer sees the current airport stage and later worker progress without another download",async()=>{
+ let release,started;const gate=new Promise(r=>release=r),entered=new Promise(r=>started=r),first=[],second=[];let downloads=0;
+ const requester=createXpSourceRequester({baseURL:"https://example.test/",fetcher:async url=>{if(String(url).endsWith("index.json"))return new Response(JSON.stringify(raw));downloads++;return new Response(bytes);},validate:async(a,s,progress)=>{progress("Validating gates 1/58");started();await gate;progress("Validating gates 58/58");return {status:"audited",productionReady:false};}});
+ const a=requester.request(airport,m=>first.push(m));await entered;const b=requester.request(airport,m=>second.push(m));assert.deepEqual(second,["Validating gates 1/58"]);release();await Promise.all([a,b]);assert.equal(downloads,1);assert.deepEqual(second,["Validating gates 1/58","Validating gates 58/58"]);assert.equal(first.at(-1),second.at(-1));
+});

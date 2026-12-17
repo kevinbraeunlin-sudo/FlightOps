@@ -1,12 +1,14 @@
 // Exhaustive audit coverage; a passing local manoeuvre is not operational admission.
 // Adapters must use the native movement and runway-protection implementation.
-export function auditXpStandPushbacks({stands,models,compatibility,prepare,validate}){
+export function auditXpStandPushbacks({stands,models,compatibility,prepare,validate,progress=()=>{}}){
  const rows=[],prepared=new Map();
- for(const model of models){
+ for(const [i,model] of models.entries()){
+  progress("Preparing aircraft paths "+(i+1)+"/"+models.length+" · "+model.id);
   try{const trials=prepare(model);if(!Array.isArray(trials))throw Error('Missing departure candidates');prepared.set(model.id,{trials});}
   catch(e){prepared.set(model.id,{error:String(e?.message??e)});}
  }
  for(const [index,stand] of stands.entries()){
+  progress("Testing stand "+(index+1)+"/"+stands.length+" · "+stand.name);
   const standId='xp-stand/'+index;
   for(const model of models){
    const base={standId,standName:stand.name,standKind:stand.kind,modelId:model.id,operational:false};

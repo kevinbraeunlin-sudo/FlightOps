@@ -6,6 +6,7 @@ import {candidateRouteCabins} from "./routeCabinOptimization.js";
 import {rankStandardAircraft} from "./routePlanning.js";
 import {routeCycle,cyclicFleetRequirement} from "./weeklyRoutePatterns.js";
 import {routeDailyDemand,demandDay} from "./passengerDemand.js";
+import {classPoolAt,sumClasses} from "./routeClassDemand.js";
 import {legEstimate,mixedRotationEconomy,typePools,assignTypeRotations} from "./typeRotationPlanning.js";
 import {defaultOptions,orderQuote} from "./aircraftOrder.js";
 import {distanceNm,saveSchedule,datedHubReturn} from "./schedule.js";
@@ -22,32 +23,49 @@ export function isNewHubRoute(profile,a,b){
 // Evaluate each day's standard-cabin type economics independently of
 // availability, including the actual return date. Existing standards are
 // preferred for purchase; a route cabin is an alternative, not a refit.
-export function guidedProposal(profile,hub,spoke,now,{departureMinute=540,models=AIRCRAFT}={}){
+export function guidedServiceModels(hub,spoke,models=AIRCRAFT){
+ const nm=distanceNm(hub,spoke);
+ return models.filter(m=>m.marketEligible&&m.role!=="cargo"&&m.maxPassengers>0&&Number.isSafeInteger(m.gamePriceUsd)&&Number.isFinite(m.rangeNm)&&m.rangeNm>=nm);
+}
+export function guidedProposal(profile,hub,spoke,now,{departureMinute=540,models=AIRCRAFT,modelId=null,dailyRotations=1}={}){
+ if(!Number.isInteger(dailyRotations)||dailyRotations<1||dailyRotations>12||!Number.isInteger(departureMinute)||departureMinute<0||departureMinute>=1440)throw Error("Invalid daily service settings");
  const nm=distanceNm(hub,spoke),start=demandDay(now),owned=new Set((profile.fleet||[]).map(a=>a.modelId));
- const choices=models.filter(m=>m.marketEligible&&m.role!=="cargo"&&m.maxPassengers>0&&Number.isSafeInteger(m.gamePriceUsd)&&Number.isFinite(m.rangeNm)&&m.rangeNm>=nm).map(model=>({model,cycle:routeCycle(profile,hub,spoke,model),cabin:planningStandardCabin(profile,model)}));
+ const choices=guidedServiceModels(hub,spoke,models).filter(m=>!modelId||m.id===modelId).map(model=>({model,cycle:routeCycle(profile,hub,spoke,model),cabin:planningStandardCabin(profile,model)}));
  if(!choices.length)return null;
  const dailyCache=new Map(),demand=(from,to,at)=>{const k=from.id+":"+demandDay(at);if(!dailyCache.has(k))dailyCache.set(k,routeDailyDemand(profile,from,to,at));return dailyCache.get(k);};
  const rows=[];
- for(let day=0;day<7;day++){
-  let departure=start+day*DAY+departureMinute*MIN;if(departure<now)departure+=WEEK;
+ for(let day=0;day<7;day++)for(let slot=0;slot<dailyRotations;slot++){
+  const minute=mod(departureMinute+Math.floor(slot*1440/dailyRotations),1440);
+  let departure=start+day*DAY+minute*MIN;if(departure<=now)departure+=WEEK;
   const out=demand(hub,spoke,departure);
   const ranked=choices.flatMap(c=>{
    const returnDeparture=departure+c.cycle.returnOffset*MIN,back=demand(spoke,hub,returnDeparture),tail={id:1,modelId:c.model.id,cabin:c.cabin};
-   const a=legEstimate(tail,hub,spoke,departure,c.cycle.out,null,out.expectedByClass),b=legEstimate(tail,spoke,hub,returnDeparture,c.cycle.back,null,back.expectedByClass);
+   const a=legEstimate(tail,hub,spoke,departure,c.cycle.out,null,classPoolAt(out.expectedByClass,slot,dailyRotations)),b=legEstimate(tail,spoke,hub,returnDeparture,c.cycle.back,null,classPoolAt(back.expectedByClass,slot,dailyRotations));
    return [{...c,modelId:c.model.id,owned:owned.has(c.model.id),returnDeparture,net:a.net+b.net,booked:a.booked+b.booked,seats:a.seats+b.seats,out,back,outBooked:a.booked,outSeats:a.seats}];
   });
-  const pick=rankStandardAircraft(ranked)[0];if(!pick)continue;
+  const pick=rankStandardAircraft(ranked)[0]??ranked.sort((a,b)=>b.net-a.net||b.booked-a.booked||a.modelId.localeCompare(b.modelId))[0];if(!pick)continue;
   rows.push({departure,returnDeparture:pick.returnDeparture,ready:departure+pick.cycle.cycleMinutes*MIN,modelId:pick.model.id,outboundBlock:pick.cycle.out,inboundBlock:pick.cycle.back,outDemand:pick.out.expected,backDemand:pick.back.expected,standardBooked:pick.booked,standardSeats:pick.seats,standardOutboundBooked:pick.outBooked,standardOutboundSeats:pick.outSeats});
  }
  if(!rows.length)return null;
+ // Allocate each directional daily market once across ALL selected slots and
+ // types. Return flights can fall on a different UTC date.
+ const pools=new Map(),groups=new Map();
+ for(const row of rows)for(const [direction,from,to,at] of [["out",hub,spoke,row.departure],["back",spoke,hub,row.returnDeparture]]){
+  const key=direction+":"+demandDay(at),items=groups.get(key)||[];items.push({row,direction,from,to,at});groups.set(key,items);
+ }
+ for(const items of groups.values()){
+  items.sort((a,b)=>a.at-b.at);const x=items[0],daily=demand(x.from,x.to,x.at);
+  items.forEach((v,i)=>{const pool=classPoolAt(daily.expectedByClass,i,items.length);pools.set(v.direction+":"+v.row.departure,pool);});
+ }
+ const pool=(row,direction)=>pools.get(direction+":"+row.departure);
  const cabins={},virtual=[],forecastRows=[];
  // Optimize only the selected types, sharing one cabin across their dates.
  // Compare all candidate cabins using the same actual daily leg pools.
  for(const id of [...new Set(rows.map(r=>r.modelId))]){
   const c=choices.find(x=>x.model.id===id),selected=rows.filter(r=>r.modelId===id),standard=c.cabin;
-  const markets=[{days:selected.map(r=>({...demand(hub,spoke,r.departure),scheduled:1}))},{days:selected.map(r=>({...demand(spoke,hub,r.returnDeparture),scheduled:1}))}];
+  const markets=[{days:selected.map(r=>({at:r.departure,expected:sumClasses(pool(r,"out")),expectedByClass:pool(r,"out"),scheduled:1}))},{days:selected.map(r=>({at:r.returnDeparture,expected:sumClasses(pool(r,"back")),expectedByClass:pool(r,"back"),scheduled:1}))}];
   const options=candidateRouteCabins(c.model,standard,markets,nm,1);
-  const score=cabin=>selected.reduce((s,r)=>s+legEstimate({id:1,modelId:id,cabin},hub,spoke,r.departure,r.outboundBlock,null,demand(hub,spoke,r.departure).expectedByClass).net+legEstimate({id:1,modelId:id,cabin},spoke,hub,r.returnDeparture,r.inboundBlock,null,demand(spoke,hub,r.returnDeparture).expectedByClass).net,0);
+  const score=cabin=>selected.reduce((s,r)=>s+legEstimate({id:1,modelId:id,cabin},hub,spoke,r.departure,r.outboundBlock,null,pool(r,"out")).net+legEstimate({id:1,modelId:id,cabin},spoke,hub,r.returnDeparture,r.inboundBlock,null,pool(r,"back")).net,0);
   const ranked=options.map(cabin=>({cabin,net:score(cabin)})).sort((a,b)=>b.net-a.net);
   const recommended=ranked[0]?.cabin??standard,standardNet=score(standard);
   const firstOption=ranked.find(x=>x.cabin.first.count>standard.first.count&&x.net>Math.max(0,standardNet))?.cabin??null;
@@ -57,7 +75,8 @@ export function guidedProposal(profile,hub,spoke,now,{departureMinute=540,models
   forecastRows.push(...selected.map(r=>({...r,aircraftId})));
  }
  const economy=mixedRotationEconomy({...profile,fleet:virtual},forecastRows,hub,spoke);
- return economy.net>0?{rows:rows.sort((a,b)=>a.departure-b.departure),cabins,economy,departureMinute}:null;
+ for(const row of rows){const e=economy.byDeparture[row.departure];row.outDemand=e.out.marketShare;row.backDemand=e.back.marketShare;row.standardOutboundBooked=e.out.booked;row.standardOutboundSeats=e.out.seats;row.standardBooked=e.out.booked+e.back.booked;row.standardSeats=e.out.seats+e.back.seats;}
+ return {rows:rows.sort((a,b)=>a.departure-b.departure),cabins,economy,departureMinute,dailyRotations,modelId};
 }
 // Exact dated windows; never pin a registration. Cart aircraft are separate
 // hypothetical hub windows, not actual aircraft. Unknown availability does

@@ -23,6 +23,8 @@ jobs:
         run: mkdir -p public/infrastructure
       - name: Validate isolated MMMX preview and ground trial
         run: node --test test/xplanePreview.test.js test/xplaneGroundTrial.test.js test/xplaneInfrastructureAdapter.test.js
+      - name: Verify route planning and airport progress
+        run: node --test test/guidedRoutePlanning.test.js test/xpSourceAcquisition.test.js test/xpAirportValidation.test.js test/networkInfrastructure.test.js test/routeAirportPreflight.test.js test/xpStandPushbackAudit.test.js test/xpNativePushbackCheck.test.js
       - name: Prepare airport catalogue
         run: npm run data:airports
       - name: Restore pinned GPL airport archive

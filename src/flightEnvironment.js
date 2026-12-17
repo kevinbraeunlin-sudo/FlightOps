@@ -64,6 +64,9 @@ export async function loadDeliveryInfrastructure(airport){
 // existing local package; never refresh an active checkpoint's geometry.
 export async function prepareRouteAirport(airport,onProgress=()=>{}){
  try{
+  // Existing operational packages remain usable while source diagnostics run separately.
+  onProgress("Checking existing airport package "+(airport.icao||airport.ident)+"…");
+  try{await local.one(airport,true);if(ground[airport.id])return inspectActivationPack(airport,ground[airport.id],runways[airport.id]);}catch{}
   const xp=await requestXpSource(airport,onProgress);
   if(xp.status==="staged"){
    const v=xp.validation,summary=v?.summary;

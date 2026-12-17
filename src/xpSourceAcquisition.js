@@ -49,22 +49,27 @@ export function createXpSourceRequester({baseURL,fetcher=fetch,read=async()=>nul
  }
  function request(airport,progress=()=>{}){
   const code=xpAirportCode(airport);if(!code)return Promise.resolve({status:"unavailable",reason:"No ICAO identity"});
-  if(pending.has(code))return pending.get(code);
+  if(pending.has(code)){const p=pending.get(code);p.listeners.add(progress);if(p.last)progress(p.last);return p.task;}
+  const state={listeners:new Set([progress]),last:"",task:null};
+  const notify=message=>{state.last=message;for(const listener of state.listeners){try{listener(message);}catch{}}};
   const task=(async()=>{
+   notify("Checking "+code+" source catalogue…");
    const entry=(await entries()).get(code);
    if(!entry)return {icao:code,status:"not-published",reason:"X-Plane source not published; server-side extraction required"};
+   notify("Checking "+code+" local source…");
    const cached=session.get(code)??await read(code);
    if(cached?.gitBlobSha===entry.gitBlobSha&&cached.eligibleForProduction===false){
-    try{const source=await verifyXpSourceBytes(new TextEncoder().encode(cached.raw),entry,airport);return staged(source,airport,progress,!session.has(code));}catch{}
+    try{const source=await verifyXpSourceBytes(new TextEncoder().encode(cached.raw),entry,airport);return staged(source,airport,notify,!session.has(code));}catch{}
    }
-   progress("Downloading X-Plane source "+code+"…");
+   notify("Downloading X-Plane source "+code+"…");
    const bytes=await boundedResponse(new URL("xplane-preview/"+entry.path,baseURL),fetcher,LIMIT);
+   notify("Verifying "+code+" source…");
    const source=await verifyXpSourceBytes(bytes,entry,airport);
    let persistent=false;try{persistent=await write(source);}catch{}
    if(!persistent)session.set(code,source);else session.delete(code);
-   return staged(source,airport,progress,persistent);
+   return staged(source,airport,notify,persistent);
   })().finally(()=>pending.delete(code));
-  pending.set(code,task);return task;
+  state.task=task;pending.set(code,state);return task;
  }return {request};
 }
 const DB=createDatabaseConnection({name:"flightops-xplane-source",version:1,upgrade:db=>db.createObjectStore("sources",{keyPath:"icao"})});
