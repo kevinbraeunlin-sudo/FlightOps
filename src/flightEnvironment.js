@@ -65,7 +65,10 @@ export async function loadDeliveryInfrastructure(airport){
 export async function prepareRouteAirport(airport,onProgress=()=>{}){
  try{
   const xp=await requestXpSource(airport,onProgress);
-  if(xp.status==="staged")throw Error((airport.icao||airport.ident)+": X-Plane source downloaded; live airport validation not complete. Existing airline operations remain unchanged.");
+  if(xp.status==="staged"){
+   const v=xp.validation,summary=v?.summary;
+   throw Error((airport.icao||airport.ident)+": "+(summary?summary.gatesWithPass+"/"+summary.gates+" gates with verified local pushback. ":v?.status==="error"?"Airport audit failed: "+v.reason+". ":"X-Plane source downloaded. ")+"Live airport admission is still pending. Existing airline operations remain unchanged.");
+  }
   onProgress("X-Plane source not published · checking existing legacy airport package…");
   return await prepareAirportForRoute(airport,{
   hydrate:async()=>{await local.one(airport);if(!ground[airport.id])await local.one(airport,true);},

@@ -1,6 +1,7 @@
 // Source-only cache, never an operational airport admission.
 import {parseAirport,previewXpAirport} from "./xplanePreview.js";
 import {createDatabaseConnection} from "./databaseConnection.js";
+import {validateXpAirport} from "./xpAirportValidation.js";
 const LIMIT=12*1024*1024,ICAO=/^[A-Z][A-Z0-9]{3}$/;
 export function xpAirportCode(a){return [a?.icao,a?.ident,a?.gps].find(c=>typeof c==="string"&&ICAO.test(c))??null;}
 export function normalizeXpSourceIndex(raw){
@@ -34,12 +35,17 @@ async function boundedResponse(url,fetcher,limit){
  for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>limit){await reader.cancel();throw Error("X-Plane source too large");}chunks.push(value);}
  const bytes=new Uint8Array(total);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.length;}return bytes;
 }
-export function createXpSourceRequester({baseURL,fetcher=fetch,read=async()=>null,write=async()=>false}){
+export function createXpSourceRequester({baseURL,fetcher=fetch,read=async()=>null,write=async()=>false,validate=null}){
  let index=null,indexAt=0,indexTask=null;const pending=new Map(),session=new Map();
  async function entries(){
   if(index&&Date.now()-indexAt<60000)return index;
   if(!indexTask)indexTask=(async()=>{const bytes=await boundedResponse(new URL("xplane-preview/index.json",baseURL),fetcher,2*1024*1024);index=normalizeXpSourceIndex(JSON.parse(new TextDecoder().decode(bytes)));indexAt=Date.now();return index;})().finally(()=>{indexTask=null;});
   return indexTask;
+ }
+ async function staged(source,airport,progress,persistent){
+  const result={...source,status:"staged",persistent};
+  if(validate){try{result.validation=await validate(airport,source,progress);}catch(e){result.validation={status:"error",reason:String(e?.message??e),productionReady:false};}}
+  return result;
  }
  function request(airport,progress=()=>{}){
   const code=xpAirportCode(airport);if(!code)return Promise.resolve({status:"unavailable",reason:"No ICAO identity"});
@@ -49,14 +55,14 @@ export function createXpSourceRequester({baseURL,fetcher=fetch,read=async()=>nul
    if(!entry)return {icao:code,status:"not-published",reason:"X-Plane source not published; server-side extraction required"};
    const cached=session.get(code)??await read(code);
    if(cached?.gitBlobSha===entry.gitBlobSha&&cached.eligibleForProduction===false){
-    try{const source=await verifyXpSourceBytes(new TextEncoder().encode(cached.raw),entry,airport);return {...source,status:"staged",persistent:!session.has(code)};}catch{}
+    try{const source=await verifyXpSourceBytes(new TextEncoder().encode(cached.raw),entry,airport);return staged(source,airport,progress,!session.has(code));}catch{}
    }
    progress("Downloading X-Plane source "+code+"…");
    const bytes=await boundedResponse(new URL("xplane-preview/"+entry.path,baseURL),fetcher,LIMIT);
    const source=await verifyXpSourceBytes(bytes,entry,airport);
    let persistent=false;try{persistent=await write(source);}catch{}
    if(!persistent)session.set(code,source);else session.delete(code);
-   return {...source,status:"staged",persistent};
+   return staged(source,airport,progress,persistent);
   })().finally(()=>pending.delete(code));
   pending.set(code,task);return task;
  }return {request};
@@ -66,6 +72,6 @@ async function read(code){try{const tx=await DB.start("sources");return await ne
 async function write(source){const tx=await DB.start("sources","readwrite");return new Promise((resolve,reject)=>{tx.objectStore("sources").put(source);tx.oncomplete=()=>resolve(true);tx.onabort=()=>reject(tx.error);tx.onerror=()=>{};});}
 let requester;
 export function requestXpSource(airport,progress){
- requester??=createXpSourceRequester({baseURL:new URL(import.meta.env.BASE_URL,document.baseURI),read,write});
+ requester??=createXpSourceRequester({baseURL:new URL(import.meta.env.BASE_URL,document.baseURI),read,write,validate:validateXpAirport});
  return requester.request(airport,progress);
 }

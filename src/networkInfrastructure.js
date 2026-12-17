@@ -31,7 +31,7 @@ async function pump(){
   if(token!==generation||!desired.includes(id))return;
   if(!details){attempted.add(id);update(id,"error","Airport not found in current catalog");return;}
   const a=details.airport;airport=a;
-  try{const xp=await requestXpSource(a,message=>{if(desired.includes(id))xpUpdate(id,{status:"downloading",reason:message});});if(desired.includes(id))xpUpdate(id,{status:xp.status,summary:xp.summary,persistent:xp.persistent,reason:xp.reason});}catch(e){if(desired.includes(id))xpUpdate(id,{status:"error",reason:String(e?.message||e)});}
+  try{const xp=await requestXpSource(a,message=>{if(desired.includes(id))xpUpdate(id,{status:message.startsWith("Validating ")?"validating":"downloading",reason:message});});if(desired.includes(id))xpUpdate(id,{status:xp.status,summary:xp.summary,persistent:xp.persistent,validation:xp.validation,reason:xp.validation?.reason??xp.reason});}catch(e){if(desired.includes(id))xpUpdate(id,{status:"error",reason:String(e?.message||e)});}
   const cached=await readInfrastructure(a);
   if(token!==generation||!desired.includes(id))return;
   if(cacheMatches(cached.data,a)){waiting.delete(id);attempted.add(id);loaded(id,cached.data,cached.persistent,a);return;}
