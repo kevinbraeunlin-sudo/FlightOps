@@ -13,8 +13,8 @@ export function weightBalance(model,{passengers=0,cargoKg=0,fuelKg=0,taxiFuelKg=
  if(Number.isFinite(model.structuralMzfwKg)){if(zeroFuelKg>model.structuralMzfwKg)errors.push("Structural MZFW exceeded");}
  else warnings.push("Structural MZFW not verified; no structural clearance");
  if(Number.isFinite(model.observedZeroFuelKg)&&zeroFuelKg>model.observedZeroFuelKg+100)warnings.push("Above measured zero-fuel slider reference");
- if(!model.passengerWeightVerified)warnings.push("77 kg per passenger is a provisional assumption for this type");
- if(model.emptyWeightInferred)warnings.push("Empty weight inferred assuming zero cargo in screenshot");
- if(model.fuelReadingUncertain)warnings.push("Handwritten fuel capacity needs reconfirmation");
+ if(!model.passengerWeightVerified)warnings.push(model.passengerWeightKg+" kg per passenger is a provisional assumption for this type");
+ if(model.emptyWeightInferred)warnings.push(model.profileStatus==="provisional-game-calibration"?"Empty weight is a provisional reference or estimate":"Empty weight inferred assuming zero cargo in screenshot");
+ if(model.fuelReadingUncertain)warnings.push(model.profileStatus==="provisional-game-calibration"?"Estimated tank capacity needs reconfirmation":"Handwritten fuel capacity needs reconfirmation");
  return {passengerKg,zeroFuelKg,rampKg,takeoffKg,landingKg,remainingFuelKg:fuelKg-taxiFuelKg-tripFuelKg,errors,warnings,withinKnownLimits:errors.length===0,structuralVerified:Number.isFinite(model.structuralMzfwKg)};
 }
