@@ -2,7 +2,12 @@
 // reference; range/Mach/ceiling/seat limit use the existing IF catalogue.
 // Taxi/flight dynamics are provisional simulator calibration, not measured
 // limits. Do not invent a weight sheet or a substitute aircraft icon.
+import {EMBRAER_PROFILES} from "./embraerIntegrationProfiles.js";
 export const REGIONAL_PROFILES=Object.freeze({
+ ...EMBRAER_PROFILES,
+ // Existing E-Jets keep their catalogue seat/range values and gain missing geometry and motion inputs.
+ "e175":Object.freeze({lengthM:31.68,wingspanM:28.7,mtowKg:38790,mlwKg:34000,emptyWeightKg:21886,structuralMzfwKg:31700,fuelKg:9335,cargoKg:1000,passengerWeightKg:100,passengerWeightVerified:false,rangeNm:2150,maxPassengers:86,cruiseMach:.78,ceilingFt:41000,turn90Kt:13,acceleration:.52,deceleration:.76,straightKt:25,climbIAS:270,descentIAS:265,climbFpm:2200,approachIAS:132,weightSource:"https://www.embraer.com/media/o3sjzbwl/e175_spec.pdf",geometrySource:"Existing diagnostic E75L extended winglet reference",performanceSource:"Provisional game calibration"}),
+ "e190":Object.freeze({lengthM:36.24,wingspanM:28.72,mtowKg:50300,mlwKg:43000,emptyWeightKg:27753,structuralMzfwKg:40000,fuelKg:13000,cargoKg:700,passengerWeightKg:100,passengerWeightVerified:false,rangeNm:2450,maxPassengers:115,cruiseMach:.78,ceilingFt:41000,turn90Kt:12,acceleration:.50,deceleration:.74,straightKt:24,climbIAS:275,descentIAS:265,climbFpm:2100,approachIAS:135,weightSource:"https://embraer.com/media/jwsj1u1u/e190apm_apm_190-1.pdf",geometrySource:"Existing E190 diagnostic geometry",performanceSource:"Provisional game calibration; weight set requires exact variant recheck",fuelReadingUncertain:true,emptyWeightInferred:true}),
  // Manufacturer geometry and maximum takeoff weights (MHI CRJ family).
  // IF seat limits and published simulation ranges; all motion values are game calibration.
  ...Object.fromEntries([

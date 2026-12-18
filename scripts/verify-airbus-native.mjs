@@ -1,36 +1,16 @@
-// Test-only virtual catalogue: exactly one pending model is offered in this
-// process. Never writes source files or enables an offer in the shipped app.
-// Node >=22.15 registerHooks; no third-party dependency.
+// Isolated purchases use the real released catalogue; no persistent player state.
 import fs from "node:fs";
 import assert from "node:assert/strict";
-import {registerHooks} from "node:module";
 import {createHash} from "node:crypto";
-import {fileURLToPath} from "node:url";
-import {AIRBUS_PENDING_IDS,getAircraft} from "../src/aircraft.js";
+import {NEW_NATIVE_IDS,getAircraft} from "../src/aircraft.js";
 const id=process.argv[2],dir="airbus-native-results",sha=x=>createHash("sha256").update(x).digest("hex");
 fs.mkdirSync(dir,{recursive:true});
 const result={modelId:id,revision:process.env.GITHUB_SHA??null,scope:"isolated test-only purchase and MMMX/MMMY native operations; no production admission",status:"preparing",purchase:{status:"not-run"},preflight:null,simulatedMinutes:0,expectedLegs:8,completed:0,replayVerified:false,productionReady:false,legs:[]};
 const save=()=>fs.writeFileSync(dir+"/summary.json",JSON.stringify(result,null,2));
 save();
 try{
- const original=getAircraft(id);
- assert.ok(AIRBUS_PENDING_IDS.includes(id)&&original?.integrationPending&&!original.marketEligible&&original.gamePriceUsd===null,"Pending model required");
- // A query-qualified module is used for the real catalogue in this isolated
- // process; redirect dependencies to it without altering the file on disk.
- const target=new URL("../src/aircraft.js",import.meta.url).href,virtual=target+"?isolated-airbus-test="+encodeURIComponent(id);
- registerHooks({
-  resolve(specifier,context,nextResolve){const r=nextResolve(specifier,context);if(r.url===target&&context.parentURL!==import.meta.url)return {...r,url:virtual};return r;},
-  load(url,context,nextLoad){
-   if(url!==virtual)return nextLoad(url,context);
-   const raw=fs.readFileSync(fileURLToPath(target),"utf8"),anchor="marketEligible:price!==null,gamePriceUsd:price===null?null:price*1000000";
-   assert.ok(raw.includes(anchor),"Catalogue test adapter no longer matches");
-   const selected=JSON.stringify(id),source=raw.replace(anchor,"marketEligible:id==="+selected+"||price!==null,gamePriceUsd:id==="+selected+"?AIRCRAFT_PROFILES[id].proposedGamePriceUsd:price===null?null:price*1000000");
-   return {format:"module",source,shortCircuit:true};
-  }
- });
- const {getAircraft:labModel}=await import(virtual),model=labModel(id);
- assert.ok(model.marketEligible&&model.gamePriceUsd===original.proposedGamePriceUsd);
- assert.ok(!getAircraft(id).marketEligible,"Original catalogue changed");
+ const model=getAircraft(id);
+ assert.ok(NEW_NATIVE_IDS.includes(id)&&model?.provisionalMarketRelease&&model.marketEligible&&model.gamePriceUsd===model.proposedGamePriceUsd,"Released provisional model required");
  const {purchaseAircraftCart,cartAction,validateFleet,validateFleetBalance}=await import("../src/fleet.js");
  const {defaultCabin}=await import("../src/cabin.js"),{defaultOptions,orderQuote}=await import("../src/aircraftOrder.js");
  const {standTypeCompatibility}=await import("../src/gatePlanning.js");

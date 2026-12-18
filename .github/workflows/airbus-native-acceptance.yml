@@ -1,4 +1,4 @@
-name: Airbus isolated purchase and 48h native acceptance
+name: Native Airbus and Embraer purchase and 48h acceptance
 on:
   workflow_dispatch:
   push:
@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        model: ["a220-100", "a319neo", "a321lr", "a321xlr", "a340-200", "a340-300", "a340-500", "a340-600", "a300b2", "a300b4", "a300-600", "a300-600r", "a310-200", "a310-300", "a320-100", "a350-900ulr"]
+        model: ["a220-100", "a319neo", "a321lr", "a321xlr", "a340-200", "a340-300", "a340-500", "a340-600", "a300b2", "a300b4", "a300-600", "a300-600r", "a310-200", "a310-300", "a320-100", "a350-900ulr", "e170", "e195", "e190-e2", "e195-e2", "erj-135", "erj-140", "erj-145", "emb-120"]
     name: ${{ matrix.model }} · purchase + 48h
     runs-on: ubuntu-latest
     timeout-minutes: 60

@@ -1,7 +1,7 @@
 // Versioned source-only diagnostics; never create an operational ground pack.
 // Bump when airport audit, movement rules or native aircraft profiles change.
 import {createDatabaseConnection} from './databaseConnection.js';
-export const XP_AUDIT_VERSION=4;
+export const XP_AUDIT_VERSION=5;
 const recentReports=new Map();
 export function summarizeXpAirportAudit(report,icao){
  if(report?.airport!==icao||report.productionReady!==false||report.operational!==false||!Array.isArray(report.rows)||!Array.isArray(report.gates)||!Array.isArray(report.remoteAccess)||report.coverage?.cases!==report.rows.length||report.coverage.gates!==report.gates.length||report.coverage.stands*report.coverage.models!==report.rows.length)throw Error('Incomplete X-Plane audit report');

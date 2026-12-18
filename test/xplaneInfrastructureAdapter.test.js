@@ -258,7 +258,8 @@ test("MMMX Gate 26 scoped 747-8 pushback and eastbound B7 candidate sequence",()
  console.log("MMMX Gate 26 pushback sequence",JSON.stringify(q));
 });
 
-import {AIRCRAFT as contourCatalog} from "../src/aircraft.js";
+import {AIRCRAFT as contourCatalog,NEW_NATIVE_IDS,AIRBUS_NEW_IDS} from "../src/aircraft.js";
+const addedContourIds=new Set(["a350-900ulr",...NEW_NATIVE_IDS.filter(id=>!AIRBUS_NEW_IDS.includes(id))]);
 import {aircraftContour,diagnosticContourModel,contourProbePoints} from "../src/aircraftContourDiagnostics.js";
 import {auditXpFleetContours} from "../src/xplaneFleetContourAudit.js";
 import {previewMMMX as contourPreview} from "../src/xplanePreview.js";
@@ -291,7 +292,7 @@ test("MMMX complete catalog stand matrix screens size, source type, chart models
  const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),before=JSON.stringify(source);
  const pack=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),preview=contourPreview(source,42);
  const q=auditXpCompatibleStandContours(pack,source,preview,contourCatalog);
- assert.equal(q.total,contourCatalog.length*source.stands.length);assert.equal(q.rows.filter(r=>r.modelId!=="a350-900ulr"&&r.status!=="excluded").length,6224);assert.ok(q.rows.some(r=>r.modelId==="a350-900ulr"&&r.status!=="excluded"));assert.equal(q.productionReady,false);
+ assert.equal(q.total,contourCatalog.length*source.stands.length);assert.equal(q.rows.filter(r=>!addedContourIds.has(r.modelId)&&r.status!=="excluded").length,6224);assert.ok(q.rows.some(r=>r.modelId==="a350-900ulr"&&r.status!=="excluded"));assert.equal(q.productionReady,false);
  assert.equal(q.rows.filter(r=>r.modelId==="747-8"&&r.status!=="excluded").length,7);
  assert.equal(q.rows.filter(r=>r.modelId==="a380-800"&&r.status!=="excluded").length,2);
  assert.ok(q.rows.every(r=>!r.operational&&r.arrivalStatus==="unverified"));
@@ -331,7 +332,7 @@ test("MMMX independent forward arrival and remote departure candidates for the f
   assert.ok(e.maxCode>="C"&&!e.zones.length);assert.equal(c.operational,false);
  }
  const q=auditXpIndependentStandAccess(pack,source,preview,contourCatalog);
- assert.equal(q.rows.filter(r=>r.modelId!=="a350-900ulr").length,6224);assert.ok(q.rows.some(r=>r.modelId==="a350-900ulr"));assert.equal(q.productionReady,false);
+ assert.equal(q.rows.filter(r=>!addedContourIds.has(r.modelId)).length,6224);assert.ok(q.rows.some(r=>r.modelId==="a350-900ulr"));assert.equal(q.productionReady,false);
  assert.equal(Object.values(q.arrival).reduce((a,b)=>a+b,0),q.eligible);
  assert.equal(Object.values(q.departure).reduce((a,b)=>a+b,0),q.eligible);
  assert.ok(q.rows.every(r=>!r.operational&&r.blockers.includes("external-contour-and-obstacle-clearance")));
