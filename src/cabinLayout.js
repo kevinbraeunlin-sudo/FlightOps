@@ -1,9 +1,9 @@
 import {CABIN_CLASSES,cabinSliderMax,updateCabin} from "./cabin.js";
 // Illustrative standard arrangements, not airline-certified seat maps.
 export function cabinLayout(model,id,style){const i=CABIN_CLASSES.findIndex(c=>c.id===id);let a=[[3,3],[2,2],[2,2],[1,1]];
- if(model.id==="a220-300")a=[[2,3],[2,3],[2,2],[2,2]];
+ if(model.id.startsWith("a220-"))a=[[2,3],[2,3],[2,2],[2,2]];
  else if(model.role==="regional")a=[[2,2],[2,2],[1,2],[1,1]];
- else if(model.id.startsWith("a330"))a=[[2,4,2],[2,3,2],[2,2,2],[1,2,1]];
+ else if(/^a(300|310|330)/.test(model.id))a=[[2,4,2],[2,3,2],[2,2,2],[1,2,1]];
  else if(model.id.startsWith("a350")||model.id.startsWith("787"))a=[[3,3,3],[2,4,2],[1,2,1],[1,2,1]];
  else if(model.id.startsWith("767"))a=[[2,3,2],[2,2,2],[2,2,2],[1,2,1]];
  else if(model.id.startsWith("777")||model.id.startsWith("747")||model.id==="a380-800")a=[[3,4,3],[2,4,2],[1,2,1],[1,2,1]];

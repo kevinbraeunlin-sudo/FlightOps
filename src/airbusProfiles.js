@@ -4,6 +4,7 @@
 // Range/Mach/ceiling: official individual IF fleet pages; geometry: real aircraft drawings.
 // CEO geometry is wingtip-fence reference; sharklet option differs.
 import {AIRBUS_REFERENCE_PROFILES} from "./airbusReferenceProfiles.js";
+import {buildAirbusIntegrationProfiles} from "./airbusIntegrationProfiles.js";
 const rows=[
  // id, empty, MTOW, MLW, slider ZFW, fuel, cargo, pax, length, span, range, Mach, ceiling
  ["a220-300",37154,70900,60600,57900,17400,8400,160,38.70,35.10,3600,.78,41000],
@@ -38,7 +39,7 @@ const manufacturerWeightReference={
  "a350-900":{mtowKg:280000,mlwKg:207000,structuralMzfwKg:194000,maxRampWeightKg:280900,fuelCapacityL:138000,fuelKg:108330,variant:"WV022",source:"https://aircraft.airbus.com/sites/g/files/jlcbta126/files/2025-07/AC_A350_20250715.pdf"},
  "a350-1000":{mtowKg:319000,mlwKg:236000,structuralMzfwKg:223000,maxRampWeightKg:319900,fuelCapacityL:158790,fuelKg:124650,variant:"WV006",source:"https://aircraft.airbus.com/sites/g/files/jlcbta126/files/2025-07/AC_A350_20250715.pdf"}
 };
-export const AIRBUS_PROFILES=Object.freeze({...AIRBUS_REFERENCE_PROFILES,...Object.fromEntries(rows.map(([id,emptyWeightKg,mtowKg,mlwKg,observedZeroFuelKg,fuelKg,cargoKg,maxPassengers,lengthM,wingspanM,rangeNm,cruiseMach,ceilingFt])=>[id,Object.freeze({
+export const AIRBUS_PROFILES=Object.freeze({...buildAirbusIntegrationProfiles(AIRBUS_REFERENCE_PROFILES),...Object.fromEntries(rows.map(([id,emptyWeightKg,mtowKg,mlwKg,observedZeroFuelKg,fuelKg,cargoKg,maxPassengers,lengthM,wingspanM,rangeNm,cruiseMach,ceilingFt])=>[id,Object.freeze({
  ...(manufacturerWeightReference[id]?{manufacturerWeightReference:Object.freeze(manufacturerWeightReference[id])}:{}),emptyWeightKg,mtowKg,mlwKg,observedZeroFuelKg,fuelKg,cargoKg,maxPassengers,lengthM,wingspanM,rangeNm,cruiseMach,ceilingFt,structuralMzfwKg:null,passengerWeightKg:77,passengerWeightVerified:id==="a220-300",emptyWeightInferred:id==="a220-300",fuelReadingUncertain:["a320-200","a330-300","a330-900neo"].includes(id),weightSource:"IF in-simulator user measurements (rounded)",performanceSource:"Infinite Flight public fleet reference",geometrySource:"Real aircraft reference dimensions",geometryNote:["a319-100","a320-200","a321-200"].includes(id)?"Wingtip fences; sharklet option span 35.8 m":null
 })]))});
 export const aircraftWingspan=(model,options={})=>model.geometryNote&&options.wingtip==="sharklet"?35.8:model.wingspanM;

@@ -1,5 +1,6 @@
 // Provisional external reference dimensions, not a native movement or dispatch profile.
 const rows=[
+ ["a350-900ulr",66.8,64.75,"https://www.aircraft.airbus.com/en/aircraft/a350/a350-900",{}],
   [
     "a220-100",
     35,
@@ -124,6 +125,7 @@ const rows=[
 ];
 // Certified/reference weight sets: all structural limits from the same published variant.
 const officialWeights={
+ "a350-900ulr":{mtowKg:280000,mlwKg:205000,structuralMzfwKg:192000,maxRampWeightKg:280900,weightVariant:"WV013 ULR",fuelCapacityL:165000,fuelKg:129500,fuelDensityKgL:.785,standardSeating:173,weightSource:"https://aircraft.airbus.com/sites/g/files/jlcbta126/files/2025-07/AC_A350_20250715.pdf#page=40",fuelSource:"https://aircraft.airbus.com/sites/g/files/jlcbta126/files/2025-07/AC_A350_20250715.pdf#page=41",rangeNm:9700},
  "a300b2":{"mtowKg":137000,"mlwKg":127500,"structuralMzfwKg":116500,"maxRampWeightKg":137900,"weightVariant":"A300B2-1C WV00","weightSource":"https://www.easa.europa.eu/en/downloads/17110/en#page=11","weightReferenceStatus":"historical-surrendered-type","weightNote":"EASA A.172 issue 08 reproduces surrendered historic certification. Simulation only."},
  "a300b4":{"mtowKg":150000,"mlwKg":133000,"structuralMzfwKg":122000,"maxRampWeightKg":150900,"weightVariant":"A300B4-103 WV00","weightSource":"https://www.easa.europa.eu/en/downloads/17110/en#page=17","weightReferenceStatus":"type-certificate-reference"},
  "a320-100":{"mtowKg":68000,"mlwKg":63000,"structuralMzfwKg":59000,"maxRampWeightKg":68400,"weightVariant":"A320-111 WV000","weightSource":"https://www.easa.europa.eu/sites/default/files/dfu/EASA-TCDS-A.064_AIRBUS_A318%2C_A319%2C_A320%2C_A321_Single_Aisle-12-12092013.pdf#page=26","weightReferenceStatus":"historical-type-certificate-reference"},

@@ -1,7 +1,7 @@
 export function aircraftFamily(a){
  const id=a.id;
  if(/^a31[89]-|^a32[01]-/.test(id))return "A320 Family";
- if(/^a32[01]neo/.test(id))return "A320neo Family";
+ if(/^(a32[01]neo|a319neo|a321lr|a321xlr)/.test(id))return "A320neo Family";
  if(/^a330.*neo/.test(id))return "A330neo Family";
  if(id.startsWith("737-max-"))return "737 MAX Family";
  if(/^e(175|190)$/.test(id))return "E-Jet Family";

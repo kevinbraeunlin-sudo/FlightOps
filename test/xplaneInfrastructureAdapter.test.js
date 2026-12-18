@@ -291,7 +291,7 @@ test("MMMX complete catalog stand matrix screens size, source type, chart models
  const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),before=JSON.stringify(source);
  const pack=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),preview=contourPreview(source,42);
  const q=auditXpCompatibleStandContours(pack,source,preview,contourCatalog);
- assert.equal(q.total,contourCatalog.length*source.stands.length);assert.equal(q.eligible,6224);assert.equal(q.productionReady,false);
+ assert.equal(q.total,contourCatalog.length*source.stands.length);assert.equal(q.rows.filter(r=>r.modelId!=="a350-900ulr"&&r.status!=="excluded").length,6224);assert.ok(q.rows.some(r=>r.modelId==="a350-900ulr"&&r.status!=="excluded"));assert.equal(q.productionReady,false);
  assert.equal(q.rows.filter(r=>r.modelId==="747-8"&&r.status!=="excluded").length,7);
  assert.equal(q.rows.filter(r=>r.modelId==="a380-800"&&r.status!=="excluded").length,2);
  assert.ok(q.rows.every(r=>!r.operational&&r.arrivalStatus==="unverified"));
@@ -331,7 +331,7 @@ test("MMMX independent forward arrival and remote departure candidates for the f
   assert.ok(e.maxCode>="C"&&!e.zones.length);assert.equal(c.operational,false);
  }
  const q=auditXpIndependentStandAccess(pack,source,preview,contourCatalog);
- assert.equal(q.eligible,6224);assert.equal(q.productionReady,false);
+ assert.equal(q.rows.filter(r=>r.modelId!=="a350-900ulr").length,6224);assert.ok(q.rows.some(r=>r.modelId==="a350-900ulr"));assert.equal(q.productionReady,false);
  assert.equal(Object.values(q.arrival).reduce((a,b)=>a+b,0),q.eligible);
  assert.equal(Object.values(q.departure).reduce((a,b)=>a+b,0),q.eligible);
  assert.ok(q.rows.every(r=>!r.operational&&r.blockers.includes("external-contour-and-obstacle-clearance")));

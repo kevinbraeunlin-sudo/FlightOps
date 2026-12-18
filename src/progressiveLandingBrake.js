@@ -5,7 +5,7 @@ export const RUNWAY_CONDITIONS=Object.freeze(["Dry","Wet","Snow"]);
 const SURFACE=Object.freeze({Dry:{normal:2.5,max:2.75,comfort:1.75,delay:1,jerk:1.1},Wet:{normal:1.95,max:2.15,comfort:1.45,delay:1.3,jerk:.85},Snow:{normal:1.6,max:1.8,comfort:1.2,delay:1.5,jerk:.7}});
 export function landingBrakeProfile(modelId,condition=null){
  const known=RUNWAY_CONDITIONS.includes(condition),name=known?condition:condition==null?"Dry":"Wet",s=SURFACE[name];
- const family=/^a380|^747/.test(modelId)?"Heavy":/^a(33|35)|^7(67|77|87)/.test(modelId)?"Widebody":"Standard";
+ const family=/^a380|^747/.test(modelId)?"Heavy":/^a(30|310|33|34|35)|^7(67|77|87)/.test(modelId)?"Widebody":"Standard";
  const factor=family==="Heavy"?.90:family==="Widebody"?.95:1;
  return {version:1,condition:name,source:known?"Scenario selection":condition==null?"Default game Dry":"Unknown condition: conservative Wet fallback",family,normal:s.normal*factor,max:s.max*factor,comfort:s.comfort*factor,delay:s.delay,jerk:s.jerk};
 }

@@ -11,7 +11,7 @@ export const ACCELERATION_HEIGHT_AGL_FT=1500;
 export function performanceProfile(id,version=PERFORMANCE_VERSION){
  const a=AIRCRAFT_PROFILES[id];if(!a)return null;
  const wide=/^a(33|35|38)|^7(47|67|77|87)/.test(id),heavy=id==="a380-800"||id.startsWith("747");
- return {id,cruiseMach:a.cruiseMach,ceilingFt:a.ceilingFt,climbIAS:a.climbIAS??(wide?300:290),descentIAS:a.descentIAS??280,climbFpm:a.climbFpm??(heavy?1400:wide?1700:2200),approachIAS:a.approachIAS??(heavy?150:145),...(version>=5&&a.turboprop?{turboprop:true,rotationKt:a.rotationKt,takeoffSeconds:a.takeoffSeconds,cruiseTasKt:a.cruiseTasKt,downwindIAS:a.downwindIAS,baseIAS:a.baseIAS,interceptIAS:a.interceptIAS}:{})};
+ return {id,cruiseMach:a.cruiseMach,ceilingFt:a.ceilingFt,climbIAS:a.climbIAS??(wide?300:290),descentIAS:a.descentIAS??280,climbFpm:a.climbFpm??(heavy?1400:wide?1700:2200),approachIAS:a.approachIAS??(heavy?150:145),...(a.profileStatus==="provisional-game-calibration"?{rotationKt:a.rotationKt,takeoffSeconds:a.takeoffSeconds}:{}),...(version>=5&&a.turboprop?{turboprop:true,rotationKt:a.rotationKt,takeoffSeconds:a.takeoffSeconds,cruiseTasKt:a.cruiseTasKt,downwindIAS:a.downwindIAS,baseIAS:a.baseIAS,interceptIAS:a.interceptIAS}:{})};
 }
 export function isa(altFt){
  const h=clamp(altFt*FT,-600,16000),temp=Math.max(216.65,288.15-.0065*h);
@@ -71,7 +71,7 @@ function candidates(nm,p,min){
  return [...new Set([...band.filter(h=>h>=min&&h<=p.ceilingFt),...Array.from({length:Math.max(0,Math.floor((band[0]-min)/2000)+1)},(_,i)=>band[0]-i*2000).filter(h=>h>=min&&h<=p.ceilingFt)])];
 }
 function geometry(origin,destination,runwayPlan,p=null){
- const dep=runwayPlan?.departure,arr=runwayPlan?.arrival,dm=dep?departureMotion(dep,p?.turboprop?p:null):null;
+ const dep=runwayPlan?.departure,arr=runwayPlan?.arrival,dm=dep?departureMotion(dep,p?.rotationKt?p:null):null;
  const start=dm?dm.rotation:origin,exit=dm?dm.exit:origin,ap=arr?approachPoints(arr,exit):null;
  const path=track([start,exit,ap?ap.start:destination]);
  return {dep,arr,dm,ap,path,startAlt:elevation(origin),endAlt:elevation(destination),reference:Number.isFinite(origin.elevationFt)&&Number.isFinite(destination.elevationFt)?"MSL":"REL"};

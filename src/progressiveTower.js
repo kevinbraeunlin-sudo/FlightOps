@@ -13,8 +13,9 @@ const metres=(a,b)=>distance(a,b)*1852;
 export function towerTakeoffProfile(modelId){
  const model=getAircraft(modelId);if(!model||!Number.isFinite(model.lengthM)||!Number.isFinite(model.wingspanM))return null;
  const heavy=model.wingspanM>=70,wide=model.wingspanM>=45;
- const targetKt=heavy?165:wide?155:145,seconds=heavy?48:wide?42:35;
- return {targetKt,seconds,acceleration:targetKt*KT/seconds,rollM:targetKt*KT*seconds/2,climbFpm:heavy?1400:wide?1700:2200};
+ const calibrated=model.profileStatus==="provisional-game-calibration";
+ const targetKt=calibrated?model.rotationKt:heavy?165:wide?155:145,seconds=calibrated?model.takeoffSeconds:heavy?48:wide?42:35;
+ return {targetKt,seconds,acceleration:targetKt*KT/seconds,rollM:targetKt*KT*seconds/2,climbFpm:calibrated?model.climbFpm:heavy?1400:wide?1700:2200};
 }
 export function towerQueue(requests){
  return [...requests].sort((a,b)=>a.holdingAt-b.holdingAt||a.scheduled-b.scheduled||a.id-b.id);
@@ -79,7 +80,7 @@ export function towerClimbPose(plan,elapsed){
 // (including 767 variants), not merely wingspan.
 export function wakeCategory(modelId){
  if(modelId==="a380-800")return "super";
- if(/^(a33|a35|747|767|777|787)/.test(modelId))return "heavy";
+ if(/^(a30|a31[0]|a33|a34|a35|747|767|777|787)/.test(modelId))return "heavy";
  return "medium";
 }
 export function wakeSeconds(leader,follower){
