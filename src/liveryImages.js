@@ -33,7 +33,7 @@ export async function readImageZip(file,kind="livery"){
   if(!width||!height||width>4096||height>4096||width*height>8*1024*1024)throw Error("PNG dimensions outside supported range");
   out.set(path,new Blob([png],{type:"image/png"}));
  }
- if(!out.size)throw Error(kind==="ground"?"No recognized ground vehicle icons. Use registered tug PNG filenames such as schopf_f59.png.":kind==="aircraft"?"No recognized map icons. Use ICAO filenames such as B733.png.":"No recognized livery images. Use images/<type>/<livery>.png; map icons belong in the aircraft icon importer.");
+ if(!out.size)throw Error(kind==="ground"?"No recognized ground vehicle icons. Use registered tug PNG filenames such as schopf_f59.png.":kind==="aircraft"?"No recognized map icons. Use ICAO filenames such as B733.png or model filenames such as A340-600.png and A321XLR.png.":"No recognized livery images. Use images/<type>/<livery>.png; map icons belong in the aircraft icon importer.");
  return out;
 }
 export async function importLiveryZip(file,kind="livery"){

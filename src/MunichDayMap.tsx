@@ -11,9 +11,9 @@ export default function MunichDayMap({airport,ground,markers,selected,onSelect,i
  const height=340,dpr=Math.min(window.devicePixelRatio||1,2),project=(p:any)=>({x:(p.lng-airport.lng)*111195*Math.cos(airport.lat*Math.PI/180),y:-(p.lat-airport.lat)*111195});
  const geometry=useMemo(()=>ground.features.filter((f:any)=>["runway","taxiway","taxilane","parking_position","terminal"].includes(f.kind)).map((f:any)=>({...f,xy:f.geometry.map((p:any)=>project({lat:p.lat,lng:p.lon}))})),[ground,airport]);
  useEffect(()=>{const el=ref.current;if(!el)return;const obs=new ResizeObserver(()=>setWidth(Math.max(100,el.clientWidth)));obs.observe(el);return()=>obs.disconnect();},[]);
- const types=[...new Set(markers.map(m=>getAircraft(m.modelId)?.icao).filter(Boolean))].sort().join(",");
+ const types=[...new Set(markers.map(m=>m.modelId).filter(Boolean))].sort().join(",");
  useEffect(()=>{let active=true,urls:string[]=[],generation=0;const load=()=>{const token=++generation;for(const url of urls)URL.revokeObjectURL(url);urls=[];icons.current.clear();setIconRevision(x=>x+1);
- for(const icao of types.split(",").filter(Boolean)){const path=aircraftIconPath(icao);if(!path)continue;resolveAircraftIcon(path,readLiveryImage,import.meta.env.BASE_URL).then(url=>{if(!active||token!==generation){if(url.startsWith("blob:"))URL.revokeObjectURL(url);return;}if(url.startsWith("blob:"))urls.push(url);const img=new Image();img.onload=()=>{if(active&&token===generation){icons.current.set(icao,img);setIconRevision(x=>x+1);}};img.src=url;}).catch(()=>{});}
+ for(const icao of types.split(",").filter(Boolean)){const path=aircraftIconPath(getAircraft(icao)?.icao,icao);if(!path)continue;resolveAircraftIcon(path,readLiveryImage,import.meta.env.BASE_URL).then(url=>{if(!active||token!==generation){if(url.startsWith("blob:"))URL.revokeObjectURL(url);return;}if(url.startsWith("blob:"))urls.push(url);const img=new Image();img.onload=()=>{if(active&&token===generation){icons.current.set(icao,img);setIconRevision(x=>x+1);}};img.src=url;}).catch(()=>{});}
  };load();window.addEventListener("flightops-liveries",load);return()=>{active=false;window.removeEventListener("flightops-liveries",load);for(const url of urls)URL.revokeObjectURL(url);};},[types]);
  const focused=follow?markers.find(m=>m.id===selected):null,center=focused?project(focused):pan,scale=Math.min(width/(airport.icao==="EDDS"?6500:11500),height/(airport.icao==="EDDS"?4000:7500))*zoom;
  useEffect(()=>{const el=document.createElement("canvas");el.width=Math.round(width*dpr);el.height=Math.round(height*dpr);const ctx=el.getContext("2d");if(!ctx)return;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle="#101b28";ctx.fillRect(0,0,width,height);
@@ -26,11 +26,11 @@ export default function MunichDayMap({airport,ground,markers,selected,onSelect,i
  }base.current=el;
  },[geometry,width,dpr,zoom,center.x,center.y,runways]);
  useEffect(()=>{const el=ref.current,ctx=el?.getContext("2d");if(!el||!ctx||!base.current)return;const w=Math.round(width*dpr),h=Math.round(height*dpr);if(el.width!==w)el.width=w;if(el.height!==h)el.height=h;ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(base.current,0,0);ctx.setTransform(dpr,0,0,dpr,0,0);hits.current=[];
- for(const m of markers){const p=project(m),x=width/2+(p.x-center.x)*scale,y=height/2+(p.y-center.y)*scale;if(x< -20||x>width+20||y< -20||y>height+20)continue;const model=getAircraft(m.modelId),size=model&&aircraftIconSize(model.icao,1/scale,m.heading,{ground:m.parked||m.airborne===false,aglFt:m.aglFt,wingtip:m.wingtip,minLengthPx:10}),l=(size?.heightPx??10)/2,span=(size?.widthPx??10)/2;
+ for(const m of markers){const p=project(m),x=width/2+(p.x-center.x)*scale,y=height/2+(p.y-center.y)*scale;if(x< -20||x>width+20||y< -20||y>height+20)continue;const model=getAircraft(m.modelId),size=model&&aircraftIconSize(model.icao,1/scale,m.heading,{modelId:m.modelId,ground:m.parked||m.airborne===false,aglFt:m.aglFt,wingtip:m.wingtip,minLengthPx:10}),l=(size?.heightPx??10)/2,span=(size?.widthPx??10)/2;
  ctx.save();ctx.translate(x,y);ctx.rotate((m.heading||0)*Math.PI/180);
  if(showFootprints&&(m.parked||m.airborne===false)&&Number.isFinite(model?.lengthM)&&Number.isFinite(model?.wingspanM)){
  const fl=(model.lengthM+10)*scale,fw=(model.wingspanM+10)*scale;ctx.fillStyle="rgba(233,185,87,.10)";ctx.strokeStyle="rgba(233,185,87,.8)";ctx.lineWidth=.8;ctx.fillRect(-fw/2,-fl/2,fw,fl);ctx.strokeRect(-fw/2,-fl/2,fw,fl);}
- const img=model&&icons.current.get(model.icao);
+ const img=model&&icons.current.get(m.modelId);
  if(img&&size)ctx.drawImage(img,-span,-l,2*span,2*l);
  else{ctx.fillStyle=COLORS[m.carrier]||"#eac04e";ctx.beginPath();ctx.moveTo(0,-l);ctx.lineTo(span,l*.55);ctx.lineTo(0,l*.2);ctx.lineTo(-span,l*.55);ctx.closePath();ctx.fill();}
  ctx.restore();if(m.id===selected){ctx.strokeStyle="#fff";ctx.beginPath();ctx.arc(x,y,Math.max(l,span)+4,0,Math.PI*2);ctx.stroke();}

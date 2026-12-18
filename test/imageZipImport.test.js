@@ -32,13 +32,13 @@ test("canonical Airbus and Boeing livery ZIP paths remain compatible",async()=>{
 import {BOEING_SCREENSHOT_LIVERY_NAMES} from "../src/boeingLiveryCatalog.js";
 import {AIRCRAFT_ICON_PATHS} from "../src/aircraftIcons.js";
 import {slug} from "../src/liveryCatalog.js";
-test("all 428 screenshot livery entries and all 53 canonical map icon paths decode",async()=>{
+test("all 428 screenshot livery entries and all 79 canonical map icon paths decode",async()=>{
  const paths=Object.entries(BOEING_SCREENSHOT_LIVERY_NAMES).flatMap(([key,names])=>names.split("|").map(name=>"images/"+key+"/"+slug(name)+".png")).sort();
  assert.equal(paths.length,428);assert.equal(new Set(paths).size,428);
  let hash=2166136261;for(const c of paths.join("\n"))hash=Math.imul(hash^c.charCodeAt(0),16777619)>>>0;
  assert.equal(hash,3854254431); // fingerprint of actual owner ZIP path manifest
  const previews=await readImageZip(zip(paths.map(p=>[p,PNG])),"livery");assert.deepEqual([...previews.keys()],paths);
- const icons=[...AIRCRAFT_ICON_PATHS];assert.equal(icons.length,53);
+ const icons=[...AIRCRAFT_ICON_PATHS];assert.equal(icons.length,79);
  const decoded=await readImageZip(zip(icons.map(p=>[p.split("/").at(-1),PNG])),"aircraft");assert.deepEqual([...decoded.keys()],icons);
 });
 
@@ -92,3 +92,5 @@ test("Dash 8 icon aliases resolve without changing canonical import paths",async
  const result=await readImageZip(zip(names.map(n=>[n,PNG])),"aircraft");
  assert.deepEqual([...result.keys()],["DH8A","DH8B","DH8C","DH8D"].map(n=>"aircraft-icons/"+n+".png"));
 });
+
+test("Airbus ZIP distinguishes shared ICAO variants without overwriting existing icons",async()=>{const names=["A21N","A321LR","A321XLR","A320","A320-100","A350-900ULR","A359","A300B2","A300B4","A300-600","A300-600R","A310-200","A310-300","A340-200","A340-300","A340-500","A340-600","A220-100","A319neo"];const out=await readImageZip(zip(names.map(n=>["Airbus/"+n+".png",PNG])),"aircraft");assert.equal(out.size,names.length);assert.ok(out.has("aircraft-icons/A21N.png")&&out.has("aircraft-icons/a321lr.png")&&out.has("aircraft-icons/a321xlr.png"));assert.ok(out.has("aircraft-icons/A359.png")&&out.has("aircraft-icons/a350-900ulr.png"));});

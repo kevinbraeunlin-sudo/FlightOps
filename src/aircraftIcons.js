@@ -8,7 +8,23 @@ const types={BCS3:"a220-300",A318:"a318-100",A319:"a319-100",A320:"a320-200",A20
 const displayGeometry=Object.freeze({"crj-200":{lengthM:26.77,wingspanM:21.21},"crj-700":{lengthM:32.3,wingspanM:23.2},"crj-1000":{lengthM:39.1,wingspanM:26.2},
  // Dash 8 reference geometry, display only; DH8A/B share silhouette.
  "dash-8-100":{lengthM:22.25,wingspanM:25.89},"dash-8-200":{lengthM:22.25,wingspanM:25.89},"dash-8-300":{lengthM:25.68,wingspanM:27.43},"dash-8-q400":{lengthM:32.83,wingspanM:28.42}});
-export const AIRCRAFT_ICON_PATHS=new Set(Object.keys(types).map(icao=>"aircraft-icons/"+icao+".png"));
+// Distinct variants, existing ICAO storage keys preserved.
+const variantRows=[["a220-100","BCS1"],["a319neo","A19N"],["a321lr",null],["a321xlr",null],["a340-200","A342"],["a340-300","A343"],["a340-500","A345"],["a340-600","A346"],["a300b2",null],["a300b4",null],["a300-600",null],["a300-600r",null],["a310-200",null],["a310-300",null],["a320-100",null],["a350-900ulr",null],["e170","E170"],["e175","E75L"],["e190","E190"],["e195","E195"],["e190-e2","E290"],["e195-e2","E295"],["erj-135","E135"],["erj-140","E140"],["erj-145","E145"],["emb-120","E120"]];
+const variantIds=new Set(variantRows.map(([id])=>id));
+const variantCodes=Object.fromEntries(variantRows.filter(([,icao])=>icao).map(([id,icao])=>[icao,id]));
+const legacyByModel=Object.fromEntries(Object.entries(types).map(([icao,id])=>[id,icao]));
+const normalizeName=s=>String(s||"").toLowerCase().replace(/^(airbus|embraer)[-_ ]*/,"").replace(/[-_ ]/g,"");
+const aliases=new Map();
+for(const id of [...Object.keys(legacyByModel).filter(id=>id.startsWith("a")), ...variantIds])aliases.set(normalizeName(id),id);
+for(const [alias,id] of [["a300b4600","a300-600"],["a300b4600r","a300-600r"],["a330800","a330-800neo"],["a330900","a330-900neo"],["emb120brasilia","emb-120"]])aliases.set(alias,id);
+export const AIRCRAFT_ICON_PATHS=new Set([...Object.keys(types).map(icao=>"aircraft-icons/"+icao+".png"),...variantRows.map(([id])=>"aircraft-icons/"+id+".png")]);
+export function aircraftIconFilenamePath(file){
+ if(typeof file!=="string"||!/^[-_ a-z0-9]+\.png$/i.test(file))return null;
+ const stem=file.slice(0,-4),code=stem.toUpperCase();
+ if(Object.hasOwn(types,code))return "aircraft-icons/"+code+".png";
+ const id=aliases.get(normalizeName(stem))??variantCodes[code];
+ return id?aircraftIconPath(id):null;
+}
 // Bundled assets are fallbacks; imported icons always take precedence.
 export function bundledAircraftIcon(path){return path==="aircraft-icons/A388.png"?"aircraft-icons/A388-v2.svg":null;}
 // CRJ900's imported PNG has substantial transparent padding. Measure the
@@ -47,7 +63,7 @@ export async function resolveAircraftIcon(path,readImage,baseUrl,createObjectURL
  if(!blob)return baseUrl+(bundledAircraftIcon(path)||path);
  return createObjectURL(/^(?:aircraft-icons\/)(?:CRJ9|DH8[ABCD])\.png$/.test(path)?await trimTransparentIcon(blob):blob);
 }
-export function aircraftIconPath(icao){const p="aircraft-icons/"+String(icao||"").toUpperCase()+".png";return AIRCRAFT_ICON_PATHS.has(p)?p:null;}
+export function aircraftIconPath(icao,modelId=null){const id=String(modelId??icao??"").toLowerCase();if(variantIds.has(id))return "aircraft-icons/"+id+".png";const code=legacyByModel[id]??String(icao||"").toUpperCase();if(variantCodes[code])return "aircraft-icons/"+variantCodes[code]+".png";const p="aircraft-icons/"+code+".png";return AIRCRAFT_ICON_PATHS.has(p)?p:null;}
 // metersPerPixel is supplied by the active map at the aircraft location.
 // At wide zoom retain the readable minimum; optional airport detail magnification
 // smoothly increases to 1.5x at 0.5 m/px, returning to true scale at 0.125 m/px.
@@ -56,8 +72,8 @@ export function airportDetailMagnification(mpp){
  if(!Number.isFinite(mpp)||mpp<=0)return 1;
  return 1+0.5*Math.max(0,1-Math.abs(Math.log2(mpp/0.5))/2);
 }
-export function aircraftIconSize(icao,metersPerPixel,heading=0,{minLengthPx=24,wingtip,detailZoom=false,ground=false,aglFt}={}){
- const id=types[String(icao||"").toUpperCase()],a=AIRCRAFT_PROFILES[id]??displayGeometry[id];if(!a||!Number.isFinite(metersPerPixel)||metersPerPixel<=0)return null;
+export function aircraftIconSize(icao,metersPerPixel,heading=0,{minLengthPx=24,wingtip,detailZoom=false,ground=false,aglFt,modelId=null}={}){
+ const key=String(modelId??icao??"").toLowerCase(),code=String(icao||"").toUpperCase(),id=Object.hasOwn(AIRCRAFT_PROFILES,key)||Object.hasOwn(displayGeometry,key)?key:types[code]??variantCodes[code],a=AIRCRAFT_PROFILES[id]??displayGeometry[id];if(!a||!Number.isFinite(metersPerPixel)||metersPerPixel<=0)return null;
  const span=a.geometryNote&&wingtip==="sharklet"?35.8:a.wingspanM;
  // Ground symbols share a scale floor referenced to the A321, rather than a per-type length floor.
  // Ground aircraft must match airport geometry at detail zoom; magnification would create artificial wing overlaps.
