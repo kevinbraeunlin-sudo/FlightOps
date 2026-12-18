@@ -16,7 +16,8 @@ const DEFAULTS={
 export function defaultGroundTiming(modelId){
  const model=getAircraft(modelId);
  if(!model?.marketEligible)throw Error("Unknown operational aircraft");
- const [turnaround,boarding]=DEFAULTS[modelId]||(model.role==="cargo"?[120,0]:model.role==="wide"?[110,45]:model.role==="regional"?[50,25]:[60,30]);
+ const calibrated=model.profileStatus==="provisional-game-calibration"?[model.turnaroundSuggestionMinutes,Math.min(model.turnaroundSuggestionMinutes-15,model.role==="wide"?45:25)]:null;
+ const [turnaround,boarding]=DEFAULTS[modelId]||calibrated||(model.role==="cargo"?[120,0]:model.role==="wide"?[110,45]:model.role==="regional"?[50,25]:[60,30]);
  return {turnaround,boarding};
 }
 

@@ -1,4 +1,5 @@
 import {getAircraft} from "./aircraft.js";
+import {xpStagedAircraftSupported} from "./xpStagedAircraft.js";
 import {aircraftCode} from "./standCodes.js";
 import {inferXpPushbacks} from "./xplanePushbackTrial.js";
 import {attachXpTaxiOut} from "./xplaneTaxiOutTrial.js";
@@ -11,7 +12,7 @@ import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
 export function xpBaselineDepartureTrials(pack,source,preview,modelId){
  if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false||pack.code!==(source.metadata?.icao_id||source.metadata?.icao_code||source.ident)||preview.airportId!==pack.airportId)throw Error("Matched staging source required");
  if(modelId==="a320-200"&&pack.code==="MMMX")return pack.xpStandAccess||[];
- if(!["a320-200","777-300er"].includes(modelId))throw Error("Unsupported staged departure model");
+ if(!xpStagedAircraftSupported(modelId))throw Error("Unsupported staged departure model");
  const code=aircraftCode(getAircraft(modelId)?.wingspanM),options={minimumCode:code,diagnostic:true,...(pack.code==="MMMX"?{}:{reference:{lat:pack.lat,lng:pack.lng}})},index=xpSourceNodeIndex(pack);
  if(!code)throw Error("Unknown model code");
  const ordinary=attachXpTaxiOut(inferXpPushbacks(source,preview.pavement,preview.runways,options),source,preview.pavement,preview.runways,options).filter(t=>t.aligned&&t.taxiOut&&t.towSourceCode>=code&&t.taxiOut.sourceEdges.every(e=>e.code&&e.code>=code)).map(trial=>({standId:"xp-stand/"+trial.standIndex,trial,networkEndNode:index.get(trial.taxiOut.networkEndNode),verified:false,departureOnly:true}));
@@ -28,7 +29,7 @@ export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",
  // First functional slice: use existing A320 stand trial and independent forward arrival.
  // This is a staged controller input candidate, not an operational pack or ATC clearance.
  if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false)throw Error("Staging pack required");
- if(!["a320-200","777-300er"].includes(modelId))throw Error("Unsupported baseline movement model");
+ if(!xpStagedAircraftSupported(modelId))throw Error("Unsupported baseline movement model");
  const model=getAircraft(modelId),code=aircraftCode(model?.wingspanM);
  const runway=pack.features.find(f=>f.id.startsWith("xp-runway/")&&f.ref.split("/").includes(runwayEnd));
  if(!runway||!surfaceRunwayAllowed(pack,runwayEnd,modelId))throw Error("Runway not permitted");
@@ -42,7 +43,7 @@ export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",
  for(const a of choices){
   const i=a.trial.standIndex,stand=source.stands[i],match=xpDiagnosticStandCompatibility(pack,source,model,i);
   if(!match.eligible||!stand||a.standId!=="xp-stand/"+i)continue;
-  if(modelId==="777-300er"&&(!a.trial.towSourceCode||a.trial.towSourceCode<code||!a.trial.taxiOut.sourceEdges?.length||a.trial.taxiOut.sourceEdges.some(e=>!e.code||e.code<code)))continue;
+  if(modelId!=="a320-200"&&(!a.trial.towSourceCode||a.trial.towSourceCode<code||!a.trial.taxiOut.sourceEdges?.length||a.trial.taxiOut.sourceEdges.some(e=>!e.code||e.code<code)))continue;
   const arrival=departureOnly?null:recoverXpStandAccessCandidates(source,surface,code,"arrival",[i])[0];
   if(!departureOnly&&!arrival){failures.push({standId:a.standId,reason:"arrival-unresolved"});continue;}
   const push=a.trial.aligned.samples,out=a.trial.taxiOut.samples,ins=arrival?.samples,arrNode=arrival?index.get(arrival.networkSourceNode):null,depNode=a.networkEndNode;
