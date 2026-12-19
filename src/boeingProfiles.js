@@ -13,6 +13,7 @@
 // reference passengers (null = keep existing IF cap), turn cap kt,
 // acceleration, braking m/s², straight cap kt, source (classic reference or IF)
 import {BOEING_NEW_PROFILES} from "./boeingIntegrationProfiles.js";
+import {BOEING_REFERENCE_PROFILES} from "./boeingReferenceProfiles.js";
 const rows=[
  ["737-300","B733",33.40,28.88,1360,.78,37000,149,13,.50,.74,25,"reference"],
  ["737-400","B734",36.45,28.88,1640,.78,37000,170,12,.46,.70,25,"reference"],
@@ -59,6 +60,7 @@ const legacyProfiles=Object.freeze(Object.fromEntries(rows.map(([id,icao,lengthM
   performanceSource:kind==="IF"?"Infinite Flight fleet reference; game-calibrated movement":"Historical aircraft reference; provisional game baseline",
   passengerSource:kind==="reference"?"Historical reference / game cabin baseline":"Infinite Flight fleet reference",
   source:kind==="reference"?(id.startsWith("737-")?"https://modernairliners.com/boeing-737/":"https://www.boeing.com/commercial/airports/plan-manuals"):"https://infiniteflight.com/fleet/"+(id==="737-max-8"?"737-8-max":id),
+  manufacturerWeightReference:BOEING_REFERENCE_PROFILES[id],
   structuralMzfwKg:null,
   turn90Kt,acceleration,deceleration,straightKt
 })])));
