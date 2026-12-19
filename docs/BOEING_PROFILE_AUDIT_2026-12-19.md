@@ -17,7 +17,7 @@
 | 737-max-8 | 82644 | 69308 | 65952 | 82871 | — | 20730 | 25816 | D6-38A004 Rev K July 2025 2-3; 182,200 lb; not -8-200 |
 | 737-max-9 | 88314 | 74343 | 70987 | 88541 | — | 20730 | 25816 | D6-38A004 Rev K July 2025 2-6; 194,700 lb |
 | 737-max-10 | 89765 | 75931 | 72574 | 89992 | — | 20730 | 25816 | D6-38A004 Rev K July 2025 2-8; 197,900 lb, preliminary manufacturer table |
-| 747-400 | 396893 | 285763 | 247207 | 398254 | 179751 | 174128 | 216847 | D6-58326-1 Rev F December 2024 2-3; PW4000 passenger 875,000 lb; auxiliary tail fuel |
+| 747-400 | 396893 | 285763 | 247207 | 397800 | 179751 | 174128 | 216847 | D6-58326-1 Rev F December 2024 2-4; RB211-524G2 passenger 875,000 lb; auxiliary tail fuel |
 | 747-8 | 447695 | 312071 | 295288 | 449056 | 220128 | 191603 | 238609 | D6-58326-3 Rev E January 2026 2-3; 987,000 lb passenger; includes tail tank |
 | 757-200 | 115666 | 95254 | 85275 | 116119 | 62114 | 34275 | 42684 | D6-58327 Rev H December 2024 2-6; RB211; 255,000 lb; altitude footnote applies |
 | 757-300 | 122449 | 101604 | 95254 | 122923 | 64319 | 34925 | 43494 | D6-58327 Rev H December 2024 2-9; PW2040/PW2043 |
@@ -55,7 +55,7 @@
 
 ## Findings and blockers
 
-- 36/36 legacy rows contain reference MTOW, MLW, MZFW and tank litres; 32/36 contain ramp mass; 26/36 contain representative OEW; 32/36 contain usable fuel mass. Classic 747 ramp and fuel mass remain open; MAX, later 777 and 787 tables omit OEW. Do not mix columns or infer certified limits. MAX 10 data preliminary. No cargo mass inferred from compartment volume. 747-400 PW source table contains rounding inconsistencies; selected figures preserved as printed and need rechecking. 747SP design range 5,830 nm vs current game 6,650 nm; 747-300 reference 6,330 vs current 6,300; 787-9 Rev P 254,692 kg vs earlier IF catalogue MTOW 254,011 kg. Do not silently change existing values or mix different configurations.
+- 36/36 legacy rows contain reference MTOW, MLW, MZFW and tank litres; 32/36 contain ramp mass; 26/36 contain representative OEW; 32/36 contain usable fuel mass. Classic 747 ramp and fuel mass remain open; MAX, later 777 and 787 tables omit OEW. Do not mix columns or infer certified limits. MAX 10 data preliminary. No cargo mass inferred from compartment volume. 747-400 RB211 table contains payload arithmetic inconsistencies; selected structural limits and published OEW preserved; payload not copied. 747SP design range 5,830 nm vs current game 6,650 nm; 747-300 reference 6,330 vs current 6,300; 787-9 Rev P 254,692 kg vs earlier IF catalogue MTOW 254,011 kg. Do not silently change existing values or mix different configurations.
 - Active fixed flight profiles remain provisional; 36 legacy models retain shared/default takeoff and climb performance. Later model-specific calibration, payload/range, fuel burn and structural activation need separate changes with save and regression checks.
 - Exact GitHub runs: Pages 50506710647 passed v198; native nine-model run 50506639108 three 707 passed and six failed. Failed job root causes not analyzed in this pass. No airport admission.
 
