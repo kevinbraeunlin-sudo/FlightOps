@@ -1,0 +1,20 @@
+name: Boeing profile regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/boeing-profile-audit.yml'
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/boeingIntegration.test.js test/aircraft.test.js test/aircraftIcons.test.js test/imageZipImport.test.js

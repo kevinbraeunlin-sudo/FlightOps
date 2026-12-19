@@ -71,3 +71,25 @@
 - [D6-58329 Rev D December 2022](https://studylib.net/doc/28327146/777-2-2er-3)
 - [D6-58329-2 Rev G December 2024](https://studylib.net/doc/28087189/777-200lr-300er-f-rev-g)
 - [D6-58333 Rev P December 2024](https://studylib.net/doc/27857742/manual-plan--)
+
+
+## v200 follow-up — candidate profiles (not active)
+
+All nine new models' selected MTOW, MLW, MZFW, ramp mass and fuel volume independently rechecked against D6-58330 Rev B p7, D6-58325-6 Rev A p2-14, D6-38A004 Rev K p2-4, D6-58322 p9 and D6-58324 pp9/11. Published fuel mass and OEW where available match. 707 fuel kg remain estimates using 0.8 kg/L; MAX 8-200 OEW remains a game estimate. These checks do not verify range, cabin cap, geometry or certified motion. No active fields changed.
+
+| Additional empty-weight example | kg | Status | Source |
+|---|---:|---|---|
+| 737-max-7 | 43350 | manufacturer-training-example | [Boeing 737 MAX Crew Learning Edge, June 2018, typical configuration](https://studylib.net/doc/28245065/910447078-737max-crew-learning-edge-cle) |
+| 737-max-8 | 47085 | airline-example | [Ethiopian Airlines fleet, example operating configuration](https://cargo.ethiopianairlines.com/about-us/facility-and-fleets/our-fleet) |
+| 737-max-9 | 47850 | manufacturer-training-example | [Boeing 737 MAX Crew Learning Edge, June 2018, typical configuration](https://studylib.net/doc/28245065/910447078-737max-crew-learning-edge-cle) |
+| 737-max-10 | 50000 | game-estimate | FlightOps provisional estimate; no reliable variant OEW located |
+| 777-200lr | 145150 | manufacturer-planning-example | [Boeing D6-58329-2 August 2009 p9, approximate specification OEW](https://studylib.net/doc/18066967/2.0-airplane-description-2.1-general-characteristics) |
+| 777-300er | 167829 | manufacturer-planning-example | [Boeing D6-58329-2 August 2009 p9, approximate specification OEW](https://studylib.net/doc/18066967/2.0-airplane-description-2.1-general-characteristics) |
+| 777f | 144379 | manufacturer-planning-example | [Boeing D6-58329-2 August 2009 p9, approximate specification OEW](https://studylib.net/doc/18066967/2.0-airplane-description-2.1-general-characteristics) |
+| 787-8 | 120000 | secondary-example | [Secondary type summary; representative, not specific operator](https://en.wikipedia.org/wiki/Boeing_787_Dreamliner) |
+| 787-9 | 129975 | airline-example | [Ethiopian Airlines fleet, example operating configuration](https://cargo.ethiopianairlines.com/about-us/facility-and-fleets/our-fleet) |
+| 787-10 | 135500 | secondary-example | [Secondary type summary; representative, not specific operator](https://en.wikipedia.org/wiki/Boeing_787_Dreamliner) |
+
+Separate UK CAA type-certificate maximum masses (UK.TC.A.00165, March 24 2026 pp9–10): [source](https://www.caa.co.uk/Documents/Download/3934/ca692457-336e-4190-840e-cd26cf498935/3952). Four classic 747 examples recorded without mixing these different configurations with the original Boeing planning data. Candidate ramp estimate = selected MTOW + 3,000 lb; fuel estimate = published volume × 0.8 kg/L. No measured fuel mass or matched ramp limit asserted for those four. MAX 10 planning revision preliminary; subsequent type certification announced [October 20 2026](https://www.boeing.com/features/2026/10/faa-certifies-boeing-737-10), not a verification of OEW or all weight options.
+
+36/36 legacy models now have complete separately labelled candidate game data, including fixed approach/rotation/climb/taxi (existing taxi retained), turnaround, payload budget, and weight/fuel estimates. Existing cabin capacity remains unchanged; reviewBoeingCandidate reports payload conflicts explicitly. The active legacy profile and saved operation are not modified. All candidate activations are blocked until isolated native flight, purchase, save/replay and airport verification; no mass-dependent motion, no airport admission. Approach targets for classic 747s and MAX7 checked against the published examples; remaining speeds and movement numbers are provisional authored game calibration, not derived or verified V-speeds. This completes the preparation layer, not operational validation.
