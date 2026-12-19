@@ -195,3 +195,18 @@ test("an impossible deadline does not demote a feasible rapid exit when neither 
  const right={node:1,rolloutM:900,clearMs:40000,durationMs:60000},rapid={node:2,rolloutM:1500,clearMs:50000,durationMs:70000,highSpeed:true};
  assert.equal(chooseRollout([right,rapid],{nextArrivalAt:30000,nextArrivalId:5,waitingDepartures:[]},0).exit.node,2);
 });
+
+test("rapid exit with no verified onward route yields to another reachable rapid exit or ordinary exit only without pressure",()=>{
+ const ordinary={node:1,rolloutM:900,clearMs:40000,durationMs:60000},rapid={node:2,rolloutM:1200,entryAlongM:1500,clearMs:50000,durationMs:65000,highSpeed:true},later={node:3,rolloutM:1800,entryAlongM:2100,clearMs:70000,durationMs:85000,highSpeed:true};
+ const free={nextArrivalAt:null,nextArrivalId:null,waitingDepartures:[]},stand={id:"G1",label:"G1"};
+ const distance=e=>e.node===2?null:e.node===3?200:500;
+ const choice=chooseRollout([ordinary,rapid,later],free,0,stand,distance);
+ assert.equal(choice.exit.node,3);assert.equal(choice.decision.taxiM,200);
+ assert.equal(chooseRollout([ordinary,rapid],free,0,stand,distance).exit.node,1);
+ assert.equal(chooseRollout([ordinary,rapid,later],free,0,stand,e=>e.node===2?900:100).exit.node,2);
+ assert.equal(chooseRollout([ordinary,rapid,later],{...free,waitingDepartures:[9]},0,stand,distance).exit.node,2);
+ assert.equal(chooseRollout([ordinary,rapid,later],{...free,nextArrivalAt:55000},0,stand,distance).exit.node,1);
+ assert.equal(chooseRollout([ordinary,rapid,later],free,0,stand,()=>null).exit.node,2);
+ assert.equal(chooseRollout([ordinary,rapid,{...later,clearMs:130000,durationMs:150000}],free,0,stand,e=>e.node===3?200:null).exit.node,2);
+ assert.deepEqual(chooseRollout([later,rapid,ordinary],free,0,stand,distance),choice);
+});

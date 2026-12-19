@@ -1,0 +1,46 @@
+name: Taxi-in regression and failed native model recheck
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/taxi-in-regression.yml'
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/progressiveRunwayExit.test.js test/progressiveTaxiIn.test.js
+  native:
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        model: ["717-200","737-900er","737-max-8-200","727-100","727-200","727-200-advanced","a321xlr","e190-e2","707-320b"]
+    name: ${{ matrix.model }} · native taxi-in recheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Reproduce actual mapped 48h lifecycle
+        env:
+          MODEL_ID: ${{ matrix.model }}
+        run: timeout --signal=TERM 50m node scripts/verify-airbus-native.mjs "$MODEL_ID"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: taxi-in-${{ matrix.model }}
+          path: airbus-native-results/
+          if-no-files-found: warn
+          retention-days: 30

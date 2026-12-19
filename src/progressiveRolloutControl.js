@@ -33,18 +33,25 @@ export function chooseRollout(candidates,traffic,at,stand=null,gateDistance=()=>
  const rapid=rapidCandidates.find(fits)??(!sorted.some(fits)?rapidCandidates[0]:null);
  let selected=rapid??first,mode=urgent?"Expedite Vacate":"Normal Rollout",reason=rapid?"Preferred verified high-speed exit":urgent?"Following traffic requires earliest verified clearance":"Earliest verified exit";
  let taxiM=null;
- if(stand&&!rapid){
+ if(stand){
   const ranked=sorted.map(e=>({e,m:gateDistance(e)})).filter(x=>Number.isFinite(x.m)&&x.m>=0);
   const baseline=ranked.find(x=>x.e===first);
-  if(!urgent&&baseline){
+  if(!rapid&&!urgent&&baseline){
    const better=ranked.filter(x=>x.e.rolloutM>first.rolloutM+1&&x.e.clearMs<=first.clearMs+ROLLOUT_LONG_EXTRA_MS&&baseline.m-x.m>=ROLLOUT_GATE_GAIN_M&&(traffic.nextArrivalAt==null||at+x.e.clearMs+ROLLOUT_PRESSURE_MS<traffic.nextArrivalAt)).sort((a,b)=>a.m-b.m||a.e.clearMs-b.e.clearMs||a.e.node-b.e.node)[0];
    if(better){selected=better.e;mode="Long Rollout Permitted";reason="Later verified exit reduces mapped taxi distance to reserved stand";}
   }
   // With no traffic pressure prefer a reachable stand path over an exit
   // with no verified onward route, but only within the same bounded window.
-  if(!urgent&&!baseline&&mode==="Normal Rollout"){
-   const alternative=ranked.filter(x=>x.e.clearMs<=first.clearMs+ROLLOUT_LONG_EXTRA_MS&&(traffic.nextArrivalAt==null||at+x.e.clearMs+ROLLOUT_PRESSURE_MS<traffic.nextArrivalAt)).sort((a,b)=>a.e.clearMs-b.e.clearMs||a.m-b.m)[0];
-   if(alternative){selected=alternative.e;reason="Verified onward route to reserved stand";if(selected.rolloutM>first.rolloutM+1)mode="Long Rollout Permitted";}
+  // A rapid exit is not useful if its verified footprint-clear endpoint
+  // has no directed forward continuation to an available stand.
+  // Keep rapid priority among reachable exits and never trade a concrete
+  // traffic deadline for convenience. With no verified continuation, keep
+  // the existing runway-clearing fallback rather than invent a taxi route.
+  if(!urgent&&!ranked.some(x=>x.e===selected)){
+   const alternatives=ranked.filter(x=>x.e.clearMs<=Math.max(first.clearMs,selected.clearMs)+ROLLOUT_LONG_EXTRA_MS&&(traffic.nextArrivalAt==null||at+x.e.clearMs+ROLLOUT_PRESSURE_MS<traffic.nextArrivalAt));
+   const reachableRapid=rapidCandidates.map(e=>alternatives.find(x=>x.e===e)).find(Boolean);
+   const alternative=reachableRapid??alternatives.sort((a,b)=>a.e.clearMs-b.e.clearMs||a.m-b.m||a.e.node-b.e.node)[0];
+   if(alternative){selected=alternative.e;reason="Verified onward route to available stand";mode=selected.rolloutM>first.rolloutM+1?"Long Rollout Permitted":"Normal Rollout";}
   }
   taxiM=ranked.find(x=>x.e===selected)?.m??null;
  }

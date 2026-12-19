@@ -32,7 +32,7 @@ import {progressiveBrakeAt} from "./progressiveLandingBrake.js";
 import {liveGroundPreviewPath} from "./liveGroundPreviewPath.js";
 import {arrivalWindow,arrivalWakeUntil,finalSlotDeadline,fitsArrivalSlot} from "./progressiveArrivalWindow.js";
 import {prepareProgressiveTaxiIn,prepareRollingTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTaxiDistance} from "./progressiveTaxiIn.js";
-import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand} from "./progressiveArrivalStand.js";
+import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand,arrivalStandPool} from "./progressiveArrivalStand.js";
 import {distance} from "./runwayPlanning.js";
 import {retireGhostDepartures} from "./poeGhostTraffic.js";
 import {activationDepartureWait} from "./airportActivation.js";
@@ -158,7 +158,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   else updateArrivalStand(t,r,at,"Center handoff");
  }
  function selectRollout(t,r,g,at,traffic){
-  const l=g.landing,stand=r.arrivalStand?.status==="Reserved"?r.arrivalStand.stand:null;
+  const l=g.landing,reserved=r.arrivalStand?.status==="Reserved"?r.arrivalStand.stand:null;
   const old=l.exit,elapsed=old?(at-(old.startedAt??l.touchdownAt))/1000:0;
   // Do not reapply touchdown delay or reset braking on an in-progress plan.
   // Legacy exits are left intact during escalation because their ramp is unknown.
@@ -167,7 +167,27 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const a=old?progressiveBrakeAt(old.brake,elapsed).deceleration:l.stage==="Landing roll"&&l.stopBrake?progressiveBrakeAt(l.stopBrake,stopElapsed).deceleration:0;
   const delay=old?Math.max(0,l.plan.braking?.delay-elapsed||0):l.stopBrake?Math.max(0,l.plan.braking?.delay-stopElapsed||0):null;
   const vehicles=localVehicles(),owners=localOwners(),candidates=mode=>progressiveExitCandidates(ctx.data,origin,barriers,l,g.pose,vehicles,owners,t.id,mode,a,delay);
-  const gate=e=>predictedArrivalTaxiDistance(ctx,t,r,e,exitPose(e,e.durationMs,l.plan.fieldFt),barriers);
+  // Early reservation may still be pending at touchdown. Use the same
+  // compatible/free stand pool as Ground for a read-only exit forecast.
+  // No reservation or airport admission is created by this lookahead.
+  const pool=arrivalStandPool(ctx,s,t,r,at,barriers,vehicles,l.plan),forecast=[];
+  if(pool){
+   let remaining=[...pool.remaining];
+   for(let i=0;i<8&&remaining.length;i++){
+    const stand=(reserved&&pool.pick(remaining.filter(x=>x.id===reserved.id)))||pool.pick(remaining);
+    if(!stand)break;
+    forecast.push(stand);remaining=remaining.filter(x=>x.id!==stand.id);
+   }
+  }
+  const stand=forecast[0]??null;
+  const gate=e=>{
+   const pose=exitPose(e,e.durationMs,l.plan.fieldFt);
+   for(const candidate of forecast){
+    const distance=predictedArrivalTaxiDistance(ctx,t,r,e,pose,barriers,candidate);
+    if(Number.isFinite(distance))return distance;
+   }
+   return null;
+  };
   const normal=candidates("Normal");
   const urgent=!!old||rolloutUrgent(traffic,at,normal[0]?.clearMs??0);
   // A later normally reachable exit is preferred over a higher brake
@@ -185,7 +205,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const choice=normalChoice;
   if(choice?.decision.mode==="Long Rollout Permitted"){
    const comfort=candidates("Comfort").find(e=>e.node===choice.exit.node&&e.releaseNodeId===choice.exit.releaseNodeId&&e.chain.join(",")===choice.exit.chain.join(","));
-   if(comfort&&comfort.clearMs<=normal[0].clearMs+60000&&!rolloutUrgent(traffic,at,comfort.clearMs)){
+   if(comfort&&comfort.clearMs<=normal[0].clearMs+60000&&!rolloutUrgent(traffic,at,comfort.clearMs)&&Number.isFinite(gate(comfort))){
     return {exit:{...comfort,startedAt:at},decision:{...choice.decision,brakeMode:"Comfort",predictedClearAt:at+comfort.clearMs,predictedReleaseAt:at+comfort.durationMs}};
    }
   }

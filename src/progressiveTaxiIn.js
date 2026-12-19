@@ -148,12 +148,13 @@ export function prepareRollingTaxiIn(ctx,state,tail,record,at,barriers,vehicles=
 
 // Read-only lookahead from a verified candidate release point. Reuse exactly
 // the same directed taxi-in geometry and preference policy as Ground.
-export function predictedArrivalTaxiDistance(ctx,tail,record,exit,releasePose,barriers){
- const stand=record.arrivalStand?.status==="Reserved"?record.arrivalStand.stand:null;
+export function predictedArrivalTaxiDistance(ctx,tail,record,exit,releasePose,barriers,stand=record.arrivalStand?.status==="Reserved"?record.arrivalStand.stand:null){
  if(!stand)return null;
  const g={...record.groundPreview,pose:releasePose,landing:{...record.groundPreview.landing,exit}};
  try{
-  const path=planToStand(ctx,tail,g,stand,ctx.profile.homebase,barriers,exit.releaseNodeId);
+  if(releaseNode(ctx.data,exit,releasePose)!==exit.releaseNodeId)return null;
+  const candidate=validateStand(stand,{allowXpArrival:xpArrivalStandAdmitted(ctx,stand,tail.modelId)});
+  const path=planToStand(ctx,tail,g,candidate,ctx.profile.homebase,barriers,exit.releaseNodeId,[],ctx.profile.fleet?.find(a=>a.id===tail.id)?.maxTaxiSpeedKt??null);
   return path?.path.length??null;
  }catch{return null;}
 }
