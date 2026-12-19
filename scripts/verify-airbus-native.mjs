@@ -10,9 +10,23 @@ const save=()=>fs.writeFileSync(dir+"/summary.json",JSON.stringify(result,null,2
 save();
 try{
  const model=getAircraft(id);
- assert.ok(NEW_NATIVE_IDS.includes(id)&&model?.provisionalMarketRelease&&model.marketEligible&&model.gamePriceUsd===model.proposedGamePriceUsd,"Released provisional model required");
+ const candidateTrial=process.argv.includes("--boeing-candidate");
+ assert.ok(model?.marketEligible&&model.gamePriceUsd===model.proposedGamePriceUsd&&(candidateTrial?model.boeingCandidateTrial===true:NEW_NATIVE_IDS.includes(id)&&model.provisionalMarketRelease),"Released provisional model or explicit isolated candidate required");
+ if(candidateTrial)result.scope="isolated Boeing candidate overlay; no production activation or airport admission";
  const {purchaseAircraftCart,cartAction,validateFleet,validateFleetBalance}=await import("../src/fleet.js");
  const {defaultCabin}=await import("../src/cabin.js"),{defaultOptions,orderQuote}=await import("../src/aircraftOrder.js");
+ if(candidateTrial){
+  const old=JSON.parse(process.env.FLIGHTOPS_CANDIDATE_BASELINE||"null");
+  assert.equal(old.id,id);assert.deepEqual(model.liveries,old.liveries);
+  for(const field of ["maxPassengers","lengthM","wingspanM"])assert.equal(model[field],old[field]);
+  assert.equal(model.gamePriceUsd,old.price);
+  const restored=validateFleet(JSON.parse(JSON.stringify(old.fleet)),old.airlineIcao);
+  assert.deepEqual(restored,old.fleet,"Existing saved cabin/livery/purchase changed under candidate");
+  assert.equal(validateFleetBalance(old.startingCapital,old.balance,restored),old.balance);
+  const {weightBalance}=await import("../src/weightBalance.js");
+  assert.ok(weightBalance(model,{passengers:model.maxPassengers,cargoKg:model.cargoKg}).withinKnownLimits);
+  result.legacySave={status:"passed",unchanged:true,cabin:true,livery:true,purchasePrice:true,balance:true};save();
+ }
  const {standTypeCompatibility}=await import("../src/gatePlanning.js");
  const {createXpEnduranceScenario}=await import("../src/xpEnduranceScenario.js");
  const {advanceLiveProgressiveDay,liveLabReport,liveLabMarkers}=await import("../src/progressiveLiveLab.js");
@@ -45,7 +59,7 @@ try{
  for(let m=5;m<=2880;m+=5){
   state=advanceLiveProgressiveDay(state,start+m*MIN,ctx);
   const rows=rowsOf(state),report=liveLabReport(state,scenario),markers=liveLabMarkers(state,scenario);
-  result.simulatedMinutes=m;result.completed=rows.filter(r=>finite(r.actual.IN)).length;result.legs=rows.map(r=>({number:r.number,scheduled:r.scheduled,actual:r.actual,originId:r.originId,destinationId:r.destinationId,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason??r.groundPreview?.towerWait??r.activationWait,arrivalStand:r.arrivalStand?.stand?.label,departureStand:r.groundPreview?.stand?.label,arrivalRunway:r.groundPreview?.landing?.plan?.ident,exitSpeedKt:r.groundPreview?.landing?.exit?.entrySpeedKt,goArounds:r.groundPreview?.approach?.goAroundCount??0}));
+  result.simulatedMinutes=m;result.completed=rows.filter(r=>finite(r.actual.IN)).length;result.legs=rows.map(r=>({number:r.number,scheduled:r.scheduled,actual:r.actual,originId:r.originId,destinationId:r.destinationId,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason??r.groundPreview?.towerWait??r.activationWait,arrivalStand:r.arrivalStand?.stand?.label,departureStand:r.groundPreview?.stand?.label,arrivalRunway:r.groundPreview?.landing?.plan?.ident,exitSpeedKt:r.groundPreview?.landing?.exit?.entrySpeedKt,releaseNodeId:r.groundPreview?.landing?.exit?.releaseNodeId,rollingTaxiInReason:r.groundPreview?.rollingTaxiInReason,arrivalReservationReason:r.arrivalStand?.reason,goArounds:r.groundPreview?.approach?.goAroundCount??0}));
   const sample={minute:m,completed:result.completed,phase:state.tails[0]?.phase,blocked:report.blocked,waiting:report.waiting,runwayIntrusions:report.runwayIntrusions,active:result.legs.find(r=>r.actual.OUT!=null&&r.actual.IN==null)??null};result.latest=sample;fs.appendFileSync(trace,JSON.stringify(sample)+"\n");
   assert.equal(state.cursor,start+m*MIN);assert.equal(state.tails.length,1);assert.equal(report.runwayIntrusions,0,"Sampled unauthorized runway intrusion");assert.ok(markers.every(x=>[x.lat,x.lng,x.heading].every(finite)));
   for(const [i,r] of rows.entries()){
