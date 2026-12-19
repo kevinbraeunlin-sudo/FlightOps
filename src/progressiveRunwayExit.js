@@ -42,7 +42,7 @@ function adjacency(data,modelId){
  }
  for(const v of m.values())v.sort((a,b)=>a.to-b.to);return m;
 }
-export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehicles=[],owners=[],id=null,brakeMode="Normal",initialDecel=0,delay=null){
+export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehicles=[],owners=[],id=null,brakeMode="Normal",initialDecel=0,delay=null,includeHandoffs=false){
  const stopped=pose.groundSpeedKt<=1e-6&&landing.stage==="Awaiting runway exit";
  if(!data?.graph?.nodes||!Array.isArray(data.graph.edges)||landing.plan.airportId!==origin.id||pose.airborne||!stopped&&pose.groundSpeedKt<=30)return [];
  const plan=landing.plan,own=barriers.filter(b=>b.key===plan.key),foreign=barriers.filter(b=>b.key!==plan.key);
@@ -114,7 +114,7 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       // ordinary exits. Each directed edge and the entire longer path
       // must still pass the original size, movement and protection checks.
       // If the extension is not verified, keep the original safe exit.
-      let selected=candidate;
+      let selected=candidate;const handoffs=[];
       if(candidate.highSpeed||!stopped&&data.source==="x-plane-apt.dat"){
        const extended=[...chain];let extra=0;
        while(extended.length<MAX_NODES&&extra<240){
@@ -123,11 +123,20 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
         const here=coord(nodes[last]),incoming=bearing(coord(nodes[prev]),here);
         const links=(adj.get(last)||[]).filter(e=>(e.wayId===prior.wayId||data.source==="x-plane-apt.dat"&&prior.ref&&e.ref===prior.ref)&&!extended.includes(e.to)&&!runwayNodes.has(e.to)&&metres(entry,coord(nodes[e.to]))<=MAX_EXIT_DISTANCE_M&&turn(incoming,bearing(here,coord(nodes[e.to])))<=45);
         if(links.length!==1)break;
+        // Preserve a footprint-clear junction before extending along the
+        // named exit past an intersecting compatible taxiway.
+        if(includeHandoffs&&extended.length>chain.length&&(adj.get(last)||[]).some(e=>e.to!==prev&&e.to!==links[0].to&&!extended.includes(e.to)&&!runwayNodes.has(e.to)&&turn(incoming,bearing(here,coord(nodes[e.to])))<=105)){
+         const handoff=buildCandidate(extended);if(handoff)handoffs.push(handoff);
+        }
         const next=links[0].to;extra+=metres(here,coord(nodes[next]));extended.push(next);
        }
        if(extra>=50){const longer=buildCandidate(extended);if(longer)selected=longer;}
       }
-      candidates.push(selected);continue;
+      candidates.push(selected);
+      // Keep original stopping buffer as fallback. Earlier alternatives
+      // must independently satisfy the same exit braking and sweep checks.
+      if(includeHandoffs)for(const e of [candidate,...handoffs])if(e.releaseNodeId!==selected.releaseNodeId&&!candidates.some(x=>x.chain.join(",")===e.chain.join(",")))candidates.push({...e,onwardAlternative:true});
+      continue;
      }
     }
     // Prefer continuing the same mapped taxiway through its dense

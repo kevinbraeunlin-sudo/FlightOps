@@ -1,0 +1,59 @@
+name: X-Plane multi-gate native taxi-in verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/taxi-in-multi-gate.yml'
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/progressiveRunwayExit.test.js test/progressiveTaxiIn.test.js
+  native:
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {model: "717-200", home: 0, dest: 0}
+          - {model: "717-200", home: 0, dest: 1}
+          - {model: "717-200", home: 0, dest: 2}
+          - {model: "737-900er", home: 0, dest: 0}
+          - {model: "737-900er", home: 1, dest: 1}
+          - {model: "737-900er", home: 0, dest: 2}
+          - {model: "a321xlr", home: 0, dest: 0}
+          - {model: "a321xlr", home: 0, dest: 1}
+          - {model: "e190-e2", home: 0, dest: 0}
+          - {model: "e190-e2", home: 0, dest: 1}
+          - {model: "707-320b", home: 0, dest: 0}
+    name: ${{ matrix.model }} · MMMX rank ${{ matrix.home }} · MMMY rank ${{ matrix.dest }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Run actual X-Plane stand-specific lifecycle
+        env:
+          MODEL_ID: ${{ matrix.model }}
+          FLIGHTOPS_HOME_STAND_RANK: ${{ matrix.home }}
+          FLIGHTOPS_DEST_STAND_RANK: ${{ matrix.dest }}
+        run: timeout --signal=TERM 50m node scripts/verify-airbus-native.mjs "$MODEL_ID"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xp-taxi-${{ matrix.model }}-${{ matrix.home }}-${{ matrix.dest }}
+          path: airbus-native-results/
+          if-no-files-found: warn
+          retention-days: 30

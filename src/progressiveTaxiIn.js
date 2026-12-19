@@ -8,7 +8,7 @@ import {airportPreference} from "./airportPreferences.js";
 import {operatingTaxiOptions,mergeOperatingTaxiOptions} from "./airportOperatingProfiles.js";
 import {computeTaxiRoute,computeTaxiRouteFromArrivalRelease,taxiPreferenceOptions} from "./taxiRouting.js";
 import {liveGroundPath,livePose,liveShape,liveRunwayLimit,liveShapesConflict,joinLiveGroundPaths,liveGroundCanContinue,liveStoppingShapes} from "./liveAircraftGround.js";
-import {exitGroundPath,exitPathProgress} from "./progressiveRunwayExit.js";
+import {exitGroundPath,exitPathProgress,exitPose} from "./progressiveRunwayExit.js";
 import {taxiRouteInfo} from "./groundTraffic.js";
 import {arrivalStandPool} from "./progressiveArrivalStand.js";
 import {forwardRecoveryAnchor} from "./progressiveGround.js";
@@ -154,8 +154,23 @@ export function predictedArrivalTaxiDistance(ctx,tail,record,exit,releasePose,ba
  try{
   if(releaseNode(ctx.data,exit,releasePose)!==exit.releaseNodeId)return null;
   const candidate=validateStand(stand,{allowXpArrival:xpArrivalStandAdmitted(ctx,stand,tail.modelId)});
-  const path=planToStand(ctx,tail,g,candidate,ctx.profile.homebase,barriers,exit.releaseNodeId,[],ctx.profile.fleet?.find(a=>a.id===tail.id)?.maxTaxiSpeedKt??null);
-  return path?.path.length??null;
+  const origin=ctx.profile.homebase,max=ctx.profile.fleet?.find(a=>a.id===tail.id)?.maxTaxiSpeedKt??null;
+  const path=planToStand(ctx,tail,g,candidate,origin,barriers,exit.releaseNodeId,[],max);
+  if(path)return path.path.length;
+  // A stopped aircraft cannot pivot into a new heading. Forecast a
+  // rounded rolling join only if it can begin before the seam, after the
+  // full protected runway exit is clear, and at the actual predicted speed.
+  if(!exit.path||!Number.isFinite(exit.clearMs)||exit.clearMs>=exit.durationMs)return null;
+  const rolling=planToStand(ctx,tail,g,candidate,origin,barriers,exit.releaseNodeId,[],max,true);
+  if(!rolling)return null;
+  const prefix=exitGroundPath(exit),joined=joinLiveGroundPaths(prefix,rolling.path);
+  const s=exitPathProgress(exit,exit.clearMs),pose=exitPose(exit,exit.clearMs,g.landing.plan.fieldFt),v=pose.groundSpeedKt*.514444;
+  if(!joined||s>joined.unchangedUntilM+1e-6||s>=prefix.length||v<0)return null;
+  const projected=livePose(joined,s,v);
+  if(metres(projected,pose)>.1||turn(projected.heading,pose.heading)>.5)return null;
+  const limit=verifiedTaxiInLimit(joined,barriers,origin,s);
+  if(!limit||!liveGroundCanContinue(joined,s,v,limit.distance))return null;
+  return rolling.path.length;
  }catch{return null;}
 }
 

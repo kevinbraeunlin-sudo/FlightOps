@@ -151,7 +151,7 @@ test("actual mapped taxi-in links next duty to actual arrival and preserves gate
  assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(landed)),3600000,c),mid);
 });
 
-import {liveGroundPath,livePose,stepLiveGround,joinLiveGroundPaths} from "../src/liveAircraftGround.js";
+import {livePose,stepLiveGround,joinLiveGroundPaths} from "../src/liveAircraftGround.js";
 import {liveGroundPreviewPath} from "../src/liveGroundPreviewPath.js";
 import {prepareRollingTaxiIn} from "../src/progressiveTaxiIn.js";
 test("rolling exit joins taxi-in at actual speed and replays without an artificial intermediate stop",()=>{

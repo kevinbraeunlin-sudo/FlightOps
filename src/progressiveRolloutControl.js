@@ -21,7 +21,8 @@ export function rolloutUrgent(traffic,at,clearMs){
 export function chooseRollout(candidates,traffic,at,stand=null,gateDistance=()=>null,forceUrgent=false){
  const sorted=[...candidates].filter(e=>Number.isFinite(e.clearMs)&&Number.isFinite(e.durationMs)&&e.clearMs<=e.durationMs).sort((a,b)=>a.clearMs-b.clearMs||a.durationMs-b.durationMs||a.node-b.node);
  if(!sorted.length)return null;
- const first=sorted[0],urgent=forceUrgent||rolloutUrgent(traffic,at,first.clearMs);
+ const fallback=sorted.filter(e=>!e.onwardAlternative),base=fallback.length?fallback:sorted;
+ const first=base[0],urgent=forceUrgent||rolloutUrgent(traffic,at,first.clearMs);
  // First physically feasible rapid exit along the runway is preferred,
  // independent of an arbitrary time penalty relative to a 90° exit.
  // A concrete conflicting arrival deadline still takes precedence.
@@ -30,7 +31,8 @@ export function chooseRollout(candidates,traffic,at,stand=null,gateDistance=()=>
  // A 90° exit may override rapid priority only when it actually makes
  // a concrete deadline that no verified rapid exit can make. If all
  // miss, the follower needs further sequencing or a missed approach.
- const rapid=rapidCandidates.find(fits)??(!sorted.some(fits)?rapidCandidates[0]:null);
+ const baseRapid=rapidCandidates.filter(e=>base.includes(e));
+ const rapid=baseRapid.find(fits)??(!base.some(fits)?baseRapid[0]:null);
  let selected=rapid??first,mode=urgent?"Expedite Vacate":"Normal Rollout",reason=rapid?"Preferred verified high-speed exit":urgent?"Following traffic requires earliest verified clearance":"Earliest verified exit";
  let taxiM=null;
  if(stand){

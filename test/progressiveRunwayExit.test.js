@@ -210,3 +210,11 @@ test("rapid exit with no verified onward route yields to another reachable rapid
  assert.equal(chooseRollout([ordinary,rapid,{...later,clearMs:130000,durationMs:150000}],free,0,stand,e=>e.node===3?200:null).exit.node,2);
  assert.deepEqual(chooseRollout([later,rapid,ordinary],free,0,stand,distance),choice);
 });
+
+test("optional earlier exit endpoint does not replace safe fallback without a verified route",()=>{
+ const ordinary={node:1,rolloutM:900,clearMs:40000,durationMs:60000},rapid={node:2,rolloutM:1200,clearMs:50000,durationMs:65000,highSpeed:true},handoff={...rapid,releaseNodeId:7,clearMs:48000,durationMs:55000,onwardAlternative:true};
+ const free={nextArrivalAt:null,nextArrivalId:null,waitingDepartures:[]},stand={id:"G1"};
+ assert.equal(chooseRollout([ordinary,rapid,handoff],free,0,stand,()=>null).exit.releaseNodeId,undefined);
+ assert.equal(chooseRollout([ordinary,rapid,handoff],free,0,stand,e=>e===handoff?200:null).exit.releaseNodeId,7);
+ assert.equal(chooseRollout([ordinary,rapid,handoff],{...free,waitingDepartures:[9]},0,stand,e=>e===handoff?200:null).exit.releaseNodeId,undefined);
+});

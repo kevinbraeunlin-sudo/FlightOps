@@ -166,7 +166,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const stopElapsed=l.stopBrake?Math.max(0,(at-(l.stopBrakeStartedAt??at))/1000):0;
   const a=old?progressiveBrakeAt(old.brake,elapsed).deceleration:l.stage==="Landing roll"&&l.stopBrake?progressiveBrakeAt(l.stopBrake,stopElapsed).deceleration:0;
   const delay=old?Math.max(0,l.plan.braking?.delay-elapsed||0):l.stopBrake?Math.max(0,l.plan.braking?.delay-stopElapsed||0):null;
-  const vehicles=localVehicles(),owners=localOwners(),candidates=mode=>progressiveExitCandidates(ctx.data,origin,barriers,l,g.pose,vehicles,owners,t.id,mode,a,delay);
+  const vehicles=localVehicles(),owners=localOwners();
   // Early reservation may still be pending at touchdown. Use the same
   // compatible/free stand pool as Ground for a read-only exit forecast.
   // No reservation or airport admission is created by this lookahead.
@@ -180,6 +180,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    }
   }
   const stand=forecast[0]??null;
+  const candidates=mode=>progressiveExitCandidates(ctx.data,origin,barriers,l,g.pose,vehicles,owners,t.id,mode,a,delay,!!stand);
   const gate=e=>{
    const pose=exitPose(e,e.durationMs,l.plan.fieldFt);
    for(const candidate of forecast){
@@ -189,7 +190,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    return null;
   };
   const normal=candidates("Normal");
-  const urgent=!!old||rolloutUrgent(traffic,at,normal[0]?.clearMs??0);
+  const firstNormal=normal.find(e=>!e.onwardAlternative)??normal[0];
+  const urgent=!!old||rolloutUrgent(traffic,at,firstNormal?.clearMs??0);
   // A later normally reachable exit is preferred over a higher brake
   // setting merely to catch an earlier or high-speed exit. Escalate
   // only for a concrete traffic deadline or a verified need to vacate.
@@ -205,7 +207,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const choice=normalChoice;
   if(choice?.decision.mode==="Long Rollout Permitted"){
    const comfort=candidates("Comfort").find(e=>e.node===choice.exit.node&&e.releaseNodeId===choice.exit.releaseNodeId&&e.chain.join(",")===choice.exit.chain.join(","));
-   if(comfort&&comfort.clearMs<=normal[0].clearMs+60000&&!rolloutUrgent(traffic,at,comfort.clearMs)&&Number.isFinite(gate(comfort))){
+   if(comfort&&comfort.clearMs<=firstNormal.clearMs+60000&&!rolloutUrgent(traffic,at,comfort.clearMs)&&Number.isFinite(gate(comfort))){
     return {exit:{...comfort,startedAt:at},decision:{...choice.decision,brakeMode:"Comfort",predictedClearAt:at+comfort.clearMs,predictedReleaseAt:at+comfort.durationMs}};
    }
   }

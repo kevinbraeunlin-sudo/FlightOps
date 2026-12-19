@@ -15,26 +15,31 @@ function load(raw,airport){
 
  return {airport:a,source,pack,preview};
 }
-function pair(x,preferred,runwayEnds,modelId){
+function pair(x,preferred,runwayEnds,modelId,rank=0){
+ if(!Number.isSafeInteger(rank)||rank<0||rank>8)throw Error("Invalid stand rank");
  const arrivals=stageXpArrivalStands(x.pack,x.source,x.preview,modelId),trials=xpBaselineDepartureTrials(x.pack,x.source,x.preview,modelId),candidates=[...arrivals.stands].sort((a,b)=>Number(preferred(b))-Number(preferred(a))||a.id.localeCompare(b.id));
- const attempts=[];
+ const attempts=[],accepted=[];
  for(const stand of candidates){
   if(!trials.some(t=>t.standId===stand.id))continue;
   for(const runwayEnd of runwayEnds){
    const dep=stageXpPoeDeparture(x.pack,x.source,x.preview,{modelId,standId:stand.id,runwayEnd,towerTrial:true,departureTrials:trials});
    attempts.push({standId:stand.id,label:stand.label,runwayEnd,status:dep.status,reason:dep.failures?.[0]?.reason});
-   if(dep.status==="ready"&&distance(dep.stand.position,stand.position)*1852<=.1&&Math.abs((dep.stand.heading-stand.heading+540)%360-180)<=5)return {dep,arrival:{...arrivals,stands:[stand]},stand,attempts};
+   if(dep.status==="ready"&&distance(dep.stand.position,stand.position)*1852<=.1&&Math.abs((dep.stand.heading-stand.heading+540)%360-180)<=5){
+    accepted.push({id:stand.id,label:stand.label,runwayEnd});
+    if(accepted.length===rank+1)return {dep,arrival:{...arrivals,stands:[stand]},stand,attempts,accepted,rank};
+    break; // rank counts distinct stands, not runway ends
+   }
   }
  }
- const err=Error("No bidirectional staged stand for "+x.airport.icao+" · "+modelId);err.preflight={icao:x.airport.icao,modelId,arrivalExcluded:arrivals.excluded,arrivalCandidates:arrivals.stands.map(s=>({id:s.id,label:s.label})),departureCandidates:trials.map(t=>t.standId),attempts};throw err;
+ const err=Error("No bidirectional staged stand for "+x.airport.icao+" · "+modelId);err.preflight={icao:x.airport.icao,modelId,requestedStandRank:rank,accepted,arrivalExcluded:arrivals.excluded,arrivalCandidates:arrivals.stands.map(s=>({id:s.id,label:s.label})),departureCandidates:trials.map(t=>t.standId),attempts};throw err;
 }
 
-export function createXpEnduranceScenario(mexRaw,mtyRaw,{modelId="777-300er",purchase=null}={}){
+export function createXpEnduranceScenario(mexRaw,mtyRaw,{modelId="777-300er",purchase=null,homeStandRank=0,destStandRank=0}={}){
  if(!xpStagedAircraftSupported(modelId))throw Error("Unsupported isolated endurance model");
  if(modelId!=="777-300er"&&!purchase)throw Error("New model endurance requires isolated purchase fixture");
  const mex=load(mexRaw,{id:42,icao:"MMMX",iata:"MEX",name:"Mexico City",lat:19.436,lng:-99.072}),mty=load(mtyRaw,{id:43,icao:"MMMY",iata:"MTY",name:"Monterrey",lat:25.778,lng:-100.107});
- const a=pair(mex,s=>/57A/i.test(s.label),["05R","23L"],modelId),b=pair(mty,s=>s.id==="xp-stand/69",["11","29"],modelId);
- const preflight=[{icao:"MMMX",stand:a.stand.label,standId:a.stand.id,departureRunway:a.dep.runwayEnd,attempts:a.attempts},{icao:"MMMY",stand:b.stand.label,standId:b.stand.id,departureRunway:b.dep.runwayEnd,attempts:b.attempts}];
+ const a=pair(mex,s=>/57A/i.test(s.label),["05R","23L"],modelId,homeStandRank),b=pair(mty,s=>s.id==="xp-stand/69",["11","29"],modelId,destStandRank);
+ const preflight=[{icao:"MMMX",stand:a.stand.label,standId:a.stand.id,departureRunway:a.dep.runwayEnd,standRank:a.rank,accepted:a.accepted,attempts:a.attempts},{icao:"MMMY",stand:b.stand.label,standId:b.stand.id,departureRunway:b.dep.runwayEnd,standRank:b.rank,accepted:b.accepted,attempts:b.attempts}];
  const home=mex.airport,dest=mty.airport,ground={42:mex.pack,43:mty.pack},runways={42:xpDepartureRunways(mex.source),43:xpDepartureRunways(mty.source)},stands={42:[a.stand],43:[b.stand]};
  const routes=["05:00","09:00","13:00","17:00"].map((departure,i)=>({id:i+1,origin:i%2?dest:home,destination:i%2?home:dest,flightNumber:String(101+i),departure,days:[0,1],timeBasis:"utc",modelIds:[modelId],blockMinutes:95,enabled:true,motionMode:"performance",configuredAt:start-DAY}));
  const base={airlineIcao:"TST",homebase:home,fleet:[{id:1,modelId,location:home,acquiredAt:start,registration:"XA-TST",options:{},maxTaxiSpeedKt:22,testFunded:true}],routes,airportPreferences:[],groundProfiles:[],blockHistory:[],unlimitedTestFunds:true};

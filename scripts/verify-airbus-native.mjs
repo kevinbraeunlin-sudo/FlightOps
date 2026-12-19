@@ -43,7 +43,9 @@ try{
  result.purchase={status:"passed",quote:quote.total,seats:model.maxPassengers,registration:restored[0].registration,saveRestore:true,negativeChecks:true,delivery:"not-yet-validated"};save();
  const files=["public/xplane-preview/MMMX.dat","public/xplane-preview/MMMY/MMMY.dat"],raw=files.map(f=>fs.readFileSync(f,"utf8"));
  result.source=files.map((file,i)=>({file,sha256:sha(raw[i])}));
- const lab=createXpEnduranceScenario(...raw,{modelId:id,purchase:(p,departureStand,arrivalStand)=>{
+ const homeStandRank=Number(process.env.FLIGHTOPS_HOME_STAND_RANK??0),destStandRank=Number(process.env.FLIGHTOPS_DEST_STAND_RANK??0);
+ result.standSelection={homeStandRank,destStandRank};result.scenery="x-plane-apt.dat";save();
+ const lab=createXpEnduranceScenario(...raw,{modelId:id,homeStandRank,destStandRank,purchase:(p,departureStand,arrivalStand)=>{
   const purchasedAtStand=buy({...initial,homebase:p.homebase},departureStand.id);
   const compatibility=standTypeCompatibility({...p,fleet:purchasedAtStand.fleet},p.homebase.id,id,arrivalStand,false);
   assert.ok(compatibility.ok,"Delivery stand incompatible: "+compatibility.reason);
