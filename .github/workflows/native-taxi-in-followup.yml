@@ -1,0 +1,75 @@
+name: Remaining native and Boeing candidate taxi-in acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/native-taxi-in-followup.yml'
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/aircraft.test.js test/boeingIntegration.test.js test/networkInfrastructure.test.js test/xpSourceAcquisition.test.js
+  native:
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        model: ["737-max-8-200","727-100","727-200","727-200-advanced","a321lr","a319neo","a320-100","a220-100","a340-500","a340-600","e170","e195","e195-e2"]
+    name: ${{ matrix.model }} · native 48h recheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Run existing native purchase and X-Plane lifecycle checks
+        env:
+          MODEL_ID: ${{ matrix.model }}
+        run: timeout --signal=TERM 50m node scripts/verify-airbus-native.mjs "$MODEL_ID"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-recheck-${{ matrix.model }}
+          path: airbus-native-results/
+          if-no-files-found: warn
+          retention-days: 30
+  candidate:
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        model: ["737-100","737-200","737-300","737-400","737-500","737-600","737-700","737-800","737-900","737-max-7","737-max-9","747-400","747-8","777-300er"]
+    name: ${{ matrix.model }} · isolated legacy candidate recheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Verify unchanged legacy save and candidate X-Plane 48h
+        env:
+          MODEL_ID: ${{ matrix.model }}
+        run: timeout --signal=TERM 50m node scripts/run-boeing-candidate.mjs "$MODEL_ID"
+      - name: Verify tracked source unchanged
+        if: always()
+        run: git diff --exit-code -- src scripts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-recheck-${{ matrix.model }}
+          path: airbus-native-results/
+          if-no-files-found: warn
+          retention-days: 30
