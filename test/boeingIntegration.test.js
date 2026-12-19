@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {BOEING_PROFILES} from "../src/boeingProfiles.js";
+import {BOEING_PROFILES,BOEING_LEGACY_IDS} from "../src/boeingProfiles.js";
 import {getAircraft,AIRCRAFT} from "../src/aircraft.js";
 import {AIRCRAFT_ICON_PATHS,aircraftIconPath,aircraftIconSize} from "../src/aircraftIcons.js";
 import {resolveImportImagePath,imageEntryLimit} from "../src/imageImportPaths.js";
@@ -13,10 +13,10 @@ import {aircraftCode} from "../src/standCodes.js";
 import {defaultCabin,cabinStats} from "../src/cabin.js";
 import {weightBalance} from "../src/weightBalance.js";
 test("36 commercial Boeing models have geometry, taxi, flight and cabin reference support",()=>{
- assert.equal(Object.keys(BOEING_PROFILES).length,36);
- assert.equal(AIRCRAFT.filter(a=>a.maker==="Boeing"&&a.marketEligible).length,36);
+ assert.equal(Object.keys(BOEING_PROFILES).length,45);
+ assert.equal(AIRCRAFT.filter(a=>a.maker==="Boeing"&&a.marketEligible).length,45);
  assert.equal(getAircraft("737-100").icao,"B731");assert.equal(getAircraft("737-200").icao,"B732");assert.equal(getAircraft("767-300f").role,"cargo");
- for(const id of Object.keys(BOEING_PROFILES)){
+ for(const id of BOEING_LEGACY_IDS){
   const a=getAircraft(id),p=BOEING_PROFILES[id];
   assert.ok(a.marketEligible&&a.lengthM>0&&a.wingspanM>0&&a.rangeNm>0);
   assert.ok(groundSpeedProfile(id)&&taxiDynamics(id,1).deceleration>0&&performanceProfile(id));
@@ -69,4 +69,13 @@ test("every supplied preview belongs to the correct model; Generic remains a val
  for(const id of ["737-700","737-max-8","757-200","777-200er","787-8","787-9"])assert.equal(preferredPurchaseLivery(getAircraft(id),"AMX").name,"AeroMexico");
  assert.equal(preferredPurchaseLivery(getAircraft("737-max-8"),"RYR").name,"Ryanair");
  assert.equal(getAircraft("777-200").liveries.length,1);
+});
+
+import {BOEING_NEW_IDS} from "../src/boeingIntegrationProfiles.js";
+import {towerTakeoffProfile,wakeCategory} from "../src/progressiveTower.js";
+import {xpStagedAircraftSupported} from "../src/xpStagedAircraft.js";
+test("nine new standalone Boeing passenger models have native calibration and distinct artwork",()=>{
+ assert.equal(BOEING_NEW_IDS.length,9);const paths=new Set();
+ for(const id of BOEING_NEW_IDS){const a=getAircraft(id);assert.ok(a.marketEligible&&a.flightOpsNative&&a.provisionalMarketRelease);assert.equal(a.liveries.length,0);assert.equal(a.acceptanceStatus,"untested");assert.ok(a.structuralMzfwKg>=a.emptyWeightKg+a.maxPassengers*a.passengerWeightKg+a.cargoKg);assert.equal(towerTakeoffProfile(id).targetKt,a.rotationKt);assert.ok(xpStagedAircraftSupported(id));assert.ok(cabinStats(a,defaultCabin(a)).valid);assert.ok(weightBalance(a,{passengers:a.maxPassengers}).withinKnownLimits);const path=aircraftIconPath(a.icao,id);assert.equal(path,"aircraft-icons/"+id+".png");assert.equal(resolveImportImagePath(id.toUpperCase()+".PNG","aircraft"),path);paths.add(path);const sz=aircraftIconSize(a.icao,.125,0,{ground:true,modelId:id});assert.ok(Math.abs(sz.widthPx*.125-a.wingspanM)<1e-8);assert.ok(Math.abs(sz.heightPx*.125-a.lengthM)<1e-8);assert.equal(wakeCategory(id),id.startsWith("707-320")?"heavy":"medium");}
+ assert.equal(paths.size,9);assert.equal(aircraftIconPath("B739","737-900"),"aircraft-icons/B739.png");assert.equal(aircraftIconPath("B38M","737-max-8"),"aircraft-icons/B38M.png");assert.equal(resolveImportImagePath("Boeing 737-8-200.png","aircraft"),"aircraft-icons/737-max-8-200.png");assert.equal(resolveImportImagePath("B703.png","aircraft"),null);assert.equal(resolveImportImagePath("B722.png","aircraft"),null);
 });

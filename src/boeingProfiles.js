@@ -12,6 +12,7 @@
 // id, ICAO, length m, span m, range nm, cruise Mach, ceiling ft,
 // reference passengers (null = keep existing IF cap), turn cap kt,
 // acceleration, braking m/s², straight cap kt, source (classic reference or IF)
+import {BOEING_NEW_PROFILES} from "./boeingIntegrationProfiles.js";
 const rows=[
  ["737-300","B733",33.40,28.88,1360,.78,37000,149,13,.50,.74,25,"reference"],
  ["737-400","B734",36.45,28.88,1640,.78,37000,170,12,.46,.70,25,"reference"],
@@ -50,7 +51,8 @@ const rows=[
  ["777-200","B772",63.73,60.93,5240,0.84,43100,440,9,0.35,0.53,22,"reference"],
  ["777-300","B773",73.86,60.93,6015,0.84,43100,550,8,0.32,0.5,21,"reference"]
 ];
-export const BOEING_PROFILES=Object.freeze(Object.fromEntries(rows.map(([id,icao,lengthM,wingspanM,rangeNm,cruiseMach,ceilingFt,pax,turn90Kt,acceleration,deceleration,straightKt,kind])=>[id,Object.freeze({
+export const BOEING_LEGACY_IDS=Object.freeze(rows.map(r=>r[0]));
+const legacyProfiles=Object.freeze(Object.fromEntries(rows.map(([id,icao,lengthM,wingspanM,rangeNm,cruiseMach,ceilingFt,pax,turn90Kt,acceleration,deceleration,straightKt,kind])=>[id,Object.freeze({
   icao,lengthM,wingspanM,rangeNm,cruiseMach,ceilingFt,
   ...(pax!==null?{maxPassengers:pax}:{}),
   geometrySource:"Representative aircraft reference dimensions",
@@ -60,4 +62,5 @@ export const BOEING_PROFILES=Object.freeze(Object.fromEntries(rows.map(([id,icao
   structuralMzfwKg:null,
   turn90Kt,acceleration,deceleration,straightKt
 })])));
-export const BOEING_ICON_TYPES=Object.freeze(Object.fromEntries(Object.entries(BOEING_PROFILES).filter(([id])=>id!=="777f").map(([id,p])=>[p.icao,id])));
+export const BOEING_PROFILES=Object.freeze({...legacyProfiles,...BOEING_NEW_PROFILES});
+export const BOEING_ICON_TYPES=Object.freeze(Object.fromEntries(Object.entries(legacyProfiles).filter(([id])=>id!=="777f").map(([id,p])=>[p.icao,id])));

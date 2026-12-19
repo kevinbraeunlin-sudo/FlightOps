@@ -9,14 +9,14 @@ const displayGeometry=Object.freeze({"crj-200":{lengthM:26.77,wingspanM:21.21},"
  // Dash 8 reference geometry, display only; DH8A/B share silhouette.
  "dash-8-100":{lengthM:22.25,wingspanM:25.89},"dash-8-200":{lengthM:22.25,wingspanM:25.89},"dash-8-300":{lengthM:25.68,wingspanM:27.43},"dash-8-q400":{lengthM:32.83,wingspanM:28.42}});
 // Distinct variants, existing ICAO storage keys preserved.
-const variantRows=[["a220-100","BCS1"],["a319neo","A19N"],["a321lr",null],["a321xlr",null],["a340-200","A342"],["a340-300","A343"],["a340-500","A345"],["a340-600","A346"],["a300b2",null],["a300b4",null],["a300-600",null],["a300-600r",null],["a310-200",null],["a310-300",null],["a320-100",null],["a350-900ulr",null],["e170","E170"],["e175","E75L"],["e190","E190"],["e195","E195"],["e190-e2","E290"],["e195-e2","E295"],["erj-135","E135"],["erj-140","E140"],["erj-145","E145"],["emb-120","E120"]];
+const variantRows=[["a220-100","BCS1"],["a319neo","A19N"],["a321lr",null],["a321xlr",null],["a340-200","A342"],["a340-300","A343"],["a340-500","A345"],["a340-600","A346"],["a300b2",null],["a300b4",null],["a300-600",null],["a300-600r",null],["a310-200",null],["a310-300",null],["a320-100",null],["a350-900ulr",null],["e170","E170"],["e175","E75L"],["e190","E190"],["e195","E195"],["e190-e2","E290"],["e195-e2","E295"],["erj-135","E135"],["erj-140","E140"],["erj-145","E145"],["emb-120","E120"],["717-200","B712"],["737-900er",null],["737-max-8-200",null],["707-120b","B701"],["707-320",null],["707-320b",null],["727-100","B721"],["727-200",null],["727-200-advanced",null]];
 const variantIds=new Set(variantRows.map(([id])=>id));
 const variantCodes=Object.fromEntries(variantRows.filter(([,icao])=>icao).map(([id,icao])=>[icao,id]));
 const legacyByModel=Object.fromEntries(Object.entries(types).map(([icao,id])=>[id,icao]));
-const normalizeName=s=>String(s||"").toLowerCase().replace(/^(airbus|embraer)[-_ ]*/,"").replace(/[-_ ]/g,"");
+const normalizeName=s=>String(s||"").toLowerCase().replace(/^(airbus|embraer|boeing)[-_ ]*/,"").replace(/[-_ ]/g,"");
 const aliases=new Map();
 for(const id of [...Object.keys(legacyByModel).filter(id=>id.startsWith("a")), ...variantIds])aliases.set(normalizeName(id),id);
-for(const [alias,id] of [["a300b4600","a300-600"],["a300b4600r","a300-600r"],["a330800","a330-800neo"],["a330900","a330-900neo"],["emb120brasilia","emb-120"]])aliases.set(alias,id);
+for(const [alias,id] of [["a300b4600","a300-600"],["a300b4600r","a300-600r"],["a330800","a330-800neo"],["a330900","a330-900neo"],["emb120brasilia","emb-120"],["7378200","737-max-8-200"],["7378max200","737-max-8-200"],["727200adv","727-200-advanced"],["707100","707-120b"]])aliases.set(alias,id);
 export const AIRCRAFT_ICON_PATHS=new Set([...Object.keys(types).map(icao=>"aircraft-icons/"+icao+".png"),...variantRows.map(([id])=>"aircraft-icons/"+id+".png")]);
 export function aircraftIconFilenamePath(file){
  if(typeof file!=="string"||!/^[-_ a-z0-9]+\.png$/i.test(file))return null;
