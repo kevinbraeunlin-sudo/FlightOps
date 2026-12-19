@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {networkAirportIds} from "../src/networkInfrastructure.js";
+import {networkAirportIds,xpNetworkOutcome} from "../src/networkInfrastructure.js";
 test("homebase and enabled route endpoints are deduplicated; invalid and disabled routes omitted",()=>{const ids=networkAirportIds({id:1},[{originAirportId:1,destinationAirportId:2},{originAirportId:2,destinationAirportId:3},{originAirportId:3,destinationAirportId:4,enabled:false},{originAirportId:null,destinationAirportId:-1}]);assert.deepEqual(ids,[1,2,3]);assert.deepEqual(networkAirportIds(null),[]);});
 
 test("opening a route requests both endpoints even without flights or aircraft",()=>{
@@ -9,3 +9,5 @@ test("opening a route requests both endpoints even without flights or aircraft",
  assert.deepEqual(networkAirportIds(a,[{origin:a,destination:b,enabled:false}],[{origin:b,destination:c}]),[1,2,3]);
  assert.deepEqual(networkAirportIds(a,[],[]),[1]);
 });
+
+test("X-Plane source results never authorize a legacy fallback or live admission",()=>{assert.equal(xpNetworkOutcome({status:"staged",validation:{status:"audited"}}).state,"staged");assert.equal(xpNetworkOutcome({status:"staged",validation:{status:"audited"}}).retry,false);assert.equal(xpNetworkOutcome({status:"not-published"}).state,"unavailable");assert.equal(xpNetworkOutcome({status:"not-published"}).retry,true);assert.equal(xpNetworkOutcome({status:"unavailable"}).retry,false);assert.equal(xpNetworkOutcome({status:"staged",validation:{status:"error",reason:"Worker interrupted"}}).state,"error");assert.equal(xpNetworkOutcome({status:"error",reason:"HTTP 503"}).retry,true);assert.equal(xpNetworkOutcome(null).state,"error");});
