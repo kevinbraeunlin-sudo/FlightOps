@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {offset,distance} from "../src/runwayPlanning.js";
+import {buildSmoothGroundPlan} from "../src/smoothGroundMotion.js";
 import {runwayBarriers,liveShape} from "../src/liveAircraftGround.js";
 import {planProgressiveExit,exitPose,lineUpBehindExit} from "../src/progressiveRunwayExit.js";
 import {arrivalWindow} from "../src/progressiveArrivalWindow.js";
@@ -134,14 +135,18 @@ test("high-speed exit gets bounded priority, but urgent traffic can choose close
  assert.equal(chooseRollout([slow,rapid],{...free,nextArrivalAt:52000,waitingDepartures:[3]},0).exit.node,1);
 });
 
-test("acute mapped exit permits the new 35 kt entry cap, but a right-angle exit retains 30 kt cap",()=>{
+test("Tower targets 30 kt on an acute mapped exit; ordinary exit remains capped and brakes safely",()=>{
  const fixture=(heading)=>{
   const q=p(heading,350,node);
   return {...data,graph:{...data.graph,nodes:{...data.graph.nodes,4:{lat:q.lat,lon:q.lng}}}};
  };
  const rapid=planProgressiveExit(fixture(120),o,barriers,landing,pose,[],[],1);
  assert.ok(rapid);assert.equal(rapid.highSpeed,true);
- assert.ok(rapid.entrySpeedKt>30&&rapid.entrySpeedKt<=35+1e-6);
+ assert.ok(rapid.entrySpeedKt>=29.9&&rapid.entrySpeedKt<=30+1e-6);
+ // The underlying smooth solver still supports the historical explicit 35kt
+ // input; Tower deliberately requests the owner-approved 30kt target.
+ const smooth35=buildSmoothGroundPlan([p(90,1980),node,p(120,350,node)],35,landing.modelId,true,null,3,1,null,false,true,true);
+ assert.ok(smooth35.entrySpeedKt>30&&smooth35.entrySpeedKt<=35+1e-6);
  const right=planProgressiveExit(fixture(180),o,barriers,landing,pose,[],[],1);
  assert.ok(right);assert.equal(right.highSpeed,false);assert.ok(right.entrySpeedKt<=30+1e-6);
  for(const e of [rapid,right]){

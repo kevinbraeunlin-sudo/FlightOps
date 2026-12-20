@@ -23,7 +23,7 @@ function pair(x,preferred,runwayEnds,modelId,rank=0){
   if(!trials.some(t=>t.standId===stand.id))continue;
   for(const runwayEnd of runwayEnds){
    const dep=stageXpPoeDeparture(x.pack,x.source,x.preview,{modelId,standId:stand.id,runwayEnd,towerTrial:true,departureTrials:trials});
-   attempts.push({standId:stand.id,label:stand.label,runwayEnd,status:dep.status,reason:dep.failures?.[0]?.reason});
+   attempts.push({standId:stand.id,label:stand.label,runwayEnd,status:dep.status,reason:dep.failures?.[0]?.reason,failures:dep.failures??[]});
    if(dep.status==="ready"&&distance(dep.stand.position,stand.position)*1852<=.1&&Math.abs((dep.stand.heading-stand.heading+540)%360-180)<=5){
     accepted.push({id:stand.id,label:stand.label,runwayEnd});
     if(accepted.length===rank+1)return {dep,arrival:{...arrivals,stands:[stand]},stand,attempts,accepted,rank};
