@@ -4,6 +4,7 @@ import {PRICE_MODEL,validatePricing} from "./priceResponse.js";
 import {suggestedFares,validateFares,FARE_CLASSES} from "./ticketFares.js";
 import {distanceNm} from "./schedule.js";
 import {getAircraft} from "./aircraft.js";
+import {BOEING_V1_SETTLEMENT_MTOW} from "./flightEconomyHistory.js";
 export const ECONOMY_VERSION=1;
 const sum=(a)=>Object.values(a).reduce((n,x)=>n+x,0);
 const valid=n=>Number.isSafeInteger(n);
@@ -40,6 +41,21 @@ export function flightSettlement(r,model,origin,destination){
  const {fuelKg,costs}=estimateFlightCosts(model,nm,hours,airHours,pax);
  return {version:ECONOMY_VERSION,at:r.actual.IN,revenue,costs,fuelKg,net:revenue-sum(costs)};
 }
+// A completed settlement is an immutable ledger entry. Validate the entire
+// entry against the exact published cost formula and known historical inputs.
+// Do not accept arbitrary old costs, change cash, or discard a settlement.
+function validateFlightSettlement(r,model,origin,destination,since){
+ const eligible=r.actual.OUT!=null&&r.actual.OUT>=since&&r.actual.IN!=null&&r.booking?.transported;
+ const saved=r.settlement??null,expected=eligible?flightSettlement(r,model,origin,destination):null;
+ if(JSON.stringify(saved)===JSON.stringify(expected))return saved;
+ if(eligible&&saved?.version===ECONOMY_VERSION&&model&&Object.hasOwn(BOEING_V1_SETTLEMENT_MTOW,model.id)){
+  for(const mtowKg of BOEING_V1_SETTLEMENT_MTOW[model.id]){
+   const historical=flightSettlement(r,{...model,mtowKg},origin,destination);
+   if(JSON.stringify(saved)===JSON.stringify(historical))return saved;
+  }
+ }
+ throw Error("Invalid flight settlement");
+}
 export function reconcileEconomy(runtime,previous=null){
  const {scenario,lifecycle}=runtime,p=scenario.profile,old=previous?.lifecycle?.records??{},records={...lifecycle.records};
  const routes=new Map(p.routes.map(r=>[r.id,r])),airports=new Map(scenario.mappedAirports.map(a=>[a.id,a])),fleet=new Map(p.fleet.map(a=>[a.id,a]));
@@ -52,7 +68,12 @@ export function reconcileEconomy(runtime,previous=null){
   const locked=publishedFareLocked(prior);
   const fares=r.pricing?r.fares:locked?prior.fares:route?.fares??suggestedFares(distanceNm(a,b));
   const next={...r,fares};
-  if(r.actual.OUT!=null&&r.actual.OUT>=since&&r.actual.IN!=null&&r.booking?.transported)next.settlement=flightSettlement(next,getAircraft(fleet.get(r.aircraftId)?.modelId),a,b);
+  const model=getAircraft(fleet.get(r.aircraftId)?.modelId);
+  if(prior.settlement!=null||r.settlement!=null){
+   if(prior.settlement!=null&&r.settlement!=null&&JSON.stringify(prior.settlement)!==JSON.stringify(r.settlement))throw Error("Invalid flight settlement");
+   next.settlement=prior.settlement??r.settlement;
+   validateFlightSettlement(next,model,a,b,since);
+  }else if(r.actual.OUT!=null&&r.actual.OUT>=since&&r.actual.IN!=null&&r.booking?.transported)next.settlement=flightSettlement(next,model,a,b);
   records[key]=next;
  }
  const net=Object.values(records).reduce((n,r)=>n+(r.settlement?.net??0),0);
@@ -67,8 +88,7 @@ export function restoreEconomy(raw,runtime){
  for(const r of Object.values(runtime.lifecycle.records)){
   if(!validateFares(r.fares))throw Error("Missing dated fares");
   if(r.pricing){validatePricing(r.pricing);const reference=suggestedFares(distanceNm(airports.get(r.originId),airports.get(r.destinationId)));if(JSON.stringify(r.pricing.reference)!==JSON.stringify(reference))throw Error("Invalid reference fares");}
-  const expected=r.actual.OUT!=null&&r.actual.OUT>=raw.economySince&&r.booking?.transported?flightSettlement(r,getAircraft(fleet.get(r.aircraftId)?.modelId),airports.get(r.originId),airports.get(r.destinationId)):null;
-  if(JSON.stringify(r.settlement??null)!==JSON.stringify(expected))throw Error("Invalid flight settlement");
+  validateFlightSettlement(r,getAircraft(fleet.get(r.aircraftId)?.modelId),airports.get(r.originId),airports.get(r.destinationId),raw.economySince);
  }
  return {...runtime,economyVersion:ECONOMY_VERSION,economySince:raw.economySince};
 }

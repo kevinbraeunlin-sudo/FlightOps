@@ -1,0 +1,20 @@
+name: Historical settlement startup regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/settlement-startup-regression.yml'
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/flightEconomy.test.js test/passengerBookings.test.js test/storage.test.js test/fleet.test.js test/cabin.test.js test/boeingIntegration.test.js test/flightPerformance.test.js

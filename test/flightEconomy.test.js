@@ -58,3 +58,39 @@ test("unlimited test funds preserve actual IN settlements and reconcile cash exa
  assert.deepEqual(applyEconomyProfile(applied.profile,applied.runtime),applied);
  assert.deepEqual(restoreEconomy(applied.runtime,applied.runtime),applied.runtime);
 });
+
+import {BOEING_ACTIVATED_IDS} from "../src/boeingRelease.js";
+import {BOEING_V1_SETTLEMENT_MTOW} from "../src/flightEconomyHistory.js";
+import {operatingNet} from "../src/flightEconomy.js";
+test("v209 startup regression: all 32 released Boeing types restore old AND new exact settlements without repricing",()=>{
+ for(const id of BOEING_ACTIVATED_IDS){
+  const m=getAircraft(id),historicMtow=id==="787-9"?254011:75000;
+  assert.deepEqual(BOEING_V1_SETTLEMENT_MTOW[id],[historicMtow,m.mtowKg],id);
+  const p={...profile,fleet:[{...profile.fleet[0],modelId:id}]};
+  const fares={economy:120,premium:220,business:400,first:800};
+  const first={...r,fares},second={...first,scheduled:at+2*H,actual:Object.fromEntries(Object.entries(r.actual).map(([k,v])=>[k,v+2*H]))};
+  first.settlement=flightSettlement(first,{...m,mtowKg:historicMtow},a,b);
+  second.settlement=flightSettlement(second,m,a,b);
+  const records={[key]:first,["1:"+second.scheduled]:second};
+  const net=first.settlement.net+second.settlement.net;
+  const saved={...runtime,economyVersion:1,economySince:at-H,scenario:{...runtime.scenario,profile:{...p,operatingNetUsd:net,balance:p.balance+net}},lifecycle:{cursor:second.actual.IN,records}};
+  const reloaded=JSON.parse(JSON.stringify(saved));
+  assert.deepEqual(restoreEconomy(reloaded,reloaded),saved,id);
+  assert.deepEqual(reconcileEconomy(reloaded,reloaded),saved,id);
+  assert.deepEqual(reconcileEconomy(reloaded),saved,id);
+  assert.equal(operatingNet(reloaded),net,id);
+  assert.deepEqual(applyEconomyProfile(saved.scenario.profile,reloaded).profile,saved.scenario.profile,id);
+  const bad=JSON.parse(JSON.stringify(saved));bad.lifecycle.records[key].settlement.costs.fuel++;bad.lifecycle.records[key].settlement.net--;
+  assert.throws(()=>restoreEconomy(bad,bad),/Invalid flight settlement/,id);
+  assert.throws(()=>reconcileEconomy(bad,bad),/Invalid flight settlement/,id);
+  const badRevenue=JSON.parse(JSON.stringify(saved));badRevenue.lifecycle.records[key].settlement.revenue++;badRevenue.lifecycle.records[key].settlement.net++;
+  assert.throws(()=>restoreEconomy(badRevenue,badRevenue),/Invalid flight settlement/,id);
+  const missing=JSON.parse(JSON.stringify(saved));delete missing.lifecycle.records[key].settlement;
+  assert.throws(()=>restoreEconomy(missing,missing),/Invalid flight settlement/,id);
+  const third={...first,scheduled:at+4*H,actual:Object.fromEntries(Object.entries(r.actual).map(([k,v])=>[k,v+4*H]))};delete third.settlement;
+  const k3="1:"+third.scheduled,next={...reloaded,lifecycle:{cursor:third.actual.IN,records:{...reloaded.lifecycle.records,[k3]:third}}};
+  const finished=reconcileEconomy(next,reloaded);
+  assert.deepEqual(finished.lifecycle.records[key].settlement,first.settlement,id);
+  assert.deepEqual(finished.lifecycle.records[k3].settlement,flightSettlement(third,m,a,b),id);
+ }
+});
