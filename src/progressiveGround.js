@@ -5,6 +5,7 @@ import {planGroundDeparture,planGroundDepartureFromRelease} from "./groundMoveme
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 import {airportRunwaySelection,bearing,distance} from "./runwayPlanning.js";
 import {requiredDepartureTow} from "./airportSurfacePolicy.js";
+import {standTypeCompatibility} from "./gatePlanning.js";
 import {prepareXpPoeGround,completeXpPoePushback} from "./xplanePoeGround.js";
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((a-b+540)%360-180);
 const point=n=>({lat:n.lat,lng:n.lon});
@@ -71,7 +72,27 @@ function variants(probe){
  // Never invent an entry or use an unverified graph path.
  return [probe,...(probe.alternatives??[])].filter(a=>a.fixedRank===probe.fixedRank&&a.corridorRank===probe.corridorRank);
 }
+// Recover a stale parked lead-in only when the current catalogue identifies
+// the same physical stop and nose heading. No relocation, inferred link,
+// X-Plane-to-OSM substitution or capacity override.
+export function refreshParkedDepartureStand(parked,current,data){
+ if(!parked?.position||!current?.position||parked.id!==current.id||parked.label!==current.label||parked.parkingVersion!==2||current.parkingVersion!==2||parked.driveThrough||current.driveThrough||!current.accessPath?.length||current.accessPath.length<2||!Number.isFinite(parked.heading)||!Number.isFinite(current.heading)||metres(parked.position,current.position)>.1||turn(parked.heading,current.heading)>2)return null;
+ const n=data?.graph?.nodes?.[current.nodeId],points=current.accessPath;
+ if(!n||metres(points[0],parked.position)>.1||metres(points.at(-1),point(n))>.1||!data.graph.positions?.some(p=>p.featureId===current.id&&p.connectedNodeIds?.includes(current.nodeId)))return null;
+ if(JSON.stringify([parked.nodeId,parked.accessPath])===JSON.stringify([current.nodeId,current.accessPath]))return null;
+ return {...current,position:{...parked.position},heading:parked.heading};
+}
 export function prepareProgressiveGround(ctx,route,modelId,stand,at,load=null){
+ const first=prepareGroundAtStand(ctx,route,modelId,stand,at,load);
+ if(first.reason!=="No valid mapped pushback or forward exit"||ctx.data?.source==="x-plane-apt.dat")return first;
+ const current=ctx.environmentAt(at).stands?.[route.origin.id]?.find(s=>s.id===stand?.id);
+ if(current&&!standTypeCompatibility(ctx.profile,route.origin.id,modelId,current,true).ok)return {...first,reason:"Current stand incompatible with aircraft",stand};
+ const refreshed=refreshParkedDepartureStand(stand,current,ctx.data);
+ if(!refreshed)return first;
+ const retry=prepareGroundAtStand(ctx,route,modelId,refreshed,at,load);
+ return retry.stage==="Blocked"?first:retry;
+}
+function prepareGroundAtStand(ctx,route,modelId,stand,at,load=null){
  const data=ctx.data;
  if(requiredDepartureTow(route.origin,stand,modelId))return {stage:"Blocked",stand,reason:"Published special towing procedure required before self-taxi; verified release point not configured"};
  if(data?.source==="x-plane-apt.dat")return prepareXpPoeGround(ctx,route,modelId,stand,at,runwayChoices(ctx,route,modelId,at));

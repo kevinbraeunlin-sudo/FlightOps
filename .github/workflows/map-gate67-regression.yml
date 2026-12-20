@@ -1,0 +1,39 @@
+name: Network map and MMMX Gate 67 regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/map-gate67-regression.yml'
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/airportMarkers.test.js test/airportAdmission.test.js test/mapReliability.test.js test/mapTransition.test.js test/progressiveGround.test.js test/groundMovement.test.js test/standDeparture.test.js test/poeAirportLab.test.js test/flightEconomy.test.js
+  gate67:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["787-9","a320neo","777-300er"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node scripts/verify-mmmx-gate67.mjs "${{ matrix.model }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gate67-${{ matrix.model }}
+          path: mmmx-gate67-*.json
+          if-no-files-found: warn

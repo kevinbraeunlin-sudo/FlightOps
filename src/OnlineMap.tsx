@@ -17,7 +17,7 @@ import {MAP_STYLES,RASTER_TILES,normalizeOSMView,DEFAULT_OSM_VIEW,airportPaint,m
 export type OSMView={lng:number;lat:number;zoom:number};
 export type MapPrefs={mode:"vector"|"raster"|"offline";style:"dark"|"light";runways:boolean;taxiways:boolean};
 export type Controls={followRevision?:()=>number;zoom:(n:number)=>void;reset:()=>void;jump?:(v:OSMView)=>void;center?:(p:{lat:number;lng:number},offsetY?:number)=>boolean};
-type Props={onManualMove?:()=>void;followId?:number|null;flightPath?:any;onAircraft?:(id:number)=>void;taxiRoute?:any;cachedTaxiways?:any;cachedRunways?:any;stands?:any[];onStand?:(s:any)=>void;aircraft?:any[];groundAircraft?:any[];motionClock?:any;animate?:boolean;routeData:any;view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;homebaseId:number|null;onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
+type Props={onManualMove?:()=>void;followId?:number|null;flightPath?:any;onAircraft?:(id:number)=>void;taxiRoute?:any;cachedTaxiways?:any;cachedRunways?:any;stands?:any[];onStand?:(s:any)=>void;aircraft?:any[];groundAircraft?:any[];motionClock?:any;animate?:boolean;routeData:any;view:React.MutableRefObject<OSMView>;prefs:MapPrefs;controls:React.MutableRefObject<Controls|null>;onReady:()=>void;onFail:(reason:string)=>void;onWarning:(reason:string)=>void;onZoom:(zoom:number)=>void;onView?:(v:OSMView)=>void;airportsVisible:boolean;selectedId:number|null;homebaseId:number|null;networkIds:number[];onAirport:(a:Airport)=>void;onMarkerError:(message:string)=>void};
 export default function OnlineMap(props:Props){
  const {view,prefs,controls}=props,host=useRef<HTMLDivElement>(null),latest=useRef(props),vector=useRef<any>(null);
  latest.current=props;
@@ -32,7 +32,7 @@ export default function OnlineMap(props:Props){
  const refreshAircraft=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshAircraft.current();},[props.aircraft,props.groundAircraft,props.motionClock?.at,props.motionClock?.running,props.motionClock?.epoch]);
  const refreshMarkers=useRef<()=>void>(()=>{});
- useEffect(()=>{refreshMarkers.current();},[props.airportsVisible,props.selectedId,props.homebaseId]);
+ useEffect(()=>{refreshMarkers.current();},[props.airportsVisible,props.selectedId,props.homebaseId,props.networkIds]);
  useEffect(()=>{if(vector.current){try{applyAirportLayers(vector.current,prefs);}catch(e){console.warn("Airport layers",e);}}},[prefs.runways,prefs.taxiways]);
  useEffect(()=>{
   let markerGeneration=0,markerTimer:ReturnType<typeof setTimeout>|undefined,markerCleanup=()=>{};
@@ -51,7 +51,7 @@ export default function OnlineMap(props:Props){
    let previousZoom:number|undefined;
    const clear=()=>{previousZoom=undefined;for(const entry of markers.values())entry.marker.remove();markers.clear();};
    const update=()=>{clearTimeout(markerTimer);const generation=++markerGeneration;if(disposed)return;if(!latest.current.airportsVisible){clear();return;}
-    markerTimer=setTimeout(async()=>{try{const b=m.getBounds(),z=m.getZoom();const result:Airport[]=await visibleAirportsAsync({west:b.getWest(),east:b.getEast(),south:b.getSouth(),north:b.getNorth(),zoom:z,worldPixels:(kind==="vector"?512:256)*Math.pow(2,z),selectedId:latest.current.selectedId,homebaseId:latest.current.homebaseId,previousIds:[...markers.keys()],previousZoom});
+    markerTimer=setTimeout(async()=>{try{const b=m.getBounds(),z=m.getZoom();const result:Airport[]=await visibleAirportsAsync({west:b.getWest(),east:b.getEast(),south:b.getSouth(),north:b.getNorth(),zoom:z,worldPixels:(kind==="vector"?512:256)*Math.pow(2,z),selectedId:latest.current.selectedId,homebaseId:latest.current.homebaseId,networkIds:latest.current.networkIds,previousIds:[...markers.keys()],previousZoom});
      if(disposed||generation!==markerGeneration)return;
      previousZoom=z;
      const keep=new Set(result.map(a=>a.id));for(const [id,entry] of markers)if(!keep.has(id)){entry.marker.remove();markers.delete(id);}
