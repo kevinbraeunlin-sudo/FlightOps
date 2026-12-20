@@ -1,6 +1,6 @@
 // Conservative provisional game arrival-window guard. No real ATC minima.
 import {distance} from "./runwayPlanning.js";
-import {casToTas,performanceProfile} from "./flightPerformance.js";
+import {casToTas,performanceProfile,pinnedPerformanceVersion} from "./flightPerformance.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {liveShapesConflict} from "./liveAircraftGround.js";
 import {approachActive,finalCoordinates,stepMissedApproach} from "./progressiveApproach.js";
@@ -121,7 +121,7 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
   const knownPattern=sameDirection&&a&&approachActive(a)&&a.stage!=="Final";
   // Known Approach finals have a nominal 180 IAS bound, not an
   // unidentified fallback. Retain all departure guard distances.
-  const finalVapp=l?.plan?.vappIasKt??(!l&&a?.stage==="Final"?performanceProfile(t.modelId)?.approachIAS:null);
+  const finalVapp=l?.plan?.vappIasKt??(!l&&a?.stage==="Final"?performanceProfile(t.modelId,pinnedPerformanceVersion(a))?.approachIAS:null);
   const finalDeadline=sameDirection&&(l?.stage==="Final"||!l&&a?.stage==="Final")?(phase==="rollout"?rolloutFinalDeadline(rw,p,now,finalVapp,l?.plan?.fieldFt??a?.fieldFt,!l):finalSlotDeadline(rw,p,now,finalVapp,!l)):null;
   const boundary=knownPattern?ARRIVAL_WINDOW_BOUNDARY_NM:UNKNOWN_ARRIVAL_BOUNDARY_NM;
   const routed=!l&&a?arrivalBoundaryDistance(a,p,boundary):null;

@@ -9,6 +9,8 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*t;
 const FT=.3048,KT=.514444,SEA=340.294;
 // v6 is reserved for new calibrations; historic v1–5 Boeing plans retain their original source.
 export const LEGACY_PERFORMANCE_VERSION=5,PERFORMANCE_VERSION=6;
+// A missing tag on a saved POE state is the pre-v206 calibration.
+export function pinnedPerformanceVersion(state){const version=state?.performanceVersion??LEGACY_PERFORMANCE_VERSION;if(!Number.isInteger(version)||version<1||version>PERFORMANCE_VERSION)throw Error("Unsupported flight performance version");return version;}
 export function versionedPerformanceSource(id,version=PERFORMANCE_VERSION){return version<=LEGACY_PERFORMANCE_VERSION&&Object.hasOwn(BOEING_LEGACY_PERFORMANCE_PROFILES,id)?BOEING_LEGACY_PERFORMANCE_PROFILES[id]:AIRCRAFT_PROFILES[id];}
 export const ACCELERATION_HEIGHT_AGL_FT=1500;
 export function performanceProfile(id,version=PERFORMANCE_VERSION){

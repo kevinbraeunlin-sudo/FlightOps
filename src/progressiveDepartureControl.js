@@ -1,14 +1,14 @@
 // POE-06 Departure III. Provisional simulation-only local traffic advisory.
 // Straight-track forecast, not an actual trajectory/terrain/wake separation guarantee.
 import {bearing,distance} from "./runwayPlanning.js";
-import {performanceProfile,casToTas} from "./flightPerformance.js";
+import {performanceProfile,pinnedPerformanceVersion,casToTas} from "./flightPerformance.js";
 import {departureTurnProfile,departureHeadingError,departureTurnRate,DEPARTURE_TURN_AGL_FT} from "./progressiveDeparture.js";
 export const DEPARTURE_SEPARATION_NM=3,DEPARTURE_SEPARATION_FT=1000,DEPARTURE_LOOKAHEAD_S=45;
 const RAD=Math.PI/180,MIN_HOLD_MS=10000;
 const idOrder=(a,b)=>a.offAt-b.offAt||a.id-b.id;
 const valid=a=>a.pose?.airborne===true&&[a.pose.lat,a.pose.lng,a.pose.heading,a.pose.groundSpeedKt,a.pose.altitudeFt,a.pose.aglFt].every(Number.isFinite);
 function motion(a,cmd,t){
- const p=a.pose,profile=performanceProfile(a.modelId);
+ const p=a.pose,profile=performanceProfile(a.modelId,pinnedPerformanceVersion(a));
  const climb=a.fixed?(a.climbFpm||0):(profile?.climbFpm||0)*(1-.52*Math.max(0,Math.min(1,p.altitudeFt/40000)));
  const ceiling=a.fixed?Math.max(p.altitudeFt,a.missed?a.targetAltitudeFt??Infinity:Infinity):Math.max(p.altitudeFt,Math.min(a.targetAltitudeFt??Infinity,cmd?.levelFt??Infinity));
  const z=Math.min(ceiling,p.altitudeFt+climb*t/60);
@@ -99,5 +99,5 @@ export function coordinateDepartures(traffic,at){
 }
 export function makeCenterHandoff({tail,record,departure,pose,at,coordination}){
  if(departure.stage!=="Complete"||!pose?.airborne||record.actual.OFF==null||departure.completedAt!==at)throw Error("Invalid Center handoff boundary");
- return {version:1,status:"Awaiting Center",at,tailId:tail.id,modelId:tail.modelId,flightKey:tail.flightKey,routeId:record.routeId,pose:{...pose},destination:departure.destination?{...departure.destination}:null,actualOff:record.actual.OFF,reason:departure.completionReason,coordinationUnresolved:!!coordination?.unresolved,flightPlan:record.flightPlan?JSON.parse(JSON.stringify(record.flightPlan)):null,waypointProgress:departure.waypointProgress?JSON.parse(JSON.stringify(departure.waypointProgress)):null,departureLegsPending:!!departure.waypointProgress?.legs.slice(departure.waypointProgress.nextIndex).some(l=>l.phase==="departure")};
+ return {version:1,performanceVersion:pinnedPerformanceVersion(departure),status:"Awaiting Center",at,tailId:tail.id,modelId:tail.modelId,flightKey:tail.flightKey,routeId:record.routeId,pose:{...pose},destination:departure.destination?{...departure.destination}:null,actualOff:record.actual.OFF,reason:departure.completionReason,coordinationUnresolved:!!coordination?.unresolved,flightPlan:record.flightPlan?JSON.parse(JSON.stringify(record.flightPlan)):null,waypointProgress:departure.waypointProgress?JSON.parse(JSON.stringify(departure.waypointProgress)):null,departureLegsPending:!!departure.waypointProgress?.legs.slice(departure.waypointProgress.nextIndex).some(l=>l.phase==="departure")};
 }

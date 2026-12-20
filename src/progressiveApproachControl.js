@@ -1,6 +1,6 @@
 // POE-06 Approach II: per-airport physical-runway sequencing, game-only parameters.
 import {distance,offset} from "./runwayPlanning.js";
-import {performanceProfile,casToTas,tasToCas} from "./flightPerformance.js";
+import {performanceProfile,pinnedPerformanceVersion,casToTas,tasToCas} from "./flightPerformance.js";
 import {finalSpeedTarget,selectFinalSpeedInstruction,FINAL_SPEED_RELEASE_NM,FINAL_SPEED_RATE_KT_S} from "./finalSpeed.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {wakeCategory,wakeSeconds} from "./progressiveTower.js";
@@ -191,7 +191,7 @@ export function coordinateFinalSpeeds(state){
   }
   const rw=l?.stage==="Final"?l.plan:!l&&a?.stage==="Final"?a.runway:null;
   if(!rw||!p?.airborne||![p.groundSpeedKt,p.altitudeFt,p.heading].every(Number.isFinite))continue;
-  const c=finalCoordinates(rw,p),vapp=l?.plan?.vappIasKt??performanceProfile(t.modelId)?.approachIAS;
+  const c=finalCoordinates(rw,p),vapp=l?.plan?.vappIasKt??performanceProfile(t.modelId,pinnedPerformanceVersion(a))?.approachIAS;
   if(!Number.isFinite(c.alongNm)||c.alongNm<0||Math.abs(c.crossNm)>.35||Math.abs((p.heading-rw.heading+540)%360-180)>15||!Number.isFinite(vapp))continue;
   const key=r.destinationId+":"+rw.ident;
   if(!groups.has(key))groups.set(key,[]);

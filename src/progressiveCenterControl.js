@@ -1,7 +1,7 @@
 // POE-06 Center II: deterministic approximate straight-track conflict forecasts.
 // Game parameters only: not real-world ATC, no guaranteed separation.
 import {bearing,distance} from "./runwayPlanning.js";
-import {performanceProfile,casToTas,tasToCas,targetTas,isa} from "./flightPerformance.js";
+import {performanceProfile,pinnedPerformanceVersion,casToTas,tasToCas,targetTas,isa} from "./flightPerformance.js";
 import {CENTER_DESCENT_FPM,CENTER_APPROACH_RADIUS_NM,centerCommandTarget} from "./progressiveCenter.js";
 export const CENTER_HORIZONTAL_NM=5,CENTER_VERTICAL_FT=1000,CENTER_LOOKAHEAD_S=120,CENTER_CONTROL_INTERVAL_MS=5000;
 const RAD=Math.PI/180,MIN_ORDER_MS=20000;
@@ -10,7 +10,7 @@ const valid=a=>a.pose?.airborne===true&&[a.pose.lat,a.pose.lng,a.pose.heading,a.
 const order=(a,b)=>a.offAt-b.offAt||a.id-b.id;
 const same=(a,b)=>(a?.levelFt??null)===(b?.levelFt??null)&&(a?.speedIasKt??null)===(b?.speedIasKt??null);
 function intent(a,cmd){
- const p=a.pose,profile=performanceProfile(a.modelId),c=a.center;
+ const p=a.pose,profile=performanceProfile(a.modelId,pinnedPerformanceVersion(a.center)),c=a.center;
  if(a.fixed||!profile||!c)return {speed:p.groundSpeedKt,vertical:a.verticalRateFpm||0,target:(a.verticalRateFpm||0)>0?(a.targetAltitudeFt??Infinity):(a.targetAltitudeFt??-Infinity)};
  const tod=c.todNm??(CENTER_APPROACH_RADIUS_NM+Math.max(0,c.cruiseFt-c.approachAltitudeFt)/CENTER_DESCENT_FPM*Math.max(p.groundSpeedKt,profile.cruiseMach*isa(c.cruiseFt).soundKt)/60+5);
  const descent=c.stage==="Descent"||c.remainingNm<=tod;
@@ -45,7 +45,7 @@ function assess(a,cmd,leaders){
  return {conflicts,score:conflicts.reduce((n,c)=>n+c.samples,0)};
 }
 function options(a){
- const c=a.center,p=a.pose,profile=performanceProfile(a.modelId),out=[null];
+ const c=a.center,p=a.pose,profile=performanceProfile(a.modelId,pinnedPerformanceVersion(a.center)),out=[null];
  if(!profile||!c)return out;
  const ias=tasToCas(p.groundSpeedKt,p.altitudeFt);
  const caps=[250,230,210].filter(v=>v<ias-5&&v>=(p.altitudeFt>=18000?230:210));
@@ -64,7 +64,7 @@ function options(a){
 }
 function stillAllowed(a,cmd){
  if(!cmd)return false;
- const c=a.center,p=a.pose,profile=performanceProfile(a.modelId);
+ const c=a.center,p=a.pose,profile=performanceProfile(a.modelId,pinnedPerformanceVersion(a.center));
  if(cmd.levelFt!=null&&(c.stage==="Descent"||intent(a,null).target!==c.cruiseFt||c.remainingNm<=(c.todNm??0)+20||cmd.levelFt<Math.max(10000,c.approachAltitudeFt)||cmd.levelFt>profile.ceilingFt))return false;
  return true;
 }

@@ -4,18 +4,20 @@ import {physicalRunway} from "./runwayIdentity.js";
 import {lineUpBehindExit} from "./progressiveRunwayExit.js";
 import {bearing,distance,offset,airportRunwayCandidates} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
+import {PERFORMANCE_VERSION,versionedPerformanceSource} from "./flightPerformance.js";
 import {crossingOwners} from "./progressiveRunwayCrossing.js";
 import {departureIntersectionKeys,intersectionOwnerConflict,departureIntersectionOwners} from "./towerIntersectionProtection.js";
 import {livePose,liveShape,liveSweep,liveStoppingShapes,liveShapesConflict} from "./liveAircraftGround.js";
 const KT=.514444,EPS=1e-6,turn=(a,b)=>Math.abs((a-b+540)%360-180);
 const field=a=>Number.isFinite(a.elevationFt)?a.elevationFt:0;
 const metres=(a,b)=>distance(a,b)*1852;
-export function towerTakeoffProfile(modelId){
+export function towerTakeoffProfile(modelId,performanceVersion=PERFORMANCE_VERSION){
  const model=getAircraft(modelId);if(!model||!Number.isFinite(model.lengthM)||!Number.isFinite(model.wingspanM))return null;
  const heavy=model.wingspanM>=70,wide=model.wingspanM>=45;
- const calibrated=model.profileStatus==="provisional-game-calibration";
- const targetKt=calibrated?model.rotationKt:heavy?165:wide?155:145,seconds=calibrated?model.takeoffSeconds:heavy?48:wide?42:35;
- return {targetKt,seconds,acceleration:targetKt*KT/seconds,rollM:targetKt*KT*seconds/2,climbFpm:calibrated?model.climbFpm:heavy?1400:wide?1700:2200};
+ const source=versionedPerformanceSource(modelId,performanceVersion)??model;
+ const calibrated=source.profileStatus==="provisional-game-calibration";
+ const targetKt=calibrated?source.rotationKt:heavy?165:wide?155:145,seconds=calibrated?source.takeoffSeconds:heavy?48:wide?42:35;
+ return {targetKt,seconds,acceleration:targetKt*KT/seconds,rollM:targetKt*KT*seconds/2,climbFpm:calibrated?source.climbFpm:heavy?1400:wide?1700:2200};
 }
 export function towerQueue(requests){
  return [...requests].sort((a,b)=>a.holdingAt-b.holdingAt||a.scheduled-b.scheduled||a.id-b.id);
@@ -61,7 +63,7 @@ export function towerPlan(ctx,route,t,g,path,barriers,at){
  const shapes=[...line,mid,climbMid];
  const crossedRunwayKeys=departureIntersectionKeys(key,others,[mid,climbMid],liveShapesConflict);
  if(crossedRunwayKeys===null)return null;
- return {crossedRunwayKeys,airportId:origin.id,modelId:t.modelId,ident,key,heading,start:{lat:start.lat,lng:start.lng},rotation,handoff,runwayEndPoint:{...runway.opposite},perf,handoffSeconds,shapes,lineShapes:line,readyShapes:[liveShape(start,t.modelId,origin)],lineEnd:path.length,fieldFt:field(origin)};
+ return {performanceVersion:PERFORMANCE_VERSION,crossedRunwayKeys,airportId:origin.id,modelId:t.modelId,ident,key,heading,start:{lat:start.lat,lng:start.lng},rotation,handoff,runwayEndPoint:{...runway.opposite},perf,handoffSeconds,shapes,lineShapes:line,readyShapes:[liveShape(start,t.modelId,origin)],lineEnd:path.length,fieldFt:field(origin)};
 }
 export function towerCanGrant(plan,owners,vehicles,id,origin){
  if(!plan||owners.some(o=>o.key===plan.key||intersectionOwnerConflict(plan,o)||liveShapesConflict(o.shapes,plan.shapes)))return false;

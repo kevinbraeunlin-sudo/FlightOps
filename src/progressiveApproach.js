@@ -1,7 +1,7 @@
 // POE-06 Approach II: automatic terminal navigation and bounded sequencing holds.
 // No published procedures, terrain clearance, ILS receiver, landing or real-world ATC.
 import {approachPoints,airportRunwayCandidates,bearing,distance,offset} from "./runwayPlanning.js";
-import {performanceProfile,casToTas,tasToCas} from "./flightPerformance.js";
+import {performanceProfile,pinnedPerformanceVersion,casToTas,tasToCas} from "./flightPerformance.js";
 import {finalSpeedTarget} from "./finalSpeed.js";
 import {departureHeadingError,departureTurnProfile,departureTurnRate} from "./progressiveDeparture.js";
 const RAD=Math.PI/180,clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v)),norm=h=>((h%360)+360)%360;
@@ -52,9 +52,9 @@ function choosePattern(runway,pose,field){
  return {stage:"Entry",points:{start,base,intercept,side:a.side}};
 }
 export function beginApproach(handoff,destination,modelId,at,env,profile=null,assignedRunway=null){
- const p=performanceProfile(modelId),pose=handoff?.pose;
+ const performanceVersion=pinnedPerformanceVersion(handoff),p=performanceProfile(modelId,performanceVersion),pose=handoff?.pose;
  if(handoff?.status!=="Awaiting Approach"||handoff.modelId!==modelId||handoff.at!==at||!p||!validPose(pose)||!valid(destination)||!valid(handoff.destination)||distance(destination,handoff.destination)>.01)throw Error("Invalid Approach handoff");
- const base={version:1,startedAt:at,lastAt:at,initialPose:{...pose},flightKey:handoff.flightKey,routeId:handoff.routeId,modelId,actualOff:handoff.actualOff,destinationId:destination.id??null,destination:{lat:destination.lat,lng:destination.lng},upstreamConflict:!!(handoff.centerCoordinationUnresolved||handoff.departureCoordinationUnresolved)};
+ const base={version:1,performanceVersion,startedAt:at,lastAt:at,initialPose:{...pose},flightKey:handoff.flightKey,routeId:handoff.routeId,modelId,actualOff:handoff.actualOff,destinationId:destination.id??null,destination:{lat:destination.lat,lng:destination.lng},upstreamConflict:!!(handoff.centerCoordinationUnresolved||handoff.departureCoordinationUnresolved)};
  const candidates=airportRunwayCandidates(destination,pose.heading,"arrival",env,profile,modelId);
  const r=candidates.find(x=>x.ident===assignedRunway)??candidates[0];
  if(!r)return {...base,stage:"Unavailable",reason:"No compatible arrival runway geometry"};
@@ -107,7 +107,7 @@ function nextCourse(a,stage){
 }
 export function stepApproach(a,pose,at,command=null){
  if(!approachActive(a)||at===a.lastAt)return {approach:a,pose};
- const p=performanceProfile(a.modelId),turn=departureTurnProfile(a.modelId),dt=(at-a.lastAt)/1000;
+ const p=performanceProfile(a.modelId,pinnedPerformanceVersion(a)),turn=departureTurnProfile(a.modelId),dt=(at-a.lastAt)/1000;
  if(!p||!turn||!validPose(pose)||!Number.isFinite(dt)||dt<=0||dt>1)throw Error("Invalid Approach motion step");
  let stage=a.stage,legStartedAt=a.legStartedAt;
  if(stage==="Final"&&command?.goAroundReason){a=beginApproachGoAround(a,command.goAroundReason);stage=a.stage;}
@@ -163,5 +163,5 @@ export function stepApproach(a,pose,at,command=null){
 }
 export function makeLandingHandoff(a,pose,at){
  if(a.stage!=="Complete"||a.completedAt!==at||!a.stabilized||!validPose(pose))throw Error("Invalid landing handoff");
- return {version:1,status:"Awaiting Tower landing",at,flightKey:a.flightKey,routeId:a.routeId,modelId:a.modelId,actualOff:a.actualOff,pose:{...pose},destinationId:a.destinationId,runway:copy(a.runway),fieldFt:a.fieldFt,alongNm:a.alongNm,crossNm:a.crossNm,destinationAglFt:a.destinationAglFt,upstreamConflict:a.upstreamConflict,sequence:a.sequence?copy(a.sequence):null};
+ return {version:1,performanceVersion:pinnedPerformanceVersion(a),status:"Awaiting Tower landing",at,flightKey:a.flightKey,routeId:a.routeId,modelId:a.modelId,actualOff:a.actualOff,pose:{...pose},destinationId:a.destinationId,runway:copy(a.runway),fieldFt:a.fieldFt,alongNm:a.alongNm,crossNm:a.crossNm,destinationAglFt:a.destinationAglFt,upstreamConflict:a.upstreamConflict,sequence:a.sequence?copy(a.sequence):null};
 }

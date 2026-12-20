@@ -1,6 +1,6 @@
 // POE-06 Tower Landing I. Provisional game-only kinematics; no operational flight use.
 import {distance,bearing,offset} from "./runwayPlanning.js";
-import {performanceProfile,casToTas,tasToCas} from "./flightPerformance.js";
+import {performanceProfile,pinnedPerformanceVersion,casToTas,tasToCas} from "./flightPerformance.js";
 import {finalSpeedTarget} from "./finalSpeed.js";
 import {departureHeadingError,departureTurnProfile,departureTurnRate} from "./progressiveDeparture.js";
 import {finalCoordinates,stepMissedApproach} from "./progressiveApproach.js";
@@ -16,7 +16,7 @@ export const landingActive=l=>!!l&&["Final","Landing roll","Runway exit","Runway
 export const landingOwnsRunway=l=>!!l&&["Final","Landing roll","Runway exit","Awaiting runway exit","Go-around","Rollout unresolved"].includes(l.stage);
 const validPose=p=>p&&[p.lat,p.lng,p.heading,p.altitudeFt,p.groundSpeedKt].every(Number.isFinite)&&p.groundSpeedKt>=0;
 export function landingPlan(h,modelId,origin=null,barriers=[],condition=null){
- const r=h?.runway,p=performanceProfile(modelId),model=getAircraft(modelId),key=physicalRunway(r?.ident);
+ const performanceVersion=pinnedPerformanceVersion(h),r=h?.runway,p=performanceProfile(modelId,performanceVersion),model=getAircraft(modelId),key=physicalRunway(r?.ident);
  if(!p||!model||!key||!r?.threshold||!r.opposite||!Number.isFinite(h.fieldFt)||!Number.isFinite(r.heading)||!Number.isFinite(r.lengthFt)||h.destinationId==null)return null;
  const lengthM=Math.min(r.lengthFt*.3048,distance(r.threshold,r.opposite)*1852);
  // Reserve room for a touchdown no later than 700 m plus conservative braking from VAPP+10 kt.
@@ -33,7 +33,7 @@ export function landingPlan(h,modelId,origin=null,barriers=[],condition=null){
    if(!liveShapesConflict([{...q,halfLength:.1,halfWidth:.1}],shapes))return null;
   }
  }
- return {key,airportId:h.destinationId,ident:r.ident,heading:r.heading,threshold:{...r.threshold},opposite:{...r.opposite},lengthM,operatingFlow:r.operatingFlow??null,fieldFt:h.fieldFt,vappIasKt:p.approachIAS,braking,stoppingM,shapes,fullShapes:shapes};
+ return {performanceVersion,key,airportId:h.destinationId,ident:r.ident,heading:r.heading,threshold:{...r.threshold},opposite:{...r.opposite},lengthM,operatingFlow:r.operatingFlow??null,fieldFt:h.fieldFt,vappIasKt:p.approachIAS,braking,stoppingM,shapes,fullShapes:shapes};
 }
 export function landingOwners(state,airportId=null,origin=null){
  return Object.values(state.records).flatMap(r=>{
@@ -74,7 +74,7 @@ export function canReserveLanding(plan,id,owners,vehicles=[],origin=null){
 }
 export function beginLanding(h,plan,at){
  if(h?.status!=="Awaiting Tower landing"||h.at!==at||!plan||!validPose(h.pose)||!h.pose.airborne||h.actualOff==null||plan.airportId!==h.destinationId||plan.ident!==h.runway.ident)throw Error("Invalid Tower landing handoff");
- return {version:1,stage:"Final",startedAt:at,lastAt:at,grantedAt:at,initialPose:{...h.pose},modelId:h.modelId,flightKey:h.flightKey,routeId:h.routeId,actualOff:h.actualOff,plan};
+ return {version:1,performanceVersion:pinnedPerformanceVersion(h),stage:"Final",startedAt:at,lastAt:at,grantedAt:at,initialPose:{...h.pose},modelId:h.modelId,flightKey:h.flightKey,routeId:h.routeId,actualOff:h.actualOff,plan};
 }
 export function stepLanding(l,pose,at,command=null){
  if(!landingActive(l)||at===l.lastAt)return {landing:l,pose};

@@ -1,6 +1,6 @@
 // POE-06 Center II: basic enroute motion with bounded traffic coordination commands.
 // No separation clearance, wind, terrain model, real procedures or weight optimization.
-import {performanceProfile,targetTas,casToTas,tasToCas,isa} from "./flightPerformance.js";
+import {performanceProfile,pinnedPerformanceVersion,targetTas,casToTas,tasToCas,isa} from "./flightPerformance.js";
 import {distance,bearing,offset} from "./runwayPlanning.js";
 import {departureHeadingError,departureTurnProfile,departureTurnRate} from "./progressiveDeparture.js";
 import {nextWaypoint,advanceWaypointProgress} from "./flightPlanVariants.js";
@@ -22,7 +22,7 @@ export function centerCruiseAltitude(nm,initialFt,entryFt,ceilingFt){
 }
 function descentDistance(alt,entry,gs){return Math.max(0,alt-entry)/CENTER_DESCENT_FPM*gs/60;}
 export function beginCenter(handoff,destination,modelId,at){
- const p=performanceProfile(modelId),pose=handoff?.pose;
+ const performanceVersion=pinnedPerformanceVersion(handoff),p=performanceProfile(modelId,performanceVersion),pose=handoff?.pose;
  if(handoff?.status!=="Awaiting Center"||handoff.modelId!==modelId||handoff.at!==at||!p||!validPose(pose)||!valid(destination)||!valid(handoff.destination)||distance(destination,handoff.destination)>.01||pose.altitudeFt>p.ceilingFt)throw Error("Invalid Center handoff");
  const dest={lat:destination.lat,lng:destination.lng};
  const elevationKnown=Number.isFinite(destination.elevationFt),fieldFt=elevationKnown?destination.elevationFt:0;
@@ -32,7 +32,7 @@ export function beginCenter(handoff,destination,modelId,at){
  const remainingNm=centerRemainingNm(pose,waypointProgress,dest);
  const cruiseFt=centerCruiseAltitude(remainingNm,pose.altitudeFt,approachAltitudeFt,p.ceilingFt);
  const near=!nextWaypoint(waypointProgress)&&distance(pose,dest)<=CENTER_APPROACH_RADIUS_NM;
- return {version:1,stage:near?"Complete":pose.altitudeFt<cruiseFt?"Climb":"Cruise",startedAt:at,lastAt:at,initialPose:{...pose},flightKey:handoff.flightKey,routeId:handoff.routeId,modelId,actualOff:handoff.actualOff,destination:dest,destinationFieldFt:fieldFt,elevationKnown,approachAltitudeFt,cruiseFt,remainingNm,waypointProgress,departureCoordinationUnresolved:!!handoff.coordinationUnresolved,...(near?{completedAt:at,completionReason:"Approach radius",entryHigh:pose.altitudeFt>approachAltitudeFt+500}: {})};
+ return {version:1,performanceVersion,stage:near?"Complete":pose.altitudeFt<cruiseFt?"Climb":"Cruise",startedAt:at,lastAt:at,initialPose:{...pose},flightKey:handoff.flightKey,routeId:handoff.routeId,modelId,actualOff:handoff.actualOff,destination:dest,destinationFieldFt:fieldFt,elevationKnown,approachAltitudeFt,cruiseFt,remainingNm,waypointProgress,departureCoordinationUnresolved:!!handoff.coordinationUnresolved,...(near?{completedAt:at,completionReason:"Approach radius",entryHigh:pose.altitudeFt>approachAltitudeFt+500}: {})};
 }
 export function centerCommandTarget(center,pose,stage,command,p){
  if(stage==="Descent")return center.approachAltitudeFt; // never delay descent with stale cruise orders
@@ -41,7 +41,7 @@ export function centerCommandTarget(center,pose,stage,command,p){
 }
 export function stepCenter(center,pose,at,command=null){
  if(center.stage==="Complete"||at===center.lastAt)return {center,pose};
- const p=performanceProfile(center.modelId),turn=departureTurnProfile(center.modelId),dt=(at-center.lastAt)/1000;
+ const p=performanceProfile(center.modelId,pinnedPerformanceVersion(center)),turn=departureTurnProfile(center.modelId),dt=(at-center.lastAt)/1000;
  if(!p||!turn||!validPose(pose)||!Number.isFinite(dt)||dt<=0||dt>1)throw Error("Invalid Center motion step");
  let waypointProgress=center.waypointProgress,previous=waypointProgress;
  if(waypointProgress)waypointProgress=advanceWaypointProgress(waypointProgress,pose,center.lastAt);
@@ -78,5 +78,5 @@ export function stepCenter(center,pose,at,command=null){
 }
 export function makeApproachHandoff(center,pose,at){
  if(center.stage!=="Complete"||center.completedAt!==at||!validPose(pose))throw Error("Invalid Approach handoff");
- return {version:1,status:"Awaiting Approach",at,flightKey:center.flightKey,routeId:center.routeId,modelId:center.modelId,actualOff:center.actualOff,pose:{...pose},destination:{...center.destination},waypointProgress:center.waypointProgress?copy(center.waypointProgress):null,entryHigh:!!center.entryHigh,elevationKnown:center.elevationKnown,departureCoordinationUnresolved:center.departureCoordinationUnresolved,centerCoordinationUnresolved:!!center.coordination?.unresolved};
+ return {version:1,performanceVersion:pinnedPerformanceVersion(center),status:"Awaiting Approach",at,flightKey:center.flightKey,routeId:center.routeId,modelId:center.modelId,actualOff:center.actualOff,pose:{...pose},destination:{...center.destination},waypointProgress:center.waypointProgress?copy(center.waypointProgress):null,entryHigh:!!center.entryHigh,elevationKnown:center.elevationKnown,departureCoordinationUnresolved:center.departureCoordinationUnresolved,centerCoordinationUnresolved:!!center.coordination?.unresolved};
 }

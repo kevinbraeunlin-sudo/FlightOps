@@ -1,6 +1,6 @@
 // POE-06 Departure III: deterministic motion, route-directed turns and bounded ATC commands.
 // Provisional direct-to navigation, not published SID, separation or arrival clearance.
-import {performanceProfile,departureClimbTas,tasToCas,casToTas} from "./flightPerformance.js";
+import {performanceProfile,PERFORMANCE_VERSION,pinnedPerformanceVersion,departureClimbTas,tasToCas,casToTas} from "./flightPerformance.js";
 import {offset,bearing,distance} from "./runwayPlanning.js";
 import {getAircraft} from "./aircraft.js";
 import {initWaypointProgress,nextWaypoint,advanceWaypointProgress,WAYPOINT_CAPTURE_NM} from "./flightPlanVariants.js";
@@ -21,8 +21,8 @@ export function departureTurnProfile(modelId){
 }
 export function departureTurnRate(gsKt,bankDeg){return Math.min(3,GRAVITY*Math.tan(bankDeg*DEG)/(gsKt*KT)/DEG);}
 const finitePose=p=>p?.airborne===true&&[p.lat,p.lng,p.heading,p.groundSpeedKt,p.altitudeFt,p.aglFt].every(Number.isFinite)&&p.groundSpeedKt>0&&p.aglFt>=1000-1e-6;
-export function beginDeparture(pose,modelId,at,destination=null,flightPlan=null){
- const p=performanceProfile(modelId);
+export function beginDeparture(pose,modelId,at,destination=null,flightPlan=null,performanceVersion=PERFORMANCE_VERSION){
+ const p=performanceProfile(modelId,pinnedPerformanceVersion({performanceVersion}));
  if(!finitePose(pose)||!p||!Number.isFinite(p.ceilingFt)||!Number.isFinite(at))throw Error("Invalid Departure handoff pose or performance");
  if(destination!==null&&!validPoint(destination))throw Error("Invalid Departure route destination");
  const fieldFt=pose.altitudeFt-pose.aglFt;
@@ -31,11 +31,11 @@ export function beginDeparture(pose,modelId,at,destination=null,flightPlan=null)
  if(targetAltitudeFt<pose.altitudeFt)throw Error("Departure handoff above modeled ceiling");
  const waypointProgress=initWaypointProgress(flightPlan);
  const complete=targetAltitudeFt===pose.altitudeFt;
- return {stage:complete?"Complete":"Climb",startedAt:at,lastAt:at,fieldFt,targetAltitudeFt,initialPose:{...pose},waypointProgress,destination:destination&&{lat:destination.lat,lng:destination.lng},navigation:destination?"Runway heading":"Straight-out",...(complete?{completedAt:at,completionReason:"Initial altitude"}:{})};
+ return {performanceVersion,stage:complete?"Complete":"Climb",startedAt:at,lastAt:at,fieldFt,targetAltitudeFt,initialPose:{...pose},waypointProgress,destination:destination&&{lat:destination.lat,lng:destination.lng},navigation:destination?"Runway heading":"Straight-out",...(complete?{completedAt:at,completionReason:"Initial altitude"}:{})};
 }
 export function stepDeparture(departure,pose,modelId,at,command=null){
  if(departure.stage!=="Climb"||at===departure.lastAt)return {departure,pose};
- const p=performanceProfile(modelId),dt=(at-departure.lastAt)/1000;
+ const p=performanceProfile(modelId,pinnedPerformanceVersion(departure)),dt=(at-departure.lastAt)/1000;
  if(!p||!finitePose(pose)||!Number.isFinite(dt)||dt<=0||dt>1)throw Error("Invalid Departure motion step");
  const rate=p.climbFpm*(1-.52*Math.max(0,Math.min(1,pose.altitudeFt/40000)));
  const clearedAltitude=Math.max(pose.altitudeFt,Math.min(departure.targetAltitudeFt,command?.levelFt??Infinity));

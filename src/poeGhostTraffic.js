@@ -5,7 +5,7 @@ import {allocateInitialStand,standCapacitySuitable} from "./gatePlanning.js";
 import {arrivalStandClaims} from "./progressiveArrivalStand.js";
 import {liveShape,liveShapesConflict,liveRunwayIntrusion,runwayBarriers,liveStoppingShapes} from "./liveAircraftGround.js";
 import {airportRunwayCandidates,bearing,distance,offset} from "./runwayPlanning.js";
-import {performanceProfile,casToTas} from "./flightPerformance.js";
+import {performanceProfile,PERFORMANCE_VERSION,casToTas} from "./flightPerformance.js";
 import {landingPlan,landingOwners} from "./progressiveLanding.js";
 import {liveGroundPreviewPath} from "./liveGroundPreviewPath.js";
 import {towVehicle} from "./poeGroundTow.js";
@@ -61,7 +61,7 @@ export function spawnGhost(state,scenario,environment,request){
    const runway={ident:rw.ident,threshold:{lat:rw.threshold.lat,lng:rw.threshold.lng},opposite:{lat:rw.opposite.lat,lng:rw.opposite.lng},heading:rw.heading,lengthFt:rw.lengthFt,operatingFlow:rw.operatingFlow??null};
    const altitudeFt=home.elevationFt+318*GHOST_ARRIVAL_BOUNDARY_NM;
    const pose={...offset(runway.threshold,runway.heading+180,GHOST_ARRIVAL_BOUNDARY_NM),heading:runway.heading,altitudeFt,aglFt:altitudeFt-home.elevationFt,groundSpeedKt:casToTas(180,altitudeFt),iasKt:180,airborne:true};
-   if(!landingPlan({runway,fieldFt:home.elevationFt,destinationId:home.id},request.modelId,home,barriers,environment.runwayConditions?.[home.id]??null))continue;
+   if(!landingPlan({performanceVersion:PERFORMANCE_VERSION,runway,fieldFt:home.elevationFt,destinationId:home.id},request.modelId,home,barriers,environment.runwayConditions?.[home.id]??null))continue;
    if(finalTrafficGap(s,home.id,runway,pose,request.modelId,null,true)||ghostHandoffWait(s,home.id,runway,pose,request.modelId,at))continue;
    if(s.tails.some(t=>{const p=s.records[t.flightKey]?.groundPreview?.pose;return p?.airborne&&distance(p,pose)<4&&Math.abs(p.altitudeFt-altitudeFt)<1000;}))continue;
    selected={runway,pose};break;
@@ -70,7 +70,7 @@ export function spawnGhost(state,scenario,environment,request){
   const {runway,pose}=selected;
   // actualOff is a synthetic integration boundary, NOT an actual OUT/OFF milestone.
   // Approach consumes the same controller state as a real flight.
-  const approach={version:1,stage:"Final",points:null,startedAt:at,lastAt:at,initialPose:{...pose},flightKey:key,routeId:id,modelId:request.modelId,actualOff:at,destinationId:home.id,destination:{lat:home.lat,lng:home.lng},upstreamConflict:false,runway,fieldFt:home.elevationFt,runwaySelectedAt:at,legStartedAt:at,verticalRateFpm:0,alongNm:GHOST_ARRIVAL_BOUNDARY_NM,crossNm:0};
+  const approach={version:1,performanceVersion:PERFORMANCE_VERSION,stage:"Final",points:null,startedAt:at,lastAt:at,initialPose:{...pose},flightKey:key,routeId:id,modelId:request.modelId,actualOff:at,destinationId:home.id,destination:{lat:home.lat,lng:home.lng},upstreamConflict:false,runway,fieldFt:home.elevationFt,runwaySelectedAt:at,legStartedAt:at,verticalRateFpm:0,alongNm:GHOST_ARRIVAL_BOUNDARY_NM,crossNm:0};
   row.ghost.runway=runway.ident;
   row.groundPreview={live:true,stage:"Approach final",pose,center:{stage:"Complete",completedAt:at,initialPose:{...pose},waypointProgress:null,remainingNm:distance(pose,home),cruiseFt:pose.altitudeFt,elevationKnown:true,syntheticBoundary:true},approach};
  }else{

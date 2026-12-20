@@ -18,6 +18,7 @@ import {physicalRunway} from "./runwayIdentity.js";
 import {crossingPlan,crossingCanGrant} from "./progressiveRunwayCrossing.js";
 import {airportRunwayCandidates,bearing} from "./runwayPlanning.js";
 import {beginDeparture,stepDeparture} from "./progressiveDeparture.js";
+import {pinnedPerformanceVersion} from "./flightPerformance.js";
 import {coordinateDepartures,makeCenterHandoff,fixedMissedConflicts} from "./progressiveDepartureControl.js";
 import {selectFlightPlan} from "./flightPlanVariants.js";
 import {beginCenter,stepCenter,makeApproachHandoff} from "./progressiveCenter.js";
@@ -216,7 +217,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  function rejoinFromTower(t,r,g,at){
   const l=g.landing,previous=g.approach;
   const runway=previous?.runway??{ident:l.plan.ident,heading:l.plan.heading,threshold:l.plan.threshold,opposite:l.plan.opposite,lengthFt:l.plan.lengthM/.3048,operatingFlow:l.plan.operatingFlow};
-  const seed={...previous,version:1,flightKey:l.flightKey,routeId:l.routeId,modelId:l.modelId,actualOff:l.actualOff,destinationId:r.destinationId,destination:previous?.destination??{lat:route(r).destination.lat,lng:route(r).destination.lng},runway,fieldFt:l.plan.fieldFt,goAroundAt:l.goAroundAt,goAroundReason:l.reason,goAroundCount:(previous?.goAroundCount??0)+1};
+  const seed={...previous,version:1,performanceVersion:pinnedPerformanceVersion(l),flightKey:l.flightKey,routeId:l.routeId,modelId:l.modelId,actualOff:l.actualOff,destinationId:r.destinationId,destination:previous?.destination??{lat:route(r).destination.lat,lng:route(r).destination.lng},runway,fieldFt:l.plan.fieldFt,goAroundAt:l.goAroundAt,goAroundReason:l.reason,goAroundCount:(previous?.goAroundCount??0)+1};
   g.lastMissedHandoff=g.landingHandoff??g.lastMissedHandoff;delete g.landingHandoff;
   g.lastMissedApproach={at,reason:l.reason,runway:runway.ident,...(l.decisionEvidence?{decisionEvidence:l.decisionEvidence}:{})};delete g.landing;
   g.approach=rejoinMissedApproach(seed,g.pose,at);g.stage="Approach entry";
@@ -452,7 +453,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     const rw=l?.plan??a.runway,fieldFt=l?.plan.fieldFt??a.fieldFt;
     return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF??r.ghost?.spawnAt,pose:g.pose,fixed:true,missed:true,runwayHeading:rw.heading,climbFpm:1800,targetAltitudeFt:fieldFt+MISSED_CIRCUIT_AGL_FT}];
    }
-   if(d?.stage==="Climb")return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF??r.ghost?.spawnAt,pose:g.pose,targetAltitudeFt:d.targetAltitudeFt,runwayHeading:z?.plan.heading,runwayIdent:z?.plan.ident,command:d.coordination?.command}];
+   if(d?.stage==="Climb")return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF??r.ghost?.spawnAt,pose:g.pose,performanceVersion:pinnedPerformanceVersion(d),targetAltitudeFt:d.targetAltitudeFt,runwayHeading:z?.plan.heading,runwayIdent:z?.plan.ident,command:d.coordination?.command}];
    if(g?.center&&g.center.stage!=="Complete")return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF??r.ghost?.spawnAt,pose:g.pose,fixed:true,climbFpm:g.center.verticalRateFpm??(g.center.stage==="Descent"?-1800:g.center.stage==="Climb"?1700:0)}];
    if(landingActive(g?.landing)&&g.pose.airborne)return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF??r.ghost?.spawnAt,pose:g.pose,fixed:true,climbFpm:g.landing.verticalRateFpm??0}];
    if(approachActive(g?.approach))return [{id:t.id,modelId:t.modelId,offAt:r.actual.OFF??r.ghost?.spawnAt,pose:g.pose,fixed:true,climbFpm:g.approach.verticalRateFpm??0}];
@@ -701,7 +702,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     if(elapsed>=z.plan.handoffSeconds){
      // Transfer the exact last Tower pose; Departure advances on the next tick.
      z.stage="Handoff";z.handoffAt=end;g.stage="Departure handoff";
-     if(departureEnabled){const r=record(t);r.flightPlan??=selectFlightPlan(route(r),t.flightKey,t.modelId,end);g.departure=beginDeparture(g.pose,t.modelId,end,route(r).destination,r.flightPlan);if(g.departure.stage==="Complete")finishDeparture(t,r,g,end);else g.stage="Departure climb";}
+     if(departureEnabled){const r=record(t);r.flightPlan??=selectFlightPlan(route(r),t.flightKey,t.modelId,end);g.departure=beginDeparture(g.pose,t.modelId,end,route(r).destination,r.flightPlan,pinnedPerformanceVersion(z.plan));if(g.departure.stage==="Complete")finishDeparture(t,r,g,end);else g.stage="Departure climb";}
     }
    }
   }
