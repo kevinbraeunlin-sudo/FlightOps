@@ -1,5 +1,5 @@
 // Explicit candidate profiles for offline review and later isolated activation tests.
-// NOT active flight, purchase, save or certified dispatch limits. Keep current model IDs,
+// Candidate records alone do not authorize activation; explicit release selects the active overlay. Keep model IDs,
 // prices, cabins and motion unchanged. Supplemental examples are not mixed into manufacturer tables.
 import {BOEING_REFERENCE_PROFILES} from "./boeingReferenceProfiles.js";
 import {boeingCandidateAcceptance} from "./boeingCandidateAcceptance.js";
@@ -433,5 +433,13 @@ export function reviewBoeingCandidate(model){
  const p=BOEING_CANDIDATE_PROFILES[model?.id];if(!p)return null;
  const seats=model.role==="cargo"?0:model.maxPassengers;if(!Number.isSafeInteger(seats)||seats<0)throw Error("Missing current cabin capacity");
  const payloadKg=p.structuralMzfwKg-p.emptyWeightKg,maxCandidatePassengers=Math.floor(payloadKg/p.passengerWeightKg),seatPayloadKg=seats*p.passengerWeightKg;
- return Object.freeze({...p,currentSeats:seats,payloadKg,maxCandidatePassengers,seatPayloadKg,cabinMigrationRequired:seatPayloadKg>payloadKg,cargoBudgetKg:Math.max(0,Math.floor(Math.min(payloadKg-seatPayloadKg,p.mtowKg*.06)/100)*100),acceptance:boeingCandidateAcceptance(model.id),activationBlocked:true});
+ return Object.freeze({...p,currentSeats:seats,payloadKg,maxCandidatePassengers,seatPayloadKg,cabinMigrationRequired:seatPayloadKg>payloadKg,cargoBudgetKg:Math.max(0,Math.floor(Math.min(payloadKg-seatPayloadKg,p.mtowKg*.06)/100)*100),acceptance:boeingCandidateAcceptance(model.id),activationBlocked:model.boeingProfileActive!==true});
+}
+
+// The production release and isolated candidate tests use the same fields.
+// No replacement of identity, cabin cap, price, geometry, taxi dynamics or existing service defaults.
+export function boeingCalibrationFields(model){
+ const p=reviewBoeingCandidate(model);if(!p||p.cabinMigrationRequired)throw Error("Boeing calibration cabin conflict "+model.id);
+ const fields=["mtowKg","mlwKg","structuralMzfwKg","maxRampWeightKg","emptyWeightKg","fuelKg","fuelCapacityL","passengerWeightKg","approachIAS","rotationKt","takeoffSeconds","climbFpm","climbIAS","descentIAS","turnaroundSuggestionMinutes"];
+ return Object.freeze({...Object.fromEntries(fields.map(k=>[k,p[k]])),cargoKg:p.cargoBudgetKg,profileStatus:"provisional-game-calibration",passengerWeightVerified:false,emptyWeightInferred:true,fuelReadingUncertain:p.fuelStatus!=="manufacturer-reference",weightSource:p.weightSource,performanceSource:p.performanceSource,weightVariant:BOEING_REFERENCE_PROFILES[model.id].weightVariant,fuelProfileSource:p.fuelStatus});
 }

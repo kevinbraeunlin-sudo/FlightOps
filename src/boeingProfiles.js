@@ -14,7 +14,9 @@
 // acceleration, braking m/s², straight cap kt, source (classic reference or IF)
 import {BOEING_NEW_PROFILES} from "./boeingIntegrationProfiles.js";
 import {BOEING_REFERENCE_PROFILES} from "./boeingReferenceProfiles.js";
-import {BOEING_CANDIDATE_PROFILES} from "./boeingCandidateProfiles.js";
+import {BOEING_CANDIDATE_PROFILES,boeingCalibrationFields} from "./boeingCandidateProfiles.js";
+import {IF_PASSENGER_LIMITS} from "./aircraftPassengerLimits.js";
+import {BOEING_ACTIVATED_IDS} from "./boeingRelease.js";
 const rows=[
  ["737-300","B733",33.40,28.88,1360,.78,37000,149,13,.50,.74,25,"reference"],
  ["737-400","B734",36.45,28.88,1640,.78,37000,170,12,.46,.70,25,"reference"],
@@ -67,5 +69,11 @@ const legacyProfiles=Object.freeze(Object.fromEntries(rows.map(([id,icao,lengthM
   turn90Kt,acceleration,deceleration,straightKt
 })])));
 export const BOEING_LEGACY_PERFORMANCE_PROFILES=legacyProfiles;
-export const BOEING_PROFILES=Object.freeze({...legacyProfiles,...BOEING_NEW_PROFILES});
+const activeLegacyProfiles=Object.freeze(Object.fromEntries(BOEING_ACTIVATED_IDS.map(id=>{
+ const legacy=legacyProfiles[id],seats=legacy.maxPassengers??IF_PASSENGER_LIMITS[id];
+ if(!legacy||!Number.isSafeInteger(seats))throw Error("Missing released Boeing cabin baseline "+id);
+ const fields=boeingCalibrationFields({id,maxPassengers:seats,role:seats===0?"cargo":"passenger"});
+ return [id,Object.freeze({...legacy,...fields,boeingProfileActive:true})];
+})));
+export const BOEING_PROFILES=Object.freeze({...legacyProfiles,...BOEING_NEW_PROFILES,...activeLegacyProfiles});
 export const BOEING_ICON_TYPES=Object.freeze(Object.fromEntries(Object.entries(legacyProfiles).filter(([id])=>id!=="777f").map(([id,p])=>[p.icao,id])));

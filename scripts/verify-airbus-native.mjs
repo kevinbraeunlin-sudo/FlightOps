@@ -10,9 +10,9 @@ const save=()=>fs.writeFileSync(dir+"/summary.json",JSON.stringify(result,null,2
 save();
 try{
  const model=getAircraft(id);
- const candidateTrial=process.argv.includes("--boeing-candidate");
- assert.ok(model?.marketEligible&&model.gamePriceUsd===model.proposedGamePriceUsd&&(candidateTrial?model.boeingCandidateTrial===true:NEW_NATIVE_IDS.includes(id)&&model.provisionalMarketRelease),"Released provisional model or explicit isolated candidate required");
- if(candidateTrial)result.scope="isolated Boeing candidate overlay; no production activation or airport admission";
+ const activeTrial=process.argv.includes("--boeing-active"),candidateTrial=activeTrial||process.argv.includes("--boeing-candidate");
+ assert.ok(model?.marketEligible&&model.gamePriceUsd===model.proposedGamePriceUsd&&(candidateTrial?(activeTrial?model.boeingProfileActive===true:model.boeingCandidateTrial===true):NEW_NATIVE_IDS.includes(id)&&model.provisionalMarketRelease),"Released provisional model or explicit isolated candidate required");
+ if(candidateTrial)result.scope=activeTrial?"Released Boeing calibration, isolated mapped fixture; no airport admission":"Isolated Boeing candidate overlay; no airport admission";
  const {purchaseAircraftCart,cartAction,validateFleet,validateFleetBalance}=await import("../src/fleet.js");
  const {defaultCabin}=await import("../src/cabin.js"),{defaultOptions,orderQuote}=await import("../src/aircraftOrder.js");
  if(candidateTrial){

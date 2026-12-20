@@ -105,3 +105,8 @@ The six failed new Boeing jobs in 50506639108 were examined: 717-200, 737-900ER,
 ## v205 release evidence (2026-12-20)
 
 32 of 36 legacy candidates have a successful isolated fixture at some revision (13 at c9268d5, 19 at f466d56); 747-8 blocked by MMMX bidirectional preflight, three cabin conflicts unchanged. Pinned evidence in src/boeingCandidateAcceptance.js. The old-save checks cover parked purchase state only; flightPerformance.validateMotionProfile recomputes duration from current aircraft catalogue even for older performance versions, and native POE uses shared model defaults. Do not globally activate until cross-version in-flight restore is explicitly tested. Full nested preflight failures now retained. Recheck 19 older successes and 747-8 at v205. All nine newly introduced Boeing models have passed their isolated 48h fixtures; no production airport admission.
+
+
+## v208 provisional activation
+
+All v207 versioned POE and staged B77W checks passed. Explicit allowlist activates 32 legacy candidate calibrations for version 6 flight motion and provisional weight preview; prior versions resolve the frozen legacy performance source. Existing cabins, purchase prices, liveries, geometry, taxi speed and ground-service defaults preserved. Remaining 737 MAX 8/MAX 10/747SP/747-8 stay unchanged. Acceptance evidence is not airport admission. Active-model replay tests are pending at commit; no real-world performance certification.

@@ -1,0 +1,45 @@
+name: Boeing activated profile release verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/boeing-active-release.yml'
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/aircraft.test.js test/boeingIntegration.test.js test/flightPerformance.test.js test/fleet.test.js test/cabin.test.js test/groundTiming.test.js test/aircraftIcons.test.js test/imageZipImport.test.js test/progressiveTower.test.js test/progressiveDeparture.test.js test/progressiveCenter.test.js test/progressiveApproach.test.js test/progressiveLanding.test.js
+  active:
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        model: ["737-100","737-200","737-300","737-400","737-500","737-600","737-700","737-800","737-900","737-max-7","737-max-9","747-100","747-200","747-300","747-400","757-200","757-300","767-200","767-200er","767-300","767-300er","767-300f","767-400er","777-200","777-200er","777-200lr","777-300","777-300er","777f","787-8","787-9","787-10"]
+    name: ${{ matrix.model }} · released calibration + old save
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: timeout --signal=TERM 50m node scripts/run-boeing-candidate.mjs "${{ matrix.model }}"
+      - name: Verify source unchanged
+        if: always()
+        run: git diff --exit-code -- src scripts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: activated-${{ matrix.model }}
+          path: airbus-native-results/
+          if-no-files-found: warn
+          retention-days: 30
