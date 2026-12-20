@@ -29,10 +29,11 @@ const saved=purchaseAircraftCart(initial,cartAction([{modelId:id,registrations:[
 assert.deepEqual(validateFleet(JSON.parse(JSON.stringify(saved.fleet)),airlineIcao),saved.fleet);
 const overlay={...boeingCalibrationFields(model),proposedGamePriceUsd:model.gamePriceUsd,boeingCandidateTrial:true};
 const motionOrigin={lat:50.033,lng:8.57,elevationFt:364},motionDestination={lat:48.11,lng:16.57,elevationFt:600};
-const oldPlan=planAtLevel(motionOrigin,motionDestination,id,null,20000,5);assert.ok(oldPlan,"Legacy motion fixture required");
-const oldFlight={origin:motionOrigin,destination:motionDestination,departure:now,arrival:now+oldPlan.durationMs,runwayPlan:null,motionProfile:{version:5,modelId:id,cruiseFt:20000}};
-const oldMotion={flight:oldFlight,profile:performanceProfile(id,5),positions:[60000,120000,240000].map(t=>performancePosition(oldFlight,now+t))};
-const baseline={oldMotion,oldPhaseSamples:legacyPhaseSamples(id),id,airlineIcao,fleet:saved.fleet,startingCapital:saved.startingCapital,balance:saved.balance,liveries:model.liveries,price:model.gamePriceUsd,maxPassengers:model.maxPassengers,lengthM:model.lengthM,wingspanM:model.wingspanM};
+const sampleMotion=version=>{const oldPlan=planAtLevel(motionOrigin,motionDestination,id,null,20000,version);assert.ok(oldPlan,"Legacy motion fixture required");
+const oldFlight={origin:motionOrigin,destination:motionDestination,departure:now,arrival:now+oldPlan.durationMs,runwayPlan:null,motionProfile:{version,modelId:id,cruiseFt:20000}};
+return {flight:oldFlight,profile:performanceProfile(id,version),positions:[60000,120000,240000].map(t=>performancePosition(oldFlight,now+t))};};
+const oldMotion=sampleMotion(5),preReleaseMotion=sampleMotion(6);
+const baseline={oldMotion,preReleaseMotion,oldPhaseSamples:legacyPhaseSamples(id),preReleasePhaseSamples:legacyPhaseSamples(id,6),id,airlineIcao,fleet:saved.fleet,startingCapital:saved.startingCapital,balance:saved.balance,liveries:model.liveries,price:model.gamePriceUsd,maxPassengers:model.maxPassengers,lengthM:model.lengthM,wingspanM:model.wingspanM};
 const active=boeingProfileReleased(id),args=active?["scripts/verify-airbus-native.mjs",id,"--boeing-active"]:["--import","./scripts/boeing-candidate-loader.mjs","scripts/verify-airbus-native.mjs",id,"--boeing-candidate"];
 const child=spawnSync(process.execPath,args,{stdio:"inherit",env:{...process.env,FLIGHTOPS_CANDIDATE_OVERLAY:JSON.stringify({id,overlay}),FLIGHTOPS_CANDIDATE_BASELINE:JSON.stringify(baseline)}});
 if(child.error)throw child.error;

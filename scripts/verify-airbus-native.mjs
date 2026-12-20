@@ -26,9 +26,9 @@ try{
   const {weightBalance}=await import("../src/weightBalance.js");
   assert.ok(weightBalance(model,{passengers:model.maxPassengers,cargoKg:model.cargoKg}).withinKnownLimits);
   const {performanceProfile,performancePosition,validateMotionProfile,PERFORMANCE_VERSION}=await import("../src/flightPerformance.js");
-  const oldMotion=old.oldMotion;assert.ok(oldMotion&&PERFORMANCE_VERSION===6);assert.deepEqual(performanceProfile(id,5),oldMotion.profile);assert.deepEqual(validateMotionProfile(oldMotion.flight.motionProfile,oldMotion.flight),oldMotion.flight.motionProfile);assert.deepEqual([60000,120000,240000].map(t=>performancePosition(oldMotion.flight,oldMotion.flight.departure+t)),oldMotion.positions);assert.equal(performanceProfile(id,6).rotationKt,model.rotationKt);
-  const {legacyPhaseSamples}=await import("./boeing-checkpoint-compatibility.mjs");assert.deepEqual(legacyPhaseSamples(id),old.oldPhaseSamples,"Saved legacy POE phase sample changed under overlay");
-  result.legacySave={status:"passed",unchanged:true,cabin:true,livery:true,purchasePrice:true,balance:true,version5FlightDuration:true,version5Positions:true,legacyPhaseSamples:true};save();
+  assert.equal(PERFORMANCE_VERSION,7);for(const oldMotion of [old.oldMotion,old.preReleaseMotion]){assert.ok(oldMotion);assert.deepEqual(performanceProfile(id,oldMotion.flight.motionProfile.version),oldMotion.profile);assert.deepEqual(validateMotionProfile(oldMotion.flight.motionProfile,oldMotion.flight),oldMotion.flight.motionProfile);assert.deepEqual([60000,120000,240000].map(t=>performancePosition(oldMotion.flight,oldMotion.flight.departure+t)),oldMotion.positions);}assert.equal(performanceProfile(id,7).rotationKt,model.rotationKt);
+  const {legacyPhaseSamples}=await import("./boeing-checkpoint-compatibility.mjs");assert.deepEqual(legacyPhaseSamples(id),old.oldPhaseSamples,"Saved legacy POE phase sample changed under overlay");assert.deepEqual(legacyPhaseSamples(id,6),old.preReleasePhaseSamples,"Saved revision-6 POE phase sample changed under release");
+  result.legacySave={status:"passed",unchanged:true,cabin:true,livery:true,purchasePrice:true,balance:true,version5FlightDuration:true,version5Positions:true,version6FlightDuration:true,version6Positions:true,legacyPhaseSamples:true,version6PhaseSamples:true};save();
  }
  const {standTypeCompatibility}=await import("../src/gatePlanning.js");
  const {createXpEnduranceScenario}=await import("../src/xpEnduranceScenario.js");
@@ -78,7 +78,7 @@ try{
  }
  assert.equal(result.completed,8,"Not all eight legs completed");assert.ok(result.replayVerified);
  assert.equal(state.tails[0].airportId,42);assert.equal(state.parkedStands?.[1]?.id,lab.homeStandId);
- for(const [i,r] of rowsOf(state).entries()){const g=r.groundPreview;assert.equal(r.arrivalStand?.stand?.id,i%2?lab.homeStandId:lab.destStandId);assert.ok(g?.landing?.vacatedAt>r.actual.ON&&g.landing.vacatedAt<r.actual.IN);assert.equal(g.taxiIn?.maxTaxiSpeedKt,22);assert.equal(g.landing.performanceVersion,6,"New flight did not retain performance revision through landing");if(i)assert.equal(r.turnaround?.onBlockAt,rowsOf(state)[i-1].actual.IN);}
+ for(const [i,r] of rowsOf(state).entries()){const g=r.groundPreview;assert.equal(r.arrivalStand?.stand?.id,i%2?lab.homeStandId:lab.destStandId);assert.ok(g?.landing?.vacatedAt>r.actual.ON&&g.landing.vacatedAt<r.actual.IN);assert.equal(g.taxiIn?.maxTaxiSpeedKt,22);assert.equal(g.landing.performanceVersion,7,"New flight did not retain performance revision through landing");if(i)assert.equal(r.turnaround?.onBlockAt,rowsOf(state)[i-1].actual.IN);}
  for(const [k,p] of Object.entries(ctx.groundByAirport))assert.equal(sha(JSON.stringify(p)),packHashes[k]);
  result.status="completed";save();console.log("AIRBUS NATIVE RESULT",JSON.stringify(result));
 }catch(e){result.status="failed";result.error=String(e?.stack??e);if(e?.preflight)result.preflight=e.preflight;save();console.error("AIRBUS NATIVE FAILURE",JSON.stringify(result));process.exitCode=1;}

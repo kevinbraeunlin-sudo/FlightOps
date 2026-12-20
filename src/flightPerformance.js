@@ -7,11 +7,12 @@ import {BOEING_LEGACY_PERFORMANCE_PROFILES} from "./boeingProfiles.js";
 import {distance,bearing,interpolate,offset,departureMotion,approachPoints,airportRunwayCandidates} from "./runwayPlanning.js";
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*t;
 const FT=.3048,KT=.514444,SEA=340.294;
-// v6 is reserved for new calibrations; historic v1–5 Boeing plans retain their original source.
-export const LEGACY_PERFORMANCE_VERSION=5,PERFORMANCE_VERSION=6;
+// v7 activates the new Boeing calibration. Both untagged/old v1–5 and the
+// already-published v207 revision 6 retain their pre-release Boeing performance.
+export const LEGACY_PERFORMANCE_VERSION=5,BOEING_PRE_RELEASE_VERSION=6,PERFORMANCE_VERSION=7;
 // A missing tag on a saved POE state is the pre-v206 calibration.
 export function pinnedPerformanceVersion(state){const version=state?.performanceVersion??LEGACY_PERFORMANCE_VERSION;if(!Number.isInteger(version)||version<1||version>PERFORMANCE_VERSION)throw Error("Unsupported flight performance version");return version;}
-export function versionedPerformanceSource(id,version=PERFORMANCE_VERSION){return version<=LEGACY_PERFORMANCE_VERSION&&Object.hasOwn(BOEING_LEGACY_PERFORMANCE_PROFILES,id)?BOEING_LEGACY_PERFORMANCE_PROFILES[id]:AIRCRAFT_PROFILES[id];}
+export function versionedPerformanceSource(id,version=PERFORMANCE_VERSION){return version<=BOEING_PRE_RELEASE_VERSION&&Object.hasOwn(BOEING_LEGACY_PERFORMANCE_PROFILES,id)?BOEING_LEGACY_PERFORMANCE_PROFILES[id]:AIRCRAFT_PROFILES[id];}
 export const ACCELERATION_HEIGHT_AGL_FT=1500;
 export function performanceProfile(id,version=PERFORMANCE_VERSION){
  const a=versionedPerformanceSource(id,version);if(!a)return null;
@@ -200,7 +201,7 @@ export function performancePosition(f,now){
  return {...pt,heading:pt.heading??bearing(s.a,s.b),phase:s.phase,...(s.stage?{approachStage:s.stage}:{}),runway:s.runway??null,groundSpeedKt:v,indicatedSpeedKt:tasToCas(v,alt),altitudeFt:Math.round(alt),aglFt:Math.max(0,alt-field),altitudeReference:plan.reference,altitudeEstimated:true,airborne:s.phase!=="Takeoff"&&s.phase!=="Landing"};
 }
 export function validateMotionProfile(raw,flight){
- if(![1,2,3,4,5,PERFORMANCE_VERSION].includes(raw.version)||!performanceProfile(raw.modelId,raw.version)||!Number.isInteger(raw.cruiseFt))throw Error("Invalid performance flight profile");
+ if(![1,2,3,4,5,6,PERFORMANCE_VERSION].includes(raw.version)||!performanceProfile(raw.modelId,raw.version)||!Number.isInteger(raw.cruiseFt))throw Error("Invalid performance flight profile");
  const plan=planAtLevel(flight.origin,flight.destination,raw.modelId,flight.runwayPlan,raw.cruiseFt,raw.version,flight.groundArrival);
  if(!plan||Math.abs(plan.durationMs-(flight.arrival-flight.departure-(flight.groundDeparture?.durationMs||0)-(flight.groundArrival?.durationMs||0)))>1)throw Error("Invalid performance flight duration");
  return {version:raw.version,modelId:raw.modelId,cruiseFt:raw.cruiseFt};

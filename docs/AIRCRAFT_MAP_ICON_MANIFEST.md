@@ -1,4 +1,4 @@
-# FlightOps aircraft map icon import — current registry (v208)
+# FlightOps aircraft map icon import — current registry (v209)
 
 Use PNG, transparent background, yellow fill/black outline, orthographic top view, nose upward. Match physical model proportions; no side views. Maximum 2 MiB per file, 35 MiB ZIP. Split into manufacturer packages. These are accepted file names, not an inventory of icons already on a particular device. Existing imported assets are kept. Shared legacy ICAO paths intentionally stay unchanged.
 

@@ -1,4 +1,4 @@
-name: Boeing activated profile release verification
+name: Boeing activated profile release verification v209
 on:
   workflow_dispatch:
   push:

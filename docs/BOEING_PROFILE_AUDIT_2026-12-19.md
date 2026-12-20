@@ -110,3 +110,6 @@ The six failed new Boeing jobs in 50506639108 were examined: 717-200, 737-900ER,
 ## v208 provisional activation
 
 All v207 versioned POE and staged B77W checks passed. Explicit allowlist activates 32 legacy candidate calibrations for version 6 flight motion and provisional weight preview; prior versions resolve the frozen legacy performance source. Existing cabins, purchase prices, liveries, geometry, taxi speed and ground-service defaults preserved. Remaining 737 MAX 8/MAX 10/747SP/747-8 stay unchanged. Acceptance evidence is not airport admission. Active-model replay tests are pending at commit; no real-world performance certification.
+
+
+**v209 follow-up:** published v207 already used version 6 with pre-release Boeing values. Preserve versions 1–6, activate new flight calibration only in version 7, and explicitly test both tagged v6 and untagged/v5 checkpoint samples. v208 intermediate tag selection is superseded.
