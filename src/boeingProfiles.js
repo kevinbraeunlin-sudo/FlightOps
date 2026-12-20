@@ -66,5 +66,6 @@ const legacyProfiles=Object.freeze(Object.fromEntries(rows.map(([id,icao,lengthM
   structuralMzfwKg:null,
   turn90Kt,acceleration,deceleration,straightKt
 })])));
+export const BOEING_LEGACY_PERFORMANCE_PROFILES=legacyProfiles;
 export const BOEING_PROFILES=Object.freeze({...legacyProfiles,...BOEING_NEW_PROFILES});
 export const BOEING_ICON_TYPES=Object.freeze(Object.fromEntries(Object.entries(legacyProfiles).filter(([id])=>id!=="777f").map(([id,p])=>[p.icao,id])));

@@ -25,7 +25,9 @@ try{
   assert.equal(validateFleetBalance(old.startingCapital,old.balance,restored),old.balance);
   const {weightBalance}=await import("../src/weightBalance.js");
   assert.ok(weightBalance(model,{passengers:model.maxPassengers,cargoKg:model.cargoKg}).withinKnownLimits);
-  result.legacySave={status:"passed",unchanged:true,cabin:true,livery:true,purchasePrice:true,balance:true};save();
+  const {performanceProfile,performancePosition,validateMotionProfile,PERFORMANCE_VERSION}=await import("../src/flightPerformance.js");
+  const oldMotion=old.oldMotion;assert.ok(oldMotion&&PERFORMANCE_VERSION===6);assert.deepEqual(performanceProfile(id,5),oldMotion.profile);assert.deepEqual(validateMotionProfile(oldMotion.flight.motionProfile,oldMotion.flight),oldMotion.flight.motionProfile);assert.deepEqual([60000,120000,240000].map(t=>performancePosition(oldMotion.flight,oldMotion.flight.departure+t)),oldMotion.positions);assert.equal(performanceProfile(id,6).rotationKt,model.rotationKt);
+  result.legacySave={status:"passed",unchanged:true,cabin:true,livery:true,purchasePrice:true,balance:true,version5FlightDuration:true,version5Positions:true};save();
  }
  const {standTypeCompatibility}=await import("../src/gatePlanning.js");
  const {createXpEnduranceScenario}=await import("../src/xpEnduranceScenario.js");

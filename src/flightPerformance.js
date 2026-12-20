@@ -3,13 +3,16 @@
 import {landingBrakePlan} from "./landingBrake.js";
 import {roundedAirTrack,roundedAirTrackV4,airTrackPosition} from "./airborneTrack.js";
 import {AIRCRAFT_PROFILES} from "./aircraftProfiles.js";
+import {BOEING_LEGACY_PERFORMANCE_PROFILES} from "./boeingProfiles.js";
 import {distance,bearing,interpolate,offset,departureMotion,approachPoints,airportRunwayCandidates} from "./runwayPlanning.js";
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*t;
 const FT=.3048,KT=.514444,SEA=340.294;
-export const PERFORMANCE_VERSION=5;
+// v6 is reserved for new calibrations; historic v1–5 Boeing plans retain their original source.
+export const LEGACY_PERFORMANCE_VERSION=5,PERFORMANCE_VERSION=6;
+export function versionedPerformanceSource(id,version=PERFORMANCE_VERSION){return version<=LEGACY_PERFORMANCE_VERSION&&Object.hasOwn(BOEING_LEGACY_PERFORMANCE_PROFILES,id)?BOEING_LEGACY_PERFORMANCE_PROFILES[id]:AIRCRAFT_PROFILES[id];}
 export const ACCELERATION_HEIGHT_AGL_FT=1500;
 export function performanceProfile(id,version=PERFORMANCE_VERSION){
- const a=AIRCRAFT_PROFILES[id];if(!a)return null;
+ const a=versionedPerformanceSource(id,version);if(!a)return null;
  const wide=/^a(33|35|38)|^7(47|67|77|87)/.test(id),heavy=id==="a380-800"||id.startsWith("747");
  return {id,cruiseMach:a.cruiseMach,ceilingFt:a.ceilingFt,climbIAS:a.climbIAS??(wide?300:290),descentIAS:a.descentIAS??280,climbFpm:a.climbFpm??(heavy?1400:wide?1700:2200),approachIAS:a.approachIAS??(heavy?150:145),...(a.profileStatus==="provisional-game-calibration"?{rotationKt:a.rotationKt,takeoffSeconds:a.takeoffSeconds}:{}),...(version>=5&&a.turboprop?{turboprop:true,rotationKt:a.rotationKt,takeoffSeconds:a.takeoffSeconds,cruiseTasKt:a.cruiseTasKt,downwindIAS:a.downwindIAS,baseIAS:a.baseIAS,interceptIAS:a.interceptIAS}:{})};
 }
@@ -195,7 +198,7 @@ export function performancePosition(f,now){
  return {...pt,heading:pt.heading??bearing(s.a,s.b),phase:s.phase,...(s.stage?{approachStage:s.stage}:{}),runway:s.runway??null,groundSpeedKt:v,indicatedSpeedKt:tasToCas(v,alt),altitudeFt:Math.round(alt),aglFt:Math.max(0,alt-field),altitudeReference:plan.reference,altitudeEstimated:true,airborne:s.phase!=="Takeoff"&&s.phase!=="Landing"};
 }
 export function validateMotionProfile(raw,flight){
- if(![1,2,3,4,PERFORMANCE_VERSION].includes(raw.version)||!performanceProfile(raw.modelId)||!Number.isInteger(raw.cruiseFt))throw Error("Invalid performance flight profile");
+ if(![1,2,3,4,5,PERFORMANCE_VERSION].includes(raw.version)||!performanceProfile(raw.modelId,raw.version)||!Number.isInteger(raw.cruiseFt))throw Error("Invalid performance flight profile");
  const plan=planAtLevel(flight.origin,flight.destination,raw.modelId,flight.runwayPlan,raw.cruiseFt,raw.version,flight.groundArrival);
  if(!plan||Math.abs(plan.durationMs-(flight.arrival-flight.departure-(flight.groundDeparture?.durationMs||0)-(flight.groundArrival?.durationMs||0)))>1)throw Error("Invalid performance flight duration");
  return {version:raw.version,modelId:raw.modelId,cruiseFt:raw.cruiseFt};
