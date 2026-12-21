@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {fleetRows,summarizeFleet,filterFleet} from "../src/fleetPresentation.js";
+import {fleetRows,summarizeFleet,filterFleet,groupOwnedAircraftTypes} from "../src/fleetPresentation.js";
+import {readFileSync} from "node:fs";
 const at=Date.UTC(2026,11,14),H=3600000,a={id:1,iata:"MUC",name:"Munich"},b={id:2,iata:"HAM",name:"Hamburg"};
 const one={id:1,modelId:"a320neo",registration:"D-AAAA",location:a,acquiredAt:at-H},two={...one,id:2,registration:"D-BBBB"},three={...one,id:3,modelId:"a318-100",registration:"D-CCCC"};
 const p={fleet:[one,two,three]},flight={routeId:1,number:"100",origin:a,destination:b,aircraftId:1,scheduled:at+H,departure:at+H,arrival:at+2*H};
@@ -24,4 +25,21 @@ test("pre-start POE fleet shows setup locations, not operating assignments",()=>
  const rows=fleetRows(p,{active:false,at,tails:[],flights:[]},[flight],at,{poe:true});
  assert.ok(rows.every(r=>r.category==="setup"&&r.location==="MUC"&&r.next===null));
  assert.equal(summarizeFleet(rows).length,2);
+});
+
+test("schedule picker groups only owned aircraft and preserves cabin configurations",()=>{
+ const fleet=[{...one,cabin:{economy:{count:100}}},{...two,cabin:{economy:{count:140}}},three];
+ const groups=groupOwnedAircraftTypes(fleet),legacy=summarizeFleet(fleetRows({fleet},null,[],at));
+ assert.deepEqual(groups.map(g=>g.id),legacy.map(g=>g.id));
+ assert.deepEqual(groups.find(g=>g.id==="a320neo").aircraft.map(a=>a.cabin.economy.count),[100,140]);
+ assert.deepEqual(groupOwnedAircraftTypes([]),[]);
+ assert.equal(groupOwnedAircraftTypes([{modelId:"unknown"}])[0].model,null);
+});
+test("selected aircraft card uses a readable dark-panel selection rather than primary action styling",()=>{
+ const picker=readFileSync(new URL("../src/FlightAircraftPicker.tsx",import.meta.url),"utf8");
+ const css=readFileSync(new URL("../src/style.css",import.meta.url),"utf8");
+ assert.match(picker,/selected\?"selected":""/);
+ assert.doesNotMatch(picker,/selected primary/);
+ assert.match(css,/\.flight-aircraft-card\.selected\{[^}]*background:#213b4b;[^}]*color:#edf3fa/);
+ assert.match(css,/\.flight-aircraft-card\.selected \.compact-title>span\{color:#66d5b3/);
 });

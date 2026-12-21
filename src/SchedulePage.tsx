@@ -24,6 +24,7 @@ import {getAirline} from "./airlines.js";
 import {getAircraft} from "./aircraft.js";
 import {OPERATIONS_MODES,effectiveOperations,operationsLabel,validateOperationsRoute} from "./operations.js";
 import {validateOwnedSchedule} from "./groundTiming.js";
+import {assertAirportPlayerAction} from "./airportAdmission.js";
 import {learnedFlightPhases} from "./blockHistory.js";
 import {rotationTypeTimings,continuationDraft,WEEKDAYS,airportCode,distanceNm,blockTimePrediction,validateSchedule,validateSchedules,scheduleMetrics,nextOccurrence,validateReturnTiming,convertScheduleToUtc} from "./schedule.js";
 import {formatZone} from "./timezone.js";
@@ -101,11 +102,13 @@ function FlightEditor({draft:initial,profile,now,busy,act,onBack,fromRoute=false
   const routeReady=!!draft.origin&&!!draft.destination&&draft.origin.id!==draft.destination.id;
   const typesReady=draft.modelIds.length>0&&draft.modelIds.every(id=>owned.has(id));
   const scheduleReady=!!preview&&!problem&&(!paired||!!returnDraft&&!returnProblem);
+  let admissionProblem="";
+  if(routeReady&&typesReady){try{assertAirportPlayerAction({airlineProfile:profile},{type:"saveSchedule",route:draft,...(paired&&returnDraft?{returnRoute:returnDraft}:{})});}catch(e){admissionProblem=e instanceof Error?e.message:String(e);}}
   return <section className="schedule-editor flight-wizard">
    <button disabled={busy} onClick={onBack}>← Routes</button>
    <h2>{draft.id?"Edit flight schedule":"New flight"}</h2>{routeReady&&<strong>{shortAirport(draft.origin!)} {paired?"⇄":"→"} {shortAirport(draft.destination!)}</strong>}
    {!fromRoute&&!linked&&<details open={!routeReady||undefined}><summary>Route airports</summary><AirportPicker label="Departure airport" value={draft.origin} onChange={origin=>patch({origin,predecessorId:null})} disabled={busy||!!predecessor}/><AirportPicker label="Arrival airport" value={draft.destination} onChange={destination=>patch({destination})} disabled={busy}/><small>{paired?"Outbound and return rotation":"Single flight / chain leg"}</small></details>}
-   {typeButtons}{estimate!=null&&<small>Estimated block time · {duration(estimate)}</small>}<details><summary>Compare demand &amp; aircraft</summary><button disabled={busy||!routeReady} onClick={()=>setPlanning(true)}>Open planning estimate →</button></details>
+   {typeButtons}{admissionProblem&&<p role="alert" className="error">Schedule cannot be saved: {admissionProblem}. Existing flights are preserved.</p>}{estimate!=null&&<small>Estimated block time · {duration(estimate)}</small>}<details><summary>Compare demand &amp; aircraft</summary><button disabled={busy||!routeReady} onClick={()=>setPlanning(true)}>Open planning estimate →</button></details>
    <label>Flight number · {prefix}<input aria-label="Outbound flight number" inputMode="numeric" maxLength={5} value={draft.flightNumber} onChange={e=>patch({flightNumber:e.target.value.toUpperCase()})} disabled={busy}/></label>
     <label>Departure · {basis}<input aria-label="Outbound off-block" type="time" value={draft.departure} disabled={busy} onChange={e=>{patch({departure:e.target.value});if(!draft.id)setReturnTime(null);}}/></label>
     <div className="compact-title"><strong>Operating days</strong><button disabled={busy} onClick={()=>patch({days:[0,1,2,3,4,5,6]})}>Daily</button></div>
@@ -121,7 +124,7 @@ function FlightEditor({draft:initial,profile,now,busy,act,onBack,fromRoute=false
     {groundLinks}
     {preview&&!problem&&(!paired||returnDraft&&returnInfo)&&<details><summary>Weekly aircraft type availability</summary><FlightPlanningCalendar profile={profile} view={view} forecast={forecast} now={now} modelIds={draft.modelIds} legs={[preview,...(paired&&returnDraft?[{...returnDraft,id:linked?.id??Number.MAX_SAFE_INTEGER-1}]:[])]} excludeIds={[draft.id,linked?.id].filter((id):id is number=>id!=null)} onResolve={r=>{setResolution(r);setResolutionType(r.requiredModelId??r.recommendedModelId??draft.modelIds[0]??"");}} onRequire={(row,id)=>patch({weekdayTypes:{...draft.weekdayTypes,[row.weekday]:id}})}/></details>}
     {fareControls}
-   <div className="flight-wizard-actions"><button className="primary" disabled={busy||!routeReady||!typesReady||!scheduleReady} onClick={async()=>{if(await act({type:"saveSchedule",route:draft,...(paired?{returnRoute:returnDraft}:{})}))onBack();else setError("Schedule not saved. Check the message above.");}}>{draft.id?"Save changes":paired?"Create rotation":"Create flight"}</button></div>
+   <div className="flight-wizard-actions"><button className="primary" disabled={busy||!routeReady||!typesReady||!scheduleReady||!!admissionProblem} onClick={async()=>{if(await act({type:"saveSchedule",route:draft,...(paired?{returnRoute:returnDraft}:{})}))onBack();else setError("Schedule not saved. Check the message above.");}}>{draft.id?"Save changes":paired?"Create rotation":"Create flight"}</button></div>
   </section>;
  }
 }

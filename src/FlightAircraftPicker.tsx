@@ -3,7 +3,7 @@ import type {Profile} from "./AirlineSetup";
 import {getAircraft} from "./aircraft.js";
 import {aircraftCode} from "./standCodes.js";
 import {aircraftSeatCapacity} from "./passengerDemand.js";
-import {fleetRows,summarizeFleet} from "./fleetPresentation.js";
+import {groupOwnedAircraftTypes} from "./fleetPresentation.js";
 import {LiveryPreview} from "./LiveryPreview";
 import {RotationPanel} from "./OperationsToday";
 import AircraftDutyBoard from "./AircraftDutyBoard";
@@ -23,13 +23,13 @@ export function FlightAircraftCalendar({profile,view,forecast,now,aircraftId}:{p
  return <RotationPanel key={aircraftId} profile={profile} view={view} forecast={forecast} aircraftId={aircraftId} now={now}/>;
 }
 export default function FlightAircraftPicker({profile,view,forecast,now,modelIds,distance,busy,onChange}:{profile:Profile;view:any;forecast:any[];now:number;modelIds:string[];distance:number|null;busy:boolean;onChange:(ids:string[])=>void;onCalendar:(id:number)=>void}){
- const groups=useMemo(()=>summarizeFleet(fleetRows(profile,view,forecast,now,{poe:!!view?.poe})),[profile,view,forecast,now]);
+ const groups=useMemo(()=>groupOwnedAircraftTypes(profile.fleet||[]),[profile.fleet]);
  const suitable=groups.filter(g=>distance==null||g.model?.rangeNm==null||g.model.rangeNm>=distance).map(g=>g.id);
  const toggle=(id:string)=>onChange(modelIds.includes(id)?modelIds.filter(x=>x!==id):[...modelIds,id]);
  return <div className="flight-aircraft-picker"><small>Choose the aircraft types that may fly this route. Dispatch assigns individual aircraft automatically.</small>
  {distance!=null&&<small>Route distance · {km(distance)} km</small>}
  {!groups.length&&<p>No aircraft owned. Acquire aircraft in Fleet first.</p>}
- {groups.map(g=>{const m=g.model,layouts=[...new Set(g.rows.map(r=>cabin(r.aircraft)))],selected=modelIds.includes(g.id),short=distance!=null&&m?.rangeNm!=null&&m.rangeNm<distance;return <button type="button" key={g.id} className={"flight-aircraft-card "+(selected?"selected primary":"")} aria-pressed={selected} disabled={busy||short&&!selected} onClick={()=>toggle(g.id)}><div className="compact-title"><strong>{m?.name||g.id}</strong><span>{selected?"✓":"+"}</span></div><small>{g.rows.length} owned · {m?.rangeNm!=null?km(m.rangeNm)+" km range":"Range unverified"}{short?" · insufficient range":""}</small><small>{layouts.length===1?layouts[0]:layouts.length+" different cabin configurations"}</small></button>;})}
+ {groups.map(g=>{const m=g.model,layouts=[...new Set(g.aircraft.map(cabin))],selected=modelIds.includes(g.id),short=distance!=null&&m?.rangeNm!=null&&m.rangeNm<distance;return <button type="button" key={g.id} className={"flight-aircraft-card "+(selected?"selected":"")} aria-pressed={selected} disabled={busy||short&&!selected} onClick={()=>toggle(g.id)}><div className="compact-title"><strong>{m?.name||g.id}</strong><span>{selected?"✓":"+"}</span></div><small>{g.aircraft.length} owned · {m?.rangeNm!=null?km(m.rangeNm)+" km range":"Range unverified"}{short?" · insufficient range":""}</small><small>{layouts.length===1?layouts[0]:layouts.length+" different cabin configurations"}</small></button>;})}
  {modelIds.filter(id=>!groups.some(g=>g.id===id)).map(id=><button key={id} disabled={busy} onClick={()=>toggle(id)}>Remove unavailable {id}</button>)}
  {groups.length>1&&<details><summary>Selection tools</summary><button disabled={busy} onClick={()=>onChange(suitable)}>Select suitable types</button><button disabled={busy} onClick={()=>onChange([])}>Clear selection</button></details>}
  </div>;

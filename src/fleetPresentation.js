@@ -31,6 +31,12 @@ export function fleetRows(profile,view,forecast,now,{poe=false}={}){
   return {aircraft:a,model,tail,status,category,airport,stand,current,next:duties[0]??null,duties,turn,at,location:airport?fleetAirportCode(airport):airborne?"En route":active?"Unknown":"—",checkpointStale:!!view?.rewound||!!view?.catchingUp};
  });
 }
+// The schedule picker needs only owned models and cabin configurations, not live duties.
+export function groupOwnedAircraftTypes(fleet){
+ const groups=new Map();
+ for(const aircraft of fleet){const id=aircraft.modelId;if(!groups.has(id))groups.set(id,{id,model:getAircraft(id),aircraft:[]});groups.get(id).aircraft.push(aircraft);}
+ return [...groups.values()].sort((a,b)=>(a.model?.name??a.id).localeCompare(b.model?.name??b.id,undefined,{numeric:true}));
+}
 export function summarizeFleet(rows){
  const groups=new Map();
  for(const r of rows){const key=r.aircraft.modelId;if(!groups.has(key))groups.set(key,{id:key,model:r.model,rows:[],parked:0,airborne:0,ground:0,issue:0,setup:0,unknown:0});const g=groups.get(key);g.rows.push(r);g[r.category]++;}

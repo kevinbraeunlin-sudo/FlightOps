@@ -16,4 +16,4 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/flightEconomy.test.js test/passengerBookings.test.js test/storage.test.js test/airportMarkers.test.js test/airportCatalogService.test.js test/airportAdmission.test.js test/mapReliability.test.js test/mapTransition.test.js test/aircraft.test.js
+      - run: node --test test/flightEconomy.test.js test/passengerBookings.test.js test/storage.test.js test/airportMarkers.test.js test/airportCatalogService.test.js test/airportAdmission.test.js test/mapReliability.test.js test/mapTransition.test.js test/aircraft.test.js test/fleetPresentation.test.js
