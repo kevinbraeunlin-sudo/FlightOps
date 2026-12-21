@@ -1,4 +1,4 @@
-name: Network map and MMMX Gate 67 regression
+name: Network map and MMMX Gate 67 Code E regression
 on:
   workflow_dispatch:
   push:
@@ -16,12 +16,12 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/airportMarkers.test.js test/airportAdmission.test.js test/mapReliability.test.js test/mapTransition.test.js test/progressiveGround.test.js test/groundMovement.test.js test/standDeparture.test.js test/poeAirportLab.test.js test/flightEconomy.test.js
+      - run: node --test test/xplanePreview.test.js test/airportMarkers.test.js test/airportAdmission.test.js test/mapReliability.test.js test/mapTransition.test.js test/progressiveGround.test.js test/groundMovement.test.js test/standDeparture.test.js test/poeAirportLab.test.js test/flightEconomy.test.js
   gate67:
     strategy:
       fail-fast: false
       matrix:
-        model: ["787-9","a320neo","777-300er"]
+        model: ["787-9","a320-200","777-300er"]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

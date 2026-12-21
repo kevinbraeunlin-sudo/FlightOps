@@ -40,7 +40,7 @@ export function stageXpInfrastructure(source,airport,now=Date.now()){
    }
   }
  }
- for(const [i,s] of source.stands.entries())features.push({id:"xp-stand/"+i,kind:"parking_position",ref:s.name,name:s.name,geometry:[point(s.coordinates)],nodeIds:[],area:false,oneway:"",remote:s.kind!=="gate",xpHeading:s.headingTrue,xpMaxCode:s.maxCode??null,xpOperation:s.operation,xpAirlines:s.airlines||[],xpConnection:"unverified"});
+ for(const [i,s] of source.stands.entries())features.push({id:"xp-stand/"+i,kind:"parking_position",ref:s.name,name:s.name,geometry:[point(s.coordinates)],nodeIds:[],area:false,oneway:"",remote:s.kind!=="gate",xpHeading:s.headingTrue,xpMaxCode:s.maxCode??null,...(s.capacityCorrectionId?{xpSourceMaxCode:s.sourceMaxCode,xpCapacityCorrectionId:s.capacityCorrectionId}:{}),xpOperation:s.operation,xpAirlines:s.airlines||[],xpConnection:"unverified"});
  // Reuse existing screened MMMX diagnostic paths, never infer a live stand link.
  const xpStandAccess=[],xpStandEvidence=[];let xpHeavyAccess=[],xpCurvedHeavyAccess=[],mmmxPreview=null;
  if(code==="MMMX"){
@@ -58,7 +58,7 @@ export function stageXpInfrastructure(source,airport,now=Date.now()){
   for(const [index,s] of source.stands.entries()){
    const f=features.find(f=>f.id==="xp-stand/"+index),inspection=preview.stands[index]?.audit,mark=markCandidates.get(index),push=pushes.get(index);
    if(!f||f.ref!==s.name||!inspection)throw Error("Stand evidence identity mismatch");
-   xpStandEvidence.push({standId:f.id,sourceName:s.name,sourceKind:s.kind,sourceCode:s.maxCode,sourceIndex:index,nearestMarkingM:inspection.nearestMarkingM,nearestTaxiM:inspection.nearestTaxiM,nearestCompatibleTaxiM:inspection.nearestCompatibleTaxiM,markingNearby:inspection.markingNearby,markingCandidate:mark?{...mark,nativeEndNode:nodes.get(mark.networkEndNode)?.id??null}:null,pushbackCandidate:!!push,alignedPushback:!!push?.aligned,diagnosticHandoff:!!push?.taxiOut,operational:false});
+   xpStandEvidence.push({standId:f.id,sourceName:s.name,sourceKind:s.kind,sourceCode:s.sourceMaxCode??s.maxCode,effectiveCode:s.maxCode,sourceIndex:index,nearestMarkingM:inspection.nearestMarkingM,nearestTaxiM:inspection.nearestTaxiM,nearestCompatibleTaxiM:inspection.nearestCompatibleTaxiM,markingNearby:inspection.markingNearby,markingCandidate:mark?{...mark,nativeEndNode:nodes.get(mark.networkEndNode)?.id??null}:null,pushbackCandidate:!!push,alignedPushback:!!push?.aligned,diagnosticHandoff:!!push?.taxiOut,operational:false});
   }
  }
  const counts=Object.fromEntries(INFRA_TYPES.map(k=>[k,features.filter(f=>f.kind===k).length]));

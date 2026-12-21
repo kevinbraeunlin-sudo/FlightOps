@@ -26,7 +26,7 @@ export function auditXpAirportInventory(pack,modelIds){
  const nameCounts=new Map(),capacities=new Map((pack.standCapacities||[]).map(c=>[c.featureId,c.code])),access=new Map();
  for(const s of stands)nameCounts.set(s.ref,(nameCounts.get(s.ref)||0)+1);
  for(const a of pack.xpStandAccess||[]){if(!access.has(a.standId))access.set(a.standId,[]);access.get(a.standId).push(a);}
- const inventory=stands.map(s=>{const candidates=access.get(s.id)||[],ambiguousName=nameCounts.get(s.ref)>1;return {id:s.id,name:s.ref,kind:s.remote?"non-gate":"gate",sourceCode:s.xpMaxCode||null,effectiveCode:capacities.get(s.id)||null,ambiguousName,status:candidates.length===1&&!ambiguousName&&pack.graph.nodes[candidates[0].networkEndNode]?"diagnostic-handoff":candidates.length?"candidate-unverified":"no-candidate",operational:false};});
+ const inventory=stands.map(s=>{const candidates=access.get(s.id)||[],ambiguousName=nameCounts.get(s.ref)>1;return {id:s.id,name:s.ref,kind:s.remote?"non-gate":"gate",sourceCode:s.xpSourceMaxCode??s.xpMaxCode??null,effectiveCode:capacities.get(s.id)||null,ambiguousName,status:candidates.length===1&&!ambiguousName&&pack.graph.nodes[candidates[0].networkEndNode]?"diagnostic-handoff":candidates.length?"candidate-unverified":"no-candidate",operational:false};});
  const count=(arr,key)=>arr.reduce((out,x)=>(out[x[key]??"unknown"]=(out[x[key]??"unknown"]||0)+1,out),{});
  const models=modelIds.map(modelId=>{
   const code=aircraftCode(getAircraft(modelId)?.wingspanM);
@@ -111,7 +111,7 @@ export function auditXpStandEvidence(pack){
   if(!e?.diagnosticHandoff)required.push("departure-access");
   required.push("arrival-access","aircraft-envelope","controller-validation");
   if(pack.xpHeavyChart?.stands.some(x=>x.standId===s.id&&x.status==="matched"))required.push("mandatory-chart-route","model-specific-gate-procedure");
-  return {standId:s.id,name:s.ref,kind:e?.sourceKind??(s.remote?"non-gate":"gate"),sourceCode:s.xpMaxCode,status,nearestMarkingM:e?.nearestMarkingM??null,nearestCompatibleTaxiM:e?.nearestCompatibleTaxiM??null,markingCandidate:mark?{taxiway:mark.taxiway,lengthM:mark.lengthM,sourceEdgeNodes:mark.sourceEdgeNodes,networkEndNode:mark.networkEndNode,nativeEndNode:mark.nativeEndNode}:null,required,operational:false};
+  return {standId:s.id,name:s.ref,kind:e?.sourceKind??(s.remote?"non-gate":"gate"),sourceCode:s.xpSourceMaxCode??s.xpMaxCode,effectiveCode:s.xpMaxCode,status,nearestMarkingM:e?.nearestMarkingM??null,nearestCompatibleTaxiM:e?.nearestCompatibleTaxiM??null,markingCandidate:mark?{taxiway:mark.taxiway,lengthM:mark.lengthM,sourceEdgeNodes:mark.sourceEdgeNodes,networkEndNode:mark.networkEndNode,nativeEndNode:mark.nativeEndNode}:null,required,operational:false};
  });
  const byStatus=rows.reduce((o,e)=>(o[e.status]=(o[e.status]||0)+1,o),{});
  return {airport:pack.code,total:rows.length,screened:rows.filter(r=>r.status!=="not-screened").length,byStatus,markingCandidates:rows.filter(r=>r.markingCandidate).length,productionReady:false,rows};

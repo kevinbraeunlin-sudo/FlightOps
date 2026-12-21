@@ -1,4 +1,5 @@
 import {attachXpTaxiOut} from "./xplaneTaxiOutTrial.js";
+import {applyXpSourceCapacityCorrections} from "./xplaneCorrections.js";
 import {inferXpPushbacks} from "./xplanePushbackTrial.js";
 import {buildXpGroundTrial} from "./xplaneGroundTrial.js";
 import {compactPreviewStand,auditPreviewStands} from "./xplaneStandAudit.js";
@@ -34,7 +35,7 @@ export function parseAirport(lines,format){
  if(ids.size!==used.size)issue("unused-nodes",null);
  if(components>1)issue("disconnected-components",null);
  airport.audit={weakComponents:components,unverifiedStands:airport.stands.length,runwayEdges:airport.edges.filter(e=>e.kind==="runway").length,unknownTaxiWidths:airport.edges.filter(e=>e.kind==="taxiway"&&!e.maxCode).length,eligibleForProduction:false};
- return airport;
+ return applyXpSourceCapacityCorrections(airport);
 }
 
 export function previewMMMX(a,airportId){return previewXpAirport(a,airportId,{icao:"MMMX",lat:19.436,lng:-99.072},true);}
