@@ -287,12 +287,26 @@ test("MMMX shared-path contour stress test includes every aircraft model, not op
 });
 
 import {auditXpCompatibleStandContours,xpDiagnosticStandCompatibility} from "../src/xplaneFleetContourAudit.js";
+// Gate 67 is the only intentionally changed stand. Verify the added pairs
+// against the former C limit, rather than weakening the historical count.
+function assertGate67InventoryDelta(pack,source,eligibleRows){
+ const i=source.stands.findIndex(s=>s.name==="T2 Gate 67"),standId="xp-stand/"+i;
+ assert.ok(i>=0);assert.equal(source.stands[i].sourceMaxCode,"C");assert.equal(source.stands[i].maxCode,"E");
+ const priorSource={...source,stands:source.stands.map((s,j)=>j===i?{...s,maxCode:"C"}:s)};
+ const priorPack={...pack,standCapacities:pack.standCapacities.map(s=>s.featureId===standId?{...s,code:"C"}:s)};
+ const added=contourCatalog.filter(m=>!addedContourIds.has(m.id)&&xpDiagnosticStandCompatibility(pack,source,m,i).eligible&&!xpDiagnosticStandCompatibility(priorPack,priorSource,m,i).eligible);
+ assert.equal(added.length,42);
+ const eligible=new Set(eligibleRows.map(r=>r.modelId+"/"+r.standId));
+ for(const m of added)assert.ok(eligible.has(m.id+"/"+standId));
+ assert.equal(eligibleRows.length-added.length,6224);
+}
+
 test("MMMX complete catalog stand matrix screens size, source type, chart models and individual geometry",()=>{
  const raw=readFileSync(new URL("../public/xplane-preview/MMMX.dat",import.meta.url),"utf8").split(/\r?\n/);
  const source=parseAirport(raw.slice(raw.findIndex(s=>/^1\s/.test(s)),raw.findIndex(s=>/^99\s*$/.test(s))),1200),before=JSON.stringify(source);
  const pack=stageXpInfrastructure(source,{id:42,icao:"MMMX",lat:19.436,lng:-99.072,type:"large_airport"},1),preview=contourPreview(source,42);
  const q=auditXpCompatibleStandContours(pack,source,preview,contourCatalog);
- assert.equal(q.total,contourCatalog.length*source.stands.length);assert.equal(q.rows.filter(r=>!addedContourIds.has(r.modelId)&&r.status!=="excluded").length,6224);assert.ok(q.rows.some(r=>r.modelId==="a350-900ulr"&&r.status!=="excluded"));assert.equal(q.productionReady,false);
+ assert.equal(q.total,contourCatalog.length*source.stands.length);assertGate67InventoryDelta(pack,source,q.rows.filter(r=>!addedContourIds.has(r.modelId)&&r.status!=="excluded"));assert.ok(q.rows.some(r=>r.modelId==="a350-900ulr"&&r.status!=="excluded"));assert.equal(q.productionReady,false);
  assert.equal(q.rows.filter(r=>r.modelId==="747-8"&&r.status!=="excluded").length,7);
  assert.equal(q.rows.filter(r=>r.modelId==="a380-800"&&r.status!=="excluded").length,2);
  assert.ok(q.rows.every(r=>!r.operational&&r.arrivalStatus==="unverified"));
@@ -332,7 +346,7 @@ test("MMMX independent forward arrival and remote departure candidates for the f
   assert.ok(e.maxCode>="C"&&!e.zones.length);assert.equal(c.operational,false);
  }
  const q=auditXpIndependentStandAccess(pack,source,preview,contourCatalog);
- assert.equal(q.rows.filter(r=>!addedContourIds.has(r.modelId)).length,6224);assert.ok(q.rows.some(r=>r.modelId==="a350-900ulr"));assert.equal(q.productionReady,false);
+ assertGate67InventoryDelta(pack,source,q.rows.filter(r=>!addedContourIds.has(r.modelId)));assert.ok(q.rows.some(r=>r.modelId==="a350-900ulr"));assert.equal(q.productionReady,false);
  assert.equal(Object.values(q.arrival).reduce((a,b)=>a+b,0),q.eligible);
  assert.equal(Object.values(q.departure).reduce((a,b)=>a+b,0),q.eligible);
  assert.ok(q.rows.every(r=>!r.operational&&r.blockers.includes("external-contour-and-obstacle-clearance")));
