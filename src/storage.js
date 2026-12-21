@@ -59,3 +59,15 @@ export const commitPreparedAction=(next,revision,actionType)=>transaction(curren
 export const exportSave=async()=>makeExport(await loadState(),Date.now());
 export const restoreSave=(b,revision)=>transaction(current=>{checkRevision(current,revision);const local=validateState(current.state),incoming=readExport(b,Date.now(),revision);return replace(current,{...incoming,airportLibrary:mergeAirportLibraries(local.airportLibrary,incoming.airportLibrary)});});
 export const recoverPrevious=revision=>transaction(current=>{checkRevision(current,revision);if(!current.history.length)throw Error("No earlier snapshot available.");const local=validateState(current.state),incoming=readExport(makeExport(current.history[0],Date.now()),Date.now(),revision);return replace(current,{...incoming,airportLibrary:local.airportLibrary});});
+
+// Read-only emergency export: no validation, migration, reset or write. The
+// failed startup must not prevent the owner from preserving their raw save.
+export async function exportRecoverySave(){
+ const tx=await connection.start(STORE,"readonly");
+ return new Promise((resolve,reject)=>{
+  const req=tx.objectStore(STORE).get(KEY);
+  req.onsuccess=()=>{if(!req.result?.state){reject(Error("No local save found"));return;}resolve({format:"flightops-save",schema:req.result.schema,exportedAt:Date.now(),state:req.result.state});};
+  req.onerror=()=>reject(req.error||Error("Local backup read failed"));
+  tx.onabort=()=>reject(tx.error||Error("Local backup read failed"));
+ });
+}

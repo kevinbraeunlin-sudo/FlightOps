@@ -94,3 +94,16 @@ test("v209 startup regression: all 32 released Boeing types restore old AND new 
   assert.deepEqual(finished.lifecycle.records[k3].settlement,flightSettlement(third,m,a,b),id);
  }
 });
+
+test("new settlements pin the exact cost basis and accept reordered ledger fields",()=>{
+ const init=reconcileEconomy(runtime),old=init.lifecycle.records[key],done=reconcileEconomy({...init,lifecycle:{cursor:r.actual.IN,records:{[key]:{...old,...r}}}},init),rec=done.lifecycle.records[key];
+ assert.equal(rec.settlementBasis.modelId,model.id);assert.equal(rec.settlementBasis.mtowKg,model.mtowKg??75000);
+ const copy=JSON.parse(JSON.stringify(done)),x=copy.lifecycle.records[key].settlement;copy.lifecycle.records[key].settlement={net:x.net,costs:{operations:x.costs.operations,handling:x.costs.handling,airport:x.costs.airport,fuel:x.costs.fuel},fuelKg:x.fuelKg,revenue:x.revenue,at:x.at,version:x.version};
+ assert.deepEqual(restoreEconomy(copy,copy),copy);assert.deepEqual(reconcileEconomy(copy,copy),copy);
+ copy.lifecycle.records[key].settlementBasis.mtowKg+=10000;assert.throws(()=>restoreEconomy(copy,copy),/recorded cost basis mismatch/);
+});
+test("unversioned historic cost inputs recover only a fully matching ledger, never a missing entry",()=>{
+ const init=reconcileEconomy(runtime),old=init.lifecycle.records[key],rec={...old,...r};rec.settlement=flightSettlement(rec,{...model,mtowKg:82317},a,b);
+ const saved={...init,lifecycle:{cursor:r.actual.IN,records:{[key]:rec}}};assert.deepEqual(restoreEconomy(saved,saved),saved);
+ const bad=JSON.parse(JSON.stringify(saved));bad.lifecycle.records[key].settlement.costs.airport+=10000;bad.lifecycle.records[key].settlement.net-=10000;assert.throws(()=>restoreEconomy(bad,bad),/legacy cost inputs/);
+});

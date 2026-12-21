@@ -109,7 +109,8 @@ export default function WorldMap({timeRate=1,timeBusy=false,changeRate,togglePau
  const previewStands=useMemo(()=>xpActive?[...standMarkers.filter(s=>s.airportId!==xpData.airportId),...xpData.stands]:standMarkers,[xpActive,xpData,standMarkers]);
  const chosenStand=selectedStand&&standMarkers.find(s=>s.airportId===selectedStand.airportId&&s.id===selectedStand.id),availableAircraft=tails.filter(t=>t.status==="Parked"&&(!towMode||t.towAvailable)&&t.airport?.id===chosenStand?.airportId&&t.aircraft);
  const [routesVisible,setRoutesVisible]=useState(true),[aircraftVisible,setAircraftVisible]=useState(true),[groundVehiclesVisible,setGroundVehiclesVisible]=useState(true);
- const networkIds=useMemo(()=>networkMarkerIds(profile),[profile.homebase,profile.routes,profile.openedRoutes]);
+ const networkKey=networkMarkerIds(profile).join(",");
+ const networkIds=useMemo(()=>networkKey?networkKey.split(",").map(Number):[],[networkKey]);
  const routeData=useMemo(()=>routesVisible?networkGeoJSON(profile):{type:"FeatureCollection",features:[]},[profile.routes,routesVisible]);
  const [routeOrigin,setRouteOrigin]=useState<Airport|null>(null);
  useEffect(()=>{setRouteOrigin(null);},[profile.createdAt]);

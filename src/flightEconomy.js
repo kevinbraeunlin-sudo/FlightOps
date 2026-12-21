@@ -33,28 +33,67 @@ export function preparePublishedFares(runtime,previous=null){
  }
  return {...runtime,lifecycle:{...lifecycle,records}};
 }
-export function flightSettlement(r,model,origin,destination){
+export function flightSettlement(r,model,origin,destination,basis=null){
  if(r.actual.IN==null||!r.booking?.transported||!r.fares)return null;
- const hours=(r.actual.IN-r.actual.OUT)/3600000,airHours=(r.actual.ON-r.actual.OFF)/3600000,nm=distanceNm(origin,destination);
+ const hours=(r.actual.IN-r.actual.OUT)/3600000,airHours=(r.actual.ON-r.actual.OFF)/3600000,nm=basis?.distanceNm??distanceNm(origin,destination);
  if(!model||!Number.isFinite(hours)||hours<0||!Number.isFinite(airHours)||airHours<0)throw Error("Invalid flight cost inputs");
  const pax=sum(r.booking.transported),revenue=FARE_CLASSES.reduce((n,k)=>n+r.fares[k]*r.booking.transported[k],0);
- const {fuelKg,costs}=estimateFlightCosts(model,nm,hours,airHours,pax);
+ const {fuelKg,costs}=estimateFlightCosts(basis?{...model,mtowKg:basis.mtowKg}:model,nm,hours,airHours,pax);
  return {version:ECONOMY_VERSION,at:r.actual.IN,revenue,costs,fuelKg,net:revenue-sum(costs)};
 }
-// A completed settlement is an immutable ledger entry. Validate the entire
-// entry against the exact published cost formula and known historical inputs.
-// Do not accept arbitrary old costs, change cash, or discard a settlement.
-function validateFlightSettlement(r,model,origin,destination,since){
- const eligible=r.actual.OUT!=null&&r.actual.OUT>=since&&r.actual.IN!=null&&r.booking?.transported;
- const saved=r.settlement??null,expected=eligible?flightSettlement(r,model,origin,destination):null;
- if(JSON.stringify(saved)===JSON.stringify(expected))return saved;
- if(eligible&&saved?.version===ECONOMY_VERSION&&model&&Object.hasOwn(BOEING_V1_SETTLEMENT_MTOW,model.id)){
-  for(const mtowKg of BOEING_V1_SETTLEMENT_MTOW[model.id]){
-   const historical=flightSettlement(r,{...model,mtowKg},origin,destination);
-   if(JSON.stringify(saved)===JSON.stringify(historical))return saved;
+// Compare the numeric ledger fields, not JSON property insertion order.
+const COST_KEYS=["fuel","airport","handling","operations"];
+function sameSettlement(a,b){
+ if(a==null||b==null)return a==null&&b==null;
+ if(typeof a!=="object"||Object.keys(a).length!==6||!a.costs||Object.keys(a.costs).length!==4)return false;
+ return ["version","at","revenue","fuelKg","net"].every(k=>Number.isSafeInteger(a[k])&&a[k]===b[k])&&COST_KEYS.every(k=>Number.isSafeInteger(a.costs[k])&&a.costs[k]===b.costs[k]);
+}
+const makeSettlementBasis=(model,a,b)=>({version:1,modelId:model.id,mtowKg:model.mtowKg??75000,distanceNm:distanceNm(a,b)});
+function validBasis(b,model){
+ return !!b&&Object.keys(b).length===4&&b.version===1&&b.modelId===model?.id&&Number.isFinite(b.mtowKg)&&b.mtowKg>0&&b.mtowKg<=1000000&&Number.isFinite(b.distanceNm)&&b.distanceNm>=0&&b.distanceNm<=11000;
+}
+function sameBasis(a,b){return a==null&&b==null||!!a&&!!b&&["version","modelId","mtowKg","distanceNm"].every(k=>a[k]===b[k]);}
+// Historical v1 entries had no cost basis. In addition to known release
+// inputs, reconstruct an integer effective weight ONLY if all six ledger
+// fields and all four costs match the original formula exactly. Handling
+// bounds the search to at most 227 kg; the other independent formulas,
+// actual milestones, fares and manifest must all agree. Never invent a
+// missing entry or alter cash. The ledger-total guard remains in POE restore.
+function legacyMatches(r,model,origin,destination,saved){
+ if(!model||!saved?.costs||!Number.isSafeInteger(saved.costs.handling)||saved.version!==1||!r.booking?.transported)return false;
+ const pax=sum(r.booking.transported),lo=(saved.costs.handling-.5-400-5*pax)/350,hi=(saved.costs.handling+.5-400-5*pax)/350;
+ if(!Number.isFinite(lo)||hi<.35||lo>1000000/79000)return false;
+ const start=Math.max(27650,Math.ceil(lo*79000-1e-8)),end=Math.min(1000000,Math.floor(hi*79000+1e-8));
+ if(end-start>228)return false;
+ const pairs=[[origin,destination]];
+ if(r.historicalRoute?.origin?.id===r.originId&&r.historicalRoute?.destination?.id===r.destinationId)pairs.push([r.historicalRoute.origin,r.historicalRoute.destination]);
+ for(const [a,b] of pairs){
+  if(![a?.lat,a?.lng,b?.lat,b?.lng].every(Number.isFinite))continue;
+  for(let weight=start;weight<=end;weight++){
+   const expected=flightSettlement(r,{...model,mtowKg:weight},a,b);
+   if(sameSettlement(saved,expected))return true;
   }
  }
- throw Error("Invalid flight settlement");
+ return false;
+}
+function validateFlightSettlement(r,model,origin,destination,since){
+ const eligible=r.actual.OUT!=null&&r.actual.OUT>=since&&r.actual.IN!=null&&r.booking?.transported;
+ const saved=r.settlement??null,basis=r.settlementBasis;
+ const fail=reason=>{throw Error("Invalid flight settlement · "+(r.number??"Route "+r.routeId)+" · "+(model?.id??"unknown model")+" · "+new Date(r.scheduled).toISOString()+" · "+reason);};
+ if(!eligible){if(saved!==null||basis!=null)fail("unexpected completed entry");return saved;}
+ if(saved==null)fail("missing completed entry");
+ if(basis!=null){
+  if(!validBasis(basis,model)||!sameSettlement(saved,flightSettlement(r,model,origin,destination,basis)))fail("recorded cost basis mismatch");
+  return saved;
+ }
+ if(sameSettlement(saved,flightSettlement(r,model,origin,destination)))return saved;
+ if(saved?.version===ECONOMY_VERSION&&model&&Object.hasOwn(BOEING_V1_SETTLEMENT_MTOW,model.id)){
+  for(const mtowKg of BOEING_V1_SETTLEMENT_MTOW[model.id]){
+   if(sameSettlement(saved,flightSettlement(r,{...model,mtowKg},origin,destination)))return saved;
+  }
+ }
+ if(legacyMatches(r,model,origin,destination,saved))return saved;
+ fail("legacy cost inputs do not reconcile");
 }
 export function reconcileEconomy(runtime,previous=null){
  const {scenario,lifecycle}=runtime,p=scenario.profile,old=previous?.lifecycle?.records??{},records={...lifecycle.records};
@@ -70,10 +109,12 @@ export function reconcileEconomy(runtime,previous=null){
   const next={...r,fares};
   const model=getAircraft(fleet.get(r.aircraftId)?.modelId);
   if(prior.settlement!=null||r.settlement!=null){
-   if(prior.settlement!=null&&r.settlement!=null&&JSON.stringify(prior.settlement)!==JSON.stringify(r.settlement))throw Error("Invalid flight settlement");
+   if(prior.settlement!=null&&r.settlement!=null&&!sameSettlement(prior.settlement,r.settlement))throw Error("Invalid flight settlement");
    next.settlement=prior.settlement??r.settlement;
+   if(prior.settlementBasis!=null&&r.settlementBasis!=null&&!sameBasis(prior.settlementBasis,r.settlementBasis))throw Error("Invalid flight settlement · changed cost basis");
+   if(prior.settlementBasis!=null)next.settlementBasis=prior.settlementBasis;
    validateFlightSettlement(next,model,a,b,since);
-  }else if(r.actual.OUT!=null&&r.actual.OUT>=since&&r.actual.IN!=null&&r.booking?.transported)next.settlement=flightSettlement(next,model,a,b);
+  }else if(r.actual.OUT!=null&&r.actual.OUT>=since&&r.actual.IN!=null&&r.booking?.transported){next.settlementBasis=makeSettlementBasis(model,a,b);next.settlement=flightSettlement(next,model,a,b,next.settlementBasis);}
   records[key]=next;
  }
  const net=Object.values(records).reduce((n,r)=>n+(r.settlement?.net??0),0);
