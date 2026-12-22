@@ -109,3 +109,31 @@ test("native actual departure lifecycle protects a conditionally reserved stand 
  assert.equal(confirmed.status,"Reserved");assert.equal(confirmed.assignedAt,now);assert.equal(confirmed.releaseForecast,undefined);
  assert.equal(r.actual.IN,undefined);assert.equal(r.actual.ON,undefined);
 });
+
+test("MMMX exact Gate 67 conditional release diagnostic preserves actual owner and evaluates the entire pre-departure window",()=>{
+ const raw=["public/xplane-preview/MMMX.dat","public/xplane-preview/MMMY/MMMY.dat"].map(p=>fs.readFileSync(p,"utf8"));
+ const f=createXpEnduranceScenario(...raw,{homeStandId:"xp-stand/57"});
+ const airport=f.scenario.mappedAirports[0],stand=f.ctx.environmentAt(f.start).stands[airport.id][0];
+ assert.equal(stand.id,"xp-stand/57");assert.equal(stand.label,"T2 Gate 67");
+ const ctx={...f.ctx,profile:{...f.ctx.profile,fleet:[1,2,3].map(id=>({...f.ctx.profile.fleet[0],id}))}};
+ const inbound={id:2,modelId:"777-300er",airportId:null,phase:"Airborne",flightKey:"probe-inbound"},route=ctx.profile.routes.find(r=>r.destination.id===airport.id);
+ const b=runwayBarriers(ctx.data,airport);
+ let state=f.initial;
+ const evidence=[];
+ for(const minute of [280,285,287,290,295,299]){
+  const at=f.start+minute*MIN;state=advanceLiveProgressiveDay(state,at,f.ctx);
+  const t=state.tails[0],owner=state.records[t.flightKey],g=owner?.groundPreview,parked=state.parkedStands[t.id],pose=g?.pose??(parked&&{...parked.position,heading:parked.heading,groundSpeedKt:0});
+  const r={aircraftId:2,routeId:route.id,originId:route.origin.id,destinationId:airport.id,scheduled:at-40*MIN,estimatedArrival:at+30*MIN,actual:{OUT:at-40*MIN,OFF:at-35*MIN},groundPreview:{pose:{...offset(airport,50,160),heading:230,groundSpeedKt:360,altitudeFt:25000,airborne:true},center:{remainingNm:160,stage:"Cruise"}}};
+  const snapshot={...state,tails:[...state.tails,inbound],records:{...state.records,"probe-inbound":r}};
+  const vehicles=pose?[{id:t.id,modelId:t.modelId,pose}]:[];
+  const eta=standReleaseArrivalETA(r,at,airport),diagnostics=[];
+  const release=forecastStandRelease(ctx,snapshot,{aircraftId:1,airportId:airport.id,stand},inbound,stand,at,eta,b,vehicles,x=>diagnostics.push(x));
+  const runways=airportRunwayCandidates(airport,230,"arrival",ctx.environmentAt(at),ctx.profile,inbound.modelId),probe=createArrivalPlanProbe(ctx,inbound,r,at,b,runways);
+  const plan=probe(stand),reservation=reserveArrivalStand(ctx,snapshot,inbound,r,at,b,vehicles,"Early arrival planning",null,probe);
+  evidence.push({minute,phase:t.phase,scheduled:owner?.scheduled,readyAt:t.readyAt,taskEnd:Math.max(...t.tasks.map(x=>x.end)),stage:g?.stage,reason:g?.reason,eta,release,diagnostics,arrivalPlan:plan?{runwayEnd:plan.runwayEnd,exitRef:plan.exitRef}:null,reservation:reservation.status});
+  assert.equal(state.parkedStands[1].id,stand.id);assert.equal(owner.actual.OUT,undefined);
+  assert.equal(arrivalStandPool(ctx,snapshot,inbound,r,at,b,vehicles).pick([stand]),null);
+ }
+ console.log("GATE67_FORECAST "+JSON.stringify(evidence));
+ assert.ok(evidence.every(e=>e.release||e.diagnostics.length),"Every rejected forecast must expose a diagnostic reason");
+});
