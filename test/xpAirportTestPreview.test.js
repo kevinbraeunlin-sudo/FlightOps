@@ -32,3 +32,17 @@ test('local taxiway correction is exact, source-bound, restorable and never chan
  const record={icao:'MMMY',sourceSha:source.gitBlobSha,report:{rows:[],remoteAccess:[]}};
  assert.deepEqual(xpStandTestRows(corrected,record),[]);
 });
+
+test('staged waypoint drafts use actual directed source nodes and respect size and source version',async()=>{
+ const {previewXpWaypointDraft,saveXpWaypointDraft,readXpWaypointDrafts,removeXpWaypointDraft}=await import('../src/xpWaypointDraft.js');
+ const p=xpAirportTestPreview(source,airport),edge=p.edges.find(e=>e.code==='E'&&p.waypointNodes.some(n=>n.id===e.sourceFrom&&!n.runway)&&p.waypointNodes.some(n=>n.id===e.sourceTo&&!n.runway));assert.ok(edge);
+ const scope={standId:'xp-stand/69',modelId:'777-300er',direction:'departure',runwayEnd:'11'},anchors=[edge.sourceFrom,edge.sourceTo],path=previewXpWaypointDraft(p,anchors,scope);
+ assert.deepEqual(path.sourceNodes,anchors);assert.equal(path.segments[0].wayId,edge.id);assert.equal(path.operational,false);
+ assert.throws(()=>previewXpWaypointDraft({...p,edges:p.edges.map(e=>({...e,code:'C'}))},anchors,scope));
+ assert.throws(()=>previewXpWaypointDraft(p,[anchors[0],anchors[0]],scope));
+ const store=new Map(),storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
+ assert.equal(saveXpWaypointDraft(p,anchors,scope,storage).length,1);
+ assert.deepEqual(readXpWaypointDrafts(p,storage)[0].anchors,anchors);
+ assert.deepEqual(readXpWaypointDrafts({...p,sourceSha:'b'.repeat(40)},storage),[]);
+ assert.deepEqual(removeXpWaypointDraft(p,scope,storage),[]);
+});

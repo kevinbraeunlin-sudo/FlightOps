@@ -20,9 +20,9 @@ export function validateProgrammedVariants(raw){
 }
 
 // Authoring only: exact directed mapped node chains, independent of aircraft dispatch.
-export function buildNodeTaxiSegment(data, anchors){
+export function buildNodeTaxiSegment(data, anchors, {edgeAllowed=()=>true}={}){
  if(!Array.isArray(anchors)||anchors.length<2||anchors.length>501||new Set(anchors).size!==anchors.length||anchors.some(n=>!Number.isSafeInteger(n)||!data.graph.nodes[n]))throw Error("Select distinct mapped taxi nodes");
- const adj=new Map(),add=(from,to,e)=>{if(!adj.has(from))adj.set(from,[]);adj.get(from).push({from,to,wayId:e.wayId,lengthM:e.lengthM});};
+ const adj=new Map(),add=(from,to,e)=>{const directed={from,to,wayId:e.wayId,lengthM:e.lengthM};if(!edgeAllowed(directed))return;if(!adj.has(from))adj.set(from,[]);adj.get(from).push(directed);};
  for(const e of data.graph.edges){
   if(!["taxiway","taxilane"].includes(e.kind)||!Number.isFinite(e.lengthM)||e.lengthM<=0||!data.graph.nodes[e.from]||!data.graph.nodes[e.to])continue;
   const dir=String(e.oneway||"").toLowerCase();

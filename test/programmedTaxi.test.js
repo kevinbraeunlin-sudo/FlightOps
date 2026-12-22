@@ -102,3 +102,12 @@ test("EDDM N3/N4 to A1/A2/A3 legacy variants complete the real connector without
   assert.throws(()=>computeTaxiRoute(source,{...request,blockedEdges:[completed.at(-1).from+":"+runwayNodeId]}));
  }
 });
+
+test("ordered taxi nodes are hard constraints with no automatic fallback",()=>{
+ const route=computeTaxiRoute(data,{...req,waypointNodeIds:[2,5,3]});
+ assert.deepEqual(route.nodes,[6,1,2,5,3,4,7]);assert.deepEqual(route.waypointNodeIds,[2,5,3]);
+ assert.throws(()=>computeTaxiRoute(data,{...req,waypointNodeIds:[2,5,3],blockedNodeIds:[5]}));
+ assert.throws(()=>computeTaxiRoute(data,{...req,waypointNodeIds:[2,5,2]}));
+ assert.throws(()=>computeTaxiRoute(data,{...req,waypointNodeIds:[999]}));
+ assert.throws(()=>computeTaxiRoute(data,{...req,waypointNodeIds:[2],wayIds:["way/1"]}));
+});

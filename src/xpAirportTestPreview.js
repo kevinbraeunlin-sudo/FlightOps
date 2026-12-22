@@ -8,15 +8,16 @@ export function xpAirportTestPreview(source,airport,corrections=[]){
  const parsed=applyXpTaxiwayCorrections(parseAirport(lines.slice(first,last),source.format),source,corrections);
  if((parsed.metadata?.icao_id||parsed.metadata?.icao_code||parsed.ident)!==source.icao)throw Error('Airport source identity mismatch');
  const project=([lng,lat])=>[(lng-airport.lng)*111195*Math.cos(airport.lat*Math.PI/180),(airport.lat-lat)*111195];
- const nodes=new Map(parsed.nodes.map(n=>[n.id,project(n.coordinates)]));
+ const nodes=new Map(parsed.nodes.map(n=>[n.id,project(n.coordinates)])),runwayNodes=new Set(parsed.edges.filter(e=>e.kind==='runway').flatMap(e=>[e.from,e.to]));
  const edges=parsed.edges.flatMap((e,i)=>nodes.has(e.from)&&nodes.has(e.to)&&e.kind==='taxiway'?[{id:'xp-edge/'+i,sourceFrom:e.from,sourceTo:e.to,from:nodes.get(e.from),to:nodes.get(e.to),name:e.name||'',originalCode:Object.hasOwn(e,'sourceMaxCode')?e.sourceMaxCode:e.maxCode??null,code:e.maxCode??null,oneway:e.oneway,zones:e.zones||[],modified:Object.hasOwn(e,'sourceMaxCode')}]:[]);
  const runways=parsed.runways.map(r=>({from:project(r.ends[0].coordinates),to:project(r.ends[1].coordinates),width:r.widthM,name:r.ends.map(e=>e.ident).join('/')}));
+ const taxiNodes=new Set(edges.flatMap(e=>[e.sourceFrom,e.sourceTo])),waypointNodes=parsed.nodes.flatMap((n,i)=>taxiNodes.has(n.id)?[{id:n.id,nativeId:i+1,point:nodes.get(n.id),lat:n.coordinates[1],lng:n.coordinates[0],runway:runwayNodes.has(n.id)}]:[]);
  const stands=parsed.stands.map((s,i)=>({id:'xp-stand/'+i,name:s.name,code:s.maxCode,kind:s.kind,point:project(s.coordinates)}));
  const points=[...runways.flatMap(r=>[r.from,r.to]),...edges.flatMap(e=>[e.from,e.to]),...stands.map(s=>s.point)];
  if(!points.length||points.some(p=>!p.every(Number.isFinite)))throw Error('No usable source geometry');
  let x=Infinity,y=Infinity,x2=-Infinity,y2=-Infinity;for(const p of points){x=Math.min(x,p[0]);y=Math.min(y,p[1]);x2=Math.max(x2,p[0]);y2=Math.max(y2,p[1]);}
  const pad=Math.max(50,Math.max(x2-x,y2-y)*.04);
- return {icao:source.icao,sourceSha:source.gitBlobSha,correctionKey:xpTaxiwayCorrectionKey(corrections),viewBox:[x-pad,y-pad,Math.max(1,x2-x)+2*pad,Math.max(1,y2-y)+2*pad],runways,edges,stands,issues:parsed.issues.length,operational:false};
+ return {icao:source.icao,sourceSha:source.gitBlobSha,correctionKey:xpTaxiwayCorrectionKey(corrections),viewBox:[x-pad,y-pad,Math.max(1,x2-x)+2*pad,Math.max(1,y2-y)+2*pad],runways,edges,stands,waypointNodes,issues:parsed.issues.length,operational:false};
 }
 export function xpStandTestRows(preview,record,modelId=''){
  if(!record||record.icao!==preview.icao||record.sourceSha!==preview.sourceSha||(record.correctionKey??'[]')!==(preview.correctionKey??'[]'))return [];

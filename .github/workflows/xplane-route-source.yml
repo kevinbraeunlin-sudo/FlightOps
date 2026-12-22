@@ -7,6 +7,11 @@ on:
       - '.github/workflows/xplane-route-source.yml'
       - 'src/xpSourceAcquisition.js'
       - 'src/xpAirportValidation.js'
+      - 'src/xpWaypointDraft.js'
+      - 'src/taxiRouting.js'
+      - 'src/programmedTaxi.js'
+      - 'test/programmedTaxi.test.js'
+      - 'test/xpAirportTestPreview.test.js'
       - 'src/xpAirportValidationWorker.js'
       - 'test/xpAirportValidation.test.js'
       - 'src/networkInfrastructure.js'
@@ -37,7 +42,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/xpCurvedPushback.test.js test/xpSourceAcquisition.test.js test/networkInfrastructure.test.js test/routeAirportPreflight.test.js test/xpStandPushbackAudit.test.js test/xpNativePushbackCheck.test.js test/xpAirportValidation.test.js
+      - run: node --test test/xpCurvedPushback.test.js test/xpSourceAcquisition.test.js test/networkInfrastructure.test.js test/routeAirportPreflight.test.js test/xpStandPushbackAudit.test.js test/xpNativePushbackCheck.test.js test/xpAirportValidation.test.js test/programmedTaxi.test.js test/xpAirportTestPreview.test.js
       - run: node scripts/audit-mmmy-full.mjs
         if: always()
       - run: node scripts/audit-xp-pushback.mjs MMMY 43 25.778 -100.107
