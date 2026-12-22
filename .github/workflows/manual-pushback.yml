@@ -15,6 +15,10 @@ on:
       - 'src/xpManualNativeHandoff.js'
       - 'src/xpManualNativeWorker.js'
       - 'test/xpManualNativeHandoff.test.js'
+      - 'src/xpDepartureProcedure.js'
+      - 'src/xplaneBaselineMovement.js'
+      - 'src/xplanePoeGround.js'
+      - 'test/xpDepartureProcedure.test.js'
 permissions:
   contents: read
 jobs:
@@ -26,4 +30,4 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/xpManualNativeHandoff.test.js test/xpAutomaticPushback.test.js test/manualPushback.test.js test/xpCurvedPushback.test.js test/xpNativePushbackCheck.test.js test/xpAirportTestPreview.test.js
+      - run: node --test test/xpDepartureProcedure.test.js test/xpManualNativeHandoff.test.js test/xpAutomaticPushback.test.js test/manualPushback.test.js test/xpCurvedPushback.test.js test/xpNativePushbackCheck.test.js test/xpAirportTestPreview.test.js

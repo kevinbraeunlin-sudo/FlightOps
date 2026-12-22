@@ -53,7 +53,7 @@ export function mappedLineUp(data,candidate,network,points,source,runwayEnd){
  return line;
 }
 
-export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd="05R",towerTrial=false,modelId="a320-200",departureTrials:preparedTrials=null}={}){
+export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd="05R",towerTrial=false,modelId="a320-200",departureTrials:preparedTrials=null,departureWaypointNodeIds=null}={}){
  if(!isStaging(data))throw Error("Explicit X-Plane staging pack required");
  const airport={id:data.airportId,icao:data.code,lat:data.lat,lng:data.lng};
  const surface=xpContourSurface(preview,airport),barriers=runwayBarriers(data,airport);
@@ -62,7 +62,7 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
  const choices=standId?[standId]:[...new Set(departureTrials.map(a=>a.standId))];
  if(standId&&!departureTrials.some(a=>a.standId===standId))failures.push({standId,reason:"No verified pushback candidate"});
  for(const id of choices)for(const trial of departureTrials.filter(a=>a.standId===id)){
-  const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,modelId,departureTrials:[trial],departureOnly:towerTrial,includeDepartureAlternatives:towerTrial});
+  const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,modelId,departureTrials:[trial],departureOnly:towerTrial,includeDepartureAlternatives:towerTrial,departureWaypointNodeIds});
   if(candidate.status!=="baseline-paths-ready"){failures.push({standId:id,reason:"No connected baseline path",details:candidate.failures});continue;}
   const {departure}=candidate,raw=source.stands[Number(id.split("/")[1])];
   if(candidate.modelId!==modelId)throw Error("Staged departure model mismatch");
@@ -90,7 +90,7 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
     if(!plan)throw Error("Native Tower rejected alignment, remaining runway or protected corridor");
     takeoff={remainingM:metres(plan.start,plan.runwayEndPoint),modeledRollM:plan.perf.rollM};
    }
-   return {status:"ready",towerTrial,...(takeoff?{takeoff}:{}),airportId:data.airportId,code:data.code,fetchedAt:data.fetchedAt,modelId,stand,runwayEnd,reverse,taxi:{points,speedKt:22.5,runwayEnd,runwayNodeId:entry.runwayNodeId,distanceM:taxi.length,route:taxiRouteInfo(network,{rank:0,wayIds:[]},undefined,data)},failures,operational:false,productionReady:false};
+   return {status:"ready",towerTrial,...(takeoff?{takeoff}:{}),airportId:data.airportId,code:data.code,fetchedAt:data.fetchedAt,modelId,stand,runwayEnd,reverse,taxi:{points,speedKt:22.5,runwayEnd,runwayNodeId:entry.runwayNodeId,distanceM:taxi.length,...(departureWaypointNodeIds!==null?{waypointNodeIds:[...departureWaypointNodeIds],mappedNodes:[...network.nodes]}:{}),route:taxiRouteInfo(network,{rank:0,wayIds:[]},undefined,data)},failures,operational:false,productionReady:false};
   }catch(e){failures.push({standId:id,runwayNodeId:entry.runwayNodeId,reason:String(e?.message||e)});}
  }
  return {status:"blocked",airportId:data.airportId,modelId,runwayEnd,failures,operational:false,productionReady:false};

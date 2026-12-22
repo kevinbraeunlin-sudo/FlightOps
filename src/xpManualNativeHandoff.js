@@ -53,7 +53,8 @@ export function checkManualNativeHandoff({pack,source,preview,draft}){
  if(!choices.length)return fail('Release pose must align with a permitted mapped forward taxiway edge (within 0.5 m and 2 degrees)');
  const failures=[];
  for(const join of choices)try{
-  const trial={aligned:{samples:raw},taxiOut:{samples:join.samples,networkEndNode:join.sourceNode}};
+  const feature=pack.features.find(f=>f.id===join.wayId);
+  const trial={standIndex:index,name:stand.name,connection:'manual-native-release',towSourceCode:feature.xpMaxCode,aligned:{samples:raw},taxiOut:{samples:join.samples,networkEndNode:join.sourceNode,sourceEdges:[{code:feature.xpMaxCode,name:feature.ref,from:feature.xpSourceNodes[feature.nodeIds.indexOf(join.from)],to:join.sourceNode}]}};
   const native={liveGroundPath,livePose,liveRunwayLimit,distance};
   const evidence=checkXpNativePushback({stand,modelId:model.id,trial,origin,surface,barriers,native});
   const path=liveGroundPath(raw.map(p=>({lat:p.coordinates[1],lng:p.coordinates[0]})),model.id,22.5,true);
