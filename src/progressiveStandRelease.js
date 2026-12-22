@@ -54,16 +54,35 @@ export function forecastStandRelease(ctx,state,claim,inbound,stand,at,eta,barrie
   for(const other of state.tails){const p=(state.parkedStands??state.initialStands??{})[other.id];if(other.id!==t.id&&other.airportId===origin.id&&p?.position)others.push(liveShape({...p.position,heading:p.heading},other.modelId,origin));}
   if(liveShapesConflict(liveSweep(path,0,limit.distance,origin,true),others))return reject("Protected departure sweep obstructed");
   const incoming=liveShape({...stand.position,heading:stand.heading},inbound.modelId,origin);
-  if(liveShapesConflict([incoming],[liveShape(end,t.modelId,origin)]))return reject("Initial endpoint still overlaps inbound stand",{distanceM:limit.distance,end});
-  let v={id:t.id,modelId:t.modelId,path,s:0,v:0,end:limit.distance,pose:start};
-  const serviceMs=reverse?2*TUG_SERVICE_WINDOW_MS:0;
-  // Small additional forecast buffer for clearance and service variability.
-  for(let second=1;second<=600;second++){
-   v=stepLiveGround([v],origin)[0];
-   if(v.complete){const releaseAt=startAt+serviceMs+second*1000+60000;
-    return standReleaseWindow(releaseAt,at,eta)?{version:1,airportId:origin.id,standId:stand.id,aircraftId:t.id,flightKey:t.flightKey,checkedAt:at,estimatedReleaseAt:releaseAt,arrivalETA:eta,departureRunway:g.runwayEnd??g.taxi?.runwayEnd,sourceFetchedAt:ctx.data.fetchedAt??null}:reject("Predicted release outside window",{releaseAt,at,eta,startAt,seconds:second,serviceMs});}
-   if(v.movedM<1e-6&&v.v<1e-6)return reject("Forecast motion stalled",{seconds:second});
+  const segments=[{path,limit,start,end}];
+  // Some compact native pushbacks finish with the owner's footprint still
+  // touching the prospective arrival stand. Forecast the existing verified
+  // onward taxi only as far as the first protected hold, not a future runway
+  // grant or a path invented to free the gate. Require actual pose continuity,
+  // full protected sweeps and a clear terminal footprint. Use a conservative
+  // time for that whole segment instead of guessing the first clear instant.
+  if(liveShapesConflict([incoming],[liveShape(end,t.modelId,origin)])){
+   if(!reverse||!onward?.taxi?.points?.length)return reject("Initial endpoint still overlaps inbound stand",{distanceM:limit.distance,end});
+   const nextPath=liveGroundPath(onward.taxi.points,t.modelId,onward.taxi.speedKt,false,false,ctx.profile.fleet?.find(x=>x.id===t.id)?.maxTaxiSpeedKt??null);
+   const nextLimit=liveRunwayLimit(nextPath,barriers,origin,onward.taxi.runwayEnd),nextStart=livePose(nextPath,0),nextEnd=livePose(nextPath,nextLimit.distance);
+   if(!samePose(end,nextStart)||nextLimit.distance<.1||!["holding point","runway crossing required"].includes(nextLimit.kind))return reject("Stand-clearing onward taxi not verified",{limit:nextLimit});
+   if(liveShapesConflict(liveSweep(nextPath,0,nextLimit.distance,origin,true),others))return reject("Protected onward taxi sweep obstructed");
+   if(liveShapesConflict([incoming],[liveShape(nextEnd,t.modelId,origin)]))return reject("Onward hold still overlaps inbound stand");
+   segments.push({path:nextPath,limit:nextLimit,start:nextStart,end:nextEnd});
   }
+  let seconds=0;
+  const serviceMs=reverse?2*TUG_SERVICE_WINDOW_MS:0;
+  for(const segment of segments){
+   let v={id:t.id,modelId:t.modelId,path:segment.path,s:0,v:0,end:segment.limit.distance,pose:segment.start};
+   while(!v.complete&&seconds<600){
+    v=stepLiveGround([v],origin)[0];seconds++;
+    if(!v.complete&&v.movedM<1e-6&&v.v<1e-6)return reject("Forecast motion stalled",{seconds});
+   }
+   if(!v.complete)return reject("Forecast movement time limit",{seconds});
+  }
+  // Small additional forecast buffer for clearance and service variability.
+  const releaseAt=startAt+serviceMs+seconds*1000+60000,releaseStage=segments.length>1?"Onward taxi to first hold":reverse?"Pushback complete":"Taxi to first hold";
+  return standReleaseWindow(releaseAt,at,eta)?{version:1,airportId:origin.id,standId:stand.id,aircraftId:t.id,flightKey:t.flightKey,checkedAt:at,estimatedReleaseAt:releaseAt,arrivalETA:eta,departureRunway:g.runwayEnd??g.taxi?.runwayEnd,sourceFetchedAt:ctx.data.fetchedAt??null,releaseStage,motionSeconds:seconds}:reject("Predicted release outside window",{releaseAt,at,eta,startAt,seconds,serviceMs,releaseStage});
  }catch(e){return reject("Forecast validation exception",{message:String(e?.message??e)});}
  return reject("Forecast movement time limit");
 }
