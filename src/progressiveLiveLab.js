@@ -23,6 +23,7 @@ import {pinnedPerformanceVersion} from "./flightPerformance.js";
 import {coordinateDepartures,makeCenterHandoff,fixedMissedConflicts} from "./progressiveDepartureControl.js";
 import {selectFlightPlan} from "./flightPlanVariants.js";
 import {recordDeliveryDecision,stripController} from "./progressiveFlightStrip.js";
+import {groundClearanceKind,prepareGroundClearance,authorizeGroundProposal,endGroundClearance} from "./progressiveGroundClearance.js";
 import {beginCenter,stepCenter,makeApproachHandoff} from "./progressiveCenter.js";
 import {coordinateCenters,CENTER_CONTROL_INTERVAL_MS} from "./progressiveCenterControl.js";
 import {beginApproach,stepApproach,approachActive,makeLandingHandoff,reassessApproachRunway,APPROACH_RUNWAY_RECHECK_MS,finalCoordinates,beginApproachGoAround,rejoinMissedApproach,MISSED_CIRCUIT_AGL_FT} from "./progressiveApproach.js";
@@ -563,6 +564,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    const r=record(t),g=r?.groundPreview,stand=(s.parkedStands??s.initialStands)[t.id],pose=g?.pose||(stand?.position&&{...stand.position,heading:stand.heading,groundSpeedKt:0});
    const model=getAircraft(t.modelId);if(!pose||!Number.isFinite(pose.heading)||!Number.isFinite(model?.lengthM)||!Number.isFinite(model?.wingspanM))return [];
    const m=g?.landing&&!g?.taxiIn&&g?.motion?.kind!=="exit ground"?null:g?.motion,active=m&&!m.complete&&!departureTugWaiting(g);
+   if(active&&r&&groundClearanceKind(g))prepareGroundClearance(r,g,origin.id,now);
    return [{id:t.id,modelId:t.modelId,pose,runwayClear:m?.kind==="exit ground",priority:Math.max(r?.scheduled??Infinity,t.readyAt??Infinity),...(active?{path:ensurePath(t,g),s:m.s,v:m.v,end:m.end,crossingYields:g.crossingYields||[]}:{})}];
   });
   // Tower grants a complete mapped crossing before considering new line-ups.
@@ -645,6 +647,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(applyTowGroundChoice(s,x,origin,barriers,end))continue;
    if(!x.path)continue;
    const t=s.tails.find(t=>t.id===x.id),r=record(t),g=r.groundPreview;
+   // Commit Ground clearance from the accepted AFC proposal before OUT or pose.
+   if(groundClearanceKind(g))authorizeGroundProposal(r,g,origin.id,now,x);
    if(x.movedM>EPS&&r.actual.OUT==null&&!g.taxiIn&&g.motion?.kind!=="exit ground")event(t.id,"OUT",now,{mode:g.mode});
    const currentRecord=record(s.tails.find(t=>t.id===x.id)),current=currentRecord.groundPreview;
    if(x.movedM>EPS&&current.stage!=="Runway crossing"&&current.motion?.kind!=="line-up"&&current.motion?.kind!=="exit ground"){
@@ -671,6 +675,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   for(const x of choices.filter(x=>x.path&&x.complete)){
    if(s.groundTows?.[x.id])continue;
    const t=s.tails.find(t=>t.id===x.id),r=record(t),g=r.groundPreview;
+   endGroundClearance(r,end,g.motion.kind);
    if(g.stage==="Pushback"){
     // Final crawl reaches the endpoint with zero speed; release uses the actual pose.
     const path=ensurePath(t,g);
@@ -739,6 +744,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     g.recoveryAttempt=signature;g.recoveryAttempts=(g.recoveryAttempts||0)+1;s.groundRecovery.attempts++;
     const next=g.taxiIn?tryArrivalRecoveryRoute(ctx,t,g,v,choices,cycle,barriers):tryGroundRecoveryRoute(ctx,route(r),t,g,v,choices,cycle,barriers,end);
     if(!next)continue;
+    endGroundClearance(r,end,"Ground reroute");
     if(next.taxiIn)g.taxiIn=next.taxiIn;else g.taxi=next.taxi;g.motion=next.motion;g.crossingYields=[];g.blocker=null;g.reason=null;
     g.recoveryReroutes=(g.recoveryReroutes||0)+1;g.lastRecovery={kind:"reroute",at:end,members:cycle};
     paths.set(id,{stage:g.stage,path:next.path});s.groundRecovery.reroutes++;rerouted=true;break;

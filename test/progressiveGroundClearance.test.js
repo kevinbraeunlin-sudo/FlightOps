@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {prepareGroundClearance,authorizeGroundProposal,endGroundClearance,currentGroundClearance,groundClearanceKind} from '../src/progressiveGroundClearance.js';
+import {flightStrip} from '../src/progressiveFlightStrip.js';
+import {offset} from '../src/runwayPlanning.js';
+import {liveGroundPath,livePose,stepLiveGround} from '../src/liveAircraftGround.js';
+const origin={id:42,lat:19.436,lng:-99.072},p=m=>offset(origin,0,m/1852),modelId='a320neo',path=liveGroundPath([p(0),p(300)],modelId,22.5);
+const g=()=>({stage:'Taxi route ready',taxi:{points:[p(0),p(300)]},pose:livePose(path,0),motion:{s:0,v:0,end:path.length,kind:'holding point',complete:false}});
+const rec=()=>({aircraftId:1,routeId:1,scheduled:0,actual:{}});
+test('route ready requests but cannot grant when real AFC proposal is blocked',()=>{
+ const r=rec(),x=g(),v={id:1,modelId,pose:x.pose,path,s:0,v:0,end:path.length};
+ const req=prepareGroundClearance(r,x,42,1000);assert.equal(req.status,'requested');assert.equal(req.grantedAt,undefined);
+ const blocked=stepLiveGround([v,{id:2,modelId,pose:livePose(path,35)}],origin).find(v=>v.id===1);
+ assert.equal(blocked.movedM,0);authorizeGroundProposal(r,x,42,1000,blocked);
+ assert.equal(currentGroundClearance(r).status,'requested');assert.equal(r.actual.OUT,undefined);
+ const allowed=stepLiveGround([v],origin)[0];assert.ok(allowed.movedM>0);
+ authorizeGroundProposal(r,x,42,2000,allowed);
+ assert.equal(currentGroundClearance(r).grantedAt,2000);assert.equal(r.actual.OUT,undefined);assert.equal(x.motion.s,0);
+ assert.equal(flightStrip(r,null,2000).clearances.filter(e=>e.type==='clearance').length,1);
+});
+test('separate pushback and taxi requests; crossing is Tower and reroute needs a fresh grant',()=>{
+ const r=rec(),x=g();x.stage='Pushback';x.motion.kind='pushback complete';
+ prepareGroundClearance(r,x,42,1000);authorizeGroundProposal(r,x,42,2000,{path,s:1,movedM:1});
+ endGroundClearance(r,3000,'pushback complete');x.stage='Taxi route ready';x.motion.kind='runway crossing required';
+ prepareGroundClearance(r,x,42,3000);assert.equal(r.groundClearances.length,2);assert.equal(currentGroundClearance(r).status,'requested');
+ authorizeGroundProposal(r,x,42,4000,{path,s:1,movedM:1});endGroundClearance(r,5000,'runway crossing required');
+ x.stage='Runway crossing';x.motion.kind='runway crossing';assert.equal(groundClearanceKind(x),null);
+ x.stage='Taxi-out';x.motion.kind='holding point';x.crossingContact={controller:'Tower'};assert.equal(prepareGroundClearance(r,x,42,6000),null);
+ x.crossingContact.controller='Ground';prepareGroundClearance(r,x,42,7000);
+ const restored=JSON.parse(JSON.stringify(r));authorizeGroundProposal(restored,x,42,8000,{path,s:1,movedM:1});assert.equal(restored.groundClearances.length,3);assert.equal(restored.groundClearances.at(-1).grantedAt,8000);
+ assert.throws(()=>authorizeGroundProposal(restored,x,42,8000,{path,s:path.length+1,movedM:1}));
+ endGroundClearance(restored,9000,'Ground reroute');prepareGroundClearance(restored,x,42,10000);assert.equal(restored.groundClearances.length,4);assert.equal(currentGroundClearance(restored).status,'requested');
+});
