@@ -8,6 +8,7 @@
 - Mobile first: current status and next action visible, advanced diagnostics collapsed, no duplicated controls or needless scrolling.
 - Ground crossing coordination and acceptance criteria: docs/PROGRESSIVE_OPERATIONS.md. Do not claim real ATC capability.
 - Review DEVELOPMENT_BACKLOG.md and update it with evidence and outstanding work.
+- Owner cross-chat coordination (2026-12-22): before implementing any change, inspect current main HEAD and re-read AGENTS.md plus the latest DEVELOPMENT_BACKLOG.md, especially active CORE-001–005. Fetch current file/blob SHA before writes, preserve concurrent work, never reuse stale source snippets from another chat, and append exact commit/test evidence and remaining blockers. Treat a version label alone as insufficient when several workstreams commit within that version.
 
 - Developer airport test map is always live POE; no engine or map source selection. Legacy/scripted are regression fixtures only. Do not silently substitute other states. Share initial parking allocation, never boot legacy dispatcher for POE.
 
