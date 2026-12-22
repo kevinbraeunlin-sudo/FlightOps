@@ -1,0 +1,23 @@
+name: POE digital flight strip and controller handoff
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/flight-strip.yml'
+      - 'src/progressiveFlightStrip.js'
+      - 'src/progressiveLiveLab.js'
+      - 'test/progressiveFlightStrip.test.js'
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/progressiveFlightStrip.test.js test/progressiveRunwayCrossing.test.js test/progressiveTower.test.js test/progressiveTaxiIn.test.js test/progressiveLifecycle.test.js

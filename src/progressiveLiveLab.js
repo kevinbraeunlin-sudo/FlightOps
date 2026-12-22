@@ -22,6 +22,7 @@ import {beginDeparture,stepDeparture} from "./progressiveDeparture.js";
 import {pinnedPerformanceVersion} from "./flightPerformance.js";
 import {coordinateDepartures,makeCenterHandoff,fixedMissedConflicts} from "./progressiveDepartureControl.js";
 import {selectFlightPlan} from "./flightPlanVariants.js";
+import {recordDeliveryDecision,stripController} from "./progressiveFlightStrip.js";
 import {beginCenter,stepCenter,makeApproachHandoff} from "./progressiveCenter.js";
 import {coordinateCenters,CENTER_CONTROL_INTERVAL_MS} from "./progressiveCenterControl.js";
 import {beginApproach,stepApproach,approachActive,makeLandingHandoff,reassessApproachRunway,APPROACH_RUNWAY_RECHECK_MS,finalCoordinates,beginApproachGoAround,rejoinMissedApproach,MISSED_CIRCUIT_AGL_FT} from "./progressiveApproach.js";
@@ -56,7 +57,7 @@ export function liveLabMarkers(s,scenario){
   if(!pose||!Number.isFinite(pose.heading))return [];
   const carrier=scenario.carriers[t.id],tugPath=tow?.plan.paths[tow.leg],departureTug=!tow?departureTugMarker(g,t,s.cursor,r?.scheduled):null;
   const tugHeading=tugPath?towTugHeading(tugPath,tow.s,t.modelId):null;
-  return [{id:t.id,airportId:t.airportId,modelId:t.modelId,carrier,...(tow?{towMotion:towMotionSnapshot(tow,s.cursor),towEngagement:towEngagement(tow,s.cursor)}:{}),...(tugHeading!=null?{towTugHeading:tugHeading}:{}),...departureTug,number:r?carrier+r.number:carrier+" "+t.id,...pose,airborne:pose.airborne===true,parked:!tow&&!pose.airborne&&r?.actual.OUT==null&&t.phase!=="Landing"&&t.phase!=="Taxi-in",ghost:!!r?.ghost,...(g?.crossingContact?.controller==="Tower"?{controller:"Tower"}:g?.crossingContact?.controller==="Ground"&&["Taxi-in","Taxi-out","Taxi route ready"].includes(g.stage)?{controller:"Ground"}:{}),phase:tow?.stage||departureTug?.phase||(g?.landing?.stage==="Final"&&g.landing.clearance?(g.landing.clearance.granted?"Cleared to land":"Tower final · awaiting clearance"):null)||(g?.crossingContact?.controller==="Tower"?g.stage==="Runway crossing"?"Tower · runway crossing":g.stage==="Awaiting runway crossing"?"Tower · "+(g.towerWait||"awaiting crossing clearance"):"Tower · taxi between runways":null)||g?.towerWait||g?.reason||r?.activationWait||g?.stage||t.phase,standLabel:r?.arrivalStand?.stand?.label??g?.taxiIn?.stand?.label??g?.stand?.label??stand?.label}];
+  return [{id:t.id,airportId:t.airportId,modelId:t.modelId,carrier,...(tow?{towMotion:towMotionSnapshot(tow,s.cursor),towEngagement:towEngagement(tow,s.cursor)}:{}),...(tugHeading!=null?{towTugHeading:tugHeading}:{}),...departureTug,number:r?carrier+r.number:carrier+" "+t.id,...pose,airborne:pose.airborne===true,parked:!tow&&!pose.airborne&&r?.actual.OUT==null&&t.phase!=="Landing"&&t.phase!=="Taxi-in",ghost:!!r?.ghost,...(r?{controller:stripController(r,t)}:{}),phase:tow?.stage||departureTug?.phase||(g?.landing?.stage==="Final"&&g.landing.clearance?(g.landing.clearance.granted?"Cleared to land":"Tower final · awaiting clearance"):null)||(g?.crossingContact?.controller==="Tower"?g.stage==="Runway crossing"?"Tower · runway crossing":g.stage==="Awaiting runway crossing"?"Tower · "+(g.towerWait||"awaiting crossing clearance"):"Tower · taxi between runways":null)||g?.towerWait||g?.reason||r?.activationWait||g?.stage||t.phase,standLabel:r?.arrivalStand?.stand?.label??g?.taxiIn?.stand?.label??g?.stand?.label??stand?.label}];
  });
 }
 export function liveLabReport(s,scenario){
@@ -535,6 +536,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(previous&&(!departurePlanRetryEligible(t,r,parked)||now<(previous.departureRetryAt??0)))continue;
    if(rootCtx.dynamicActivation){const wait=activationDepartureWait(s,r,t,scopeIndex);if(wait){r.activationWait=wait;continue;}delete r.activationWait;}
    r.flightPlan??=selectFlightPlan(route(r),t.flightKey,t.modelId,now);
+   recordDeliveryDecision(r,now);
    if(r.flightPlan.status==="Blocked"){r.groundPreview={stage:"Blocked",live:true,reason:r.flightPlan.reason};continue;}
    const g=prepareProgressiveGround(ctx,route(r),t.modelId,parked,now,departureLoad(t.id));
    r.groundPreview=g;
@@ -591,6 +593,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    let owners=localOwners();
    for(const request of requests){
     const t=s.tails.find(x=>x.id===request.id),r=record(t),g=r.groundPreview,key=physicalRunway(g.taxi?.runwayEnd);
+    r.towerContactAt??=now;
     if(owners.some(o=>o.key===key&&o.ident!==g.taxi?.runwayEnd)){g.towerWait="Opposite runway direction";continue;}
     const path=ensurePath(t,g),plan=towerPlan(ctx,route(r),t,g,path,barriers,now);
     if(!plan){g.towerWait="Runway geometry / performance not verified";continue;}
@@ -643,7 +646,11 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(!x.path)continue;
    const t=s.tails.find(t=>t.id===x.id),r=record(t),g=r.groundPreview;
    if(x.movedM>EPS&&r.actual.OUT==null&&!g.taxiIn&&g.motion?.kind!=="exit ground")event(t.id,"OUT",now,{mode:g.mode});
-   const current=record(s.tails.find(t=>t.id===x.id)).groundPreview;
+   const currentRecord=record(s.tails.find(t=>t.id===x.id)),current=currentRecord.groundPreview;
+   if(x.movedM>EPS&&current.stage!=="Runway crossing"&&current.motion?.kind!=="line-up"&&current.motion?.kind!=="exit ground"){
+    const kind=current.stage==="Pushback"?"pushback":current.taxiIn?"taxiIn":["Taxi route ready","Taxi-out"].includes(current.stage)?"taxiOut":null;
+    if(kind&&current.crossingContact?.controller!=="Tower"){currentRecord.atcGround??={};currentRecord.atcGround[kind]??=now;}
+   }
    if(current.stage==="Pushback"&&x.movedM>EPS&&current.actualStartedAt==null)current.actualStartedAt=now;
    current.pose=current.taxiIn||current.motion?.kind==="exit ground"?{...x.pose,airborne:false,aglFt:0,altitudeFt:current.landing.plan.fieldFt}:x.pose;current.lastStepM=x.movedM;current.lastStepAt=end;current.runwayIntrusion=liveRunwayIntrusion(x.pose,t.modelId,origin,barriers).filter(k=>!(current.tower?.stage==="Line-up"&&k===current.tower.plan.key)&&!(current.stage==="Runway crossing"&&k===current.crossing?.plan.key));
    if(current.runwayIntrusion.length)throw Error("POE runway protection violated by aircraft "+t.id+" at "+new Date(end).toISOString()+" ("+current.runwayIntrusion.join(",")+")");
@@ -690,7 +697,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    }else if(g.motion.kind==="line-up"&&g.tower?.stage==="Line-up"){
     g.tower.stage="Line-up ready";g.tower.linedUpAt=end;g.stage="Line-up ready";g.reason=null;g.towerWait="Awaiting takeoff clearance";
    }else if(g.motion.kind==="holding point"){
-    g.stage="Holding point";g.reason=null;event(t.id,"HOLDING_POINT",end);
+    g.stage="Holding point";g.reason=null;if(towerEnabled)r.towerContactAt??=end;event(t.id,"HOLDING_POINT",end);
    }else{g.stage=g.motion.kind==="runway crossing required"?"Awaiting runway crossing":"Blocked";g.reason=g.motion.kind;if(g.stage==="Awaiting runway crossing"){g.crossingRequestedAt=end;g.towerWait="Awaiting runway crossing clearance";if(towerEnabled)contactCrossingTower(g,end);}}
   }
  }
