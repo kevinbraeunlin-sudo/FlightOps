@@ -1,5 +1,6 @@
 import {xpArrivalStandAdmitted} from "./xplanePoeArrival.js";
 import {towReservations} from "./poeGroundTow.js";
+import {forecastStandRelease,standReleaseArrivalETA} from "./progressiveStandRelease.js";
 // POE-06 Early Gate Assignment. One canonical reservation per dated flight.
 // Stand management owns allocation; Center/Approach request it, Ground consumes it.
 import {getAircraft} from "./aircraft.js";
@@ -39,19 +40,39 @@ export function arrivalStandClaims(state,tail,airportId){
  }
  return {occupied,reservations};
 }
-export function arrivalStandPool(ctx,state,tail,record,at,barriers,vehicles=[],runway=null){
+export function arrivalStandPool(ctx,state,tail,record,at,barriers,vehicles=[],runway=null,futureETA=null){
  const origin=ctx.profile.homebase,airportId=record.destinationId,model=getAircraft(tail.modelId);
  if(airportId!==origin.id||!ctx.data?.graph?.nodes||!ctx.profile.fleet?.some(t=>t.id===tail.id)||!model)return null;
  const catalog=ctx.environmentAt(at).stands?.[airportId]||[],claims=arrivalStandClaims(state,tail,airportId);
- const otherShapes=vehicles.filter(v=>v.id!==tail.id).flatMap(v=>liveStoppingShapes(v,origin));
+ const releaseForecasts=new Map(),otherShapes=vehicles.filter(v=>v.id!==tail.id).map(v=>({id:v.id,shapes:liveStoppingShapes(v,origin)}));
  const remaining=catalog.filter(s=>{
   if(ctx.data.source==="x-plane-apt.dat"&&!xpArrivalStandAdmitted(ctx,s,tail.modelId)||s.xpArrivalOnly&&ctx.data.source!=="x-plane-apt.dat")return false;
   if(s.parkingVersion!==2||!s.position||!s.accessPath?.length||!standTypeCompatibility(ctx.profile,airportId,tail.modelId,s).ok)return false;
-  try{return !liveRunwayIntrusion({...s.position,heading:s.heading},tail.modelId,origin,barriers).length&&!liveShapesConflict([liveShape({...s.position,heading:s.heading},tail.modelId,origin)],otherShapes);}catch{return false;}
+  try{
+   const pose={...s.position,heading:s.heading},shape=[liveShape(pose,tail.modelId,origin)];
+   if(liveRunwayIntrusion(pose,tail.modelId,origin,barriers).length)return false;
+   const occupied=claims.occupied.filter(o=>o.stand.id===s.id);
+   // Only the exact occupying tail may be conditionally ignored, never
+   // adjacent stands, competing reservations or other physical obstacles.
+   if(Number.isFinite(futureETA)&&occupied.length===1){
+    const forecast=forecastStandRelease(ctx,state,occupied[0],tail,s,at,futureETA,barriers,vehicles);
+    if(forecast&&!otherShapes.some(v=>v.id!==forecast.aircraftId&&liveShapesConflict(shape,v.shapes))){releaseForecasts.set(s.id,forecast);return true;}
+   }
+   return !otherShapes.some(v=>liveShapesConflict(shape,v.shapes));
+  }catch{return false;}
  });
  const preferred=operatingStandIds(ctx.profile,airportId,"arrival",runway,tail.modelId);
- const pick=pool=>selectStand(ctx.profile,airportId,tail.id,at,pool,claims.occupied,claims.reservations,[],tail.flightKey,at,record.routeId,preferred,tail.flightKey+":arrival");
- return {remaining,pick};
+ const select=(pool,occupied)=>selectStand(ctx.profile,airportId,tail.id,at,pool,occupied,claims.reservations,[],tail.flightKey,at,record.routeId,preferred,tail.flightKey+":arrival");
+ const pick=pool=>{
+  const free=select(pool.filter(s=>!releaseForecasts.has(s.id)),claims.occupied);
+  if(free)return free;
+  const future=pool.filter(s=>{
+   const f=releaseForecasts.get(s.id);
+   return f&&select([s],claims.occupied.filter(o=>!(o.aircraftId===f.aircraftId&&o.stand.id===s.id)));
+  });
+  return select(future,[]);
+ };
+ return {remaining,pick,releaseForecasts};
 }
 // Before touchdown check that at least one directed mapped connection can
 // reach the verified stand lead-in. This is access plausibility, not a
@@ -82,7 +103,8 @@ export function reserveArrivalStand(ctx,state,tail,record,at,barriers,vehicles=[
  if(old?.retryAt>at)return old;
  const airportId=record.destinationId,g=record.groundPreview;
  const base={version:1,airportId,tailId:tail.id,flightKey:tail.flightKey,requestedAt:old?.requestedAt??at,trigger:old?.trigger??trigger,estimatedArrival:estimateAt(record,at,g?.pose,g?.center),revision:(old?.revision??0)+1,history:old?.history??[]};
- const pool=arrivalStandPool(ctx,state,tail,record,at,barriers,vehicles,runway);
+ const futureETA=planProbe&&record.actual.ON==null?standReleaseArrivalETA(record,at,ctx.profile.homebase):null;
+ const pool=arrivalStandPool(ctx,state,tail,record,at,barriers,vehicles,runway,futureETA);
  if(pool){
   let remaining=pool.remaining;
   for(let n=0;remaining.length&&n<32;n++){
@@ -94,7 +116,8 @@ export function reserveArrivalStand(ctx,state,tail,record,at,barriers,vehicles=[
     if(planProbe?!arrivalPlan:!plausibleArrivalAccess(ctx.data,candidate,tail.modelId,runway))continue;
     const same=old?.status==="Reserved"&&old.stand?.id===candidate.id;
     const history=old?.status==="Reserved"&&!same?[...base.history,{standId:old.stand.id,assignedAt:old.assignedAt,releasedAt:at,reason:"Arrival plan revalidated to different stand"}].slice(-20):base.history;
-    return {...base,history,status:"Reserved",stand:candidate,assignedAt:same?old.assignedAt:at,reason:arrivalPlan?"Verified forecast runway, exit and taxi-in":"Compatible mapped arrival stand",...(arrivalPlan?{arrivalPlan}:{})};
+    const releaseForecast=pool.releaseForecasts.get(candidate.id);
+    return {...base,history,status:"Reserved",stand:candidate,assignedAt:same?old.assignedAt:at,reason:releaseForecast?"Conditional reservation: verified expected stand release":arrivalPlan?"Verified forecast runway, exit and taxi-in":"Compatible mapped arrival stand",...(arrivalPlan?{arrivalPlan}:{}),...(releaseForecast?{releaseForecast}:{})};
    }catch{}
   }
  }
@@ -103,11 +126,12 @@ export function reserveArrivalStand(ctx,state,tail,record,at,barriers,vehicles=[
 }
 export function groundArrivalReservation(record,tail,stand,at){
  const old=record.arrivalStand;
- if(old?.status==="Reserved"&&old.stand?.id===stand.id)return {...old,stand:copy(stand)};
+ if(old?.status==="Reserved"&&old.stand?.id===stand.id){const {releaseForecast,...confirmed}=old;return {...confirmed,stand:copy(stand),...(releaseForecast?{reason:"Conditional stand reservation confirmed by actual clearance"}:{})};}
  const history=[...(old?.history??[]),...(old?.status==="Reserved"?[{standId:old.stand.id,assignedAt:old.assignedAt,releasedAt:at,reason:"Reserved stand no longer reachable or available"}]:[])].slice(-20);
  return {version:1,airportId:record.destinationId,tailId:tail.id,flightKey:tail.flightKey,requestedAt:old?.requestedAt??at,trigger:old?.trigger??"Ground fallback",estimatedArrival:old?.estimatedArrival??null,revision:(old?.revision??0)+1,status:"Reserved",stand:copy(stand),assignedAt:at,history,reason:old?.status==="Reserved"?"Reassigned after actual exit validation":"Assigned at actual runway release"};
 }
 export function releaseInvalidArrivalStand(record,at){
  const old=record.arrivalStand;if(old?.status!=="Reserved")return;
- record.arrivalStand={...old,status:"Pending",stand:null,reason:"Reserved stand no longer reachable or available from actual exit",retryAt:at+30000,revision:old.revision+1,history:[...(old.history??[]),{standId:old.stand.id,assignedAt:old.assignedAt,releasedAt:at,reason:"Actual taxi-in validation failed"}].slice(-20)};
+ const {releaseForecast,arrivalPlan,...prior}=old;
+ record.arrivalStand={...prior,status:"Pending",stand:null,reason:"Reserved stand no longer reachable or available from actual exit",retryAt:at+30000,revision:old.revision+1,history:[...(old.history??[]),{standId:old.stand.id,assignedAt:old.assignedAt,releasedAt:at,reason:"Actual taxi-in validation failed"}].slice(-20)};
 }
