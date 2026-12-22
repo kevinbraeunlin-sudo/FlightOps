@@ -24,3 +24,22 @@ test("only explicit isolated X-Plane test route scopes are enabled",()=>{
  assert.equal(xpStagingRouteSupported("EDDM","MMMY",true),false);
  assert.equal(xpStagingRouteSupported("MMMX","EDDF",true),false);
 });
+
+import {xpDepartureCase,xpArrivalCase} from "../src/xpStagingCases.js";
+test("mixed staging resolves exact airport, model, stand and direction; rejects missing/ambiguous cases without legacy fallback",()=>{
+ const route={origin:{id:42},destination:{id:43}},a={id:"xp-stand/57"},b={id:"xp-stand/58"},c={id:"xp-stand/69"},d={id:"xp-stand/70"};
+ const make=(modelId,from,to)=>({departure:{airportId:42,modelId,stand:from},arrival:{airportId:43,modelId,stands:[to]},air:{originId:42,destinationId:43,modelId}});
+ const first=make("777-300er",a,c),second=make("787-9",b,d),ctx={data:{airportId:42},xpStagingCases:[first,second],xpStagingDeparture:first.departure};
+ assert.equal(xpDepartureCase(ctx,route,"777-300er",a),first);
+ assert.equal(xpDepartureCase(ctx,route,"787-9",b),second);
+ assert.equal(xpDepartureCase(ctx,route,"777-300er",b),null);
+ assert.equal(xpDepartureCase(ctx,{...route,destination:{id:44}},"777-300er",a),null);
+ assert.equal(xpDepartureCase({...ctx,xpStagingCases:[first,first]},route,"777-300er",a),null);
+ assert.equal(xpDepartureCase({...ctx,xpStagingCases:[]},route,"777-300er",a),null);
+ const inbound={...ctx,data:{airportId:43}};
+ assert.equal(xpArrivalCase(inbound,c,"777-300er"),first);
+ assert.equal(xpArrivalCase(inbound,d,"787-9"),second);
+ assert.equal(xpArrivalCase(inbound,c,"787-9"),null);
+ assert.equal(xpArrivalCase({...inbound,xpStagingCases:[first,first]},c,"777-300er"),null);
+ assert.equal(xpDepartureCase({data:{airportId:42},xpStagingDeparture:first.departure},route,"777-300er",a).departure,first.departure);
+});
