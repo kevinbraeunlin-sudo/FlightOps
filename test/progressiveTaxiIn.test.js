@@ -206,3 +206,17 @@ test("arrival gate planning targets twenty minutes before landing with five minu
  assert.equal(arrivalReservationDue({...flight,actual:{ON:now}},now,{groundSpeedKt:360},{remainingNm:0}),false);
  assert.equal(arrivalReservationDue({actual:{}},now,null,null),false);
 });
+
+test("live Center may reserve a mapped free stand before descent, without fabricating arrival",()=>{
+ const s=state(),t=s.tails[0],r=s.records[key];
+ t.phase="Airborne";t.airportId=null;r.actual={OUT:-5000,OFF:-4000};r.estimatedArrival=50*60000;
+ const air={...offset(o,270,100),heading:90,groundSpeedKt:360,altitudeFt:10000,aglFt:9000,airborne:true};
+ const h={status:"Awaiting Center",at:0,modelId:t.modelId,flightKey:key,routeId:1,actualOff:-4000,pose:air,destination:o};
+ r.groundPreview={live:true,stage:"Center cruise",pose:air,departure:{stage:"Complete"},center:beginCenter(h,o,t.modelId,0)};
+ const c={...ctx,approachEnabled:false},first=advanceLiveProgressiveDay(s,1000,c),rr=first.records[key];
+ assert.equal(rr.groundPreview.center.descentStartedAt,null);
+ assert.equal(rr.arrivalStand.trigger,"Early arrival planning");
+ assert.equal(rr.arrivalStand.status,"Reserved");
+ assert.equal(rr.actual.ON,undefined);assert.equal(rr.actual.IN,undefined);
+ assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(first)),2000,c),advanceLiveProgressiveDay(s,2000,c));
+});
