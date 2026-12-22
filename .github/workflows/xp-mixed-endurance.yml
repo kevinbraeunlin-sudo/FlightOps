@@ -12,6 +12,9 @@ on:
       - 'src/xplanePoeArrival.js'
       - 'test/xpEnduranceScope.test.js'
       - 'src/progressiveArrivalStand.js'
+      - 'src/progressiveArrivalPlan.js'
+      - 'src/progressiveTaxiIn.js'
+      - 'src/progressiveRunwayExit.js'
       - 'src/progressiveLiveLab.js'
       - 'test/progressiveTaxiIn.test.js'
 permissions:
