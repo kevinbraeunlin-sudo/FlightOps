@@ -11,6 +11,8 @@ on:
       - 'src/xplanePoeGround.js'
       - 'src/xplanePoeArrival.js'
       - 'test/xpEnduranceScope.test.js'
+      - 'test/xpArrivalExitContinuity.test.js'
+      - 'test/progressiveRunwayExit.test.js'
       - 'src/progressiveArrivalStand.js'
       - 'src/progressiveStandRelease.js'
       - 'test/progressiveStandRelease.test.js'
@@ -31,7 +33,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/xpEnduranceScope.test.js test/xpArrivalHandoff.test.js test/xpDepartureCrossingPreflight.test.js test/progressiveTaxiIn.test.js test/progressiveStandRelease.test.js
+      - run: node --test test/xpEnduranceScope.test.js test/xpArrivalHandoff.test.js test/xpDepartureCrossingPreflight.test.js test/progressiveTaxiIn.test.js test/progressiveStandRelease.test.js test/progressiveRunwayExit.test.js test/xpArrivalExitContinuity.test.js
   two:
     needs: scope
     runs-on: ubuntu-latest
