@@ -10,6 +10,7 @@ import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
 import {liveGroundPath,livePose,runwayBarriers,liveRunwayIntrusion} from "./liveAircraftGround.js";
 import {bearing,distance} from "./runwayPlanning.js";
 import {validateStand} from "./gatePlanning.js";
+import {xpArrivalCase} from "./xpStagingCases.js";
 const point=c=>({lat:c[1],lng:c[0]}),coord=n=>({lat:n.lat,lng:n.lon});
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((a-b+540)%360-180);
 // Exclude only the directed incoming edges that would require a reverse
@@ -93,7 +94,9 @@ export function stageXpArrivalStands(pack,source,preview,modelId){
 // Admission belongs to the exact staged destination and model. Never use
 // source-only stand IDs for a normal OSM or production airport.
 export function xpArrivalStandAdmitted(ctx,stand,modelId){
- const data=ctx.data,trial=ctx.xpStagingArrivals?.[data?.airportId]??ctx.xpStagingArrival,air=Object.values(ctx.xpStagingAirTrials??{}).find(a=>a.destinationId===data?.airportId&&a.modelId===modelId)??ctx.xpStagingAirTrial;
+ const data=ctx.data,selected=xpArrivalCase(ctx,stand,modelId);
+ if(!selected)return false;
+ const {arrival:trial,air}=selected;
  if(!stand?.xpArrivalOnly||data?.source!=="x-plane-apt.dat"||data.eligibleForProduction!==false||air?.arrivalTaxi!==true||air?.operational!==false||air?.productionReady!==false||air.destinationId!==data.airportId||air.destinationFetchedAt!==data.fetchedAt||air.modelId!==modelId||trial?.status!=="ready"||trial.airportId!==data.airportId||trial.icao!==data.code||trial.fetchedAt!==data.fetchedAt||trial.modelId!==modelId||trial.operational!==false||trial.productionReady!==false)return false;
  const feature=data.features.find(f=>f.id===stand.id&&f.kind==="parking_position");
  if(!feature||feature.ref!==stand.label||feature.xpMaxCode!==stand.standCode||!data.graph.nodes[stand.nodeId])return false;
