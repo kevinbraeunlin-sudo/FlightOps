@@ -25,43 +25,45 @@ export function standReleaseArrivalETA(record,at,airport){
 // Simulate the already verified initial stand-clearing segment on the
 // existing AFC. Other aircraft are treated as stationary protected
 // envelopes; we never forecast that an obstruction will move.
-export function forecastStandRelease(ctx,state,claim,inbound,stand,at,eta,barriers,vehicles=[]){
+export function forecastStandRelease(ctx,state,claim,inbound,stand,at,eta,barriers,vehicles=[],diagnose=null){
+ const reject=(reason,detail={})=>{if(typeof diagnose==="function")diagnose({reason,...detail});return null;};
  const origin=ctx.profile.homebase,t=state.tails.find(x=>x.id===claim.aircraftId),r=state.records[t?.flightKey],parked=(state.parkedStands??state.initialStands??{})[t?.id];
- if(!t||!r||!parked||parked.id!==stand.id||claim.stand.id!==stand.id||t.airportId!==origin.id||r.originId!==origin.id||r.aircraftId!==t.id||r.actual?.OUT!=null||r.status==="blocked"||r.flightPlan?.status==="Blocked"||r.activationWait||state.groundTows?.[t.id]||r.groundPreview?.stage==="Blocked"||r.groundPreview?.blocker!=null||r.groundPreview?.reason)return null;
- if(!["Parked","Ground handling","Boarding","Final checks","Ready for departure"].includes(t.phase)||!Number.isFinite(r.scheduled))return null;
+ if(!t||!r||!parked||parked.id!==stand.id||claim.stand.id!==stand.id||t.airportId!==origin.id||r.originId!==origin.id||r.aircraftId!==t.id||r.actual?.OUT!=null||r.status==="blocked"||r.flightPlan?.status==="Blocked"||r.activationWait||state.groundTows?.[t.id]||r.groundPreview?.stage==="Blocked"||r.groundPreview?.blocker!=null||r.groundPreview?.reason)return reject("Owner or departure not eligible");
+ if(!["Parked","Ground handling","Boarding","Final checks","Ready for departure"].includes(t.phase)||!Number.isFinite(r.scheduled))return reject("Owner phase or schedule unavailable",{phase:t.phase});
  const ready=t.phase==="Ready for departure"?t.readyAt??r.readyAt:t.tasks?.length&&t.tasks.every(x=>Number.isFinite(x.end)&&["pending","active","complete"].includes(x.status))?Math.max(...t.tasks.map(x=>x.end)):null;
- if(!Number.isFinite(ready)||Math.max(at,ready,r.scheduled)>at+STAND_RELEASE_WINDOW_MS)return null;
+ if(!Number.isFinite(ready)||Math.max(at,ready,r.scheduled)>at+STAND_RELEASE_WINDOW_MS)return reject("Readiness outside release window",{ready,scheduled:r.scheduled,at});
  const route=ctx.profile.routes?.find(x=>x.id===r.routeId);
- if(!route||route.enabled===false||route.origin?.id!==origin.id||route.destination?.id!==r.destinationId||ctx.dynamicActivation&&!ctx.groundByAirport?.[r.destinationId])return null;
+ if(!route||route.enabled===false||route.origin?.id!==origin.id||route.destination?.id!==r.destinationId||ctx.dynamicActivation&&!ctx.groundByAirport?.[r.destinationId])return reject("Departure route unavailable");
  const startAt=Math.max(at,ready,r.scheduled);
  try{
-  if(selectFlightPlan(route,t.flightKey,t.modelId,startAt).status==="Blocked")return null;
+  if(selectFlightPlan(route,t.flightKey,t.modelId,startAt).status==="Blocked")return reject("Flight plan blocked");
   const g=prepareProgressiveGround(ctx,route,t.modelId,parked,startAt);
-  if(!["Pushback","Taxi route ready"].includes(g.stage))return null;
+  if(!["Pushback","Taxi route ready"].includes(g.stage))return reject("Departure procedure blocked",{stage:g.stage,detail:g.reason});
   const reverse=g.stage==="Pushback",path=liveGroundPath(reverse?g.reverse:g.taxi.points,t.modelId,reverse?g.speedKt:g.taxi.speedKt,reverse,false,ctx.profile.fleet?.find(x=>x.id===t.id)?.maxTaxiSpeedKt??null);
   const limit=liveRunwayLimit(path,barriers,origin,reverse?null:g.taxi.runwayEnd);
-  if(limit.distance<.1||reverse&&limit.kind!=="pushback complete"||!reverse&&!["holding point","runway crossing required"].includes(limit.kind))return null;
+  if(limit.distance<.1||reverse&&limit.kind!=="pushback complete"||!reverse&&!["holding point","runway crossing required"].includes(limit.kind))return reject("Initial movement not verified",{limit});
   const start=livePose(path,0),end=livePose(path,limit.distance);
-  if(!samePose(start,{...parked.position,heading:parked.heading}))return null;
+  if(!samePose(start,{...parked.position,heading:parked.heading}))return reject("Initial pose mismatch",{start,parked:parked.position});
   // Require a verified onward departure at the pushback endpoint too.
-  if(reverse&&completeProgressivePushback(ctx,route,t.modelId,g,startAt,end).stage!=="Taxi route ready")return null;
+  const onward=reverse?completeProgressivePushback(ctx,route,t.modelId,g,startAt,end):null;
+  if(reverse&&onward.stage!=="Taxi route ready")return reject("Onward departure not verified",{stage:onward.stage,detail:onward.reason});
   const current=vehicles.find(v=>v.id===t.id);
-  if(current&&(!samePose(current.pose,start)||current.path&&current.s>1e-6||current.pose.groundSpeedKt>.01))return null;
+  if(current&&(!samePose(current.pose,start)||current.path&&current.s>1e-6||current.pose.groundSpeedKt>.01))return reject("Actual owner pose or motion mismatch",{pose:current.pose,start});
   const others=vehicles.filter(v=>v.id!==t.id).flatMap(v=>liveStoppingShapes(v,origin));
   // Include all actual parked neighbours even if the caller omitted a marker.
   for(const other of state.tails){const p=(state.parkedStands??state.initialStands??{})[other.id];if(other.id!==t.id&&other.airportId===origin.id&&p?.position)others.push(liveShape({...p.position,heading:p.heading},other.modelId,origin));}
-  if(liveShapesConflict(liveSweep(path,0,limit.distance,origin,true),others))return null;
+  if(liveShapesConflict(liveSweep(path,0,limit.distance,origin,true),others))return reject("Protected departure sweep obstructed");
   const incoming=liveShape({...stand.position,heading:stand.heading},inbound.modelId,origin);
-  if(liveShapesConflict([incoming],[liveShape(end,t.modelId,origin)]))return null;
+  if(liveShapesConflict([incoming],[liveShape(end,t.modelId,origin)]))return reject("Initial endpoint still overlaps inbound stand",{distanceM:limit.distance,end});
   let v={id:t.id,modelId:t.modelId,path,s:0,v:0,end:limit.distance,pose:start};
   const serviceMs=reverse?2*TUG_SERVICE_WINDOW_MS:0;
   // Small additional forecast buffer for clearance and service variability.
   for(let second=1;second<=600;second++){
    v=stepLiveGround([v],origin)[0];
    if(v.complete){const releaseAt=startAt+serviceMs+second*1000+60000;
-    return standReleaseWindow(releaseAt,at,eta)?{version:1,airportId:origin.id,standId:stand.id,aircraftId:t.id,flightKey:t.flightKey,checkedAt:at,estimatedReleaseAt:releaseAt,arrivalETA:eta,departureRunway:g.runwayEnd??g.taxi?.runwayEnd,sourceFetchedAt:ctx.data.fetchedAt??null}:null;}
-   if(v.movedM<1e-6&&v.v<1e-6)return null;
+    return standReleaseWindow(releaseAt,at,eta)?{version:1,airportId:origin.id,standId:stand.id,aircraftId:t.id,flightKey:t.flightKey,checkedAt:at,estimatedReleaseAt:releaseAt,arrivalETA:eta,departureRunway:g.runwayEnd??g.taxi?.runwayEnd,sourceFetchedAt:ctx.data.fetchedAt??null}:reject("Predicted release outside window",{releaseAt,at,eta,startAt,seconds:second,serviceMs});}
+   if(v.movedM<1e-6&&v.v<1e-6)return reject("Forecast motion stalled",{seconds:second});
   }
- }catch{}
- return null;
+ }catch(e){return reject("Forecast validation exception",{message:String(e?.message??e)});}
+ return reject("Forecast movement time limit");
 }
