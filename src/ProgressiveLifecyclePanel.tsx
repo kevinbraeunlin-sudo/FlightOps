@@ -3,8 +3,10 @@ import {progressiveDayReport} from "./progressiveLifecycleLab.js";
 import {groundPreviewPose} from "./progressiveGround.js";
 import {GROUND_TASKS} from "./groundTiming.js";
 import {flightStrip} from "./progressiveFlightStrip.js";
+import GroundAtcBoard from "./GroundAtcBoard";
 const hm=(t:number)=>Number.isFinite(t)?new Date(t).toISOString().slice(11,16)+"Z":"—";
 export default function ProgressiveLifecyclePanel({state,scenario,selected,onSelect,error}:{state:any;scenario:any;selected:number|null;onSelect:(id:number)=>void;error?:string}){
+ const [atcOpen,setAtcOpen]=React.useState(false);
  if(error)return <section className="traffic-lab"><h3>POE lifecycle preview</h3><p role="alert">{error}</p></section>;
  if(!state)return null;
  const report=progressiveDayReport(state),t=state.tails.find((a:any)=>a.id===selected),r=t&&state.records[t.flightKey],g=r?.groundPreview,pose=groundPreviewPose(g,state.cursor),mapped=state.groundMode==="mapped-outbound-preview"||state.groundMode==="live-outbound",live=state.groundMode==="live-outbound",previews=Object.values(state.records).map((x:any)=>x.groundPreview).filter(Boolean);
@@ -14,6 +16,7 @@ export default function ProgressiveLifecyclePanel({state,scenario,selected,onSel
  return <section className="traffic-lab"><h3>POE · Schedule Dispatcher &amp; Ground Handling</h3><small>Independent lifecycle preview · checkpoint {hm(state.cursor)}. {live?"Live AFC pushback and taxi-out from initial mapped stands. Actual positions on the POE test map. Tower grants verified line-up and takeoff; Departure III coordinates initial climb; Center II coordinates climb, cruise and descent; Approach II sequences traffic; Tower Landing II adds verified local runway exit and conditional line-up; Ground Taxi-in I drives to assigned mapped stands.":mapped?"Mapped pushback preview.":"Scripted movement events, not aircraft on the map."}</small>
  <div className="ops-kpis">{[[report.planned,"Planned legs"],[report.unassigned,"Unassigned"],[report.completed,"Completed"],[report.lateOut,"Late OUT"],[report.blocked,"Blocked"]].map(([n,l])=><div key={String(l)}><strong>{n}</strong><small>{l}</small></div>)}</div>
  {mapped&&<div className="ops-kpis">{[[previews.filter((x:any)=>x.stage==="Pushback").length,"Mapped pushback"],[previews.filter((x:any)=>x.stage==="Taxi route ready").length,"Route ready"],[previews.filter((x:any)=>x.stage==="Blocked").length,"Geometry blocked"]].map(([n,l])=><div key={String(l)}><strong>{n}</strong><small>{l}</small></div>)}</div>}
+ {live&&<details onToggle={e=>setAtcOpen(e.currentTarget.open)}><summary>Ground ATC operations · flight strips</summary>{atcOpen&&<GroundAtcBoard state={state} scenario={scenario} onSelect={onSelect}/>}</details>}
  <details><summary>All lifecycle phases</summary><small>{Object.entries(report.phases).map(([p,n])=>p+": "+n).join(" · ")}</small></details>
  <label>POE aircraft<select value={selected??""} onChange={e=>{if(e.target.value)onSelect(Number(e.target.value));}}><option value="">Select aircraft</option>{state.tails.map((a:any)=><option key={a.id} value={a.id}>{scenario.carriers[a.id]} · {scenario.profile.fleet.find((x:any)=>x.id===a.id)?.registration} · {a.phase}</option>)}</select></label>
  {t&&<><strong>{t.phase} · {t.modelId}</strong>{r&&<><small>Flight {scenario.carriers[t.id]}{r.number} · STD {hm(r.scheduled)} · ready {hm(r.readyAt)}</small>

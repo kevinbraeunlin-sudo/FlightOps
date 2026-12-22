@@ -8,6 +8,9 @@ on:
       - 'src/progressiveFlightStrip.js'
       - 'src/progressiveLiveLab.js'
       - 'test/progressiveFlightStrip.test.js'
+      - 'src/groundAtcBoard.js'
+      - 'src/GroundAtcBoard.tsx'
+      - 'test/groundAtcBoard.test.js'
 permissions:
   contents: read
 jobs:
@@ -20,4 +23,4 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/progressiveFlightStrip.test.js test/progressiveRunwayCrossing.test.js test/progressiveTower.test.js test/progressiveTaxiIn.test.js test/progressiveLifecycle.test.js
+      - run: node --test test/groundAtcBoard.test.js test/progressiveFlightStrip.test.js test/progressiveRunwayCrossing.test.js test/progressiveTower.test.js test/progressiveTaxiIn.test.js test/progressiveLifecycle.test.js
