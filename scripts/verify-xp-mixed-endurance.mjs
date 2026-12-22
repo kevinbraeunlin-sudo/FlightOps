@@ -1,0 +1,80 @@
+// Shared native POE exercise, not production admission or normal save acceptance.
+import fs from "node:fs";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {createXpMixedEnduranceScenario} from "../src/xpEnduranceScenario.js";
+import {advanceLiveProgressiveDay,liveLabMarkers,liveLabReport} from "../src/progressiveLiveLab.js";
+import {liveShape,liveShapesConflict} from "../src/liveAircraftGround.js";
+import {arrivalStandClaims} from "../src/progressiveArrivalStand.js";
+const models=process.argv.includes("--three")?["777-300er","787-9","a320-200"]:["777-300er","787-9"];
+const dir="xp-mixed-results",sha=x=>createHash("sha256").update(x).digest("hex"),MIN=60000;
+fs.mkdirSync(dir,{recursive:true});
+const result={revision:process.env.GITHUB_SHA??null,models,scope:"isolated shared native POE; sampled ground checks; no production admission",status:"preparing",simulatedMinutes:0,expectedLegs:models.length*8,completed:0,replayVerified:false,simultaneousGround:false,simultaneousActive:false,legs:[]};
+const save=()=>fs.writeFileSync(dir+"/summary.json",JSON.stringify(result,null,2));
+save();
+try{
+ const raw=["public/xplane-preview/MMMX.dat","public/xplane-preview/MMMY/MMMY.dat"].map(file=>{const bytes=fs.readFileSync(file,"utf8");(result.sources??=[]).push({file,sha256:sha(bytes)});return bytes;});
+ save();
+ const {start,end,scenario,ctx,initial,preflight,expectedLegs}=createXpMixedEnduranceScenario(...raw,{modelIds:models});
+ result.preflight=preflight;result.expectedLegs=expectedLegs;result.packHashes=Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))]));
+ const trace=dir+"/samples.jsonl";fs.writeFileSync(trace,"");
+ let state=initial,checkpoint=null;
+ const prior=new Map(),keys=["OUT","OFF","ON","IN"],finite=Number.isFinite;
+ const rowsOf=s=>Object.entries(s.records).sort((a,b)=>a[1].scheduled-b[1].scheduled||a[1].aircraftId-b[1].aircraftId);
+ assert.equal(rowsOf(state).length,expectedLegs);
+ assert.ok(rowsOf(state).every(([,r])=>Number.isSafeInteger(r.aircraftId)),"Unassigned fixture leg");
+ result.status="running";save();
+ for(let m=5;m<=(end-start)/MIN;m+=5){
+  state=advanceLiveProgressiveDay(state,start+m*MIN,ctx);
+  const rows=rowsOf(state),markers=liveLabMarkers(state,scenario),report=liveLabReport(state,scenario);
+  result.simulatedMinutes=m;result.completed=rows.filter(([,r])=>finite(r.actual.IN)).length;
+  result.legs=rows.map(([key,r])=>({key,aircraftId:r.aircraftId,modelId:scenario.profile.fleet.find(t=>t.id===r.aircraftId)?.modelId,number:r.number,scheduled:r.scheduled,actual:r.actual,originId:r.originId,destinationId:r.destinationId,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason??r.groundPreview?.towerWait??r.activationWait,departureStand:r.groundPreview?.stand?.id,arrivalStand:r.arrivalStand?.stand?.id,goArounds:r.groundPreview?.approach?.goAroundCount??0}));
+  const active=rows.filter(([,r])=>finite(r.actual.OUT)&&!finite(r.actual.IN));
+  result.simultaneousActive ||= new Set(active.map(([,r])=>r.aircraftId)).size>=2;
+  const sample={minute:m,completed:result.completed,active:active.map(([key,r])=>({key,aircraftId:r.aircraftId,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason??r.groundPreview?.towerWait})),blocked:report.blocked,waiting:report.waiting,runwayIntrusions:report.runwayIntrusions,cycles:report.cycles};
+  result.latest=sample;fs.appendFileSync(trace,JSON.stringify(sample)+"\n");
+  save();
+  assert.equal(state.cursor,start+m*MIN);assert.equal(state.tails.length,models.length);
+  assert.equal(report.runwayIntrusions,0,"Sampled unauthorized runway intrusion");
+  assert.ok(markers.every(x=>[x.lat,x.lng,x.heading].every(finite)));
+  for(const airport of scenario.mappedAirports){
+   const ground=markers.filter(x=>x.airportId===airport.id&&!x.airborne),moving=ground.filter(x=>x.groundSpeedKt>.01);
+   result.simultaneousGround ||= moving.length>=2;
+   for(let i=0;i<ground.length;i++)for(let j=i+1;j<ground.length;j++){
+    const a=ground[i],b=ground[j];
+    assert.ok(!liveShapesConflict([liveShape(a,a.modelId,airport)],[liveShape(b,b.modelId,airport)]),"Sampled aircraft envelope overlap "+a.id+"/"+b.id+" at "+airport.icao);
+   }
+   const claims=arrivalStandClaims(state,{id:-1},airport.id),byStand=new Map();
+   for(const c of [...claims.occupied,...claims.reservations]){
+    const old=byStand.get(c.stand.id);
+    assert.ok(old==null||old===c.aircraftId,"Double stand claim "+airport.icao+" "+c.stand.id);
+    byStand.set(c.stand.id,c.aircraftId);
+   }
+  }
+  for(const [key,r] of rows){
+   const old=prior.get(key)||{};
+   for(const [i,k] of keys.entries()){
+    if(finite(old[k]))assert.equal(r.actual[k],old[k],"Actual milestone changed");
+    if(finite(r.actual[k]))assert.ok(i===0?r.actual[k]>=r.scheduled:finite(r.actual[keys[i-1]])&&r.actual[k]>r.actual[keys[i-1]],"Invalid actual OOOI "+key);
+   }
+   prior.set(key,{...r.actual});
+  }
+  for(const t of state.tails){
+   const legs=rows.filter(([,r])=>r.aircraftId===t.id).map(([,r])=>r);
+   for(let i=1;i<legs.length;i++)if(finite(legs[i].actual.OUT))assert.ok(finite(legs[i-1].actual.IN)&&legs[i].actual.OUT>legs[i-1].actual.IN,"Tail left before prior actual IN");
+  }
+  // Prefer replay during genuinely overlapping operations, not only idle parking.
+  if(!checkpoint&&active.length>=2&&m<2870)checkpoint={minute:m,state:JSON.parse(JSON.stringify(state))};
+  if(checkpoint&&!result.replayVerified&&m===checkpoint.minute+10){
+   let restored=checkpoint.state;for(let n=checkpoint.minute+5;n<=m;n+=5)restored=advanceLiveProgressiveDay(restored,start+n*MIN,ctx);
+   assert.deepEqual(restored,state,"Shared mixed checkpoint replay diverged");result.replayVerified=true;save();
+  }
+ }
+ assert.equal(result.completed,expectedLegs,"Uncompleted dated legs; inspect exact phase/stand evidence");
+ assert.ok(result.simultaneousActive,"No actual overlapping active flights");
+ assert.ok(result.simultaneousGround,"No sampled simultaneous moving ground traffic");
+ assert.ok(result.replayVerified,"No overlapping checkpoint replay");
+ assert.ok(state.tails.every(t=>t.airportId===42),"Tail did not return home");
+ assert.deepEqual(Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))])),result.packHashes,"Source pack mutated");
+ result.status="passed";save();console.log(JSON.stringify({models,completed:result.completed,expectedLegs,simultaneousGround:result.simultaneousGround,replayVerified:result.replayVerified}));
+}catch(e){result.status="failed";result.error=String(e?.stack??e);if(e?.preflight)result.failedPreflight=e.preflight;save();console.error(result.error);process.exitCode=1;}
