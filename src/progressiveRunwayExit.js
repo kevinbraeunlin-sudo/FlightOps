@@ -136,6 +136,28 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       // Keep original stopping buffer as fallback. Earlier alternatives
       // must independently satisfy the same exit braking and sweep checks.
       if(includeHandoffs)for(const e of [candidate,...handoffs])if(e.releaseNodeId!==selected.releaseNodeId&&!candidates.some(x=>x.chain.join(",")===e.chain.join(",")))candidates.push({...e,onwardAlternative:true});
+      // Clearing the runway is not necessarily a usable taxi handoff.
+      // At a dense native exit the first clear endpoint can be immediately
+      // before a bend. Continue the SAME mapped exit through that bend,
+      // and try each later independently verified tangent. No sharp turn
+      // from rest, invented link or permission to enter another runway.
+      // Preserve the established default candidate and bound this branch.
+      if(includeHandoffs&&data.source==="x-plane-apt.dat"&&!stopped){
+       const extended=[...chain];let extra=0;
+       for(let j=0;j<12&&extended.length<MAX_NODES&&extra<240;j++){
+        const prev=extended.at(-2),last=extended.at(-1),prior=adj.get(prev)?.find(e=>e.to===last);
+        if(!prior?.ref)break;
+        const here=coord(nodes[last]),incoming=bearing(coord(nodes[prev]),here);
+        const links=(adj.get(last)||[]).filter(e=>e.ref===prior.ref&&!extended.includes(e.to)&&!runwayNodes.has(e.to)&&metres(entry,coord(nodes[e.to]))<=MAX_EXIT_DISTANCE_M&&turn(incoming,bearing(here,coord(nodes[e.to])))<=105);
+        if(links.length!==1)break;
+        const next=links[0].to;extra+=metres(here,coord(nodes[next]));extended.push(next);
+        if(extra>240)break;
+        const key=extended.join(",");
+        if(candidates.some(x=>x.chain.join(",")===key))continue;
+        const later=buildCandidate(extended);
+        if(later)candidates.push({...later,onwardAlternative:true});
+       }
+      }
       continue;
      }
     }
