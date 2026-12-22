@@ -13,7 +13,7 @@ export function stageXpInfrastructure(source,airport,now=Date.now()){
  for(const n of source.nodes){if(!Number.isSafeInteger(n.id)||n.id<0||nodes.has(n.id))throw Error("Invalid source node");nodes.set(n.id,{id:nodes.size+1,p:point(n.coordinates)});}
  for(const [i,e] of source.edges.entries()){
   const a=nodes.get(e.from),b=nodes.get(e.to);if(!a||!b||a===b||!["taxiway","runway"].includes(e.kind)||typeof e.oneway!=="boolean")throw Error("Invalid source edge");
-  features.push({id:"xp-edge/"+i,kind:e.kind,ref:e.name||"",name:e.name||"",surface:"",area:false,geometry:[a.p,b.p],nodeIds:[a.id,b.id],oneway:e.oneway?"yes":"no",xpMaxCode:e.maxCode??null,xpZones:e.zones||[],xpSourceNodes:[e.from,e.to]});
+  features.push({id:"xp-edge/"+i,kind:e.kind,ref:e.name||"",name:e.name||"",surface:"",area:false,geometry:[a.p,b.p],nodeIds:[a.id,b.id],oneway:e.oneway?"yes":"no",xpMaxCode:e.maxCode??null,...(Object.hasOwn(e,'sourceMaxCode')?{xpSourceMaxCode:e.sourceMaxCode,xpCapacityProvenance:e.capacityProvenance}:{}),xpZones:e.zones||[],xpSourceNodes:[e.from,e.to]});
  }
  // Group exact named runway chains; no nearest-node snapping.
  const runwayGroups=[],holdingCandidates=[];

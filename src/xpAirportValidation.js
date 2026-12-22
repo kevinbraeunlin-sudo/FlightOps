@@ -1,7 +1,8 @@
 // Versioned source-only diagnostics; never create an operational ground pack.
 // Bump when airport audit, movement rules or native aircraft profiles change.
 import {createDatabaseConnection} from './databaseConnection.js';
-export const XP_AUDIT_VERSION=7;
+import {normalizeXpTaxiwayCorrections,readXpTaxiwayCorrections,xpTaxiwayCorrectionKey} from './xpTaxiwayCorrections.js';
+export const XP_AUDIT_VERSION=8;
 const recentReports=new Map();
 export function summarizeXpAirportAudit(report,icao){
  if(report?.airport!==icao||report.productionReady!==false||report.operational!==false||!Array.isArray(report.rows)||!Array.isArray(report.gates)||!Array.isArray(report.remoteAccess)||report.coverage?.cases!==report.rows.length||report.coverage.gates!==report.gates.length||report.coverage.stands*report.coverage.models!==report.rows.length)throw Error('Incomplete X-Plane audit report');
@@ -13,7 +14,8 @@ export function createXpAirportValidator({run,read=async()=>null,write=async()=>
  return function validate(airport,source,progress=()=>{}){
   const icao=source?.icao;
   if(icao!==[airport.icao,airport.ident,airport.gps].find(c=>typeof c==='string'&&/^[A-Z][A-Z0-9]{3}$/.test(c))||!Number.isSafeInteger(airport.id)||![airport.lat,airport.lng].every(Number.isFinite)||!/^[a-f0-9]{40}$/.test(source?.gitBlobSha||'')||source.eligibleForProduction!==false)throw Error('Invalid audit source identity');
-  const key=JSON.stringify([XP_AUDIT_VERSION,icao,source.gitBlobSha,airport.id,airport.lat,airport.lng,source.format]);
+  const corrections=normalizeXpTaxiwayCorrections(source.taxiwayCorrections??[]),correctionKey=xpTaxiwayCorrectionKey(corrections);
+  const key=JSON.stringify([XP_AUDIT_VERSION,icao,source.gitBlobSha,airport.id,airport.lat,airport.lng,source.format,correctionKey]);
   const memory=session.get(icao);if(memory?.key===key)return Promise.resolve(memory.result);
   if(pending.has(key))return pending.get(key);
   // One worker at a time on mobile, even if both route endpoints are new.
@@ -24,13 +26,13 @@ export function createXpAirportValidator({run,read=async()=>null,write=async()=>
    if(cached?.key===key){try{summary=summarizeXpAirportAudit(cached.report,icao);persistent=true;}catch{}}
    if(!summary){
     progress('Validating '+icao+' gates and stand access…');
-    const report=await run(airport,source,progress);summary=summarizeXpAirportAudit(report,icao);
+    const report=await run(airport,{...source,taxiwayCorrections:corrections},progress);summary=summarizeXpAirportAudit(report,icao);
     progress("Validating "+icao+" · saving audit results…");
     try{persistent=await write({icao,key,report});}catch{}
     if(!persistent){recentReports.delete(icao);recentReports.set(icao,{icao,key,report});while(recentReports.size>2)recentReports.delete(recentReports.keys().next().value);}
     else recentReports.delete(icao);
    }
-   const result={status:'audited',summary,persistent,productionReady:false};
+   const result={status:'audited',summary,persistent,productionReady:false,correctionKey};
    session.set(icao,{key,result});return result;
   }).finally(()=>pending.delete(key));
   pending.set(key,task);queue=task.catch(()=>{});return task;
@@ -48,15 +50,18 @@ function run(airport,source,progress=()=>{}){return new Promise((resolve,reject)
  worker.onmessageerror=()=>finish(Error('Airport audit response unreadable'));
  try{worker.postMessage({airport,source});}catch(e){finish(e);}
 });}
-export const validateXpAirport=createXpAirportValidator({run,read,write});
+const validateLocalAirport=createXpAirportValidator({run,read,write});
+export function validateXpAirport(airport,source,progress){return validateLocalAirport(airport,{...source,taxiwayCorrections:readXpTaxiwayCorrections(source)},progress);}
 
 // Reports contain source/stand/aircraft diagnostics, never the player's save.
 export async function readXpAirportAudit(airport){
  const icao=[airport.icao,airport.ident,airport.gps].find(c=>typeof c==='string'&&/^[A-Z][A-Z0-9]{3}$/.test(c));
  let record=recentReports.get(icao);if(!record)record=await read(icao);
  if(!record)throw Error('No airport audit available. Retry automatic validation.');
- const [version,code,sha,id,lat,lng,format]=JSON.parse(record.key);
+ const [version,code,sha,id,lat,lng,format,correctionKey]=JSON.parse(record.key);
  if(version!==XP_AUDIT_VERSION||code!==icao||id!==airport.id||lat!==airport.lat||lng!==airport.lng||!/^[a-f0-9]{40}$/.test(sha)||![1130,1200].includes(format))throw Error('Airport audit is outdated. Retry automatic validation.');
+ const current=xpTaxiwayCorrectionKey(readXpTaxiwayCorrections({icao,gitBlobSha:sha,eligibleForProduction:false}));
+ if(correctionKey!==current)throw Error('Taxiway corrections changed. Recheck airport.');
  summarizeXpAirportAudit(record.report,icao);
- return {version,icao,sourceSha:sha,format,airportId:id,report:record.report};
+ return {version,icao,sourceSha:sha,format,airportId:id,correctionKey,report:record.report};
 }

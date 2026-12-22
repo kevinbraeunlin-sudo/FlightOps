@@ -24,3 +24,12 @@ test('different airport requests run sequentially, avoiding multiple expensive m
  const other={...airport,id:42,icao:'MMMX'};
  await Promise.all([validate(airport,source),validate(other,{...source,icao:'MMMX'})]);assert.equal(max,1);
 });
+
+test('taxiway corrections invalidate staged audit cache and are passed to worker',async()=>{
+ let runs=0,saved=null;const validate=createXpAirportValidator({run:async(a,s)=>{runs++;if(runs===2)assert.equal(s.taxiwayCorrections[0].code,'E');return report();},read:async()=>saved,write:async r=>{saved=r;return true;}});
+ const correction={id:'xp-edge/1',from:1,to:2,name:'A',originalCode:'C',code:'E'};
+ await validate(airport,source);const changed={...source,taxiwayCorrections:[correction]};
+ const result=await validate(airport,changed);assert.equal(runs,2);assert.notEqual(result.correctionKey,'[]');
+ await validate(airport,changed);assert.equal(runs,2);
+ await validate(airport,source);assert.equal(runs,3);
+});
