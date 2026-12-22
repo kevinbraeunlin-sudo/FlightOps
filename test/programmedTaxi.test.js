@@ -25,7 +25,9 @@ test("operating profile persists segment and overlay preserves exact reference, 
  const rule=validateOperatingRule({name:"Exact",flow:"09",direction:"departure",runwayEnd:"09",programmedSegment:seg.segment});
  assert.deepEqual(validateOperatingRule(JSON.parse(JSON.stringify(rule))),rule);
  const profile={airportPreferences:[{airportId:1,operatingRules:[rule]}]};
- const option=operatingTaxiOptions(profile,1,"departure",{ident:"09",operatingFlow:"09"},"node/6")[0];
+ // Historical fixture geometry remains testable, but current dispatch must not activate legacy OSM preferences.
+ assert.deepEqual(operatingTaxiOptions(profile,1,"departure",{ident:"09",operatingFlow:"09"},"node/6"),[]);
+ const option={rank:65,wayIds:[],programmedSegment:rule.programmedSegment};
  const path=computeTaxiRoute(data,{...req,programmedSegment:option.programmedSegment}),info=taxiRouteInfo(path,option,option,data);
  assert.equal(info.status,"preferred");assert.equal(info.preferredPoints.length,4);assert.deepEqual(validateTaxiRouteInfo(info),{taxiRoute:info});
  const display=selectedTaxiRoute({phase:"Taxi-out",motionFlight:{origin:{id:1},groundDeparture:{points:info.preferredPoints,durationMs:60000,taxiRoute:info}}});
@@ -43,7 +45,8 @@ test("multiple saved exact variants stay in one profile, are independently usabl
  assert.throws(()=>validateOperatingRule({...rule,programmedSegment:a.segment}));
  assert.throws(()=>validateOperatingRule({...rule,wayIds:["way/1"]}));
  const profile={airportPreferences:[{airportId:1,operatingRules:[rule]}]};
- const options=operatingTaxiOptions(profile,1,"departure",{ident:"09",operatingFlow:"09"},"node/6");
+ assert.deepEqual(operatingTaxiOptions(profile,1,"departure",{ident:"09",operatingFlow:"09"},"node/6"),[]);
+ const options=rule.programmedSegments.map(programmedSegment=>({rank:65,wayIds:[],programmedSegment}));
  assert.equal(options.length,2);assert.equal(options[0].rank,options[1].rank);
  assert.throws(()=>computeTaxiRoute(data,{...req,programmedSegment:options[0].programmedSegment,blockedEdges:["2:3"]}));
  const path=computeTaxiRoute(data,{...req,programmedSegment:options[1].programmedSegment,blockedEdges:["2:3"]});

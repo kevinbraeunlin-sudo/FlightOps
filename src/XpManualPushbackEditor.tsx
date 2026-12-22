@@ -4,11 +4,14 @@ import {aircraftContour} from './aircraftContourDiagnostics.js';
 import {manualPushbackProfile,reversePose,planReversePoseLeg} from './manualPushback.js';
 import {manualXpPushbackSurface,buildXpManualPushbackDraft,auditXpManualPushback,readManualPushbackDrafts,saveManualPushbackDraft,removeManualPushbackDraft} from './xpManualPushback.js';
 import {automaticXpPushback} from './xpAutomaticPushback.js';
+import {readXpTaxiwayCorrections} from './xpTaxiwayCorrections.js';
 type Pose={x:number;y:number;heading:number};
 export default function XpManualPushbackEditor({preview,source,airport,record}:{preview:any;source:any;airport:any;record:any}){
  const defaultStand=preview.stands.find((s:any)=>s.name==='T1 Gate 26')??preview.stands.find((s:any)=>s.kind==='gate');
  const [standId,setStandId]=useState(defaultStand?.id??''),[modelId,setModelId]=useState('747-8'),[poses,setPoses]=useState<Pose[]>([]),[ghost,setGhost]=useState<Pose|null>(null),[finished,setFinished]=useState(false),[zoom,setZoom]=useState(420),[viewCenter,setViewCenter]=useState<number[]|null>(null),[notice,setNotice]=useState(''),[audit,setAudit]=useState<any>(null),[saved,setSaved]=useState<any[]>([]);
  const [mode,setMode]=useState<'automatic'|'manual'>('automatic'),[editIndex,setEditIndex]=useState<number|null>(null);
+ const [checking,setChecking]=useState(false),validationWorker=useRef<Worker|null>(null),validationTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+ function stopValidation(){validationWorker.current?.terminate();validationWorker.current=null;if(validationTimer.current!==null){clearTimeout(validationTimer.current);validationTimer.current=null;}}
  const svg=useRef<SVGSVGElement|null>(null),drag=useRef<{mode:'move'|'rotate'|'pan';id:number;x:number;y:number;origin:Pose|null;center:number[]}|null>(null);
  const stand=preview.stands.find((s:any)=>s.id===standId);
  const start:Pose|null=stand?{x:stand.point[0],y:stand.point[1],heading:stand.heading}:null;
@@ -22,6 +25,7 @@ export default function XpManualPushbackEditor({preview,source,airport,record}:{
  const committed=useMemo(()=>{if(!poses.length)return {path:null,error:''};try{return {path:buildXpManualPushbackDraft(preview,standId,modelId,poses),error:''};}catch(e){return {path:null,error:String(e)};}},[preview,standId,modelId,poses]);
  const next=useMemo(()=>{if(!active||!last||!profile||finished)return {path:null,error:''};try{return {path:planReversePoseLeg(last,active,profile.minRadiusM),error:''};}catch(e){return {path:null,error:String(e instanceof Error?e.message:e)};}},[active?.x,active?.y,active?.heading,last?.x,last?.y,last?.heading,profile,finished]);
  useEffect(()=>{try{setSaved(readManualPushbackDrafts(preview));}catch(e){setNotice(String(e));}setAudit(null);},[preview]);
+ useEffect(()=>{setChecking(false);setAudit(null);return stopValidation;},[committed.path,finished,mode]);
  function reset(id=standId,m=modelId){setStandId(id);setModelId(m);setPoses([]);setGhost(null);setFinished(false);setViewCenter(null);setAudit(null);setNotice('');setMode('automatic');setEditIndex(null);}
  function startManual(copy:boolean){setMode('manual');setEditIndex(null);setAudit(null);if(copy&&automatic){setPoses(automatic.anchors.map((p:Pose)=>({...p})));setGhost(null);setFinished(true);setNotice('Automatic positions copied. Adjust a pose and recheck the complete path.');}else{setPoses([]);setGhost(null);setFinished(false);setNotice('New manual draft');}}
  function editPose(i:number){setEditIndex(i);setGhost({...poses[i]});setFinished(false);setAudit(null);setNotice('Adjust selected pose; remaining positions are retained.');}
@@ -34,7 +38,18 @@ export default function XpManualPushbackEditor({preview,source,airport,record}:{
  function move(e:React.PointerEvent<SVGSVGElement>){const q=drag.current,p=pointer(e);if(!q||!p||q.id!==e.pointerId)return;if(q.mode==='pan'){setViewCenter([center[0]+q.x-p.x,center[1]+q.y-p.y]);return;}if(!q.origin)return;if(q.mode==='move')change({...q.origin,x:q.origin.x+p.x-q.x,y:q.origin.y+p.y-q.y});else change({...q.origin,heading:(Math.atan2(p.x-q.origin.x,-(p.y-q.origin.y))*180/Math.PI+360)%360});}
  function stop(e:React.PointerEvent){if(drag.current?.id===e.pointerId){drag.current=null;if(svg.current?.hasPointerCapture(e.pointerId))svg.current.releasePointerCapture(e.pointerId);}}
  function shape(p:Pose,fill:string,opacity=1){if(!model)return null;try{const c=aircraftContour(model,{x:p.x,y:-p.y,heading:p.heading},false);return <g pointerEvents="none" opacity={opacity}>{c.shapes.map((s:any,i:number)=><polygon key={i} points={s.points.map((q:any)=>q.x+','+-q.y).join(' ')} fill={fill} stroke="#101c29" strokeWidth={.8}/>)}</g>;}catch{return null;}}
- function validate(){if(!committed.path||!geometry.data||!finished)return;try{setAudit(auditXpManualPushback(committed.path,geometry.data));}catch(e){setNotice(String(e));}}
+ function validate(){
+  if(!committed.path||!geometry.data||!finished||checking)return;
+  stopValidation();setAudit(null);setChecking(true);setNotice('');
+  try{
+   const w=new Worker(new URL('./xpManualNativeWorker.js',import.meta.url),{type:'module'});validationWorker.current=w;
+   function finish(error:string|null,result?:any){if(validationWorker.current!==w)return;stopValidation();setChecking(false);if(error)setNotice(error);else setAudit(result);}
+   validationTimer.current=setTimeout(()=>finish('Native pushback check timed out; retry'),120000);
+   w.onmessage=e=>e.data?.ok===true?finish(null,e.data.result):finish(e.data?.error||'Native check failed');
+   w.onerror=e=>finish(e.message||'Native worker failed');w.onmessageerror=()=>finish('Native worker response unreadable');
+   w.postMessage({airport,source,corrections:readXpTaxiwayCorrections(source),standId,modelId,waypoints:poses,expectedSourceSha:preview.sourceSha,expectedCorrectionKey:preview.correctionKey});
+  }catch(e){stopValidation();setChecking(false);setNotice(String(e));}
+ }
  function save(){try{setSaved(saveManualPushbackDraft(preview,standId,modelId,poses));setNotice('Saved local pushback draft · not active in dispatch');}catch(e){setNotice(String(e));}}
  function exportDraft(){if(!committed.path)return;const u=URL.createObjectURL(new Blob([JSON.stringify({draft:committed.path,audit},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='FlightOps-pushback-'+preview.icao+'-'+standId.replace('/','-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
  const handle=Math.max(4,zoom*.014),rotateLength=(profile?.lengthM??35)/2+handle*3,rad=(active?.heading??0)*Math.PI/180;
@@ -65,7 +80,7 @@ export default function XpManualPushbackEditor({preview,source,airport,record}:{
  {mode==='manual'&&!finished&&editIndex===null&&<div className="split"><button disabled={!next.path||poses.length>=15} onClick={()=>commit(false)}>Add intermediate pose</button><button disabled={!next.path||poses.length>=16} onClick={()=>commit(true)}>Set release pose</button></div>}
  {mode==='manual'&&<div className="split"><button disabled={!poses.length||editIndex!==null} onClick={edit}>Undo / edit last</button><button onClick={()=>startManual(false)}>Clear draft</button></div>}
  {committed.error&&<small className="error">{committed.error}</small>}{committed.path&&<small>Total {Math.round(committed.path.lengthM)} m · {committed.path.legs.length} legs</small>}
- {mode==='manual'&&finished&&<><button disabled={!committed.path||!geometry.data} onClick={validate}>Check swept aircraft + tug contour</button>{audit&&<small role="status">{audit.status} · pavement flags {audit.contour.coupledOutside} · runway flags {audit.contour.runwayOverlap} · obstacle data {audit.contour.obstacleDataStatus}. Native movement and forward taxi unverified.</small>}<div className="split"><button disabled={!committed.path} onClick={save}>Save pushback draft</button><button disabled={!committed.path} onClick={exportDraft}>Export draft</button></div></>}
+ {mode==='manual'&&finished&&<><button disabled={!committed.path||!geometry.data||checking} onClick={validate}>{checking?'Checking native path…':'Validate native pushback + forward join'}</button>{audit&&<><small role="status">{audit.status} · pavement flags {audit.contour.coupledOutside} · runway flags {audit.contour.runwayOverlap} · obstacle data {audit.contour.obstacleDataStatus}</small>{audit.reason&&<small role="alert" className="error">{audit.reason}</small>}{audit.join&&<small>Verified local join: {audit.join.wayId} · source node {audit.join.sourceNode}. Runway route and full POE dispatch still pending.</small>}</>}<div className="split"><button disabled={!committed.path} onClick={save}>Save pushback draft</button><button disabled={!committed.path} onClick={exportDraft}>Export draft</button></div></>}
  {saved.map((r:any,i:number)=><div className="compact-title" key={i}><small>{preview.stands.find((s:any)=>s.id===r.standId)?.name||r.standId} · {getAircraft(r.modelId)?.icao||r.modelId}</small><button onClick={()=>{reset(r.standId,r.modelId);setMode('manual');setPoses(r.waypoints);setFinished(true);setNotice(r.correctionKey!==preview.correctionKey?'Taxiway corrections changed; recheck required':'Draft loaded; recheck required');}}>Open</button><button onClick={()=>{try{setSaved(removeManualPushbackDraft(preview,r.standId,r.modelId));}catch(e){setNotice(String(e));}}}>Remove</button></div>)}
- {notice&&<small role="status">{notice}</small>}<small>Approximate aircraft contour and centre turning-radius constraint. Drafts never authorize movement. Source pavement, actual tug steering, obstacles, live traffic and forward taxi handoff need further native acceptance.</small></div>;
+ {notice&&<small role="status">{notice}</small>}<small>Approximate aircraft contour and centre turning-radius constraint. Drafts never authorize movement. Native local geometry can be checked; full taxi to runway, actual tug steering, obstacle data, live traffic and operational admission remain separate.</small></div>;
 }
