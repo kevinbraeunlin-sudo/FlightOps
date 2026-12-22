@@ -1,0 +1,75 @@
+name: Ground complete regression and native evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ground-regression.yml'
+      - 'scripts/run-ground-regression.mjs'
+      - 'test/groundMultiAircraftAcceptance.test.js'
+permissions:
+  contents: read
+jobs:
+  regression:
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        group: ["source-and-admission","parking-and-service","tower-and-crossings","lifecycle-and-ui","ground-motion-and-routing"]
+    name: Ground · ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node scripts/run-ground-regression.mjs "${{ matrix.group }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ground-${{ matrix.group }}
+          path: ground-regression-results/
+          if-no-files-found: warn
+  native-intersection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test scripts/test-xplane-b77w.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ground-native-intersection
+          path: b77w-trial-report.json
+          if-no-files-found: warn
+  native-endurance:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["787-9","777-300er"]
+    name: 48h · MMMX/MMMY · ${{ matrix.model }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Isolated exact Gate 67 rotation (not mixed-aircraft or admission)
+        env:
+          FLIGHTOPS_HOME_STAND_ID: xp-stand/57
+          FLIGHTOPS_DEST_ICAO: MMMY
+        run: timeout --signal=TERM 80m node scripts/run-boeing-candidate.mjs "${{ matrix.model }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ground-endurance-${{ matrix.model }}
+          path: airbus-native-results/
+          if-no-files-found: warn
