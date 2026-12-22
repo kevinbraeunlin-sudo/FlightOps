@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {offset} from "../src/runwayPlanning.js";
 import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,liveRunwayIntrusion,stepLiveGround} from "../src/liveAircraftGround.js";
-import {crossingPlan,crossingCanGrant,crossingOwners} from "../src/progressiveRunwayCrossing.js";
+import {crossingPlan,crossingCanGrant,crossingOwners,crossingGrantBlocker} from "../src/progressiveRunwayCrossing.js";
 import {towerTakeoffWait,towerCanLineUp,towerOwners} from "../src/progressiveTower.js";
 const o={id:1,lat:48.69,lng:9.22},p=(x,y)=>offset(offset(o,90,x/1852),0,y/1852),modelId="a320neo";
 const feature=(ref,y)=>({kind:"runway",ref,geometry:[p(-1500,y),p(1500,y)].map(q=>({lat:q.lat,lon:q.lng}))});
@@ -83,4 +83,34 @@ test("Tower contact does not span a distant crossing or waive the next clearance
  assert.equal(nextCrossingContact(path,first,first.next,barriers,o,"11"),null);
  const second=crossingPlan(path,{s:first.next.distance,kind:first.next.kind,v:0,complete:true},barriers,o,"11");
  assert.ok(second);assert.equal(crossingCanGrant(second,[{id:9,key:second.key,shapes:second.shapes}],[],1,o),false);
+});
+
+import {canReserveLanding} from "../src/progressiveLanding.js";
+test("separate transverse corridors may share a runway, all non-crossing runway operations still block",()=>{
+ const a=crossingPlan(path,hold,barriers,o,"09L");
+ const bpath=liveGroundPath([p(600,-200),p(600,200),p(600,450),p(700,450)],modelId,22.5),bhold=liveRunwayLimit(bpath,barriers,o,"09L");
+ const b=crossingPlan(bpath,{s:bhold.distance,end:bhold.distance,kind:bhold.kind,v:0,complete:true},barriers,o,"09L");
+ assert.ok(a&&b);assert.equal(a.key,b.key);
+ const state={records:{a:{aircraftId:1,originId:1,groundPreview:{crossing:{plan:a,grantedAt:0}}}}};
+ const owners=towerOwners(state);assert.equal(owners[0].shareableCrossing,true);
+ assert.equal(crossingCanGrant(b,owners,[],2,o),true);
+ assert.equal(crossingCanGrant(a,owners,[],2,o),false);
+ assert.equal(crossingGrantBlocker(a,owners,[],2,o).id,1);
+ for(const stage of ["Takeoff","Initial climb","Line-up","Line-up ready","Landing final","Landing roll","Runway exit","Go-around","Awaiting runway exit"]){
+  const exclusive={...owners[0],stage,shareableCrossing:false};
+  assert.equal(crossingCanGrant(b,[exclusive],[],2,o),false,stage);
+ }
+ for(const role of ["Departure intersection","Landing exit protection"]){
+  assert.equal(crossingCanGrant(b,[{...owners[0],role}],[],2,o),false,role);
+ }
+ assert.equal(crossingCanGrant(b,[{...owners[0],shapes:[],fullShapes:[]}],[],2,o),false);
+ const both=towerOwners({records:{...state.records,b:{aircraftId:2,originId:1,groundPreview:{crossing:{plan:b,grantedAt:0}}}}});
+ for(const active of [both,[both[1]]]){
+  const runway={key:a.key,ident:"09",shapes:[],lineShapes:[],readyShapes:[]};
+  assert.equal(canReserveLanding(runway,3,active,[],o),false);
+  assert.equal(towerCanLineUp(runway,active,[],3,o),false);
+  assert.equal(towerTakeoffWait(runway,active,[],3,o,0,0),"Preceding runway traffic");
+ }
+ assert.equal(canReserveLanding({key:a.key,ident:"09",shapes:[]},3,[],[],o),true);
+ assert.equal(crossingCanGrant(b,[],[{id:3,modelId,pose:{...p(600,0),heading:90}}],2,o),false);
 });

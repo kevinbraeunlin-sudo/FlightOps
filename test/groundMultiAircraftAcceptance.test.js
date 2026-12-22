@@ -9,30 +9,30 @@ const origin={id:1,lat:48.69,lng:9.22},p=(x,y)=>offset(offset(origin,90,x/1852),
 const runway=(ref,y)=>({kind:'runway',ref,geometry:[p(-1800,y),p(1800,y)].map(q=>({lat:q.lat,lon:q.lng}))});
 const data={features:[runway('09/27',0),runway('10/28',450)]},barriers=runwayBarriers(data,origin);
 const route={id:1,origin,destination:{...p(50000,0),id:2}},ctx={data,profile:{homebase:origin,routes:[route]},environmentAt:at=>({wall:at,runways:{},winds:{}})};
-function build(id,x,modelId){
- const points=[p(x,-200),p(x,200),p(x,450),p(x+100,450)],path=liveGroundPath(points,modelId,22.5),limit=liveRunwayLimit(path,barriers,origin,'10');
+function build(id,x,modelId,startY=-200){
+ const points=[p(x,startY),p(x,200),p(x,450),p(x+100,450)],path=liveGroundPath(points,modelId,22.5),limit=liveRunwayLimit(path,barriers,origin,'10');
  assert.equal(limit.kind,'runway crossing required');
  const key=id+':0';
  return {key,tail:{id,modelId,airportId:1,phase:'Taxi-out',phaseAt:0,readyAt:0,flightKey:key},record:{aircraftId:id,routeId:1,scheduled:0,number:id,originId:1,destinationId:2,actual:{OUT:0},groundPreview:{stage:'Awaiting runway crossing',live:true,pose:livePose(path,limit.distance),motion:{s:limit.distance,end:limit.distance,kind:limit.kind,v:0,complete:true},taxi:{points,speedKt:22.5,runwayEnd:'10'}}}};
 }
-test('mixed aircraft compete for one physical crossing; only one grant at a time, both continue under Ground',()=>{
+test('mixed aircraft at separate taxiways share the same runway with individual grants, then return to Ground',()=>{
  const rows=[build(1,-500,'a320neo'),build(2,500,'787-9')],initial={version:1,cursor:1000,groundMode:'live-outbound',initialStands:{},queue:[],tails:rows.map(x=>x.tail),records:Object.fromEntries(rows.map(x=>[x.key,x.record]))};
- let state=initial,checkpoint=null,waited=false;
+ let state=initial,checkpoint=null,concurrent=false;
  for(let at=2000;at<=300000;at+=1000){
   state=advanceLiveProgressiveDay(state,at,ctx);
   const owners=towerOwners(state).filter(o=>o.key==='09/27');
-  assert.ok(owners.length<=1,'physical runway shared without permission');
+  assert.ok(owners.length<=2);concurrent ||= owners.length===2;
   const current=rows.map(x=>state.records[x.key]),g=current.map(r=>r.groundPreview);
   assert.ok(!liveShapesConflict([liveShape(g[0].pose,rows[0].tail.modelId,origin)],[liveShape(g[1].pose,rows[1].tail.modelId,origin)]),'aircraft envelopes overlap');
   for(let i=0;i<g.length;i++){
    const keys=liveRunwayIntrusion(g[i].pose,rows[i].tail.modelId,origin,barriers);
    assert.ok(keys.every(k=>owners.some(o=>o.id===rows[i].tail.id&&o.key===k)));
-   if(g[i].stage==='Awaiting runway crossing'&&owners.some(o=>o.id!==rows[i].tail.id)){waited=true;assert.equal(flightStrip(current[i],rows[i].tail,at).controller,'Tower');assert.equal(g[i].motion.v,0);}
+   if(g[i].crossing)assert.equal(flightStrip(current[i],rows[i].tail,at).controller,'Tower');
   }
-  if(!checkpoint&&owners.length===1&&waited)checkpoint=JSON.parse(JSON.stringify(state));
+  if(!checkpoint&&owners.length===2)checkpoint=JSON.parse(JSON.stringify(state));
   if(g.every(x=>x.stage==='Holding point'))break;
  }
- assert.ok(waited&&checkpoint);
+ assert.ok(concurrent&&checkpoint);
  const [first,second]=rows.map(x=>state.records[x.key]);
  for(const r of [first,second]){
   assert.equal(r.groundPreview.stage,'Holding point');
@@ -41,6 +41,30 @@ test('mixed aircraft compete for one physical crossing; only one grant at a time
   assert.ok(r.groundClearances.some(c=>c.kind==='taxiOut'&&c.grantedAt>=r.groundPreview.crossingHistory[0].clearedAt));
  }
  const grants=[first,second].map(r=>r.groundPreview.crossingHistory[0]).sort((a,b)=>a.grantedAt-b.grantedAt);
- assert.ok(grants[1].grantedAt>=grants[0].clearedAt);
+ assert.ok(grants[1].grantedAt<grants[0].clearedAt,'independent crossings should overlap in time');
+ assert.deepEqual(advanceLiveProgressiveDay(checkpoint,state.cursor,ctx),state);
+});
+
+// Same taxiway: the rear aircraft must follow the physically leading one,
+ // regardless of tail ID. The original ground controller remains responsible.
+test('same taxiway follower yields to physical leader and receives its own later crossing',()=>{
+ const lead=build(9,0,'a320neo'),rear=build(1,0,'a320neo',-500);
+ const g=rear.record.groundPreview,path=liveGroundPath(g.taxi.points,rear.tail.modelId,22.5);
+ g.stage='Taxi-out';g.pose=livePose(path,0);g.motion={...g.motion,s:0,v:0,complete:false};
+ const rows=[rear,lead],initial={version:1,cursor:1000,groundMode:'live-outbound',initialStands:{},queue:[],tails:rows.map(x=>x.tail),records:Object.fromEntries(rows.map(x=>[x.key,x.record]))};
+ let state=initial,checkpoint=null;
+ for(let at=2000;at<=300000;at+=1000){
+  state=advanceLiveProgressiveDay(state,at,ctx);
+  const a=state.records[lead.key].groundPreview,b=state.records[rear.key].groundPreview,owners=towerOwners(state).filter(o=>o.key==='09/27');
+  assert.ok(owners.length<=1);
+  assert.ok(a.pose.lat>=b.pose.lat,'follower overtook physical leader');
+  assert.ok(!liveShapesConflict([liveShape(a.pose,lead.tail.modelId,origin)],[liveShape(b.pose,rear.tail.modelId,origin)]));
+  for(const [row,g] of [[lead,a],[rear,b]])assert.ok(liveRunwayIntrusion(g.pose,row.tail.modelId,origin,barriers).every(k=>owners.some(o=>o.id===row.tail.id&&o.key===k)));
+  if(!checkpoint&&owners.some(o=>o.id===lead.tail.id))checkpoint=JSON.parse(JSON.stringify(state));
+  if(a.crossingHistory?.length===1&&b.crossingHistory?.length===1)break;
+ }
+ const a=state.records[lead.key].groundPreview.crossingHistory?.[0],b=state.records[rear.key].groundPreview.crossingHistory?.[0];
+ assert.ok(a&&b&&checkpoint);
+ assert.ok(b.grantedAt>=a.clearedAt);
  assert.deepEqual(advanceLiveProgressiveDay(checkpoint,state.cursor,ctx),state);
 });

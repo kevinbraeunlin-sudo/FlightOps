@@ -35,12 +35,28 @@ export function crossingPlan(path,motion,barriers,origin,selected){
  }
  return null;
 }
+// A physical runway may have several independent transverse crossing
+// grants, but no takeoff, line-up, landing or other exclusive operation
+// may share that runway. Only owners derived from verified ordinary
+// crossing plans opt in; departure-intersection and landing-exit owners
+// remain exclusive even if their display stage says "Runway crossing".
+export function crossingGrantBlocker(plan,owners,vehicles,id,origin){
+ if(!plan?.key||!Array.isArray(plan.shapes)||!plan.shapes.length)return {reason:"Runway crossing geometry not verified"};
+ for(const o of owners){
+  if(o.id===id)continue;
+  const shapes=o.fullShapes||o.shapes;
+  const shareable=o.shareableCrossing===true&&o.stage==="Runway crossing"&&!o.role&&Array.isArray(shapes)&&shapes.length>0;
+  if(o.key===plan.key&&!shareable)return {id:o.id,reason:"Runway reserved · "+(o.stage||"protected operation")};
+  if(Array.isArray(shapes)&&liveShapesConflict(shapes,plan.shapes))return {id:o.id,reason:"Crossing corridor occupied · aircraft "+o.id};
+ }
+ for(const v of vehicles)if(v.id!==id&&liveShapesConflict(plan.shapes,liveStoppingShapes(v,origin)))return {id:v.id,reason:"Conflicting ground traffic · aircraft "+v.id};
+ return null;
+}
 export function crossingCanGrant(plan,owners,vehicles,id,origin){
- if(!plan||owners.some(o=>o.id!==id&&(o.key===plan.key||liveShapesConflict(o.fullShapes||o.shapes,plan.shapes))))return false;
- return vehicles.every(v=>v.id===id||!liveShapesConflict(plan.shapes,liveStoppingShapes(v,origin)));
+ return crossingGrantBlocker(plan,owners,vehicles,id,origin)===null;
 }
 export function crossingOwners(state,airportId=null){
- return Object.values(state.records).flatMap(r=>{const c=r.groundPreview?.crossing,airport=r.groundPreview?.taxiIn?r.destinationId:r.originId;if(!c||c.clearedAt!=null||airportId!=null&&airport!==airportId)return [];return [{id:r.aircraftId,airportId:airport,key:c.plan.key,ident:c.plan.key,stage:"Runway crossing",shapes:c.plan.shapes,fullShapes:c.plan.shapes,grantedAt:c.grantedAt}];});
+ return Object.values(state.records).flatMap(r=>{const c=r.groundPreview?.crossing,airport=r.groundPreview?.taxiIn?r.destinationId:r.originId;if(!c||c.clearedAt!=null||airportId!=null&&airport!==airportId)return [];return [{id:r.aircraftId,airportId:airport,key:c.plan.key,ident:c.plan.key,stage:"Runway crossing",shareableCrossing:true,shapes:c.plan.shapes,fullShapes:c.plan.shapes,grantedAt:c.grantedAt}];});
 }
 
  // Communication ownership is distinct from a physical runway reservation.

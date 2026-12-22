@@ -16,7 +16,7 @@ import {groundStepCycles} from "./liveAircraftGround.js";
 import {tryGroundRecoveryRoute,tryArrivalRecoveryRoute} from "./groundRecoveryRouting.js";
 import {towerPlan,towerQueue,towerCanLineUp,towerTakeoffWait,towerWakeUntil,towerRollPose,towerClimbPose,towerOwners} from "./progressiveTower.js";
 import {physicalRunway} from "./runwayIdentity.js";
-import {crossingPlan,crossingCanGrant,nextCrossingContact,contactCrossingTower,completeCrossingContact} from "./progressiveRunwayCrossing.js";
+import {crossingPlan,crossingGrantBlocker,nextCrossingContact,contactCrossingTower,completeCrossingContact} from "./progressiveRunwayCrossing.js";
 import {airportRunwayCandidates,bearing} from "./runwayPlanning.js";
 import {beginDeparture,stepDeparture} from "./progressiveDeparture.js";
 import {pinnedPerformanceVersion} from "./flightPerformance.js";
@@ -568,7 +568,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    return [{id:t.id,modelId:t.modelId,pose,runwayClear:m?.kind==="exit ground",priority:Math.max(r?.scheduled??Infinity,t.readyAt??Infinity),...(active?{path:ensurePath(t,g),s:m.s,v:m.v,end:m.end,crossingYields:g.crossingYields||[]}:{})}];
   });
   // Tower grants a complete mapped crossing before considering new line-ups.
-  // Existing owners (including other crossings) always retain protection.
+  // Existing owners retain protection; independent transverse crossing
+   // corridors may share one runway. All other runway grants remain exclusive.
   if(towerEnabled){
    const requests=local().filter(t=>{const g=record(t)?.groundPreview;return g?.stage==="Awaiting runway crossing"&&g.motion?.complete;})
     .sort((a,b)=>(record(a).groundPreview.crossingRequestedAt??now)-(record(b).groundPreview.crossingRequestedAt??now)||a.id-b.id);
@@ -577,7 +578,9 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     const g=record(t).groundPreview;contactCrossingTower(g,now);
      const path=ensurePath(t,g),plan=crossingPlan(path,g.motion,barriers,origin,g.taxiIn?null:g.taxi.runwayEnd);
     if(!plan){g.towerWait="Runway crossing geometry not verified";continue;}
-    if(!crossingCanGrant(plan,owners,vehicles,t.id,origin)){g.towerWait="Runway crossing occupied";continue;}
+    const blocker=crossingGrantBlocker(plan,owners,vehicles,t.id,origin);
+     if(blocker){g.towerWait=blocker.reason;g.crossingClearanceBlocker=blocker.id??null;continue;}
+     delete g.crossingClearanceBlocker;
     g.crossing={plan,grantedAt:now};g.crossingContact.next=null;g.stage="Runway crossing";g.towerWait=null;g.reason=null;
     g.motion={...g.motion,end:plan.end,kind:"runway crossing",complete:false};g.crossingYields=[];
     paths.set(t.id,{stage:g.stage,path});
