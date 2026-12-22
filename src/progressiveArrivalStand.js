@@ -75,10 +75,10 @@ function estimateAt(record,at,pose,center){
  if(Number.isFinite(nm)&&Number.isFinite(gs)&&gs>0)return at+Math.round(Math.max(0,nm)/gs*3600000)+10*60000;
  return Number.isFinite(record.estimatedArrival)?Math.max(at,record.estimatedArrival):null;
 }
-export function reserveArrivalStand(ctx,state,tail,record,at,barriers,vehicles=[],trigger="Descent",runway=null){
+export function reserveArrivalStand(ctx,state,tail,record,at,barriers,vehicles=[],trigger="Descent",runway=null,planProbe=null){
  const old=record.arrivalStand;
  if(old?.status==="Occupied"||record.actual.IN!=null)return old??null;
- if(old?.status==="Reserved")return old; // sticky until material validation at Ground
+ if(old?.status==="Reserved"&&!planProbe)return old; // legacy/fixture without integrated forecast
  if(old?.retryAt>at)return old;
  const airportId=record.destinationId,g=record.groundPreview;
  const base={version:1,airportId,tailId:tail.id,flightKey:tail.flightKey,requestedAt:old?.requestedAt??at,trigger:old?.trigger??trigger,estimatedArrival:estimateAt(record,at,g?.pose,g?.center),revision:(old?.revision??0)+1,history:old?.history??[]};
@@ -86,16 +86,20 @@ export function reserveArrivalStand(ctx,state,tail,record,at,barriers,vehicles=[
  if(pool){
   let remaining=pool.remaining;
   for(let n=0;remaining.length&&n<32;n++){
-   const stand=pool.pick(remaining);if(!stand)break;
+   const stand=(old?.status==="Reserved"&&pool.pick(remaining.filter(s=>s.id===old.stand?.id)))||pool.pick(remaining);if(!stand)break;
    remaining=remaining.filter(s=>s.id!==stand.id);
    try{
     const candidate=validateStand(stand,{allowXpArrival:xpArrivalStandAdmitted(ctx,stand,tail.modelId)});
-    if(!plausibleArrivalAccess(ctx.data,candidate,tail.modelId,runway))continue;
-    return {...base,status:"Reserved",stand:candidate,assignedAt:at,reason:"Compatible mapped arrival stand"};
+    const arrivalPlan=planProbe?planProbe(candidate):null;
+    if(planProbe?!arrivalPlan:!plausibleArrivalAccess(ctx.data,candidate,tail.modelId,runway))continue;
+    const same=old?.status==="Reserved"&&old.stand?.id===candidate.id;
+    const history=old?.status==="Reserved"&&!same?[...base.history,{standId:old.stand.id,assignedAt:old.assignedAt,releasedAt:at,reason:"Arrival plan revalidated to different stand"}].slice(-20):base.history;
+    return {...base,history,status:"Reserved",stand:candidate,assignedAt:same?old.assignedAt:at,reason:arrivalPlan?"Verified forecast runway, exit and taxi-in":"Compatible mapped arrival stand",...(arrivalPlan?{arrivalPlan}:{})};
    }catch{}
   }
  }
- return {...base,status:"Pending",stand:null,reason:pool?(routeArrivalGateRestricted(ctx.profile,airportId,record.routeId)?"No selected arrival gate is compatible, available and reachable":"No compatible available stand with mapped arrival access"):"Destination ground package unavailable",retryAt:at+ARRIVAL_STAND_RETRY_MS};
+ if(old?.status==="Reserved")base.history=[...base.history,{standId:old.stand.id,assignedAt:old.assignedAt,releasedAt:at,reason:"Arrival plan no longer verified"}].slice(-20);
+ return {...base,status:"Pending",stand:null,reason:planProbe&&pool?"No compatible available stand with verified runway exit and taxi-in":pool?(routeArrivalGateRestricted(ctx.profile,airportId,record.routeId)?"No selected arrival gate is compatible, available and reachable":"No compatible available stand with mapped arrival access"):"Destination ground package unavailable",retryAt:at+ARRIVAL_STAND_RETRY_MS};
 }
 export function groundArrivalReservation(record,tail,stand,at){
  const old=record.arrivalStand;
