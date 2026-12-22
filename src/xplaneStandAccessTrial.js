@@ -1,6 +1,6 @@
 // Independent bounded forward stand access geometry; no reversed pushback and no operational links.
 export function buildXpStandAccessCandidates(source,surface,minimumCode,direction="arrival",standIndices=null,options={}){
- const extended=options.extended===true,alternatives=direction==="pushback"&&options.alternatives===true;
+ const extended=options.extended===true,alternatives=(direction==="pushback"||direction==="arrival")&&options.alternatives===true;
  if(!/^[A-F]$/.test(minimumCode)||!["arrival","departure","pushback"].includes(direction))throw Error("Invalid stand access query");
  const v=(x,y)=>({x,y}),add=(a,b,t=1)=>v(a.x+b.x*t,a.y+b.y*t),sub=(a,b)=>v(a.x-b.x,a.y-b.y),norm=a=>Math.hypot(a.x,a.y),unit=a=>v(a.x/norm(a),a.y/norm(a)),dot=(a,b)=>a.x*b.x+a.y*b.y,cross=(a,b)=>a.x*b.y-a.y*b.x,heading=a=>(Math.atan2(a.x,a.y)*180/Math.PI+360)%360;
  const nodes=new Map(source.nodes.map(n=>[n.id,surface.xy(n.coordinates)])),runwayNodes=new Set(source.edges.filter(e=>e.kind==="runway").flatMap(e=>[e.from,e.to]));
@@ -19,7 +19,7 @@ export function buildXpStandAccessCandidates(source,surface,minimumCode,directio
   let best=null,attempts=0;const byJoin=new Map();
   // Bounded search. An unresolved result does not imply physical impossibility.
   const neighbors=parked.filter((q,i)=>i!==index&&norm(sub(q,p))>5&&norm(sub(q,p))<300);
-  search:for(const {e,a,d,len,t} of localEdges.slice(0,reverse?16:extended?10:6)){
+  search:for(const {e,a,d,len,t} of localEdges.slice(0,reverse||alternatives?16:extended?10:6)){
    for(const sign of e.oneway?[1]:[1,-1]){
     const tangent=unit(d),u=v(tangent.x*sign,tangent.y*sign),networkNode=approach?(sign===1?e.from:e.to):(sign===1?e.to:e.from),network=nodes.get(networkNode);
     const fractions=[...new Set([Math.max(.05,Math.min(.95,t)),Math.max(.05,t-25/len),Math.min(.95,t+25/len),.25,.75,...(extended?[.1,.5,.9,Math.max(.05,t-55/len),Math.min(.95,t+55/len)]:[])])];

@@ -16,7 +16,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/xpEnduranceScope.test.js test/airportAdmission.test.js test/groundMovement.test.js test/progressiveTower.test.js test/progressiveTaxiIn.test.js test/flightEconomy.test.js
+      - run: node --test test/xpEnduranceScope.test.js test/xpCurvedPushback.test.js test/xpArrivalHandoff.test.js test/airportAdmission.test.js test/groundMovement.test.js test/progressiveTower.test.js test/progressiveTaxiIn.test.js test/flightEconomy.test.js
   native:
     strategy:
       fail-fast: false

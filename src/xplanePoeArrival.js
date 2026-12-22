@@ -4,7 +4,7 @@ import {getAircraft} from "./aircraft.js";
 import {xpStagedAircraftSupported} from "./xpStagedAircraft.js";
 import {aircraftCode,CODE_LIMITS} from "./standCodes.js";
 import {xpContourSurface,xpDiagnosticStandCompatibility} from "./xplaneFleetContourAudit.js";
-import {recoverXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
+import {recoverXpStandAccessCandidates,buildXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
 import {xpSourceNodeIndex} from "./xplaneMandatoryTaxi.js";
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
 import {liveGroundPath,livePose,runwayBarriers,liveRunwayIntrusion} from "./liveAircraftGround.js";
@@ -12,6 +12,18 @@ import {bearing,distance} from "./runwayPlanning.js";
 import {validateStand} from "./gatePlanning.js";
 const point=c=>({lat:c[1],lng:c[0]}),coord=n=>({lat:n.lat,lng:n.lon});
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((a-b+540)%360-180);
+// Exclude only the directed incoming edges that would require a reverse
+// or >90 degree turn at the verified local forward-arrival handoff.
+export function arrivalHandoffBlockedEdges(data,anchor,heading){
+ const node=data.graph.nodes[anchor];if(!node||!Number.isFinite(heading))throw Error("Invalid arrival handoff");
+ const result=new Set();
+ for(const e of data.graph.edges){
+  if(!["taxiway","taxilane"].includes(e.kind))continue;
+  const from=e.to===anchor?e.from:e.from===anchor?e.to:null,previous=data.graph.nodes[from];
+  if(previous&&turn(bearing(coord(previous),coord(node)),heading)>90)result.add(from+":"+anchor);
+ }
+ return [...result];
+}
 export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200"}={}){
  if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false||pack.code!==(source.metadata?.icao_id||source.metadata?.icao_code||source.ident)||preview.airportId!==pack.airportId)throw Error("Matched staging source required");
  const model=getAircraft(modelId),code=aircraftCode(model?.wingspanM);
@@ -21,10 +33,14 @@ export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200"}={}
  const result=[],excluded=[];
  const runwayFeatures=pack.features.filter(f=>f.id.startsWith("xp-runway/")),allRunwayNodes=[...new Set(runwayFeatures.flatMap(f=>f.nodeIds))];
  for(const {s,i} of stands){
-  const standId="xp-stand/"+i,local=recoverXpStandAccessCandidates(source,surface,code,"arrival",[i])[0];
-  if(!local){excluded.push({standId,reason:"Independent arrival path unresolved"});continue;}
+  const standId="xp-stand/"+i,first=recoverXpStandAccessCandidates(source,surface,code,"arrival",[i])[0];
+  const failures=[],seen=new Set();let selected=null;
+  function verify(local){
+  const key=JSON.stringify([local.networkSourceNode,local.edgeIndex,local.directedSourceNodes,local.joinFraction]);
+  if(seen.has(key))return null;seen.add(key);
+  let anchor=null,blockedEdges=[],rejected={routing:0,endpoint:0,heading:0},routeErrors=new Map();
   try{
-   const anchor=index.get(local.networkSourceNode),points=local.samples.map(p=>point(p.coordinates)),position=point(s.coordinates);
+   anchor=index.get(local.networkSourceNode);const points=local.samples.map(p=>point(p.coordinates)),position=point(s.coordinates);
    if(!anchor||metres(points[0],coord(pack.graph.nodes[anchor]))>.1||metres(points.at(-1),position)>.1)throw Error("Arrival handoff mismatch");
    const path=liveGroundPath(points,modelId,22.5),park=livePose(path,path.length);
    if(turn(park.heading,s.headingTrue)>5||liveRunwayIntrusion(park,modelId,airport,barriers).length)throw Error("Native parked pose invalid");
@@ -33,16 +49,30 @@ export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200"}={}
     if(d===path.length)break;
    }
    const data={...pack,graph:{...pack.graph,positions:pack.graph.positions.map(p=>p.featureId===standId?{...p,connectedNodeIds:[anchor]}:p)}},connections=[];
+   const heading=livePose(path,0).heading;
+   blockedEdges=arrivalHandoffBlockedEdges(data,anchor,heading);
    for(const rw of runwayFeatures)for(const runwayNodeId of runwayConnections(data,rw.id))for(const runwayEnd of rw.ref.split("/")){
     try{
-     const route=computeTaxiRoute(data,{standId,modelId,runwayId:rw.id,runwayEnd,runwayNodeId,direction:"arrival",routeMode:"network",wayIds:[],speedKt:22.5,blockedNodeIds:allRunwayNodes.filter(n=>n!==runwayNodeId)});
-     if(route.nodes.length<2||route.nodes.at(-1)!==anchor||turn(bearing(coord(pack.graph.nodes[route.nodes.at(-2)]),coord(pack.graph.nodes[anchor])),livePose(path,0).heading)>90)continue;
+     const route=computeTaxiRoute(data,{standId,modelId,runwayId:rw.id,runwayEnd,runwayNodeId,direction:"arrival",routeMode:"network",wayIds:[],speedKt:22.5,blockedNodeIds:allRunwayNodes.filter(n=>n!==runwayNodeId),blockedEdges});
+     if(route.nodes.length<2||route.nodes[0]!==runwayNodeId||route.nodes.at(-1)!==anchor){rejected.endpoint++;continue;}
+     if(turn(bearing(coord(pack.graph.nodes[route.nodes.at(-2)]),coord(pack.graph.nodes[anchor])),heading)>90){rejected.heading++;continue;}
      connections.push({runwayId:rw.id,runwayEnd,runwayNodeId,nodes:route.nodes,distanceM:route.distanceM});
-    }catch{}
+     }catch(e){rejected.routing++;const reason=String(e?.message||e);routeErrors.set(reason,(routeErrors.get(reason)??0)+1);}
    }
    if(!connections.length)throw Error("No directed runway-to-arrival-access route");
-   result.push({standId,label:s.name,standCode:s.maxCode,position,heading:s.headingTrue,arrivalNodeId:anchor,arrivalPoints:points,connections,operational:false});
-  }catch(e){excluded.push({standId,reason:String(e?.message||e)});}
+   return {standId,label:s.name,standCode:s.maxCode,position,heading:s.headingTrue,arrivalNodeId:anchor,arrivalPoints:points,connections,operational:false};
+  }catch(e){failures.push({sourceNode:local.networkSourceNode,anchor,edgeIndex:local.edgeIndex,sourceNodes:local.directedSourceNodes,reason:String(e?.message||e),blockedEdges,rejected,routeErrors:Object.fromEntries(routeErrors)});return null;}
+  }
+  // Keep the existing first valid path. Only failed local/native/network
+  // checks trigger the bounded alternative search; no new graph links.
+  if(first)selected=verify(first);
+  if(!selected){
+   for(const candidate of buildXpStandAccessCandidates(source,surface,code,"arrival",[i],{extended:true,alternatives:true})){
+    selected=verify(candidate);if(selected)break;
+   }
+  }
+  if(selected)result.push(selected);
+  else excluded.push({standId,reason:failures[0]?.reason??"Independent arrival path unresolved",attempts:failures});
  }
  return {airportId:pack.airportId,icao:pack.code,modelId,status:result.length?"arrival-candidates-ready":"arrival-candidates-blocked",candidates:result,excluded,operational:false,productionReady:false};
 }
