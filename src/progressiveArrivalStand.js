@@ -11,6 +11,20 @@ import {operatingStandIds} from "./airportOperatingProfiles.js";
 import {distance} from "./runwayPlanning.js";
 import {liveShape,liveShapesConflict,liveStoppingShapes,liveRunwayIntrusion} from "./liveAircraftGround.js";
 export const ARRIVAL_STAND_RETRY_MS=60000;
+export const ARRIVAL_RESERVATION_LEAD_MS=20*60000;
+export const ARRIVAL_RESERVATION_PLANNING_BUFFER_MS=5*60000;
+// Request early, not only after TOD. The direct remaining-distance estimate
+// intentionally excludes terminal maneuver time so the request is not delayed
+// by an optimistic scheduled block time. This is a forecast, not an actual
+// landing time or physical stand release.
+export function arrivalReservationDue(record,at,pose,center){
+ if(!Number.isFinite(at)||!record||record.actual?.ON!=null||record.actual?.IN!=null)return false;
+ const horizon=ARRIVAL_RESERVATION_LEAD_MS+ARRIVAL_RESERVATION_PLANNING_BUFFER_MS;
+ const nm=center?.remainingNm,gs=pose?.groundSpeedKt;
+ const flightMs=Number.isFinite(nm)&&nm>=0&&Number.isFinite(gs)&&gs>0?nm/gs*3600000:Infinity;
+ const scheduleMs=Number.isFinite(record.estimatedArrival)?record.estimatedArrival-at:Infinity;
+ return Math.min(flightMs,scheduleMs)<=horizon;
+}
 const metres=(a,b)=>distance(a,b)*1852,point=n=>({lat:n.lat,lng:n.lon});
 const copy=x=>JSON.parse(JSON.stringify(x));
 export function arrivalStandClaims(state,tail,airportId){
