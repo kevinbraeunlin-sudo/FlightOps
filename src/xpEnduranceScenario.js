@@ -15,9 +15,10 @@ function load(raw,airport){
 
  return {airport:a,source,pack,preview};
 }
-function pair(x,preferred,runwayEnds,modelId,rank=0){
- if(!Number.isSafeInteger(rank)||rank<0||rank>8)throw Error("Invalid stand rank");
- const arrivals=stageXpArrivalStands(x.pack,x.source,x.preview,modelId),trials=xpBaselineDepartureTrials(x.pack,x.source,x.preview,modelId),candidates=[...arrivals.stands].sort((a,b)=>Number(preferred(b))-Number(preferred(a))||a.id.localeCompare(b.id));
+function pair(x,preferred,runwayEnds,modelId,rank=0,exactStandId=null){
+ if(!Number.isSafeInteger(rank)||rank<0||rank>8||exactStandId!==null&&rank!==0)throw Error("Invalid stand selection");
+ if(exactStandId!==null&&!/^xp-stand\/\d+$/.test(exactStandId))throw Error("Invalid exact stand ID");
+ const arrivals=stageXpArrivalStands(x.pack,x.source,x.preview,modelId),trials=xpBaselineDepartureTrials(x.pack,x.source,x.preview,modelId),candidates=arrivals.stands.filter(s=>exactStandId===null||s.id===exactStandId).sort((a,b)=>Number(preferred(b))-Number(preferred(a))||a.id.localeCompare(b.id));
  const attempts=[],accepted=[];
  for(const stand of candidates){
   if(!trials.some(t=>t.standId===stand.id))continue;
@@ -31,17 +32,29 @@ function pair(x,preferred,runwayEnds,modelId,rank=0){
    }
   }
  }
- const err=Error("No bidirectional staged stand for "+x.airport.icao+" · "+modelId);err.preflight={icao:x.airport.icao,modelId,requestedStandRank:rank,accepted,arrivalExcluded:arrivals.excluded,arrivalCandidates:arrivals.stands.map(s=>({id:s.id,label:s.label})),departureCandidates:trials.map(t=>t.standId),attempts};throw err;
+ const err=Error("No bidirectional staged stand for "+x.airport.icao+" · "+modelId);err.preflight={icao:x.airport.icao,modelId,requestedStandRank:rank,requestedStandId:exactStandId,accepted,arrivalExcluded:arrivals.excluded,arrivalCandidates:arrivals.stands.map(s=>({id:s.id,label:s.label})),departureCandidates:trials.map(t=>t.standId),attempts};throw err;
 }
 
-export function createXpEnduranceScenario(mexRaw,mtyRaw,{modelId="777-300er",purchase=null,homeStandRank=0,destStandRank=0}={}){
+// These are isolated fixtures, not canonical production airport IDs.
+const DESTINATIONS={
+ MMMY:{airport:{id:43,icao:"MMMY",iata:"MTY",name:"Monterrey",lat:25.778,lng:-100.107},runways:["11","29"],preferred:s=>s.id==="xp-stand/69"},
+ EDDM:{airport:{id:43,icao:"EDDM",iata:"MUC",name:"Munich",lat:48.3538,lng:11.7861},runways:["08L","26R","08R","26L"],preferred:()=>false}
+};
+export function xpEnduranceLegPlan(destinationCode="MMMY"){
+ if(!Object.hasOwn(DESTINATIONS,destinationCode))throw Error("Unsupported isolated endurance destination");
+ return destinationCode==="MMMY"?["05:00","09:00","13:00","17:00"].map((departure,i)=>({departure,days:[0,1],reverse:i%2===1,blockMinutes:95})):
+ [{departure:"05:00",days:[0],reverse:false,blockMinutes:840},{departure:"05:00",days:[1],reverse:true,blockMinutes:840}];
+}
+export function createXpEnduranceScenario(mexRaw,destRaw,{modelId="777-300er",purchase=null,homeStandRank=0,destStandRank=0,homeStandId=null,destinationCode="MMMY"}={}){
  if(!xpStagedAircraftSupported(modelId))throw Error("Unsupported isolated endurance model");
  if(modelId!=="777-300er"&&!purchase)throw Error("New model endurance requires isolated purchase fixture");
- const mex=load(mexRaw,{id:42,icao:"MMMX",iata:"MEX",name:"Mexico City",lat:19.436,lng:-99.072}),mty=load(mtyRaw,{id:43,icao:"MMMY",iata:"MTY",name:"Monterrey",lat:25.778,lng:-100.107});
- const a=pair(mex,s=>/57A/i.test(s.label),["05R","23L"],modelId,homeStandRank),b=pair(mty,s=>s.id==="xp-stand/69",["11","29"],modelId,destStandRank);
- const preflight=[{icao:"MMMX",stand:a.stand.label,standId:a.stand.id,departureRunway:a.dep.runwayEnd,standRank:a.rank,accepted:a.accepted,attempts:a.attempts},{icao:"MMMY",stand:b.stand.label,standId:b.stand.id,departureRunway:b.dep.runwayEnd,standRank:b.rank,accepted:b.accepted,attempts:b.attempts}];
+ const legPlan=xpEnduranceLegPlan(destinationCode),target=DESTINATIONS[destinationCode];
+ const mex=load(mexRaw,{id:42,icao:"MMMX",iata:"MEX",name:"Mexico City",lat:19.436,lng:-99.072}),mty=load(destRaw,target.airport);
+ if(homeStandId==="xp-stand/57"&&mex.source.stands[57]?.name!=="T2 Gate 67")throw Error("Exact Gate 67 source identity changed");
+ const a=pair(mex,s=>/57A/i.test(s.label),["05R","23L","05L","23R"].slice(0,homeStandId===null?2:4),modelId,homeStandRank,homeStandId),b=pair(mty,target.preferred,target.runways,modelId,destStandRank);
+ const preflight=[{icao:"MMMX",stand:a.stand.label,standId:a.stand.id,departureRunway:a.dep.runwayEnd,standRank:a.rank,accepted:a.accepted,attempts:a.attempts},{icao:destinationCode,stand:b.stand.label,standId:b.stand.id,departureRunway:b.dep.runwayEnd,standRank:b.rank,accepted:b.accepted,attempts:b.attempts}];
  const home=mex.airport,dest=mty.airport,ground={42:mex.pack,43:mty.pack},runways={42:xpDepartureRunways(mex.source),43:xpDepartureRunways(mty.source)},stands={42:[a.stand],43:[b.stand]};
- const routes=["05:00","09:00","13:00","17:00"].map((departure,i)=>({id:i+1,origin:i%2?dest:home,destination:i%2?home:dest,flightNumber:String(101+i),departure,days:[0,1],timeBasis:"utc",modelIds:[modelId],blockMinutes:95,enabled:true,motionMode:"performance",configuredAt:start-DAY}));
+ const routes=legPlan.map(({departure,days,reverse,blockMinutes},i)=>({id:i+1,origin:reverse?dest:home,destination:reverse?home:dest,flightNumber:String(101+i),departure,days,timeBasis:"utc",modelIds:[modelId],blockMinutes,enabled:true,motionMode:"performance",configuredAt:start-DAY}));
  const base={airlineIcao:"TST",homebase:home,fleet:[{id:1,modelId,location:home,acquiredAt:start,registration:"XA-TST",options:{},maxTaxiSpeedKt:22,testFunded:true}],routes,airportPreferences:[],groundProfiles:[],blockHistory:[],unlimitedTestFunds:true};
  const profile=purchase?purchase(base,a.dep.stand,a.stand):base;
  const scenario={profile,assignments:Object.fromEntries(routes.map(r=>[r.id,1])),carriers:{1:"TST"},mappedAirports:[home,dest]};
@@ -49,5 +62,5 @@ export function createXpEnduranceScenario(mexRaw,mtyRaw,{modelId="777-300er",pur
  const ctx={profile,data:mex.pack,groundByAirport:ground,mappedAirports:[home,dest],environmentAt:at=>({wall:at,runways,winds:{},stands,runwayConditions:{42:"Dry",43:"Dry"}}),towerEnabled:true,departureEnabled:true,centerEnabled:true,approachEnabled:true,landingEnabled:true,runwayExitEnabled:true,taxiInEnabled:true,earlyStandEnabled:true,xpStagingDepartures:{42:a.dep,43:b.dep},xpStagingArrivals:{42:a.arrival,43:b.arrival},xpStagingAirTrials:{42:trial(42,43),43:trial(43,42)}};
 
  const initial=initLiveProgressiveDayFromOccupancy(scenario,[{aircraftId:1,airportId:42,stand:a.dep.stand}],start,end);
- return {start,end,scenario,ctx,initial,preflight,homeStandId:a.stand.id,destStandId:b.stand.id};
+ return {start,end,scenario,ctx,initial,preflight,homeStandId:a.stand.id,destStandId:b.stand.id,expectedLegs:legPlan.reduce((n,r)=>n+r.days.length,0)};
 }

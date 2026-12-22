@@ -96,12 +96,17 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
  return {status:"blocked",airportId:data.airportId,modelId,runwayEnd,failures,operational:false,productionReady:false};
 }
 
+// Explicit staged route scopes only; no production permission is conferred.
+export function xpStagingRouteSupported(origin,destination,arrivalTaxi){
+ return origin==="MMMX"&&destination==="MMMY"||origin==="MMMY"&&destination==="MMMX"&&arrivalTaxi===true||
+ arrivalTaxi===true&&(origin==="MMMX"&&destination==="EDDM"||origin==="EDDM"&&destination==="MMMX");
+}
 function admission(ctx,route,modelId,stand,runways){
  const d=ctx.data,p=ctx.xpStagingDepartures?.[d?.airportId]??ctx.xpStagingDeparture;
  // Explicit isolated air or landing/exit exercise; no production admission.
  // Require the matched staged destination, airport scopes and exact owner-selected flight.
  const target=ctx.groundByAirport?.[route.destination?.id],air=ctx.xpStagingAirTrials?.[d?.airportId]??ctx.xpStagingAirTrial;
- const airTrial=air?.operational===false&&air?.productionReady===false&&air.originId===d?.airportId&&air.destinationId===route.destination?.id&&air.modelId===modelId&&((d?.code==="MMMX"&&target?.code==="MMMY")||(d?.code==="MMMY"&&target?.code==="MMMX"&&air?.arrivalTaxi===true))&&isStaging(target)&&target.airportId===route.destination?.id&&air.destinationFetchedAt===target.fetchedAt&&ctx.mappedAirports?.some(a=>a.id===target.airportId&&a.icao===target.code)&&ctx.departureEnabled===true&&ctx.centerEnabled===true&&ctx.approachEnabled===true;
+ const airTrial=air?.operational===false&&air?.productionReady===false&&air.originId===d?.airportId&&air.destinationId===route.destination?.id&&air.modelId===modelId&&xpStagingRouteSupported(d?.code,target?.code,air?.arrivalTaxi)&&isStaging(target)&&target.airportId===route.destination?.id&&air.destinationFetchedAt===target.fetchedAt&&ctx.mappedAirports?.some(a=>a.id===target.airportId&&a.icao===target.code)&&ctx.departureEnabled===true&&ctx.centerEnabled===true&&ctx.approachEnabled===true;
  const arrival=ctx.xpStagingArrivals?.[target?.airportId]??ctx.xpStagingArrival;
  const arrivalTrial=airTrial&&air.arrivalTaxi===true&&ctx.taxiInEnabled===true&&arrival?.status==="ready"&&arrival.airportId===target.airportId&&arrival.icao===target.code&&arrival.fetchedAt===target.fetchedAt&&arrival.modelId===modelId&&arrival.operational===false&&arrival.productionReady===false;
  const landingTrial=airTrial&&air.landingAndExit===true&&ctx.landingEnabled===true&&ctx.runwayExitEnabled===true&&(ctx.taxiInEnabled===false&&ctx.earlyStandEnabled===false||arrivalTrial);
