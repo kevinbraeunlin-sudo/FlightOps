@@ -9,6 +9,10 @@ on:
       - 'test/groundMultiAircraftAcceptance.test.js'
       - 'src/progressiveRunwayCrossing.js'
       - 'test/progressiveRunwayCrossing.test.js'
+      - 'src/xpDepartureCrossingPreflight.js'
+      - 'src/xplaneBaselineMovement.js'
+      - 'src/xplanePoeGround.js'
+      - 'test/xpDepartureCrossingPreflight.test.js'
 permissions:
   contents: read
 jobs:

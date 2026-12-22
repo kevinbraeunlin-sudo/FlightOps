@@ -21,6 +21,7 @@ const groups={
     "test/xpContourMovementPolicy.test.js",
     "test/xpCurvedPushback.test.js",
     "test/xpDepartureProcedure.test.js",
+    "test/xpDepartureCrossingPreflight.test.js",
     "test/xpEnduranceScope.test.js",
     "test/xpHeavyReleaseSearch.test.js",
     "test/xpManualNativeHandoff.test.js",

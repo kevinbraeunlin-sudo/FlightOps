@@ -5,6 +5,7 @@ import {xpContourSurface} from "./xplaneFleetContourAudit.js";
 import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from "./liveAircraftGround.js";
 import {distance,bearing,interpolate} from "./runwayPlanning.js";
 import {towerPlan} from "./progressiveTower.js";
+import {verifyXpDepartureCrossings} from "./xpDepartureCrossingPreflight.js";
 import {taxiRouteInfo} from "./groundTraffic.js";
 
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((a-b+540)%360-180);
@@ -54,6 +55,7 @@ export function mappedLineUp(data,candidate,network,points,source,runwayEnd){
 }
 
 export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd="05R",towerTrial=false,modelId="a320-200",departureTrials:preparedTrials=null,departureWaypointNodeIds=null}={}){
+
  if(!isStaging(data))throw Error("Explicit X-Plane staging pack required");
  const airport={id:data.airportId,icao:data.code,lat:data.lat,lng:data.lng};
  const surface=xpContourSurface(preview,airport),barriers=runwayBarriers(data,airport);
@@ -61,8 +63,11 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
  const departureTrials=preparedTrials??xpBaselineDepartureTrials(data,source,preview,modelId);
  const choices=standId?[standId]:[...new Set(departureTrials.map(a=>a.standId))];
  if(standId&&!departureTrials.some(a=>a.standId===standId))failures.push({standId,reason:"No verified pushback candidate"});
- for(const id of choices)for(const trial of departureTrials.filter(a=>a.standId===id)){
-  const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,modelId,departureTrials:[trial],departureOnly:towerTrial,includeDepartureAlternatives:towerTrial,departureWaypointNodeIds});
+ // Preserve established no-crossing routes first. Only if none pass the
+ // full native preflight, try directed taxi edges through foreign runway
+ // connection nodes. No longitudinal runway graph edges or size waiver.
+ for(const allowDepartureCrossings of towerTrial?[false,true]:[false])for(const id of choices)for(const trial of departureTrials.filter(a=>a.standId===id)){
+  const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,modelId,departureTrials:[trial],departureOnly:towerTrial,includeDepartureAlternatives:towerTrial,departureWaypointNodeIds,allowDepartureCrossings});
   if(candidate.status!=="baseline-paths-ready"){failures.push({standId:id,reason:"No connected baseline path",details:candidate.failures});continue;}
   const {departure}=candidate,raw=source.stands[Number(id.split("/")[1])];
   if(candidate.modelId!==modelId)throw Error("Staged departure model mismatch");
@@ -78,7 +83,10 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
    if(!samePose(livePose(push,0),{...stand.position,heading:stand.heading}))throw Error("Native pushback does not match parked pose");
    if(!samePose(livePose(push,push.length),livePose(taxi,0)))throw Error("Native taxi does not match actual pushback release");
    if(pushLimit.kind!=="pushback complete"||pushLimit.distance!==push.length)throw Error("Pushback runway protection: "+pushLimit.kind);
-   if(taxiLimit.kind!=="holding point"||taxiLimit.distance<.1)throw Error("Taxi runway protection: "+taxiLimit.kind);
+   const verification=allowDepartureCrossings?verifyXpDepartureCrossings(taxi,barriers,airport,runwayEnd):null;
+   const finalHold=verification?.status==="verified"?verification.hold:taxiLimit;
+   if(allowDepartureCrossings&&verification.status!=="verified")throw Error("Taxi crossing preflight: "+verification.reason);
+   if(finalHold.kind!=="holding point"||taxiLimit.distance<.1)throw Error("Taxi runway protection: "+taxiLimit.kind);
    if(!pavementClear(push,push.length,surface)||!pavementClear(taxi,taxiLimit.distance,surface))throw Error("Native centerline off mapped pavement before hold");
    let takeoff=null;
    if(towerTrial){
@@ -86,12 +94,12 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
     // Pure geometric preflight uses exactly the normal Tower planner;
     // actual clearance/roll/OFF are generated only by the live lifecycle.
     const environmentAt=at=>({wall:at,runways:{[airport.id]:xpDepartureRunways(source)},winds:{}});
-    const plan=towerPlan({profile:{homebase:airport},environmentAt},{origin:airport,destination:livePose(taxi,taxi.length)},{modelId},{taxi:{runwayEnd},motion:{kind:"holding point",complete:true,v:0,s:taxiLimit.distance}},taxi,barriers,0);
+    const plan=towerPlan({profile:{homebase:airport},environmentAt},{origin:airport,destination:livePose(taxi,taxi.length)},{modelId},{taxi:{runwayEnd},motion:{kind:"holding point",complete:true,v:0,s:finalHold.distance}},taxi,barriers,0);
     if(!plan)throw Error("Native Tower rejected alignment, remaining runway or protected corridor");
     takeoff={remainingM:metres(plan.start,plan.runwayEndPoint),modeledRollM:plan.perf.rollM};
    }
-   return {status:"ready",towerTrial,...(takeoff?{takeoff}:{}),airportId:data.airportId,code:data.code,fetchedAt:data.fetchedAt,modelId,stand,runwayEnd,reverse,taxi:{points,speedKt:22.5,runwayEnd,runwayNodeId:entry.runwayNodeId,distanceM:taxi.length,...(departureWaypointNodeIds!==null?{waypointNodeIds:[...departureWaypointNodeIds],mappedNodes:[...network.nodes]}:{}),route:taxiRouteInfo(network,{rank:0,wayIds:[]},undefined,data)},failures,operational:false,productionReady:false};
-  }catch(e){failures.push({standId:id,runwayNodeId:entry.runwayNodeId,reason:String(e?.message||e)});}
+   return {status:"ready",towerTrial,...(takeoff?{takeoff}:{}),airportId:data.airportId,code:data.code,fetchedAt:data.fetchedAt,modelId,stand,runwayEnd,reverse,taxi:{points,speedKt:22.5,runwayEnd,runwayNodeId:entry.runwayNodeId,distanceM:taxi.length,mappedNodes:[...network.nodes],crossingPreflight:verification?.crossings??[],routingMode:allowDepartureCrossings?"verified-crossing-fallback":"direct-without-crossing",...(departureWaypointNodeIds!==null?{waypointNodeIds:[...departureWaypointNodeIds]}:{}),route:taxiRouteInfo(network,{rank:0,wayIds:[]},undefined,data)},failures,operational:false,productionReady:false};
+  }catch(e){failures.push({standId:id,runwayNodeId:entry.runwayNodeId,allowDepartureCrossings,reason:String(e?.message||e)});}
  }
  return {status:"blocked",airportId:data.airportId,modelId,runwayEnd,failures,operational:false,productionReady:false};
 }

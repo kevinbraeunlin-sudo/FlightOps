@@ -15,6 +15,9 @@ const run=(extra={})=>stageXpDepartureProcedure({pack,source,preview,map,...scop
 test('Gate 67 native automatic departure stays exact and an actual mapped waypoint is mandatory',()=>{
  assert.equal(source.stands[57].name,'T2 Gate 67');
  const automatic=run();assert.equal(automatic.status,'staged-departure-ready',JSON.stringify(automatic).slice(0,1200));assert.equal(automatic.departure.stand.id,scope.standId);
+ assert.ok(automatic.departure.taxi.mappedNodes.length>=2);
+ assert.equal(automatic.departure.taxi.routingMode,'direct-without-crossing');
+ assert.deepEqual(automatic.departure.taxi.crossingPreflight,[]);
  const index=xpSourceNodeIndex(pack),byNative=new Map([...index].map(([s,n])=>[n,s]));
  // A baseline with no constraints does not expose graph nodes; request a
  // known native runway connection on the selected exact automatic route.

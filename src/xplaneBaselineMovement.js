@@ -8,6 +8,7 @@ import {xpSourceNodeIndex} from "./xplaneMandatoryTaxi.js";
 import {recoverXpStandAccessCandidates,buildXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
 import {surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
+import {xpDepartureBlockedRunwayNodes} from "./xpDepartureCrossingPreflight.js";
 // Explicit model-specific staged trials. Never reuse Code C local access for Code E.
 export function xpBaselineDepartureTrials(pack,source,preview,modelId){
  if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false||pack.code!==(source.metadata?.icao_id||source.metadata?.icao_code||source.ident)||preview.airportId!==pack.airportId)throw Error("Matched staging source required");
@@ -25,7 +26,7 @@ export function xpBaselineDepartureTrials(pack,source,preview,modelId){
  const curved=buildXpStandAccessCandidates(source,surface,code,"pushback",unresolved,{extended:true,alternatives:true}).filter(c=>c.taxiSamples?.length>=2&&index.has(c.networkSourceNode));
  return [...ordinary,...curved.map(c=>({standId:"xp-stand/"+c.standIndex,networkEndNode:index.get(c.networkSourceNode),verified:false,departureOnly:true,trial:{standIndex:c.standIndex,name:c.name,connection:"independent-curved-pushback",towSourceCode:c.sourceCode,towSourceNodes:c.sourceNodes,aligned:{samples:c.samples,length:c.lengthM,taxiHeading:c.samples.at(-1).heading},taxiOut:{samples:c.taxiSamples,length:c.taxiSamples.at(-1).s,networkEndNode:c.networkSourceNode,sourceEdges:[{from:c.directedSourceNodes[0],to:c.directedSourceNodes[1],code:c.sourceCode,name:source.edges[c.edgeIndex].name}]}}}))];
 }
-export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",standId=null,runwayEnd="05R",includeDepartureAlternatives=false,departureTrials=null,departureOnly=false,departureWaypointNodeIds=null}={}){
+export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",standId=null,runwayEnd="05R",includeDepartureAlternatives=false,departureTrials=null,departureOnly=false,departureWaypointNodeIds=null,allowDepartureCrossings=false}={}){
  // First functional slice: use existing A320 stand trial and independent forward arrival.
  // This is a staged controller input candidate, not an operational pack or ATC clearance.
  if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false)throw Error("Staging pack required");
@@ -60,7 +61,7 @@ export function buildXpBaselineMovement(pack,source,preview,{modelId="a320-200",
    const blockedEdges=direction==="departure"?pack.graph.edges.flatMap(e=>{if(!["taxiway","taxilane"].includes(e.kind))return [];const next=e.from===node?e.to:e.to===node?e.from:null;return next!=null&&turn(bearing(coordinates(node),coordinates(next)),local.heading)>90?[node+":"+next]:[];}):[];
    for(const runwayNodeId of runwayConnections(data,runway.id)){
     try{
-     const path=computeTaxiRoute(data,{standId:a.standId,modelId,runwayId:runway.id,runwayEnd,runwayNodeId,direction,routeMode:"network",wayIds:[],speedKt:22.5,blockedNodeIds:allRunwayNodes.filter(n=>n!==runwayNodeId),blockedEdges,...(direction==="departure"&&departureWaypointNodeIds!==null?{waypointNodeIds:departureWaypointNodeIds}:{})});
+     const path=computeTaxiRoute(data,{standId:a.standId,modelId,runwayId:runway.id,runwayEnd,runwayNodeId,direction,routeMode:"network",wayIds:[],speedKt:22.5,blockedNodeIds:direction==="departure"?xpDepartureBlockedRunwayNodes(pack,runway,runwayNodeId,allowDepartureCrossings):allRunwayNodes.filter(n=>n!==runwayNodeId),blockedEdges,...(direction==="departure"&&departureWaypointNodeIds!==null?{waypointNodeIds:departureWaypointNodeIds}:{})});
      const expected=direction==="arrival"?[runwayNodeId,node]:[node,runwayNodeId];
      if(path.nodes[0]!==expected[0]||path.nodes.at(-1)!==expected[1]||path.nodes.length<2)continue;
      const h=direction==="arrival"?bearing(coordinates(path.nodes.at(-2)),coordinates(node)):bearing(coordinates(node),coordinates(path.nodes[1]));
