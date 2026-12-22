@@ -125,7 +125,7 @@ export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehic
 // actual pose. The joined path is admitted from the exact current progress.
 export function prepareRollingTaxiIn(ctx,state,tail,record,at,barriers,vehicles=[],owners=[]){
  const g=record.groundPreview,l=g?.landing,e=l?.exit,origin=ctx.profile.homebase;
- const fail=reason=>{if(ctx.xpStagingArrival||ctx.xpStagingArrivals)g.rollingTaxiInReason=reason;return null;};
+ const fail=reason=>{if(ctx.xpStagingArrival||ctx.xpStagingArrivals||ctx.xpStagingCases)g.rollingTaxiInReason=reason;return null;};
  if(tail.phase!=="Taxi-in"||l?.stage!=="Runway clear"||!e?.path)return null;
  const prefix=exitGroundPath(e),motion=g.motion?.kind==="exit ground"?g.motion:null;
  const s=motion?.s??exitPathProgress(e,l.lastAt-(e.startedAt??l.touchdownAt)),v=g.pose.groundSpeedKt*.514444;
@@ -148,7 +148,7 @@ export function prepareRollingTaxiIn(ctx,state,tail,record,at,barriers,vehicles=
 
 // Read-only lookahead from a verified candidate release point. Reuse exactly
 // the same directed taxi-in geometry and preference policy as Ground.
-export function predictedArrivalTaxiDistance(ctx,tail,record,exit,releasePose,barriers,stand=record.arrivalStand?.status==="Reserved"?record.arrivalStand.stand:null){
+export function predictedArrivalTaxiPlan(ctx,tail,record,exit,releasePose,barriers,stand=record.arrivalStand?.status==="Reserved"?record.arrivalStand.stand:null){
  if(!stand)return null;
  const g={...record.groundPreview,pose:releasePose,landing:{...record.groundPreview.landing,exit}};
  try{
@@ -156,7 +156,7 @@ export function predictedArrivalTaxiDistance(ctx,tail,record,exit,releasePose,ba
   const candidate=validateStand(stand,{allowXpArrival:xpArrivalStandAdmitted(ctx,stand,tail.modelId)});
   const origin=ctx.profile.homebase,max=ctx.profile.fleet?.find(a=>a.id===tail.id)?.maxTaxiSpeedKt??null;
   const path=planToStand(ctx,tail,g,candidate,origin,barriers,exit.releaseNodeId,[],max);
-  if(path)return path.path.length;
+  if(path)return {...path,handoff:"stopped",distanceM:path.path.length};
   // A stopped aircraft cannot pivot into a new heading. Forecast a
   // rounded rolling join only if it can begin before the seam, after the
   // full protected runway exit is clear, and at the actual predicted speed.
@@ -170,8 +170,11 @@ export function predictedArrivalTaxiDistance(ctx,tail,record,exit,releasePose,ba
   if(metres(projected,pose)>.1||turn(projected.heading,pose.heading)>.5)return null;
   const limit=verifiedTaxiInLimit(joined,barriers,origin,s);
   if(!limit||!liveGroundCanContinue(joined,s,v,limit.distance))return null;
-  return rolling.path.length;
+  return {...rolling,handoff:"rolling",distanceM:rolling.path.length};
  }catch{return null;}
+}
+export function predictedArrivalTaxiDistance(ctx,tail,record,exit,releasePose,barriers,stand){
+ return predictedArrivalTaxiPlan(ctx,tail,record,exit,releasePose,barriers,stand)?.distanceM??null;
 }
 
 export function planTaxiInRecovery(ctx,tail,g,barriers,blockedEdges){
