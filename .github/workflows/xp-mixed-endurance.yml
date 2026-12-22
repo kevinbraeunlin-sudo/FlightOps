@@ -21,6 +21,9 @@ on:
       - 'src/progressiveRunwayExit.js'
       - 'src/progressiveLiveLab.js'
       - 'test/progressiveTaxiIn.test.js'
+      - 'test/mixedGroundTraffic.test.js'
+      - 'test/liveAircraftGround.test.js'
+      - 'test/progressiveRunwayCrossing.test.js'
 permissions:
   contents: read
 jobs:
@@ -33,7 +36,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/xpEnduranceScope.test.js test/xpArrivalHandoff.test.js test/xpDepartureCrossingPreflight.test.js test/progressiveTaxiIn.test.js test/progressiveStandRelease.test.js test/progressiveRunwayExit.test.js test/xpArrivalExitContinuity.test.js
+      - run: node --test test/xpEnduranceScope.test.js test/xpArrivalHandoff.test.js test/xpDepartureCrossingPreflight.test.js test/progressiveTaxiIn.test.js test/progressiveStandRelease.test.js test/progressiveRunwayExit.test.js test/xpArrivalExitContinuity.test.js test/mixedGroundTraffic.test.js test/liveAircraftGround.test.js test/progressiveRunwayCrossing.test.js
   two:
     needs: scope
     runs-on: ubuntu-latest
@@ -83,5 +86,22 @@ jobs:
         if: always()
         with:
           name: mixed-native-three
+          path: xp-mixed-results/
+          if-no-files-found: warn
+  five:
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: timeout --signal=TERM 80m node scripts/verify-xp-mixed-endurance.mjs --five --alternatives
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mixed-native-five
           path: xp-mixed-results/
           if-no-files-found: warn
