@@ -2,7 +2,7 @@
 // shared live Ground protection and stable stand allocation. Game only.
 import {bearing,distance} from "./runwayPlanning.js";
 import {validateStand} from "./gatePlanning.js";
-import {xpArrivalStandAdmitted} from "./xplanePoeArrival.js";
+import {xpArrivalStandAdmitted,arrivalHandoffBlockedEdges} from "./xplanePoeArrival.js";
 import {standRoutingSource} from "./standLeadIn.js";
 import {airportPreference} from "./airportPreferences.js";
 import {operatingTaxiOptions,mergeOperatingTaxiOptions} from "./airportOperatingProfiles.js";
@@ -51,6 +51,11 @@ function planToStand(ctx,tail,g,stand,origin,barriers,release,extraBlocked=[],ma
  const blockedEdges=new Set([...extraBlocked,...data.graph.edges.filter(x=>x.kind==="runway").flatMap(x=>[x.from+":"+x.to,x.to+":"+x.from])]);
  // A stationary legacy release must continue the actual tangent.
  // A rolling continuation may instead round the exit/taxiway junction.
+ // Native staging checks the incoming direction at the stand anchor.
+ // Apply that same constraint during the actual graph search, rather
+ // than let a shortest path with an invalid terminal join hide a valid
+ // alternative. Geometry and actual clearance still decide acceptance.
+ if(data.source==="x-plane-apt.dat"&&access.length>1)for(const edge of arrivalHandoffBlockedEdges(source,anchor,bearing(access.at(-1),access.at(-2))))blockedEdges.add(edge);
  const maxEntryTurn=rollingJoin?105:5;
  for(const x of data.graph.edges){
   const next=x.from===release?x.to:x.to===release?x.from:null;
