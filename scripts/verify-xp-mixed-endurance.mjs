@@ -36,7 +36,7 @@ try{
   state=advanceLiveProgressiveDay(state,start+m*MIN,ctx);
   const rows=rowsOf(state),markers=liveLabMarkers(state,scenario),report=liveLabReport(state,scenario);
   result.simulatedMinutes=m;result.completed=rows.filter(([,r])=>finite(r.actual.IN)).length;
-  result.legs=rows.map(([key,r])=>({key,aircraftId:r.aircraftId,modelId:scenario.profile.fleet.find(t=>t.id===r.aircraftId)?.modelId,number:r.number,scheduled:r.scheduled,actual:r.actual,originId:r.originId,destinationId:r.destinationId,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason??r.groundPreview?.approach?.reason??r.groundPreview?.towerWait??r.activationWait,departureStand:r.groundPreview?.stand?.id,arrivalStand:r.arrivalStand?.stand?.id,arrivalReservation:r.arrivalStand?{status:r.arrivalStand.status,reason:r.arrivalStand.reason,history:r.arrivalStand.history,assignedAt:r.arrivalStand.assignedAt,leadMinutes:Number.isFinite(r.actual.ON)&&Number.isFinite(r.arrivalStand.assignedAt)?(r.actual.ON-r.arrivalStand.assignedAt)/60000:null,plan:r.arrivalStand.arrivalPlan?{runwayEnd:r.arrivalStand.arrivalPlan.runwayEnd,exitRef:r.arrivalStand.arrivalPlan.exitRef,releaseNodeId:r.arrivalStand.arrivalPlan.releaseNodeId,standId:r.arrivalStand.arrivalPlan.standId,taxiDistanceM:r.arrivalStand.arrivalPlan.taxiDistanceM,handoff:r.arrivalStand.arrivalPlan.handoff,plannedAt:r.arrivalStand.arrivalPlan.plannedAt}:null}:null,rollingTaxiInReason:r.groundPreview?.rollingTaxiInReason,landingRunway:r.groundPreview?.landing?.plan?.ident,landingStage:r.groundPreview?.landing?.stage,exit:r.groundPreview?.landing?.exit?{ref:r.groundPreview.landing.exit.exitRef,releaseNodeId:r.groundPreview.landing.exit.releaseNodeId,chain:r.groundPreview.landing.exit.chain}:null,rolloutDecision:r.groundPreview?.landing?.rolloutDecision,pose:r.groundPreview?.pose,blocker:r.groundPreview?.blocker,goArounds:r.groundPreview?.approach?.goAroundCount??0}));
+  result.legs=rows.map(([key,r])=>({key,aircraftId:r.aircraftId,modelId:scenario.profile.fleet.find(t=>t.id===r.aircraftId)?.modelId,number:r.number,scheduled:r.scheduled,actual:r.actual,originId:r.originId,destinationId:r.destinationId,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason??r.groundPreview?.approach?.reason??r.groundPreview?.towerWait??r.activationWait,departureStand:r.groundPreview?.stand?.id,arrivalStand:r.arrivalStand?.stand?.id,arrivalReservation:r.arrivalStand?{status:r.arrivalStand.status,reason:r.arrivalStand.reason,history:r.arrivalStand.history,releaseForecast:r.arrivalStand.releaseForecast??null,assignedAt:r.arrivalStand.assignedAt,leadMinutes:Number.isFinite(r.actual.ON)&&Number.isFinite(r.arrivalStand.assignedAt)?(r.actual.ON-r.arrivalStand.assignedAt)/60000:null,plan:r.arrivalStand.arrivalPlan?{runwayEnd:r.arrivalStand.arrivalPlan.runwayEnd,exitRef:r.arrivalStand.arrivalPlan.exitRef,releaseNodeId:r.arrivalStand.arrivalPlan.releaseNodeId,standId:r.arrivalStand.arrivalPlan.standId,taxiDistanceM:r.arrivalStand.arrivalPlan.taxiDistanceM,handoff:r.arrivalStand.arrivalPlan.handoff,plannedAt:r.arrivalStand.arrivalPlan.plannedAt}:null}:null,rollingTaxiInReason:r.groundPreview?.rollingTaxiInReason,landingRunway:r.groundPreview?.landing?.plan?.ident,landingStage:r.groundPreview?.landing?.stage,exit:r.groundPreview?.landing?.exit?{ref:r.groundPreview.landing.exit.exitRef,releaseNodeId:r.groundPreview.landing.exit.releaseNodeId,chain:r.groundPreview.landing.exit.chain}:null,rolloutDecision:r.groundPreview?.landing?.rolloutDecision,pose:r.groundPreview?.pose,blocker:r.groundPreview?.blocker,goArounds:r.groundPreview?.approach?.goAroundCount??0}));
   const active=rows.filter(([,r])=>finite(r.actual.OUT)&&!finite(r.actual.IN));
   // Capture the first stopped arrival before retries overwrite useful
   // evidence. Pure read-only probes; never replace the real route/pose.
@@ -73,11 +73,21 @@ try{
     const a=ground[i],b=ground[j];
     assert.ok(!liveShapesConflict([liveShape(a,a.modelId,airport)],[liveShape(b,b.modelId,airport)]),"Sampled aircraft envelope overlap "+a.id+"/"+b.id+" at "+airport.icao);
    }
-   const claims=arrivalStandClaims(state,{id:-1},airport.id),byStand=new Map();
-   for(const c of [...claims.occupied,...claims.reservations]){
-    const old=byStand.get(c.stand.id);
-    assert.ok(old==null||old===c.aircraftId,"Double stand claim "+airport.icao+" "+c.stand.id);
-    byStand.set(c.stand.id,c.aircraftId);
+   const claims=arrivalStandClaims(state,{id:-1},airport.id),occupied=new Map(),reserved=new Map();
+   for(const c of claims.occupied){
+    assert.ok(!occupied.has(c.stand.id)||occupied.get(c.stand.id)===c.aircraftId,"Double physical stand occupancy");
+    occupied.set(c.stand.id,c.aircraftId);
+   }
+   for(const c of claims.reservations){
+    assert.ok(!reserved.has(c.stand.id)||reserved.get(c.stand.id)===c.aircraftId,"Double exclusive stand reservation");
+    reserved.set(c.stand.id,c.aircraftId);
+    const owner=occupied.get(c.stand.id);
+    if(owner!=null&&owner!==c.aircraftId){
+     const t=state.tails.find(x=>x.id===c.aircraftId),a=state.records[t?.flightKey]?.arrivalStand,f=a?.releaseForecast;
+     assert.ok(f&&f.aircraftId===owner&&f.standId===c.stand.id,"Unexplained occupied stand reservation");
+     assert.ok(!state.records[t.flightKey].actual.IN,"Conditional claim fabricated actual occupancy");
+     result.conditionalStandObserved=true;
+    }
    }
   }
   for(const [key,r] of rows){
