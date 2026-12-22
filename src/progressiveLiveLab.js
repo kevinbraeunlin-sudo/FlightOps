@@ -221,13 +221,35 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   }
   const stand=forecast[0]??null;
   const candidates=mode=>progressiveExitCandidates(ctx.data,origin,barriers,l,g.pose,vehicles,owners,t.id,mode,a,delay,!!stand);
+  const gateCache=new Map();
   const gate=e=>{
+   if(gateCache.has(e))return gateCache.get(e)?.distance??null;
    const pose=exitPose(e,e.durationMs,l.plan.fieldFt);
    for(const candidate of forecast){
     const distance=predictedArrivalTaxiDistance(ctx,t,r,e,pose,barriers,candidate);
-    if(Number.isFinite(distance))return distance;
+    if(Number.isFinite(distance)){gateCache.set(e,{stand:candidate,distance});return distance;}
    }
-   return null;
+   gateCache.set(e,null);return null;
+  };
+  // Once on the runway physical clearance is paramount. Prefer a reachable
+  // exit if it meets the current arrival deadline; otherwise retain the
+  // safe runway-vacating fallback. No new clearance or movement authority.
+  const onward=rows=>{
+   if(!integratedArrivalRequired(r.destinationId)||!stand)return rows;
+   const reachable=rows.filter(e=>Number.isFinite(gate(e))&&(traffic.nextArrivalAt==null||at+e.clearMs+5000<traffic.nextArrivalAt));
+   return reachable.length?reachable:rows;
+  };
+  const attachStand=choice=>{
+   if(!choice||!integratedArrivalRequired(r.destinationId))return choice;
+   // chooseRollout clones the exit. Recompute the read-only taxi plan for
+   // the exact selected exit, rather than mislabeling a different stand.
+   gate(choice.exit);
+   const match=gateCache.get(choice.exit);
+   if(match){
+    choice.decision={...choice.decision,standId:match.stand.id,standLabel:match.stand.label,taxiM:match.distance};
+    if(r.arrivalStand?.stand?.id!==match.stand.id)r.arrivalStand=groundArrivalReservation(r,t,match.stand,at);
+   }
+   return choice;
   };
   const normal=candidates("Normal");
   const firstNormal=normal.find(e=>!e.onwardAlternative)??normal[0];
@@ -235,23 +257,23 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   // A later normally reachable exit is preferred over a higher brake
   // setting merely to catch an earlier or high-speed exit. Escalate
   // only for a concrete traffic deadline or a verified need to vacate.
-  const normalChoice=chooseRollout(normal,traffic,at,stand,gate);
+  const normalChoice=chooseRollout(onward(normal),traffic,at,stand,gate);
   const deadlineMissed=traffic.nextArrivalAt!=null&&(!normalChoice||normalChoice.decision.predictedClearAt+5000>=traffic.nextArrivalAt);
   if(urgent&&(!normalChoice||deadlineMissed)){
-   const fast=candidates("Expedite"),choice=chooseRollout(fast,traffic,at,stand,gate,true);
+   const fast=candidates("Expedite"),choice=chooseRollout(onward(fast),traffic,at,stand,gate,true);
    if(choice&&(!normalChoice||choice.decision.predictedClearAt<normalChoice.decision.predictedClearAt)){
     choice.decision={...choice.decision,mode:"Expedite Vacate",reason:"Traffic requires earlier verified clearance"};
-    return choice;
+    return attachStand(choice);
    }
   }
   const choice=normalChoice;
   if(choice?.decision.mode==="Long Rollout Permitted"){
    const comfort=candidates("Comfort").find(e=>e.node===choice.exit.node&&e.releaseNodeId===choice.exit.releaseNodeId&&e.chain.join(",")===choice.exit.chain.join(","));
    if(comfort&&comfort.clearMs<=firstNormal.clearMs+60000&&!rolloutUrgent(traffic,at,comfort.clearMs)&&Number.isFinite(gate(comfort))){
-    return {exit:{...comfort,startedAt:at},decision:{...choice.decision,brakeMode:"Comfort",predictedClearAt:at+comfort.clearMs,predictedReleaseAt:at+comfort.durationMs}};
+    return attachStand({exit:{...comfort,startedAt:at},decision:{...choice.decision,brakeMode:"Comfort",predictedClearAt:at+comfort.clearMs,predictedReleaseAt:at+comfort.durationMs}});
    }
   }
-  return choice;
+  return attachStand(choice);
  }
  function rejoinFromTower(t,r,g,at){
   const l=g.landing,previous=g.approach;
