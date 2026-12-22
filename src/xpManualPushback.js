@@ -1,6 +1,6 @@
 // Source-specific local authoring and explicit contour audit. No live authority.
 import {parseAirport,previewXpAirport} from './xplanePreview.js';
-import {xpContourSurface,auditXpContourPath} from './xplaneFleetContourAudit.js';
+import {xpContourSurface,auditXpContourPath,xpContourMovementBlocker} from './xplaneFleetContourAudit.js';
 import {planManualPushback} from './manualPushback.js';
 import {getAircraft} from './aircraft.js';
 export function manualXpPushbackSurface(source,airport){
@@ -24,8 +24,8 @@ export function auditXpManualPushback(draft,geometry){
  const model=getAircraft(draft.modelId);
  const samples=draft.samples.map(p=>({coordinates:geometry.surface.ll({x:p.x,y:-p.y}),heading:p.heading,s:p.s}));
  const contour=auditXpContourPath(model,samples,geometry.surface,true);
- const blocked=contour.coupledOutside>0||contour.runwayOverlap>0||contour.obstacleOverlap>0;
- return {status:blocked?'blocked':'contour-sampled',contour,nativeControllerVerified:false,forwardTaxiVerified:false,operational:false};
+ const blocker=xpContourMovementBlocker(contour);
+ return {status:blocker?'blocked':'contour-sampled',...(blocker?{reason:blocker}:{}),contour,nativeControllerVerified:false,forwardTaxiVerified:false,operational:false};
 }
 function key(preview){if(!/^[A-Z][A-Z0-9]{3}$/.test(preview?.icao||'')||!/^[a-f0-9]{40}$/.test(preview?.sourceSha||''))throw Error('Invalid source identity');return 'flightops-xp-manual-pushback:'+preview.icao+':'+preview.sourceSha;}
 export function readManualPushbackDrafts(preview,storage=globalThis.localStorage){

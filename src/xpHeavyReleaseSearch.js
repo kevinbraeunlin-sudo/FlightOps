@@ -3,7 +3,7 @@
 // edits, synthetic connectors, runway crossing or production activation.
 import {manualPushbackProfile,reversePose} from './manualPushback.js';
 import {surfaceEdgeAllowed} from './airportSurfacePolicy.js';
-import {xpContourSurface,auditXpContourPath,xpDiagnosticStandCompatibility} from './xplaneFleetContourAudit.js';
+import {xpContourSurface,auditXpContourPath,xpDiagnosticStandCompatibility,xpContourMovementBlocker} from './xplaneFleetContourAudit.js';
 import {buildXpManualPushbackDraft} from './xpManualPushback.js';
 import {checkManualNativeHandoff} from './xpManualNativeHandoff.js';
 import {getAircraft} from './aircraft.js';
@@ -49,7 +49,8 @@ export function searchHeavyRelease({pack,source,preview,map,standId,modelId,limi
    let draft;try{draft=buildXpManualPushbackDraft(map,standId,modelId,[...(lead?[reversePose(start,lead)]:[]),t.pose]);}catch(e){reject('reverse-geometry',t,lead,String(e?.message??e));continue;}
    const raw=draft.samples.map(p=>({coordinates:surface.ll({x:p.x,y:-p.y}),heading:p.heading,s:p.s}));
    const contour=auditXpContourPath(model,raw,surface,true);
-   if(contour.coupledOutside||contour.runwayOverlap||contour.obstacleOverlap){reject('swept-contour',t,lead,{outside:contour.coupledOutside,runway:contour.runwayOverlap,parts:contour.parts,overhangOnly:contour.overhangOnly});continue;}
+   const blocker=xpContourMovementBlocker(contour);
+   if(blocker){reject('swept-contour',t,lead,{blocker,outside:contour.coupledOutside,runway:contour.runwayOverlap,parts:contour.parts,overhangOnly:contour.overhangOnly});continue;}
    const native=checkManualNativeHandoff({pack,source,preview,draft});
    if(native.status!=='local-native-pass'){reject('native-handoff',t,lead,native.reason);continue;}
    results.push({target:t,leadM:lead,draft,native});

@@ -48,6 +48,19 @@ export function auditXpContourPath(model,samples,surface,towAttached=true,option
  }
  return {status:"contour-sampled",modelId:m.id,dimensionStatus:m.dimensionStatus,tugId,samples:count,aircraftOutside,tugOutside,coupledOutside,runwayOverlap,firstOutsideM,centerlineOutside,overhangOnly,gearClearance:contactModel?"unverified":"not-required-for-game-contour",gearContactStatus:contactModel?.status??"not-requested",gearOutside:contactModel?gearOutside:null,tugContactOutside:contactModel?tugContactOutside:null,overhangWithContactsOnPavement:contactModel?overhangWithContactsOnPavement:null,obstacleClearance:"unverified",obstacleDataStatus:surface.obstacles?.status??"no-obstacle-data",obstacleOverlap,obstacleIds:[...obstacleIds].sort(),parts:[...parts].sort(),approximate:true,operational:false};
 }
+// Pavement is not an obstacle polygon. Lateral wing/engine/propeller
+// overhang alone is informational; retain full shape for collision/runway
+// protection. Do not equate missing obstacle data with verified clearance.
+// Estimated wheel contact groups remain optional diagnostic evidence.
+export function xpContourMovementBlocker(c){
+ if(c?.status!=="contour-sampled"||!["coupledOutside","overhangOnly","centerlineOutside","tugOutside","runwayOverlap","obstacleOverlap"].every(k=>Number.isSafeInteger(c[k])&&c[k]>=0)||c.overhangOnly>c.coupledOutside)return "contour-evidence-missing";
+ if(c.obstacleOverlap>0)return "mapped-obstacle-overlap";
+ if(c.runwayOverlap>0)return "runway-overlap";
+ if(c.centerlineOutside>0)return "centerline-off-pavement";
+ if(c.tugOutside>0)return "tug-envelope-overhang";
+ if(c.coupledOutside>c.overhangOnly)return "other-envelope-overhang";
+ return null;
+}
 // Every catalog type is included; the shared A320-derived path is a geometry
 // stress test, NOT permission for other models to use that gate or taxiway.
 export function auditXpFleetContours(pack,preview,models=AIRCRAFT){
@@ -121,7 +134,7 @@ export function auditXpCompatibleStandContours(pack,source,preview,models=AIRCRA
   if(!out){rows.push({...eligible,status:"pushback-sampled",reason:"taxi-out-unresolved",pushback});continue;}
   if(out.sourceEdges.some(e=>!e.code||e.code<code)||t.towSourceCode<code)throw Error("Diagnostic path exceeds source size");
   const taxiOut=auditXpContourPath(model,out.samples,surface,false);
-  const flagged=[pushback,taxiOut].some(x=>x.coupledOutside||x.runwayOverlap||x.centerlineOutside||x.obstacleOverlap);
+  const flagged=[pushback,taxiOut].some(x=>xpContourMovementBlocker(x)!==null);
   rows.push({...eligible,status:flagged?"departure-geometry-flagged":"departure-sampled",reason:flagged?"sampled-contour-flag":"arrival-and-controller-unverified",pushback,taxiOut,networkEndSourceNode:out.networkEndNode});
  }
  const eligible=rows.filter(r=>r.status!=="excluded");
@@ -143,7 +156,7 @@ export function auditXpIndependentStandAccess(pack,source,preview,models=AIRCRAF
   function inspect(candidate){
    if(!candidate)return {status:"no-access-candidate"};
    const contour=auditXpContourPath(model,candidate.samples,surface,false);
-   return {status:contour.coupledOutside||contour.runwayOverlap||contour.centerlineOutside||contour.obstacleOverlap?"geometry-flagged":"geometry-sampled",networkSourceNode:candidate.networkSourceNode,edgeIndex:candidate.edgeIndex,directedSourceNodes:candidate.directedSourceNodes,sourceCode:candidate.sourceCode,lengthM:candidate.lengthM,minimumRadiusM:candidate.minimumRadiusM,searchStage:candidate.searchStage,contour,operational:false};
+   return {status:xpContourMovementBlocker(contour)!==null?"geometry-flagged":"geometry-sampled",networkSourceNode:candidate.networkSourceNode,edgeIndex:candidate.edgeIndex,directedSourceNodes:candidate.directedSourceNodes,sourceCode:candidate.sourceCode,lengthM:candidate.lengthM,minimumRadiusM:candidate.minimumRadiusM,searchStage:candidate.searchStage,contour,operational:false};
   }
   const arrival=inspect(g.arrival.get(i)),departure=stand.kind==="tie_down"&&!chart?inspect(g.departure.get(i)):{status:chart?"mandatory-procedure-pending":"pushback-procedure-required"};
   rows.push({modelId:model.id,standId:"xp-stand/"+i,standName:stand.name,standKind:stand.kind,code:match.code,scope:match.scope,arrival,departure,blockers:["external-contour-and-obstacle-clearance","controller-and-network-connection",...(chart?["mandatory-chart-route"]:[])],operational:false});

@@ -7,3 +7,6 @@ All four [v218 native jobs](https://github.com/kevinbraeunlin-sudo/FlightOps/act
 
 ## v224–225 Gate 26 B748
 v224 focused run 51055888485 passed its blocked-case diagnostic: original candidate 132 samples, 36 overhang-only right-wing flags (no centerline/tug/runway overlap), 55 rectangular protection flags, obstacle data unavailable. Source B remains Code E, B7 Code F, runway crossings at nodes 204/215 require clearance. v225 searches alternative legal release poses with unchanged radius and contour/native checks and reruns the isolated B748 candidate at exact T1 Gate 26; evidence pending. No admission.
+
+## v226 lateral overhang
+v225 search 110 attempts: 55 reverse-geometry and 55 contour rejects, many lateral-only. B748 candidate purchase/legacy restore passed, exact Gate26 bidirectional preflight blocked. Owner clarifies pure wing/engine lateral overhang not a pavement blocker. v226 retains raw contour flags and runway/obstacle/full-footprint protection, reruns search with corrected movement classification. No approved release or full operation yet.

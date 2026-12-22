@@ -8,6 +8,9 @@ on:
       - 'src/xpHeavyReleaseSearch.js'
       - 'scripts/audit-gate26-release.mjs'
       - 'test/xpHeavyReleaseSearch.test.js'
+      - 'test/xpContourMovementPolicy.test.js'
+      - 'src/xplaneFleetContourAudit.js'
+      - 'src/xpManualNativeHandoff.js'
 permissions:
   contents: read
 jobs:
@@ -20,7 +23,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/xpHeavyReleaseSearch.test.js test/xpManualNativeHandoff.test.js
+      - run: node --test test/xpContourMovementPolicy.test.js test/xpHeavyReleaseSearch.test.js test/xpManualNativeHandoff.test.js
       - run: node scripts/audit-gate26-release.mjs
       - uses: actions/upload-artifact@v4
         if: always()

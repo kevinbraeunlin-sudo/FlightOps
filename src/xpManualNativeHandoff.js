@@ -2,7 +2,7 @@
 // controller, no operational admission, no automatic fallback to another gate.
 import {surfaceEdgeAllowed} from './airportSurfacePolicy.js';
 import {xpSourceNodeIndex} from './xplaneMandatoryTaxi.js';
-import {xpContourSurface,auditXpContourPath,xpDiagnosticStandCompatibility} from './xplaneFleetContourAudit.js';
+import {xpContourSurface,auditXpContourPath,xpDiagnosticStandCompatibility,xpContourMovementBlocker} from './xplaneFleetContourAudit.js';
 import {checkXpNativePushback} from './xplaneNativePushbackCheck.js';
 import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from './liveAircraftGround.js';
 import {distance} from './runwayPlanning.js';
@@ -48,7 +48,8 @@ export function checkManualNativeHandoff({pack,source,preview,draft}){
  const contour=auditXpContourPath(model,raw,surface,true);
  const base={contour,nativeControllerVerified:false,forwardTaxiVerified:false,operational:false,productionReady:false};
  const fail=(reason,extra={})=>({...base,...extra,status:'blocked',reason});
- if(contour.coupledOutside||contour.runwayOverlap||contour.obstacleOverlap)return fail('Draft aircraft/tug contour exceeds mapped pavement or runway protection');
+ const draftBlocker=xpContourMovementBlocker(contour);
+ if(draftBlocker)return fail('Draft contour: '+draftBlocker);
  const choices=manualTaxiHandoffs(pack,surface,raw.at(-1),model.id).filter(c=>sourceIndex.get(c.sourceNode)===c.to);
  if(!choices.length)return fail('Release pose must align with a permitted mapped forward taxiway edge (within 0.5 m and 2 degrees)');
  const failures=[];
@@ -74,7 +75,8 @@ export function checkManualNativeHandoff({pack,source,preview,draft}){
    if(!found)throw Error('Native path misses a requested position or heading');
   }
   const swept=auditXpContourPath(model,actual,surface,true);
-  if(swept.coupledOutside||swept.runwayOverlap||swept.obstacleOverlap)throw Error('Native swept aircraft/tug contour blocked');
+  const sweptBlocker=xpContourMovementBlocker(swept);
+  if(sweptBlocker)throw Error('Native swept contour: '+sweptBlocker);
   return {...base,status:'local-native-pass',contour:swept,nativeControllerVerified:true,forwardTaxiVerified:true,minimumSampledRadiusM:Number.isFinite(min)?min:null,evidence,join:{wayId:join.wayId,sourceNode:join.sourceNode,nativeNode:join.to,offsetM:join.offsetM},trial,failures};
  }catch(e){failures.push({wayId:join.wayId,sourceNode:join.sourceNode,reason:String(e?.message??e)});}
  return fail(failures[0]?.reason??'Native handoff unresolved',{failures});
