@@ -13,18 +13,38 @@ import {bearing,distance} from "../src/runwayPlanning.js";
 import {computeTaxiRouteFromArrivalRelease} from "../src/taxiRouting.js";
 import {standRoutingSource} from "../src/standLeadIn.js";
 import {arrivalHandoffBlockedEdges} from "../src/xplanePoeArrival.js";
-const models=process.argv.includes("--three")?["777-300er","787-9","a320-200"]:["777-300er","787-9"];
+const five=process.argv.includes("--five");
+const models=five?["777-300er","787-9","a320-200","787-8","a350-900ulr"]:process.argv.includes("--three")?["777-300er","787-9","a320-200"]:["777-300er","787-9"];
 const additionalDestStands=process.argv.includes("--alternatives")?3:0;
 const SAMPLE_MIN=.25; // 15-second snapshots; five-minute samples miss short overlaps.
 const dir="xp-mixed-results",sha=x=>createHash("sha256").update(x).digest("hex"),MIN=60000;
 fs.mkdirSync(dir,{recursive:true});
-const result={revision:process.env.GITHUB_SHA??null,models,additionalDestStands,sampleSeconds:SAMPLE_MIN*60,scope:"isolated shared native POE; sampled ground checks; no production admission",status:"preparing",simulatedMinutes:0,expectedLegs:models.length*8,completed:0,replayVerified:false,simultaneousGround:false,simultaneousActive:false,legs:[]};
+const result={revision:process.env.GITHUB_SHA??null,models,additionalDestStands,sampleSeconds:SAMPLE_MIN*60,scope:"isolated shared native POE; sampled ground checks; no production admission",status:"preparing",simulatedMinutes:0,expectedLegs:five?40:models.length*8,completed:0,replayVerified:false,simultaneousGround:false,simultaneousActive:false,legs:[]};
 const save=()=>fs.writeFileSync(dir+"/summary.json",JSON.stringify(result,null,2));
 save();
 try{
  const raw=["public/xplane-preview/MMMX.dat","public/xplane-preview/MMMY/MMMY.dat"].map(file=>{const bytes=fs.readFileSync(file,"utf8");(result.sources??=[]).push({file,sha256:sha(bytes)});return bytes;});
  save();
- const {start,end,scenario,ctx,initial,preflight,expectedLegs}=createXpMixedEnduranceScenario(...raw,{modelIds:models,additionalDestStands});
+ let munichRaw=null;
+ if(five){
+  const {normalizeXpSourceIndex,verifyXpSourceBytes}=await import("../src/xpSourceAcquisition.js");
+  const base="https://kevinbraeunlin-sudo.github.io/FlightOps/xplane-preview/";
+  async function bytes(url,limit){
+   const response=await fetch(url,{signal:AbortSignal.timeout(60000)});assert.ok(response.ok,"Source HTTP "+response.status+" "+url);
+   const reader=response.body.getReader(),chunks=[];let total=0;
+   for(;;){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>limit){await reader.cancel();throw Error("Source exceeds bounded size");}chunks.push(value);}
+   return Buffer.concat(chunks,total);
+  }
+  const index=JSON.parse((await bytes(base+"index.json",2*1024*1024)).toString("utf8"));
+  assert.equal(index.sourceSha256,"82df60d737257f183b9a3c53aaaaf24ec5658a5f82656de7986ae9304afb6cce","Published source archive revision differs");
+  const entry=normalizeXpSourceIndex(index).get("EDDM");assert.ok(entry,"EDDM not published");
+  const file=base+entry.path,source=await verifyXpSourceBytes(await bytes(file,12*1024*1024),entry,{id:44,icao:"EDDM",lat:48.3538,lng:11.7861});
+  munichRaw=source.raw;assert.equal(sha(munichRaw),"b3d881ef294eec754b05a678574180665fa8349ae0f8c4b18877eff454bcc2c8","EDDM raw source changed");
+  result.sources.push({file,sha256:sha(munichRaw),gitBlobSha:source.gitBlobSha,archiveSha256:index.sourceSha256});save();
+ }
+ const {start,end,scenario,ctx,initial,preflight,expectedLegs}=createXpMixedEnduranceScenario(...raw,{modelIds:models,additionalDestStands,munichRaw});
+ result.airports=scenario.mappedAirports.map(a=>a.icao);result.requestedHours=(end-start)/3600000;
+ assert.equal(expectedLegs,five?40:models.length*8);
  result.preflight=preflight;result.expectedLegs=expectedLegs;result.packHashes=Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))]));
  const trace=dir+"/samples.jsonl";fs.writeFileSync(trace,"");
  let state=initial,checkpoint=null;
@@ -69,6 +89,8 @@ try{
   assert.ok(markers.every(x=>[x.lat,x.lng,x.heading].every(finite)));
   for(const airport of scenario.mappedAirports){
    const ground=markers.filter(x=>x.airportId===airport.id&&!x.airborne),moving=ground.filter(x=>x.groundSpeedKt>.01);
+   const taxi=moving.filter(x=>["Taxi-in","Taxi-out","Taxi route ready"].includes(state.records[state.tails.find(t=>t.id===x.id)?.flightKey]?.groundPreview?.stage));
+   if(taxi.length>=2&&!result.firstSimultaneousTaxi)result.firstSimultaneousTaxi={minute:m,airport:airport.icao,aircraft:taxi.map(x=>({id:x.id,modelId:x.modelId,speedKt:x.groundSpeedKt,phase:x.phase}))};
    if(moving.length>=2&&!result.simultaneousGround){result.simultaneousGround=true;result.firstSimultaneousGround={minute:m,airport:airport.icao,aircraft:moving.map(x=>({id:x.id,modelId:x.modelId,phase:x.phase,speedKt:x.groundSpeedKt,lat:x.lat,lng:x.lng}))};}
    for(let i=0;i<ground.length;i++)for(let j=i+1;j<ground.length;j++){
     const a=ground[i],b=ground[j];
@@ -104,7 +126,7 @@ try{
    for(let i=1;i<legs.length;i++)if(finite(legs[i].actual.OUT))assert.ok(finite(legs[i-1].actual.IN)&&legs[i].actual.OUT>legs[i-1].actual.IN,"Tail left before prior actual IN");
   }
   // Prefer replay during genuinely overlapping operations, not only idle parking.
-  if(!checkpoint&&active.length>=2&&m<2870)checkpoint={minute:m,state:JSON.parse(JSON.stringify(state))};
+  if(!checkpoint&&active.length>=2&&m<(end-start)/MIN-10)checkpoint={minute:m,state:JSON.parse(JSON.stringify(state))};
   if(checkpoint&&!result.replayVerified&&m===checkpoint.minute+10){
    let restored=checkpoint.state;for(let n=checkpoint.minute+SAMPLE_MIN;n<=m;n+=SAMPLE_MIN)restored=advanceLiveProgressiveDay(restored,start+n*MIN,ctx);
    assert.deepEqual(restored,state,"Shared mixed checkpoint replay diverged");result.replayVerified=true;save();
@@ -116,5 +138,5 @@ try{
  assert.ok(result.replayVerified,"No overlapping checkpoint replay");
  assert.ok(state.tails.every(t=>t.airportId===42),"Tail did not return home");
  assert.deepEqual(Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))])),result.packHashes,"Source pack mutated");
- result.status="passed";save();console.log("MIXED SUCCESS "+JSON.stringify({models,additionalDestStands,completed:result.completed,expectedLegs,sampleSeconds:result.sampleSeconds,firstSimultaneousGround:result.firstSimultaneousGround,simultaneousGround:result.simultaneousGround,replayVerified:result.replayVerified,preflight:result.preflight.map(({attempts,...x})=>x),legs:result.legs.map(x=>({key:x.key,modelId:x.modelId,actual:x.actual,arrivalStand:x.arrivalStand,arrivalReservation:x.arrivalReservation,goArounds:x.goArounds}))}));
-}catch(e){result.status="failed";result.error=String(e?.stack??e);if(e?.preflight)result.failedPreflight=e.preflight;save();console.error(result.error);console.error("MIXED FAILURE "+JSON.stringify({models:result.models,simulatedMinutes:result.simulatedMinutes,completed:result.completed,expectedLegs:result.expectedLegs,sampleSeconds:result.sampleSeconds,firstSimultaneousGround:result.firstSimultaneousGround,simultaneousGround:result.simultaneousGround,simultaneousActive:result.simultaneousActive,replayVerified:result.replayVerified,preflight:result.preflight?.map(({attempts,...x})=>x),failedPreflight:result.failedPreflight?.icao??null,legs:result.legs,stallProbes:result.stallProbes,latest:result.latest}));process.exitCode=1;}
+ result.status="passed";save();console.log("MIXED SUCCESS "+JSON.stringify({models,additionalDestStands,airports:result.airports,requestedHours:result.requestedHours,firstSimultaneousTaxi:result.firstSimultaneousTaxi??null,conditionalStandObserved:result.conditionalStandObserved??false,completed:result.completed,expectedLegs,sampleSeconds:result.sampleSeconds,firstSimultaneousGround:result.firstSimultaneousGround,simultaneousGround:result.simultaneousGround,replayVerified:result.replayVerified,preflight:result.preflight.map(({attempts,...x})=>x),legs:result.legs.map(x=>({key:x.key,modelId:x.modelId,actual:x.actual,arrivalStand:x.arrivalStand,arrivalReservation:x.arrivalReservation,goArounds:x.goArounds}))}));
+}catch(e){result.status="failed";result.error=String(e?.stack??e);if(e?.preflight)result.failedPreflight=e.preflight;save();console.error(result.error);console.error("MIXED FAILURE "+JSON.stringify({models:result.models,airports:result.airports,firstSimultaneousTaxi:result.firstSimultaneousTaxi??null,conditionalStandObserved:result.conditionalStandObserved??false,simulatedMinutes:result.simulatedMinutes,completed:result.completed,expectedLegs:result.expectedLegs,sampleSeconds:result.sampleSeconds,firstSimultaneousGround:result.firstSimultaneousGround,simultaneousGround:result.simultaneousGround,simultaneousActive:result.simultaneousActive,replayVerified:result.replayVerified,preflight:result.preflight?.map(({attempts,...x})=>x),failedPreflight:result.failedPreflight?.icao??null,legs:result.legs,stallProbes:result.stallProbes,latest:result.latest}));process.exitCode=1;}
