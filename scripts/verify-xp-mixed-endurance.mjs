@@ -13,7 +13,8 @@ import {bearing,distance} from "../src/runwayPlanning.js";
 import {computeTaxiRouteFromArrivalRelease} from "../src/taxiRouting.js";
 import {standRoutingSource} from "../src/standLeadIn.js";
 import {arrivalHandoffBlockedEdges} from "../src/xplanePoeArrival.js";
-const five=process.argv.includes("--five");
+const gate18=process.argv.includes("--gate18");
+const five=gate18||process.argv.includes("--five");
 const models=five?["777-300er","787-9","a320-200","787-8","a350-900ulr"]:process.argv.includes("--three")?["777-300er","787-9","a320-200"]:["777-300er","787-9"];
 const additionalDestStands=process.argv.includes("--alternatives")?3:0;
 const SAMPLE_MIN=.25; // 15-second snapshots; five-minute samples miss short overlaps.
@@ -46,6 +47,14 @@ try{
  result.airports=scenario.mappedAirports.map(a=>a.icao);result.requestedHours=(end-start)/3600000;
  assert.equal(expectedLegs,five?40:models.length*8);
  result.preflight=preflight;result.expectedLegs=expectedLegs;result.packHashes=Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))]));
+ if(gate18){
+  const {verifyGate18Release}=await import("./verify-xp-gate-release.mjs");
+  result.scope="isolated Gate18 conditional release probe, real five-tail movement; not full endurance";
+  result.expectedLegs=null;result.status="running";save();
+  result.gateRelease=verifyGate18Release({start,end,scenario,ctx,initial,preflight,expectedLegs});
+  assert.deepEqual(Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))])),result.packHashes,"Source pack changed");
+  result.status="completed";save();process.exit(0);
+ }
  const trace=dir+"/samples.jsonl";fs.writeFileSync(trace,"");
  let state=initial,checkpoint=null;
  const prior=new Map(),keys=["OUT","OFF","ON","IN"],finite=Number.isFinite;
