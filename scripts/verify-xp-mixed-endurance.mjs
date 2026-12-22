@@ -9,6 +9,10 @@ import {arrivalStandClaims,arrivalStandPool} from "../src/progressiveArrivalStan
 import {previewTaxiInToStand} from "../src/progressiveTaxiIn.js";
 import {xpArrivalStandAdmitted} from "../src/xplanePoeArrival.js";
 import {runwayBarriers} from "../src/liveAircraftGround.js";
+import {bearing,distance} from "../src/runwayPlanning.js";
+import {computeTaxiRouteFromArrivalRelease} from "../src/taxiRouting.js";
+import {standRoutingSource} from "../src/standLeadIn.js";
+import {arrivalHandoffBlockedEdges} from "../src/xplanePoeArrival.js";
 const models=process.argv.includes("--three")?["777-300er","787-9","a320-200"]:["777-300er","787-9"];
 const dir="xp-mixed-results",sha=x=>createHash("sha256").update(x).digest("hex"),MIN=60000;
 fs.mkdirSync(dir,{recursive:true});
@@ -41,8 +45,16 @@ try{
    if(!t||!airport)continue;
    try{
     const local={...ctx,data:ctx.groundByAirport[airport.id],profile:{...ctx.profile,homebase:airport}},barriers=runwayBarriers(local.data,airport);
-    const candidates=ctx.environmentAt(state.cursor).stands[airport.id]??[],pool=arrivalStandPool(local,state,t,r,state.cursor,barriers,markers.filter(x=>!x.airborne&&x.airportId===airport.id),r.groundPreview.landing.plan);
-    const probe=candidates.map(stand=>({id:stand.id,label:stand.label,admitted:xpArrivalStandAdmitted(local,stand,t.modelId),available:pool?.remaining.some(s=>s.id===stand.id)??false,route:!!previewTaxiInToStand(local,t.modelId,stand,r.groundPreview,barriers)}));
+    const candidates=ctx.environmentAt(state.cursor).stands[airport.id]??[],pool=arrivalStandPool(local,state,t,r,state.cursor,barriers,markers.filter(x=>!x.airborne&&x.airportId===airport.id).map(x=>({id:x.id,modelId:x.modelId,pose:x})),r.groundPreview.landing.plan);
+    const probe=candidates.map(stand=>{
+     const g=r.groundPreview,e=g.landing.exit,release=e.releaseNodeId,anchor=stand.nodeId,source=standRoutingSource(local.data,stand,"arrival"),nodes=source.graph.nodes,point=n=>({lat:n.lat,lng:n.lon}),turn=(a,b)=>Math.abs((a-b+540)%360-180);
+     const blocked=new Set(source.graph.edges.filter(x=>x.kind==="runway").flatMap(x=>[x.from+":"+x.to,x.to+":"+x.from]));
+     for(const edge of source.graph.edges){const n=edge.from===release?edge.to:edge.to===release?edge.from:null;if(n!=null&&nodes[n]&&turn(g.pose.heading,bearing(g.pose,point(nodes[n])))>5)blocked.add(release+":"+n);}
+     const request={direction:"arrival",modelId:t.modelId,runwayId:e.runwayId,runwayEnd:g.landing.plan.ident,runwayNodeId:e.node,standId:stand.id,speedKt:22.5,wayIds:[],blockedNodeIds:(e.chain??[]).slice(0,-1).filter(n=>n!==release&&n!==anchor)};
+     const graph=edges=>{try{const p=computeTaxiRouteFromArrivalRelease(source,{...request,blockedEdges:edges},release);return {nodes:p.nodes,distanceM:p.distanceM,terminalTurn:p.nodes.length>1?turn(bearing(point(nodes[p.nodes.at(-2)]),point(nodes[anchor])),bearing(stand.accessPath.at(-1),stand.accessPath.at(-2))):null};}catch(e){return {error:String(e?.message??e)};}};
+     const admitted=xpArrivalStandAdmitted(local,stand,t.modelId);
+     return {id:stand.id,label:stand.label,admitted,available:pool?.remaining.some(s=>s.id===stand.id)??false,route:!!previewTaxiInToStand(local,t.modelId,stand,g,barriers),...(admitted?{anchor,releaseDistanceM:distance(g.pose,point(nodes[release]))*1852,graph:graph(blocked),terminalFilteredGraph:graph(new Set([...blocked,...arrivalHandoffBlockedEdges(source,anchor,bearing(stand.accessPath.at(-1),stand.accessPath.at(-2)))]))}:{})};
+    });
     (result.stallProbes??=[]).push({key,minute:m,airport:airport.icao,modelId:t.modelId,probe,rolloutDecision:r.groundPreview.landing.rolloutDecision,pose:r.groundPreview.pose,exit:r.groundPreview.landing.exit?.releaseNodeId});
    }catch(e){(result.stallProbes??=[]).push({key,error:String(e?.message??e)});}
   }
