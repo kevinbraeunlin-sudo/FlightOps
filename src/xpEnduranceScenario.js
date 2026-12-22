@@ -73,7 +73,8 @@ export function createXpEnduranceScenario(mexRaw,destRaw,{modelId="777-300er",pu
 // Diagnostic-only shared POE state. Start with two released widebody models;
 // the production dispatcher, airport admission registry and player saves are
 // not changed. The fixture fixes duties to make regressions reproducible.
-export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-300er","787-9"] ,additionalDestStands=0,munichRaw=null}={}){
+export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-300er","787-9"] ,additionalDestStands=0,munichRaw=null,a320HomeStandId=null}={}){
+ if(a320HomeStandId!==null&&(!["xp-stand/10","xp-stand/11","xp-stand/12","xp-stand/13"].includes(a320HomeStandId)||!modelIds.includes("a320-200")))throw Error("Unsupported exact A320 gate diagnostic");
  if(!Number.isSafeInteger(additionalDestStands)||additionalDestStands<0||additionalDestStands>3)throw Error("Invalid alternative stand count");
  if(!Array.isArray(modelIds)||modelIds.length<2||modelIds.length>(munichRaw?5:3)||new Set(modelIds).size!==modelIds.length||!modelIds.every(xpStagedAircraftSupported))throw Error("Distinct supported native models required");
  const target=DESTINATIONS.MMMY,mex=load(mexRaw,{id:42,icao:"MMMX",iata:"MEX",name:"Mexico City",lat:19.436,lng:-99.072}),mty=load(destRaw,target.airport);
@@ -90,7 +91,9 @@ export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-30
   const legPlan=long?[{departure:"06:00",days:[0],reverse:false,blockMinutes:840},{departure:"06:00",days:[1],reverse:true,blockMinutes:840}]:xpEnduranceLegPlan().map(l=>({...l,days:extended?[0,1,2]:l.days}));
   expectedLegs+=legPlan.reduce((n,r)=>n+r.days.length,0);
   const id=i+1;
-  const a=pair(mex,s=>/57A/i.test(s.label),["05R","23L","05L","23R"],modelId,0,i===0?"xp-stand/57":null,homePairs);
+  const exact=i===0?"xp-stand/57":modelId==="a320-200"?a320HomeStandId:null;
+  if(modelId==="a320-200"&&exact&&mex.source.stands[Number(exact.split("/")[1])]?.name!=="T1 Gate "+exact.split("/")[1])throw Error("Exact T1 gate source identity changed");
+  const a=pair(mex,s=>/57A/i.test(s.label),["05R","23L","05L","23R"],modelId,0,exact,homePairs);
   const b=pair(station,stationTarget.preferred,stationTarget.runways,modelId,0,null,destPairs);
   homePairs.push({modelId,stand:a.stand});destPairs.push({modelId,stand:b.stand});
   // Keep the original primary (including the F03 regression). Additional
