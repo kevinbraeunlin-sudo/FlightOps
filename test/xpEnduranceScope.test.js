@@ -43,3 +43,15 @@ test("mixed staging resolves exact airport, model, stand and direction; rejects 
  assert.equal(xpArrivalCase({...inbound,xpStagingCases:[first,first]},c,"777-300er"),null);
  assert.equal(xpDepartureCase({data:{airportId:42},xpStagingDeparture:first.departure},route,"777-300er",a).departure,first.departure);
 });
+
+test("additional exact departure stands do not create an ambiguous inbound scope",()=>{
+ const a={id:"xp-stand/57"},b={id:"xp-stand/58"},c={id:"xp-stand/69"};
+ const first={departure:{airportId:42,modelId:"787-9",stand:a},arrival:{airportId:43,modelId:"787-9",stands:[c]},air:{originId:42,destinationId:43,modelId:"787-9"}};
+ const secondary={...first,departure:{...first.departure,stand:b},arrivalScope:false};
+ const ctx={data:{airportId:42},xpStagingCases:[first,secondary]},route={origin:{id:42},destination:{id:43}};
+ assert.equal(xpDepartureCase(ctx,route,"787-9",a),first);
+ assert.equal(xpDepartureCase(ctx,route,"787-9",b),secondary);
+ assert.equal(xpArrivalCase({...ctx,data:{airportId:43}},c,"787-9"),first);
+ assert.equal(xpArrivalCase({...ctx,data:{airportId:43},xpStagingCases:[secondary]},c,"787-9"),null);
+ assert.equal(xpArrivalCase({...ctx,data:{airportId:43},xpStagingCases:[first,{...secondary,arrivalScope:true}]},c,"787-9"),null);
+});
