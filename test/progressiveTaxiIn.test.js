@@ -220,3 +220,29 @@ test("live Center may reserve a mapped free stand before descent, without fabric
  assert.equal(rr.actual.ON,undefined);assert.equal(rr.actual.IN,undefined);
  assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(first)),2000,c),advanceLiveProgressiveDay(s,2000,c));
 });
+
+test("integrated reservation rejects graph-only stand and accepts only a verified plan, revalidates without moving aircraft",()=>{
+ const s=state(),t=s.tails[0],r=s.records[key],b=runwayBarriers(data,o);
+ t.phase="Airborne";t.airportId=null;r.actual={OUT:-5000,OFF:-4000};
+ const before=JSON.stringify(s),blocked=reserveArrivalStand(ctx,s,t,r,1000,b,[],"Early arrival planning",null,()=>null);
+ assert.equal(blocked.status,"Pending");assert.equal(blocked.stand,null);assert.equal(JSON.stringify(s),before);
+ const make=runwayEnd=>candidate=>({version:1,standId:candidate.id,runwayEnd,releaseNodeId:3,taxiPoints:[release,junction,park]});
+ const a=reserveArrivalStand(ctx,s,t,r,1000,b,[],"Early arrival planning",null,make("09"));
+ assert.equal(a.status,"Reserved");assert.equal(a.arrivalPlan.standId,stand.id);assert.equal(a.assignedAt,1000);
+ r.arrivalStand=a;
+ const revised=reserveArrivalStand(ctx,s,t,r,2000,b,[],"Approach",null,make("27"));
+ assert.equal(revised.assignedAt,1000);assert.equal(revised.arrivalPlan.runwayEnd,"27");
+ r.arrivalStand=revised;
+ const lost=reserveArrivalStand(ctx,s,t,r,3000,b,[],"Approach",null,()=>null);
+ assert.equal(lost.status,"Pending");assert.equal(lost.history.at(-1).standId,stand.id);
+ assert.equal(r.actual.ON,undefined);assert.equal(r.actual.IN,undefined);
+});
+import {predictedArrivalTaxiPlan,predictedArrivalTaxiDistance} from "../src/progressiveTaxiIn.js";
+test("physical arrival forecast and actual stopped taxi-in share the same route",()=>{
+ const s=state(),t=s.tails[0],r=s.records[key],b=runwayBarriers(data,o),e=r.groundPreview.landing.exit;
+ const plan=predictedArrivalTaxiPlan(ctx,t,r,e,pose,b,stand);
+ assert.ok(plan);assert.equal(plan.handoff,"stopped");
+ assert.equal(plan.distanceM,predictedArrivalTaxiDistance(ctx,t,r,e,pose,b,stand));
+ assert.deepEqual(plan.points,prepareProgressiveTaxiIn(ctx,s,t,r,0,b).points);
+ assert.equal(predictedArrivalTaxiPlan(ctx,t,r,e,{...pose,heading:0},b,stand),null);
+});
