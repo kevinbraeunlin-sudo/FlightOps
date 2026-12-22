@@ -72,11 +72,11 @@ import {liveShape,liveShapesConflict} from "../src/liveAircraftGround.js";
 test("native actual departure lifecycle protects a conditionally reserved stand until physical vacancy",()=>{
  const raw=["public/xplane-preview/MMMX.dat","public/xplane-preview/MMMY/MMMY.dat"].map(p=>fs.readFileSync(p,"utf8"));
  const f=createXpEnduranceScenario(...raw,{homeStandId:"xp-stand/57"});
- const now=f.start+287*MIN,airport=f.scenario.mappedAirports[0],stand=f.ctx.environmentAt(now).stands[airport.id][0];
- const ctx={...f.ctx,profile:{...f.ctx.profile,fleet:[1,2,3].map(id=>({...f.ctx.profile.fleet[0],id}))}};
+ const now=f.start+527*MIN,airport=f.scenario.mappedAirports[1],stand=f.ctx.environmentAt(now).stands[airport.id][0];
+ const ctx={...f.ctx,data:f.ctx.groundByAirport[airport.id],profile:{...f.ctx.profile,homebase:airport,fleet:[1,2,3].map(id=>({...f.ctx.profile.fleet[0],id}))}};
  const inbound={id:2,modelId:"777-300er",airportId:null,phase:"Airborne",flightKey:"probe-inbound"},competitor={...inbound,id:3,flightKey:"probe-competitor"};
  const route=f.scenario.profile.routes.find(r=>r.destination.id===airport.id);
- const r={aircraftId:2,routeId:route.id,originId:route.origin.id,destinationId:airport.id,scheduled:now-40*MIN,estimatedArrival:now+30*MIN,actual:{OUT:now-40*MIN,OFF:now-35*MIN},groundPreview:{pose:{...offset(airport,50,160),heading:230,groundSpeedKt:360,altitudeFt:25000,airborne:true},center:{remainingNm:160,stage:"Cruise"}}};
+ const r={aircraftId:2,routeId:route.id,originId:route.origin.id,destinationId:airport.id,scheduled:now-40*MIN,estimatedArrival:now+30*MIN,actual:{OUT:now-40*MIN,OFF:now-35*MIN},groundPreview:{pose:{...offset(airport,270,160),heading:90,groundSpeedKt:360,altitudeFt:25000,airborne:true},center:{remainingNm:160,stage:"Cruise"}}};
  const other={...structuredClone(r),aircraftId:3};
  // Real owner state is advanced only by the original native POE. Inbound
  // records are read-only allocation probes, not simulated or credited flights.
@@ -86,15 +86,15 @@ test("native actual departure lifecycle protects a conditionally reserved stand 
   return pose?[{id:t.id,modelId:t.modelId,pose}]:[];
  });
  let state=advanceLiveProgressiveDay(f.initial,now,f.ctx);
- const b=runwayBarriers(ctx.data,airport),runways=airportRunwayCandidates(airport,230,"arrival",ctx.environmentAt(now),ctx.profile,inbound.modelId);
+ const b=runwayBarriers(ctx.data,airport),runways=airportRunwayCandidates(airport,90,"arrival",ctx.environmentAt(now),ctx.profile,inbound.modelId);
  const probe=createArrivalPlanProbe(ctx,inbound,r,now,b,runways);
  const a=reserveArrivalStand(ctx,inspect(state),inbound,r,now,b,vehicles(state),"Early arrival planning",null,probe);
- assert.equal(a.status,"Reserved");assert.equal(a.releaseForecast?.aircraftId,1);
+ assert.equal(a.status,"Reserved",JSON.stringify({reservation:a,owner:state.tails[0],departure:state.records[state.tails[0].flightKey]?.groundPreview,forecast:forecastStandRelease(ctx,inspect(state),{aircraftId:1,airportId:airport.id,stand},inbound,stand,now,standReleaseArrivalETA(r,now,airport),b,vehicles(state))}));assert.equal(a.releaseForecast?.aircraftId,1);
  r.arrivalStand=a;
  assert.equal(reserveArrivalStand(ctx,inspect(state),competitor,other,now,b,vehicles(state),"Early arrival planning",null,probe).status,"Pending");
  const ownerKey=state.tails[0].flightKey;
  let observed=false;
- for(let at=f.start+300*MIN;at<=f.start+305*MIN;at+=1000){
+ for(let at=f.start+540*MIN;at<=f.start+545*MIN;at+=1000){
   state=advanceLiveProgressiveDay(state,at,f.ctx);
   const vs=vehicles(state),owner=vs[0];
   if(state.records[ownerKey].actual.OUT==null||!owner)continue;
@@ -103,7 +103,7 @@ test("native actual departure lifecycle protects a conditionally reserved stand 
   observed=true;break;
  }
  assert.ok(observed,"Actual pushback OUT with stand still physically obstructed was not exercised");
- const clear=advanceLiveProgressiveDay(state,f.start+315*MIN,f.ctx),at=clear.cursor;
+ const clear=advanceLiveProgressiveDay(state,f.start+555*MIN,f.ctx),at=clear.cursor;
  assert.ok(clear.records[ownerKey].actual.OFF!=null,"Expected actual takeoff after normal departure");
  const confirmed=reserveArrivalStand(ctx,inspect(clear),inbound,r,at,b,vehicles(clear),"Approach",null,probe);
  assert.equal(confirmed.status,"Reserved");assert.equal(confirmed.assignedAt,now);assert.equal(confirmed.releaseForecast,undefined);
