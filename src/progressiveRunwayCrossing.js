@@ -42,3 +42,25 @@ export function crossingCanGrant(plan,owners,vehicles,id,origin){
 export function crossingOwners(state,airportId=null){
  return Object.values(state.records).flatMap(r=>{const c=r.groundPreview?.crossing,airport=r.groundPreview?.taxiIn?r.destinationId:r.originId;if(!c||c.clearedAt!=null||airportId!=null&&airport!==airportId)return [];return [{id:r.aircraftId,airportId:airport,key:c.plan.key,ident:c.plan.key,stage:"Runway crossing",shapes:c.plan.shapes,fullShapes:c.plan.shapes,grantedAt:c.grantedAt}];});
 }
+
+ // Communication ownership is distinct from a physical runway reservation.
+ // Provisional game policy: consecutive verified transverse crossings with
+ // at most 350 m of intervening mapped taxi path form one Tower contact.
+ // No frequency database or real airport jurisdiction is implied.
+export const CROSSING_CONTACT_GAP_M=350;
+export function nextCrossingContact(path,completed,next,barriers,origin,selected){
+ if(next?.kind!=="runway crossing required"||!Number.isFinite(next.distance)||next.distance<completed.end||next.distance-completed.end>CROSSING_CONTACT_GAP_M)return null;
+ const plan=crossingPlan(path,{s:next.distance,v:0,kind:next.kind,complete:true},barriers,origin,selected);
+ return plan&&plan.key!==completed.key?{key:plan.key,holdAt:next.distance}:null;
+}
+export function contactCrossingTower(g,at){
+ if(g.crossingContact?.controller==="Tower")return;
+ g.crossingContact={controller:"Tower",since:at,next:null};
+ (g.crossingHandoffs??=[]).push({from:"Ground",to:"Tower",at});
+}
+export function completeCrossingContact(g,at,next){
+ if(g.crossingContact?.controller!=="Tower")contactCrossingTower(g,g.crossing?.grantedAt??at);
+ if(next){g.crossingContact={...g.crossingContact,next};return;}
+ g.crossingContact={controller:"Ground",since:at,next:null};
+ (g.crossingHandoffs??=[]).push({from:"Tower",to:"Ground",at});
+}

@@ -54,3 +54,33 @@ test("integrated crossing releases runway and continues original taxi to departu
  assert.equal(g.stage,"Holding point");assert.equal(towerOwners(end).length,0);assert.equal(end.records[key].actual.OFF,undefined);
  assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(advanceLiveProgressiveDay(state,30000,ctx))),180000,ctx),end);
 });
+
+import {nextCrossingContact,CROSSING_CONTACT_GAP_M} from "../src/progressiveRunwayCrossing.js";
+test("two close runways retain Tower contact but grant each physical runway separately, then Ground",()=>{
+ const data={features:[feature("09/27",0),feature("10/28",300),feature("11/29",1000)]},barriers=runwayBarriers(data,o),points=[p(0,-200),p(0,600),p(0,1000),p(100,1000)],path=liveGroundPath(points,modelId,22.5),limit=liveRunwayLimit(path,barriers,o,"11"),hold={s:limit.distance,end:limit.distance,kind:limit.kind,v:0,complete:true};
+ const key="1:0",route={id:1,origin:o,destination:p(50000,0)},ctx={data,profile:{homebase:o,routes:[route]},environmentAt:at=>({wall:at,runways:{},winds:{}})};
+ const state={version:1,cursor:1000,groundMode:"live-outbound",initialStands:{},queue:[],tails:[{id:1,modelId,airportId:1,phase:"Taxi-out",phaseAt:0,readyAt:0,flightKey:key}],records:{[key]:{aircraftId:1,routeId:1,scheduled:0,originId:1,destinationId:2,actual:{OUT:0},groundPreview:{stage:"Awaiting runway crossing",live:true,pose:livePose(path,hold.s),motion:hold,taxi:{points,speedKt:22.5,runwayEnd:"11"}}}}};
+ let current=state,between=null,second=null;
+ for(let at=2000;at<=300000;at+=1000){
+  current=advanceLiveProgressiveDay(current,at,ctx);
+  const g=current.records[key].groundPreview,owners=towerOwners(current);
+  if(g.crossingHistory?.length===1&&!g.crossing&&g.crossingContact?.controller==="Tower"&&!between){
+   between=current;assert.equal(owners.length,0);assert.equal(g.crossingContact.next.key,"10/28");
+   assert.equal(g.crossingHandoffs.length,1);assert.deepEqual(liveRunwayIntrusion(g.pose,modelId,o,barriers),[]);
+  }
+  if(g.crossing?.plan.key==="10/28"&&!second){second=current;assert.equal(g.crossingHandoffs.length,1);assert.deepEqual(owners.map(x=>x.key),["10/28"]);}
+  if(g.crossingHistory?.length===2){assert.equal(g.crossingContact.controller,"Ground");assert.deepEqual(g.crossingHandoffs.map(x=>[x.from,x.to]),[["Ground","Tower"],["Tower","Ground"]]);assert.equal(owners.length,0);assert.deepEqual(liveRunwayIntrusion(g.pose,modelId,o,barriers),[]);break;}
+ }
+ assert.ok(between&&second);const g=current.records[key].groundPreview;
+ assert.equal(g.crossingHistory.length,2);assert.ok(g.crossingHistory[1].grantedAt>=g.crossingHistory[0].clearedAt);
+ assert.deepEqual(advanceLiveProgressiveDay(JSON.parse(JSON.stringify(between)),current.cursor,ctx),current);
+ assert.equal(current.records[key].actual.OFF,undefined);
+});
+test("Tower contact does not span a distant crossing or waive the next clearance",()=>{
+ const data={features:[feature("09/27",0),feature("10/28",1000),feature("11/29",1700)]},barriers=runwayBarriers(data,o),path=liveGroundPath([p(0,-200),p(0,1500),p(0,1700),p(100,1700)],modelId,22.5);
+ const limit=liveRunwayLimit(path,barriers,o,"11"),first=crossingPlan(path,{s:limit.distance,kind:limit.kind,v:0,complete:true},barriers,o,"11");
+ assert.ok(first);assert.equal(first.next.kind,"runway crossing required");assert.ok(first.next.distance-first.end>CROSSING_CONTACT_GAP_M);
+ assert.equal(nextCrossingContact(path,first,first.next,barriers,o,"11"),null);
+ const second=crossingPlan(path,{s:first.next.distance,kind:first.next.kind,v:0,complete:true},barriers,o,"11");
+ assert.ok(second);assert.equal(crossingCanGrant(second,[{id:9,key:second.key,shapes:second.shapes}],[],1,o),false);
+});
