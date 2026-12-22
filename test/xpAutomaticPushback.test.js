@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createXpAutomaticPushbackCollector,automaticXpPushback} from '../src/xpAutomaticPushback.js';
+const sample=(lat,heading=0)=>({coordinates:[10,lat],heading});
+const trial={aligned:{samples:[sample(48),sample(47.9998),sample(47.9995)]},taxiOut:{samples:[sample(47.9995),sample(47.9997)],networkEndNode:77}};
+const evidence={status:'passed',pushbackM:55,taxiJoinM:22};
+const preview={icao:'EDDM',sourceSha:'a'.repeat(40),correctionKey:'[]',origin:{lat:48,lng:10},stands:[{id:'xp-stand/0',point:[0,0],heading:0}]};
+test('only first passing local procedure per stand and type is retained, geometry shared',()=>{
+ const c=createXpAutomaticPushbackCollector();
+ c.capture('xp-stand/0','a320-200',trial,{status:'blocked'});
+ assert.equal(c.report().defaults.length,0);
+ c.capture('xp-stand/0','a320-200',trial,evidence);
+ c.capture('xp-stand/0','a320-200',{...trial},evidence);
+ c.capture('xp-stand/0','a321-200',trial,evidence);
+ assert.equal(c.report().defaults.length,2);assert.equal(c.report().paths.length,1);
+ const record={icao:preview.icao,sourceSha:preview.sourceSha,correctionKey:'[]',report:{automaticPushback:JSON.parse(JSON.stringify(c.report()))}};
+ const a=automaticXpPushback(preview,record,'xp-stand/0','a320-200');
+ assert.equal(a.operational,false);assert.equal(a.networkSourceNode,77);assert.equal(a.samples.length,3);assert.deepEqual(a.anchors.at(-1),a.samples.at(-1));
+ a.anchors[0].heading=90;assert.equal(automaticXpPushback(preview,record,'xp-stand/0','a320-200').anchors[0].heading,0);
+ assert.equal(automaticXpPushback({...preview,correctionKey:'changed'},record,'xp-stand/0','a320-200'),null);
+ assert.equal(automaticXpPushback({...preview,sourceSha:'b'.repeat(40)},record,'xp-stand/0','a320-200'),null);
+ assert.equal(automaticXpPushback(preview,record,'xp-stand/0','747-8'),null);
+ assert.equal(automaticXpPushback({...preview,stands:[{...preview.stands[0],point:[20,0]}]},record,'xp-stand/0','a320-200'),null);
+});

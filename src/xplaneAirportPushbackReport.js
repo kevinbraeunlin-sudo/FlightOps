@@ -10,6 +10,7 @@ import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from './liveAirc
 import {distance} from './runwayPlanning.js';
 import {auditXpStandPushbacks} from './xplaneStandPushbackAudit.js';
 import {checkXpNativePushback,checkXpNativeStandAccess} from './xplaneNativePushbackCheck.js';
+import {createXpAutomaticPushbackCollector} from './xpAutomaticPushback.js';
 const nativeModelReady=model=>Number.isFinite(model.lengthM)&&model.lengthM>0&&Number.isFinite(model.wingspanM)&&model.wingspanM>0&&!!groundSpeedProfile(model.id);
 // All catalogue models, all source gates. Geometry candidates shared per code;
 // actual native path, parked pose and runway protection checked per model.
@@ -17,7 +18,7 @@ export function auditXpAirportPushbacks(pack,source,preview,models=AIRCRAFT,prog
  if(pack?.source!=='x-plane-apt.dat'||pack.eligibleForProduction!==false||pack.code!==(source.metadata?.icao_id||source.metadata?.icao_code||source.ident)||preview.airportId!==pack.airportId)throw Error('Matched staging source required');
  const origin={id:pack.airportId,icao:pack.code,lat:pack.lat,lng:pack.lng};
  const surface=xpContourSurface(preview,origin),barriers=runwayBarriers(pack,origin),index=xpSourceNodeIndex(pack),groups=new Map();
- const native={liveGroundPath,livePose,liveRunwayLimit,distance};
+ const native={liveGroundPath,livePose,liveRunwayLimit,distance},automatic=createXpAutomaticPushbackCollector();
  function prepare(model){
   if(!nativeModelReady(model))throw Error('Native aircraft dimensions or movement profile missing');
   const code=aircraftCode(model.wingspanM);if(!code)return [];
@@ -32,7 +33,8 @@ export function auditXpAirportPushbacks(pack,source,preview,models=AIRCRAFT,prog
  const report=auditXpStandPushbacks({stands:source.stands,models,progress,compatibility:(model,i)=>xpDiagnosticStandCompatibility(pack,source,model,i),prepare,validate:(model,i,candidate)=>{
   const trial=candidate.trial,node=pack.graph.nodes[index.get(trial.taxiOut.networkEndNode)];
   if(!node||distance({lat:node.lat,lng:node.lon},{lat:trial.taxiOut.samples.at(-1).coordinates[1],lng:trial.taxiOut.samples.at(-1).coordinates[0]})*1852>.1)throw Error('Mapped network anchor mismatch');
-  return checkXpNativePushback({stand:source.stands[i],modelId:model.id,trial,origin,surface,barriers,native});
+  const evidence=checkXpNativePushback({stand:source.stands[i],modelId:model.id,trial,origin,surface,barriers,native});
+  automatic.capture('xp-stand/'+i,model.id,trial,evidence);return evidence;
  } });
  // A remote/tie-down is not a gate. Test independent forward access in both
  // directions with real profiles, but do not infer a self-taxi authorization.
@@ -50,5 +52,5 @@ export function auditXpAirportPushbacks(pack,source,preview,models=AIRCRAFT,prog
   const inspect=direction=>{try{const candidate=remoteGroups.get(code)[direction].get(i),node=pack.graph.nodes[index.get(candidate?.networkSourceNode)];if(!node)throw Error('Independent mapped access unresolved');return checkXpNativeStandAccess({stand,modelId:model.id,candidate,anchor:{lat:node.lat,lng:node.lon},direction,origin,surface,barriers,native});}catch(e){return {status:'blocked',reason:String(e?.message??e)};}};
   remoteAccess.push({...base,arrival:inspect('arrival'),departure:inspect('departure')});
  }
- return {airport:pack.code,...report,remoteAccess};
+ return {airport:pack.code,...report,remoteAccess,automaticPushback:automatic.report()};
 }

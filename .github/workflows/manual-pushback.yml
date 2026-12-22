@@ -9,6 +9,9 @@ on:
       - 'src/xpManualPushback.js'
       - 'src/XpManualPushbackEditor.tsx'
       - 'test/manualPushback.test.js'
+      - 'src/xpAutomaticPushback.js'
+      - 'src/xplaneAirportPushbackReport.js'
+      - 'test/xpAutomaticPushback.test.js'
 permissions:
   contents: read
 jobs:
@@ -20,4 +23,4 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/manualPushback.test.js test/xpCurvedPushback.test.js test/xpNativePushbackCheck.test.js test/xpAirportTestPreview.test.js
+      - run: node --test test/xpAutomaticPushback.test.js test/manualPushback.test.js test/xpCurvedPushback.test.js test/xpNativePushbackCheck.test.js test/xpAirportTestPreview.test.js
