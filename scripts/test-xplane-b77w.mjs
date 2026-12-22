@@ -65,7 +65,7 @@ import {offset} from "../src/runwayPlanning.js";
 test("Generic intersection departure requires sufficient remaining runway",()=>{
  const origin={id:1,lat:48.69,lng:9.22,elevationFt:1200,icao:"TEST"},p=m=>offset(origin,90,m/1852),opposite=p(3000);
  const source={runways:[{surface:"1",ends:[{ident:"09",coordinates:[origin.lng,origin.lat]},{ident:"27",coordinates:[opposite.lng,opposite.lat]}]}]};
- const runway={id:"xp-runway/0",kind:"runway",ref:"09/27",nodeIds:[1,2,3,4],geometry:[origin,p(500),p(900),p(2500),opposite].map(q=>({lat:q.lat,lon:q.lng}))};
+ const runway={id:"xp-runway/0",kind:"runway",ref:"09/27",nodeIds:[1,2,3,4,5],geometry:[origin,p(500),p(900),p(2500),opposite].map(q=>({lat:q.lat,lon:q.lng}))};
  const nodes=Object.fromEntries(runway.geometry.map((q,i)=>[i+1,q]));
  const data={features:[runway],graph:{nodes,edges:[1,2,3,4].map(from=>({kind:"runway",from,to:from+1,oneway:"no"}))}};
  const ctx={profile:{homebase:origin},environmentAt:at=>({wall:at,runways:{1:xpDepartureRunways(source)},winds:{}})};
