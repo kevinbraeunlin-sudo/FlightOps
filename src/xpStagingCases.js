@@ -21,7 +21,9 @@ export function xpArrivalCase(ctx,stand,modelId){
  };
  // Current native arrival adapter has no route argument. Do not select among
  // ambiguous inbound origins or multiple matching procedure records.
- return unique(cases(ctx).filter(c=>c?.arrival?.airportId===ctx.data?.airportId&&
+ // Additional departure stands can reference the same explicitly canonical
+ // inbound pool, but must opt out of defining another arrival scope.
+ return unique(cases(ctx).filter(c=>c?.arrivalScope!==false&&c?.arrival?.airportId===ctx.data?.airportId&&
   c.arrival.modelId===modelId&&c.arrival.stands?.some(s=>s.id===stand?.id)&&
   c.air?.destinationId===ctx.data?.airportId&&c.air.modelId===modelId));
 }
