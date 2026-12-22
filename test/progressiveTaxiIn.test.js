@@ -194,3 +194,15 @@ test("arrival preflight rejects same-side runway intrusion while retaining valid
  const clear=liveGroundPath([pt(0,-200),pt(300,-200)],"a320neo",22.5);
  assert.equal(verifiedTaxiInLimit(clear,barriers,o).kind,"on-block");
 });
+
+import {arrivalReservationDue,ARRIVAL_RESERVATION_LEAD_MS,ARRIVAL_RESERVATION_PLANNING_BUFFER_MS} from "../src/progressiveArrivalStand.js";
+test("arrival gate planning targets twenty minutes before landing with five minute forecast buffer",()=>{
+ const now=1000000,MIN=60000,flight={actual:{OFF:now-600000},estimatedArrival:now+50*MIN};
+ assert.equal(ARRIVAL_RESERVATION_LEAD_MS,20*MIN);
+ assert.equal(ARRIVAL_RESERVATION_PLANNING_BUFFER_MS,5*MIN);
+ assert.equal(arrivalReservationDue(flight,now,{groundSpeedKt:360},{remainingNm:156}),false);
+ assert.equal(arrivalReservationDue(flight,now,{groundSpeedKt:360},{remainingNm:150}),true);
+ assert.equal(arrivalReservationDue({...flight,estimatedArrival:now+25*MIN},now,null,null),true);
+ assert.equal(arrivalReservationDue({...flight,actual:{ON:now}},now,{groundSpeedKt:360},{remainingNm:0}),false);
+ assert.equal(arrivalReservationDue({actual:{}},now,null,null),false);
+});
