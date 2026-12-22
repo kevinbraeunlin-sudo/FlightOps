@@ -5,7 +5,10 @@ import {createHash} from "node:crypto";
 import {createXpMixedEnduranceScenario} from "../src/xpEnduranceScenario.js";
 import {advanceLiveProgressiveDay,liveLabMarkers,liveLabReport} from "../src/progressiveLiveLab.js";
 import {liveShape,liveShapesConflict} from "../src/liveAircraftGround.js";
-import {arrivalStandClaims} from "../src/progressiveArrivalStand.js";
+import {arrivalStandClaims,arrivalStandPool} from "../src/progressiveArrivalStand.js";
+import {previewTaxiInToStand} from "../src/progressiveTaxiIn.js";
+import {xpArrivalStandAdmitted} from "../src/xplanePoeArrival.js";
+import {runwayBarriers} from "../src/liveAircraftGround.js";
 const models=process.argv.includes("--three")?["777-300er","787-9","a320-200"]:["777-300er","787-9"];
 const dir="xp-mixed-results",sha=x=>createHash("sha256").update(x).digest("hex"),MIN=60000;
 fs.mkdirSync(dir,{recursive:true});
@@ -30,6 +33,19 @@ try{
   result.simulatedMinutes=m;result.completed=rows.filter(([,r])=>finite(r.actual.IN)).length;
   result.legs=rows.map(([key,r])=>({key,aircraftId:r.aircraftId,modelId:scenario.profile.fleet.find(t=>t.id===r.aircraftId)?.modelId,number:r.number,scheduled:r.scheduled,actual:r.actual,originId:r.originId,destinationId:r.destinationId,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason??r.groundPreview?.towerWait??r.activationWait,departureStand:r.groundPreview?.stand?.id,arrivalStand:r.arrivalStand?.stand?.id,arrivalReservation:r.arrivalStand?{status:r.arrivalStand.status,reason:r.arrivalStand.reason,history:r.arrivalStand.history}:null,rollingTaxiInReason:r.groundPreview?.rollingTaxiInReason,landingRunway:r.groundPreview?.landing?.plan?.ident,landingStage:r.groundPreview?.landing?.stage,exit:r.groundPreview?.landing?.exit?{ref:r.groundPreview.landing.exit.exitRef,releaseNodeId:r.groundPreview.landing.exit.releaseNodeId,chain:r.groundPreview.landing.exit.chain}:null,rolloutDecision:r.groundPreview?.landing?.rolloutDecision,pose:r.groundPreview?.pose,blocker:r.groundPreview?.blocker,goArounds:r.groundPreview?.approach?.goAroundCount??0}));
   const active=rows.filter(([,r])=>finite(r.actual.OUT)&&!finite(r.actual.IN));
+  // Capture the first stopped arrival before retries overwrite useful
+  // evidence. Pure read-only probes; never replace the real route/pose.
+  for(const [key,r] of active){
+   if(r.groundPreview?.stage!=="Taxi-in waiting stand"||(result.stallProbes??[]).some(x=>x.key===key))continue;
+   const t=state.tails.find(x=>x.id===r.aircraftId),airport=scenario.mappedAirports.find(a=>a.id===r.destinationId);
+   if(!t||!airport)continue;
+   try{
+    const local={...ctx,data:ctx.groundByAirport[airport.id],profile:{...ctx.profile,homebase:airport}},barriers=runwayBarriers(local.data,airport);
+    const candidates=ctx.environmentAt(state.cursor).stands[airport.id]??[],pool=arrivalStandPool(local,state,t,r,state.cursor,barriers,markers.filter(x=>!x.airborne&&x.airportId===airport.id),r.groundPreview.landing.plan);
+    const probe=candidates.map(stand=>({id:stand.id,label:stand.label,admitted:xpArrivalStandAdmitted(local,stand,t.modelId),available:pool?.remaining.some(s=>s.id===stand.id)??false,route:!!previewTaxiInToStand(local,t.modelId,stand,r.groundPreview,barriers)}));
+    (result.stallProbes??=[]).push({key,minute:m,airport:airport.icao,modelId:t.modelId,probe,rolloutDecision:r.groundPreview.landing.rolloutDecision,pose:r.groundPreview.pose,exit:r.groundPreview.landing.exit?.releaseNodeId});
+   }catch(e){(result.stallProbes??=[]).push({key,error:String(e?.message??e)});}
+  }
   result.simultaneousActive ||= new Set(active.map(([,r])=>r.aircraftId)).size>=2;
   const sample={minute:m,completed:result.completed,active:active.map(([key,r])=>({key,aircraftId:r.aircraftId,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason??r.groundPreview?.towerWait})),blocked:report.blocked,waiting:report.waiting,runwayIntrusions:report.runwayIntrusions,cycles:report.cycles};
   result.latest=sample;fs.appendFileSync(trace,JSON.stringify(sample)+"\n");
@@ -77,4 +93,4 @@ try{
  assert.ok(state.tails.every(t=>t.airportId===42),"Tail did not return home");
  assert.deepEqual(Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))])),result.packHashes,"Source pack mutated");
  result.status="passed";save();console.log(JSON.stringify({models,completed:result.completed,expectedLegs,simultaneousGround:result.simultaneousGround,replayVerified:result.replayVerified}));
-}catch(e){result.status="failed";result.error=String(e?.stack??e);if(e?.preflight)result.failedPreflight=e.preflight;save();console.error(result.error);console.error("MIXED FAILURE "+JSON.stringify({models:result.models,simulatedMinutes:result.simulatedMinutes,completed:result.completed,expectedLegs:result.expectedLegs,simultaneousGround:result.simultaneousGround,simultaneousActive:result.simultaneousActive,replayVerified:result.replayVerified,preflight:result.preflight?.map(({attempts,...x})=>x),failedPreflight:result.failedPreflight?.icao??null,legs:result.legs,latest:result.latest}));process.exitCode=1;}
+}catch(e){result.status="failed";result.error=String(e?.stack??e);if(e?.preflight)result.failedPreflight=e.preflight;save();console.error(result.error);console.error("MIXED FAILURE "+JSON.stringify({models:result.models,simulatedMinutes:result.simulatedMinutes,completed:result.completed,expectedLegs:result.expectedLegs,simultaneousGround:result.simultaneousGround,simultaneousActive:result.simultaneousActive,replayVerified:result.replayVerified,preflight:result.preflight?.map(({attempts,...x})=>x),failedPreflight:result.failedPreflight?.icao??null,legs:result.legs,stallProbes:result.stallProbes,latest:result.latest}));process.exitCode=1;}
