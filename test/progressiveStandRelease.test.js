@@ -159,3 +159,62 @@ test("MMMX exact Gate 67 conditional release diagnostic preserves actual owner a
  assert.equal(confirmed.status,"Reserved");assert.equal(confirmed.assignedAt,assignedAt);assert.equal(confirmed.releaseForecast,undefined);
  console.log("GATE67_ACTUAL_RELEASE "+JSON.stringify({assignedAt,predictedAt:accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt,actualClearAt:clearAt,out:state.records[ownerKey].actual.OUT,stage:state.records[ownerKey].groundPreview?.stage}));
 });
+
+import {createXpMixedEnduranceScenario} from "../src/xpEnduranceScenario.js";
+import {liveGroundPreviewPath} from "../src/liveGroundPreviewPath.js";
+test("MMMX exact Gate 57A B789 forecast and actual vacancy in shared two-tail traffic",()=>{
+ const raw=["public/xplane-preview/MMMX.dat","public/xplane-preview/MMMY/MMMY.dat"].map(p=>fs.readFileSync(p,"utf8"));
+ const f=createXpMixedEnduranceScenario(...raw),airport=f.scenario.mappedAirports[0],modelId="787-9";
+ const stand=f.ctx.environmentAt(f.start).stands[airport.id].find(s=>s.id==="xp-stand/46");
+ assert.ok(stand);assert.equal(stand.label,"T2 Gate 57A");
+ const ownerId=2,inbound={id:3,modelId,airportId:null,phase:"Airborne",flightKey:"probe-inbound"},competitor={...inbound,id:4,flightKey:"probe-competitor"};
+ const ctx={...f.ctx,profile:{...f.ctx.profile,fleet:[...f.ctx.profile.fleet,...[3,4].map(id=>({...f.ctx.profile.fleet[1],id}))]}};
+ const route=ctx.profile.routes.find(r=>r.destination.id===airport.id&&r.modelIds.includes(modelId)),b=runwayBarriers(ctx.data,airport);
+ const vehicles=s=>s.tails.filter(t=>t.airportId===airport.id).flatMap(t=>{
+  const g=s.records[t.flightKey]?.groundPreview,p=s.parkedStands[t.id],pose=g?.pose??(p&&{...p.position,heading:p.heading,groundSpeedKt:0});
+  if(!pose)return [];
+  const m=g?.motion,active=m&&!m.complete&&["Pushback","Taxi-out","Taxi-in"].includes(g.stage);
+  return [{id:t.id,modelId:t.modelId,pose,...(active?{path:liveGroundPreviewPath(t,g),s:m.s,v:m.v,end:m.end}:{})}];
+ });
+ const snapshot=(s,r)=>({...s,tails:[...s.tails,inbound,competitor],records:{...s.records,"probe-inbound":r,"probe-competitor":{...r,aircraftId:4,arrivalStand:undefined}}});
+ let state=f.initial,accepted=null;
+ const evidence=[];
+ for(const minute of [285,290,292,295,300,302,304]){
+  const at=f.start+minute*MIN;state=advanceLiveProgressiveDay(state,at,f.ctx);
+  const t=state.tails.find(x=>x.id===ownerId),owner=state.records[t.flightKey];
+  assert.equal(state.parkedStands[ownerId].id,stand.id);assert.equal(owner.actual.OUT,undefined);
+  const r={aircraftId:3,routeId:route.id,originId:route.origin.id,destinationId:airport.id,scheduled:at-40*MIN,estimatedArrival:at+30*MIN,actual:{OUT:at-40*MIN,OFF:at-35*MIN},groundPreview:{pose:{...offset(airport,50,160),heading:230,groundSpeedKt:360,altitudeFt:25000,airborne:true},center:{remainingNm:160,stage:"Cruise"}}};
+  const vs=vehicles(state),s=snapshot(state,r),eta=standReleaseArrivalETA(r,at,airport),diagnostics=[];
+  const release=forecastStandRelease(ctx,s,{aircraftId:ownerId,airportId:airport.id,stand},inbound,stand,at,eta,b,vs,x=>diagnostics.push(x));
+  const runways=airportRunwayCandidates(airport,230,"arrival",ctx.environmentAt(at),ctx.profile,modelId),probe=createArrivalPlanProbe(ctx,inbound,r,at,b,runways);
+  const plan=probe(stand),reservation=reserveArrivalStand(ctx,s,inbound,r,at,b,vs,"Early arrival planning",null,probe);
+  if(reservation.status==="Reserved"&&!accepted){
+   assert.equal(reservation.stand.id,stand.id);assert.equal(reservation.releaseForecast?.aircraftId,ownerId);
+   accepted={r:{...r,arrivalStand:reservation},probe,at};
+   const shared=snapshot(state,accepted.r);
+   const rival=reserveArrivalStand(ctx,shared,competitor,shared.records["probe-competitor"],at,b,vs,"Early arrival planning",null,probe);
+   assert.equal(rival.status,"Pending","Second inbound must not claim same exact stand");
+  }
+  evidence.push({minute,phase:t.phase,neighborPhase:state.tails[0].phase,release,diagnostics,arrivalPlan:plan?{runwayEnd:plan.runwayEnd,exitRef:plan.exitRef}:null,reservation:reservation.status});
+  assert.equal(arrivalStandPool(ctx,s,inbound,r,at,b,vs).pick([stand]),null);
+ }
+ console.log("GATE57A_FORECAST "+JSON.stringify(evidence));
+ assert.ok(accepted,"Expected a verified conditional Gate 57A reservation before departure");
+ const ownerKey=state.tails.find(x=>x.id===ownerId).flightKey;
+ let obstructed=false,clearAt=null,vs=[];
+ for(let at=f.start+305*MIN;at<=f.start+320*MIN;at+=1000){
+  state=advanceLiveProgressiveDay(state,at,f.ctx);
+  if(state.records[ownerKey].actual.OUT==null)continue;
+  vs=vehicles(state);
+  const owner=vs.find(v=>v.id===ownerId),s=snapshot(state,accepted.r);
+  if(owner&&liveShapesConflict([liveShape({...stand.position,heading:stand.heading},modelId,airport)],[liveShape(owner.pose,modelId,airport)])){
+   assert.equal(arrivalStandPool(ctx,s,inbound,accepted.r,at,b,vs).pick([stand]),null);obstructed=true;continue;
+  }
+  if(obstructed&&arrivalStandPool(ctx,s,inbound,accepted.r,at,b,vs).pick([stand])){clearAt=at;break;}
+ }
+ assert.ok(obstructed&&clearAt!==null,"Actual B789 departure must physically clear Gate 57A");
+ assert.ok(clearAt<=accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt,"Actual vacancy later than conservative forecast");
+ const confirmed=reserveArrivalStand(ctx,snapshot(state,accepted.r),inbound,accepted.r,clearAt,b,vs,"Approach",null,accepted.probe);
+ assert.equal(confirmed.status,"Reserved");assert.equal(confirmed.assignedAt,accepted.at);assert.equal(confirmed.releaseForecast,undefined);assert.equal(accepted.r.actual.ON,undefined);assert.equal(accepted.r.actual.IN,undefined);
+ console.log("GATE57A_ACTUAL_RELEASE "+JSON.stringify({assignedAt:accepted.at,predictedAt:accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt,actualClearAt:clearAt,out:state.records[ownerKey].actual.OUT,stage:state.records[ownerKey].groundPreview?.stage}));
+});
