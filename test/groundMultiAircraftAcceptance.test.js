@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {offset} from '../src/runwayPlanning.js';
 import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,liveRunwayIntrusion,liveShape,liveShapesConflict} from '../src/liveAircraftGround.js';
-import {advanceLiveProgressiveDay} from '../src/progressiveLiveLab.js';
+import {advanceLiveProgressiveDay,createLiveTailLookup} from '../src/progressiveLiveLab.js';
 import {towerOwners} from '../src/progressiveTower.js';
 import {flightStrip} from '../src/progressiveFlightStrip.js';
 const origin={id:1,lat:48.69,lng:9.22},p=(x,y)=>offset(offset(origin,90,x/1852),0,y/1852);
@@ -67,4 +67,26 @@ test('same taxiway follower yields to physical leader and receives its own later
  assert.ok(a&&b&&checkpoint);
  assert.ok(b.grantedAt>=a.clearedAt);
  assert.deepEqual(advanceLiveProgressiveDay(checkpoint,state.cursor,ctx),state);
+});
+
+test('checkpoint-local aircraft lookup follows state replacement, additions, reorders and retirement',()=>{
+ const lookup=createLiveTailLookup(),a={id:1,phase:'Taxi-out'},b={id:2,phase:'Parked'},tails=[a,b];
+ assert.equal(lookup(tails,1),a);
+ assert.equal(lookup(tails,2),b);
+ assert.equal(lookup(tails,3),undefined);
+ const cloned=JSON.parse(JSON.stringify(tails));
+ cloned[0].phase='Takeoff';
+ assert.equal(lookup(cloned,1),cloned[0]);
+ assert.notEqual(lookup(cloned,1),a);
+ cloned.push({id:3,phase:'Parked'});
+ assert.equal(lookup(cloned,3),cloned[2]);
+ cloned.reverse();
+ assert.equal(lookup(cloned,1),cloned[2]);
+ cloned[2]={id:4,phase:'Parked'};
+ assert.equal(lookup(cloned,1),undefined);
+ assert.equal(lookup(cloned,4),cloned[2]);
+ const remaining=cloned.filter(t=>t.id!==2);
+ assert.equal(lookup(remaining,2),undefined);
+ assert.equal(lookup(remaining,3),remaining[0]);
+ assert.deepEqual(remaining.map(t=>t.id),[3,4]);
 });
