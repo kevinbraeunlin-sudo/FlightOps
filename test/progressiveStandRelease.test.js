@@ -118,7 +118,7 @@ test("MMMX exact Gate 67 conditional release diagnostic preserves actual owner a
  const ctx={...f.ctx,profile:{...f.ctx.profile,fleet:[1,2,3].map(id=>({...f.ctx.profile.fleet[0],id}))}};
  const inbound={id:2,modelId:"777-300er",airportId:null,phase:"Airborne",flightKey:"probe-inbound"},route=ctx.profile.routes.find(r=>r.destination.id===airport.id);
  const b=runwayBarriers(ctx.data,airport);
- let state=f.initial;
+ let state=f.initial,accepted=null;
  const evidence=[];
  for(const minute of [280,285,287,290,295,299]){
   const at=f.start+minute*MIN;state=advanceLiveProgressiveDay(state,at,f.ctx);
@@ -130,10 +130,32 @@ test("MMMX exact Gate 67 conditional release diagnostic preserves actual owner a
   const release=forecastStandRelease(ctx,snapshot,{aircraftId:1,airportId:airport.id,stand},inbound,stand,at,eta,b,vehicles,x=>diagnostics.push(x));
   const runways=airportRunwayCandidates(airport,230,"arrival",ctx.environmentAt(at),ctx.profile,inbound.modelId),probe=createArrivalPlanProbe(ctx,inbound,r,at,b,runways);
   const plan=probe(stand),reservation=reserveArrivalStand(ctx,snapshot,inbound,r,at,b,vehicles,"Early arrival planning",null,probe);
+  if(reservation.status==="Reserved"&&!accepted)accepted={r:{...r,arrivalStand:reservation},at,probe};
   evidence.push({minute,phase:t.phase,scheduled:owner?.scheduled,readyAt:t.readyAt,taskEnd:Math.max(...t.tasks.map(x=>x.end)),stage:g?.stage,reason:g?.reason,eta,release,diagnostics,arrivalPlan:plan?{runwayEnd:plan.runwayEnd,exitRef:plan.exitRef}:null,reservation:reservation.status});
   assert.equal(state.parkedStands[1].id,stand.id);assert.equal(owner.actual.OUT,undefined);
   assert.equal(arrivalStandPool(ctx,snapshot,inbound,r,at,b,vehicles).pick([stand]),null);
  }
  console.log("GATE67_FORECAST "+JSON.stringify(evidence));
  assert.ok(evidence.every(e=>e.release||e.diagnostics.length),"Every rejected forecast must expose a diagnostic reason");
+ assert.ok(accepted,"Expected a verified conditional Gate 67 reservation before departure");
+ assert.equal(accepted.r.arrivalStand.releaseForecast.releaseStage,"Onward taxi to first hold");
+ const assignedAt=accepted.r.arrivalStand.assignedAt,ownerKey=state.tails[0].flightKey;
+ let obstructed=false,clearAt=null,vs=[];
+ for(let at=f.start+300*MIN;at<=f.start+315*MIN;at+=1000){
+  state=advanceLiveProgressiveDay(state,at,f.ctx);
+  const t=state.tails[0],g=state.records[ownerKey].groundPreview,pose=t.airportId===airport.id?g?.pose:null;
+  if(state.records[ownerKey].actual.OUT==null)continue;
+  vs=pose?[{id:1,modelId:t.modelId,pose}]:[];
+  const snapshot={...state,tails:[...state.tails,inbound],records:{...state.records,"probe-inbound":accepted.r}};
+  if(pose&&liveShapesConflict([liveShape({...stand.position,heading:stand.heading},inbound.modelId,airport)],[liveShape(pose,t.modelId,airport)])){
+   assert.equal(arrivalStandPool(ctx,snapshot,inbound,accepted.r,at,b,vs).pick([stand]),null);obstructed=true;continue;
+  }
+  if(obstructed&&arrivalStandPool(ctx,snapshot,inbound,accepted.r,at,b,vs).pick([stand])){clearAt=at;break;}
+ }
+ assert.ok(obstructed&&clearAt!==null,"Actual departure must physically clear Gate 67");
+ assert.ok(clearAt<=accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt,"Actual vacancy later than conservative forecast");
+ const snapshot={...state,tails:[...state.tails,inbound],records:{...state.records,"probe-inbound":accepted.r}};
+ const confirmed=reserveArrivalStand(ctx,snapshot,inbound,accepted.r,clearAt,b,vs,"Approach",null,accepted.probe);
+ assert.equal(confirmed.status,"Reserved");assert.equal(confirmed.assignedAt,assignedAt);assert.equal(confirmed.releaseForecast,undefined);
+ console.log("GATE67_ACTUAL_RELEASE "+JSON.stringify({assignedAt,predictedAt:accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt,actualClearAt:clearAt,out:state.records[ownerKey].actual.OUT,stage:state.records[ownerKey].groundPreview?.stage}));
 });
