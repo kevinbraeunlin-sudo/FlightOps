@@ -1,0 +1,69 @@
+// Isolated exact gate forecast test using the already staged shared POE.
+// Only the existing five aircraft move; inbound requests are allocation probes.
+import assert from "node:assert/strict";
+import {advanceLiveProgressiveDay} from "../src/progressiveLiveLab.js";
+import {runwayBarriers,liveShape,liveShapesConflict} from "../src/liveAircraftGround.js";
+import {liveGroundPreviewPath} from "../src/liveGroundPreviewPath.js";
+import {offset,airportRunwayCandidates} from "../src/runwayPlanning.js";
+import {forecastStandRelease,standReleaseArrivalETA} from "../src/progressiveStandRelease.js";
+import {arrivalStandPool,reserveArrivalStand} from "../src/progressiveArrivalStand.js";
+import {createArrivalPlanProbe} from "../src/progressiveArrivalPlan.js";
+
+export function verifyGate18Release(f){
+ const MIN=60000,airport=f.scenario.mappedAirports[0],modelId="787-8",standId="xp-stand/18",ownerId=4;
+ const stand=f.ctx.environmentAt(f.start).stands[airport.id].find(s=>s.id===standId);
+ assert.ok(stand);assert.equal(stand.label,"T1 Gate 18 (B747)");assert.equal(f.initial.parkedStands[ownerId].id,standId);
+ const ownerFleet=f.ctx.profile.fleet.find(t=>t.id===ownerId);
+ assert.equal(ownerFleet.modelId,modelId);
+ const inbound={id:6,modelId,airportId:null,phase:"Airborne",flightKey:"probe-inbound"},competitor={...inbound,id:7,flightKey:"probe-competitor"};
+ const ctx={...f.ctx,profile:{...f.ctx.profile,fleet:[...f.ctx.profile.fleet,...[6,7].map(id=>({...ownerFleet,id}))]}};
+ const route=ctx.profile.routes.find(r=>r.destination.id===airport.id&&r.modelIds.includes(modelId)),barriers=runwayBarriers(ctx.data,airport);
+ const vehicles=s=>s.tails.filter(t=>t.airportId===airport.id).flatMap(t=>{
+  const g=s.records[t.flightKey]?.groundPreview,p=s.parkedStands[t.id],pose=g?.pose??(p&&{...p.position,heading:p.heading,groundSpeedKt:0});
+  if(!pose)return [];
+  const m=g?.motion,active=m&&!m.complete&&["Pushback","Taxi-out","Taxi-in"].includes(g.stage);
+  return [{id:t.id,modelId:t.modelId,pose,...(active?{path:liveGroundPreviewPath(t,g),s:m.s,v:m.v,end:m.end}:{})}];
+ });
+ const snapshot=(s,r)=>({...s,tails:[...s.tails,inbound,competitor],records:{...s.records,"probe-inbound":r,"probe-competitor":{...r,aircraftId:7,arrivalStand:undefined}}});
+ let state=f.initial,accepted=null;
+ const evidence=[];
+ for(const minute of [355,360,362,365,370,372,374]){
+  const at=f.start+minute*MIN;state=advanceLiveProgressiveDay(state,at,f.ctx);
+  const t=state.tails.find(x=>x.id===ownerId),owner=state.records[t.flightKey];
+  assert.equal(state.parkedStands[ownerId].id,standId);assert.equal(owner.actual.OUT,undefined);
+  const r={aircraftId:6,routeId:route.id,originId:route.origin.id,destinationId:airport.id,scheduled:at-12*60*MIN,estimatedArrival:at+30*MIN,actual:{OUT:at-12*60*MIN,OFF:at-11.9*60*MIN},groundPreview:{pose:{...offset(airport,50,160),heading:230,groundSpeedKt:360,altitudeFt:25000,airborne:true},center:{remainingNm:160,stage:"Cruise"}}};
+  const vs=vehicles(state),s=snapshot(state,r),eta=standReleaseArrivalETA(r,at,airport),diagnostics=[];
+  const release=forecastStandRelease(ctx,s,{aircraftId:ownerId,airportId:airport.id,stand},inbound,stand,at,eta,barriers,vs,x=>diagnostics.push(x));
+  const runways=airportRunwayCandidates(airport,230,"arrival",ctx.environmentAt(at),ctx.profile,modelId),probe=createArrivalPlanProbe(ctx,inbound,r,at,barriers,runways);
+  const plan=probe(stand),reservation=reserveArrivalStand(ctx,s,inbound,r,at,barriers,vs,"Early arrival planning",null,probe);
+  if(reservation.status==="Reserved"&&!accepted){
+   assert.equal(reservation.stand.id,standId);assert.equal(reservation.releaseForecast?.aircraftId,ownerId);
+   accepted={r:{...r,arrivalStand:reservation},probe,at};
+   const shared=snapshot(state,accepted.r);
+   assert.equal(reserveArrivalStand(ctx,shared,competitor,shared.records["probe-competitor"],at,barriers,vs,"Early arrival planning",null,probe).status,"Pending");
+  }
+  evidence.push({minute,phase:t.phase,neighborPhases:state.tails.filter(x=>x.id!==ownerId).map(x=>({id:x.id,phase:x.phase})),release,diagnostics,arrivalPlan:plan?{runwayEnd:plan.runwayEnd,exitRef:plan.exitRef,taxiDistanceM:plan.taxiDistanceM}:null,reservation:reservation.status});
+  assert.equal(arrivalStandPool(ctx,s,inbound,r,at,barriers,vs).pick([stand]),null);
+ }
+ console.log("GATE18_FORECAST "+JSON.stringify(evidence));
+ assert.ok(accepted,"Expected a verified conditional Gate18 reservation before departure");
+ const ownerKey=state.tails.find(x=>x.id===ownerId).flightKey;
+ let obstructed=false,clearAt=null,vs=[];
+ for(let at=f.start+375*MIN;at<=f.start+395*MIN;at+=1000){
+  state=advanceLiveProgressiveDay(state,at,f.ctx);
+  if(state.records[ownerKey].actual.OUT==null)continue;
+  vs=vehicles(state);
+  const owner=vs.find(v=>v.id===ownerId),s=snapshot(state,accepted.r);
+  if(owner&&liveShapesConflict([liveShape({...stand.position,heading:stand.heading},modelId,airport)],[liveShape(owner.pose,modelId,airport)])){
+   assert.equal(arrivalStandPool(ctx,s,inbound,accepted.r,at,barriers,vs).pick([stand]),null);obstructed=true;continue;
+  }
+  if(obstructed&&arrivalStandPool(ctx,s,inbound,accepted.r,at,barriers,vs).pick([stand])){clearAt=at;break;}
+ }
+ assert.ok(obstructed&&clearAt!==null,"Actual B788 departure must physically clear Gate18");
+ assert.ok(clearAt<=accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt,"Actual vacancy later than conservative forecast");
+ const confirmed=reserveArrivalStand(ctx,snapshot(state,accepted.r),inbound,accepted.r,clearAt,barriers,vs,"Approach",null,accepted.probe);
+ assert.equal(confirmed.status,"Reserved");assert.equal(confirmed.assignedAt,accepted.at);assert.equal(confirmed.releaseForecast,undefined);assert.equal(accepted.r.actual.ON,undefined);assert.equal(accepted.r.actual.IN,undefined);
+ const result={gate:stand.label,standId,modelId,assignedAt:accepted.at,predictedAt:accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt,actualClearAt:clearAt,out:state.records[ownerKey].actual.OUT,stage:state.records[ownerKey].groundPreview?.stage,releaseStage:accepted.r.arrivalStand.releaseForecast.releaseStage,motionSeconds:accepted.r.arrivalStand.releaseForecast.motionSeconds,arrivalPlan:accepted.r.arrivalStand.arrivalPlan,evidence};
+ console.log("GATE18_ACTUAL_RELEASE "+JSON.stringify(result));
+ return result;
+}
