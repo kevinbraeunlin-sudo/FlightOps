@@ -36,7 +36,7 @@ import {progressiveBrakeAt} from "./progressiveLandingBrake.js";
 import {liveGroundPreviewPath} from "./liveGroundPreviewPath.js";
 import {arrivalWindow,arrivalWakeUntil,finalSlotDeadline,fitsArrivalSlot} from "./progressiveArrivalWindow.js";
 import {prepareProgressiveTaxiIn,prepareRollingTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTaxiDistance} from "./progressiveTaxiIn.js";
-import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand,arrivalStandPool} from "./progressiveArrivalStand.js";
+import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand,arrivalStandPool,arrivalReservationDue} from "./progressiveArrivalStand.js";
 import {distance} from "./runwayPlanning.js";
 import {retireGhostDepartures} from "./poeGhostTraffic.js";
 import {activationDepartureWait} from "./airportActivation.js";
@@ -461,6 +461,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    const coordination=commands?.get(t.id)??c.coordination??null;
    const next=stepCenter(c,g.pose,at,coordination?.command);g.center={...next.center,coordination};g.pose=next.pose;
    if(g.center.descentStartedAt!=null){assignArrivalIntent(g,at,r,t);updateArrivalStand(t,r,at,"Top of descent",g.arrivalIntent?.runway); }
+   else if(arrivalReservationDue(r,at,g.pose,g.center))updateArrivalStand(t,r,at,"Early arrival planning",g.arrivalIntent?.runway);
    if(g.center.stage==="Complete")finishCenter(g,at,r,t);else g.stage="Center "+g.center.stage.toLowerCase();
   }
  }
