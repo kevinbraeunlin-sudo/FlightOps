@@ -98,7 +98,7 @@ test("airport planning offers the complete purchasable catalogue independent of 
  assert.ok(available.some(a=>a.id==="a380-800"));
  assert.ok(available.some(a=>a.id==="777f"));
  assert.ok(!available.some(a=>a.id==="fa-18e"));
- assert.deepEqual(planningAircraft("A350").map(a=>a.id).sort(),["a350-1000","a350-900"]);
+ assert.deepEqual(planningAircraft("A350").map(a=>a.id).sort(),["a350-1000","a350-900","a350-900ulr"]);
 });
 test("future fleet aircraft profiles save and restore with no aircraft owned",()=>{
  let p={fleet:[]};
