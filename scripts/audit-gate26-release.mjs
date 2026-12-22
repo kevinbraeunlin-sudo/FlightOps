@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {createHash} from 'node:crypto';
+import {parseAirport,previewXpAirport} from '../src/xplanePreview.js';
+import {stageXpInfrastructure} from '../src/xplaneInfrastructureAdapter.js';
+import {xpAirportTestPreview} from '../src/xpAirportTestPreview.js';
+import {searchHeavyRelease} from '../src/xpHeavyReleaseSearch.js';
+import {stageXpDepartureProcedure} from '../src/xpDepartureProcedure.js';
+const raw=fs.readFileSync('public/xplane-preview/MMMX.dat','utf8'),lines=raw.split(/\r?\n/),first=lines.findIndex(l=>/^1\s/.test(l)),last=lines.findIndex(l=>/^99\s*$/.test(l)),format=Number(lines.find(l=>/^(1130|1200)\s/.test(l)).trim().split(/\s+/)[0]);
+const airport={id:42,icao:'MMMX',lat:19.436,lng:-99.072},source=parseAirport(lines.slice(first,last),format),pack=stageXpInfrastructure(source,airport,1),preview=previewXpAirport(source,airport.id,airport);
+assert.equal(source.stands[25].name,'T1 Gate 26');
+const sha=createHash('sha1').update('blob '+Buffer.byteLength(raw)+'\0').update(raw).digest('hex');
+const map=xpAirportTestPreview({raw,format,icao:'MMMX',gitBlobSha:sha,eligibleForProduction:false},airport);
+const modelId='747-8',standId='xp-stand/25',search=searchHeavyRelease({pack,source,preview,map,standId,modelId,limit:192});
+const departures=search.candidate?['05R','23L'].map(runwayEnd=>stageXpDepartureProcedure({pack,source,preview,map,standId,modelId,runwayEnd,manualDraft:search.candidate.draft})):[];
+const result={sourceSha256:createHash('sha256').update(raw).digest('hex'),sourceSha:sha,search,departures,originalGate26:pack.xpGate26Sequence,operational:false};
+fs.mkdirSync('gate26-results',{recursive:true});fs.writeFileSync('gate26-results/gate26-release.json',JSON.stringify(result,null,2));
+console.log('GATE26 RELEASE SEARCH',JSON.stringify({status:search.status,availableReleasePoses:search.availableReleasePoses,nearbyEdges:search.nearbyEdges,tested:search.tested,failures:search.failures,examples:search.examples,searchExhausted:search.searchExhausted,departures:departures.map(d=>({runwayEnd:d.runwayEnd,status:d.status,reason:d.reason}))}));
+assert.equal(search.operational,false);
+if(search.candidate){assert.equal(search.candidate.target.code,'F');assert.equal(search.candidate.native.status,'local-native-pass');}

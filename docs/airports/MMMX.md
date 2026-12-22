@@ -4,3 +4,6 @@ Status 2026-12-22: blocked, not production admitted. Source: bundled X-Plane apt
 
 ## v218 results / v219
 All four [v218 native jobs](https://github.com/kevinbraeunlin-sudo/FlightOps/actions/runs/51042581885) passed: 20/20 legs, exact Gate 67 on each MMMX departure and return, 05R departure / 23L arrival, all four checkpoint replays matched. MMMY stand 207-208 and EDDM Terminal 2 224X. No blanket taxiway capacity change required by this evidence. v219 adds local staged per-segment code corrections and recheck/export; no production admission.
+
+## v224–225 Gate 26 B748
+v224 focused run 51055888485 passed its blocked-case diagnostic: original candidate 132 samples, 36 overhang-only right-wing flags (no centerline/tug/runway overlap), 55 rectangular protection flags, obstacle data unavailable. Source B remains Code E, B7 Code F, runway crossings at nodes 204/215 require clearance. v225 searches alternative legal release poses with unchanged radius and contour/native checks and reruns the isolated B748 candidate at exact T1 Gate 26; evidence pending. No admission.

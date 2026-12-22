@@ -51,6 +51,7 @@ export function createXpEnduranceScenario(mexRaw,destRaw,{modelId="777-300er",pu
  const legPlan=xpEnduranceLegPlan(destinationCode),target=DESTINATIONS[destinationCode];
  const mex=load(mexRaw,{id:42,icao:"MMMX",iata:"MEX",name:"Mexico City",lat:19.436,lng:-99.072}),mty=load(destRaw,target.airport);
  if(homeStandId==="xp-stand/57"&&mex.source.stands[57]?.name!=="T2 Gate 67")throw Error("Exact Gate 67 source identity changed");
+ if(homeStandId==="xp-stand/25"&&mex.source.stands[25]?.name!=="T1 Gate 26")throw Error("Exact Gate 26 source identity changed");
  const a=pair(mex,s=>/57A/i.test(s.label),["05R","23L","05L","23R"].slice(0,homeStandId===null?2:4),modelId,homeStandRank,homeStandId),b=pair(mty,target.preferred,target.runways,modelId,destStandRank);
  const preflight=[{icao:"MMMX",stand:a.stand.label,standId:a.stand.id,departureRunway:a.dep.runwayEnd,standRank:a.rank,accepted:a.accepted,attempts:a.attempts},{icao:destinationCode,stand:b.stand.label,standId:b.stand.id,departureRunway:b.dep.runwayEnd,standRank:b.rank,accepted:b.accepted,attempts:b.attempts}];
  const home=mex.airport,dest=mty.airport,ground={42:mex.pack,43:mty.pack},runways={42:xpDepartureRunways(mex.source),43:xpDepartureRunways(mty.source)},stands={42:[a.stand],43:[b.stand]};

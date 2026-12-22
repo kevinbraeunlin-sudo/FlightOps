@@ -1,0 +1,50 @@
+name: Gate 26 exact heavy release and isolated B748 readiness
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/gate26-readiness.yml'
+      - 'src/xpHeavyReleaseSearch.js'
+      - 'scripts/audit-gate26-release.mjs'
+      - 'test/xpHeavyReleaseSearch.test.js'
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test test/xpHeavyReleaseSearch.test.js test/xpManualNativeHandoff.test.js
+      - run: node scripts/audit-gate26-release.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gate26-exact-release-evidence
+          path: gate26-results/
+          if-no-files-found: warn
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Exact Gate 26 isolated B748 candidate
+        env:
+          FLIGHTOPS_HOME_STAND_ID: xp-stand/25
+          FLIGHTOPS_DEST_ICAO: MMMY
+        run: timeout --signal=TERM 50m node scripts/run-boeing-candidate.mjs 747-8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gate26-b748-native-candidate
+          path: airbus-native-results/
+          if-no-files-found: warn
