@@ -431,7 +431,10 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     const speedIasKt=restricted&&Number.isFinite(command?.speedIasKt)?Math.min(command.speedIasKt,speedCommand.speedIasKt):speedCommand.speedIasKt;
     command={...command,speedIasKt,untilNm:speedIasKt===speedCommand.speedIasKt?speedCommand.untilNm:finalSpeedGate(speedIasKt),...(canAvoidHold?{hold:false}:{})};
    }
-   if(arrivalPlanMissing)command={...command,allowHandoff:false};
+   // A missing gate/exit plan is an arrival-planning delay, not a reason
+   // to fly repeated finals. Use the existing moving, bounded approach
+   // hold before Final; an established Final still follows missed approach.
+   if(arrivalPlanMissing)command={...command,allowHandoff:false,...(["Entry","Downwind","Base","Hold"].includes(a.stage)?{hold:true}:{})};
    let plan=null;
    if(landingEnabled){
     const near=a.stage==="Final"||(a.stage==="Base"&&a.points&&a.points.intercept);
@@ -472,6 +475,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    }
    const next=stepApproach(a,g.pose,at,command);
    if(a.stage==="Final"&&next.approach.stage==="Unresolved"&&landingEnabled)next.approach=beginApproachGoAround(next.approach,next.approach.reason);
+   else if(arrivalPlanMissing&&next.approach.stage==="Unresolved")next.approach={...next.approach,reason:"Arrival plan unavailable; "+next.approach.reason};
    const appliedSpeed=Number.isFinite(command?.speedIasKt)&&(next.approach.stage==="Final"||next.approach.stage==="Complete")?{...speedCommand,speedIasKt:command.speedIasKt,untilNm:command.untilNm??finalSpeedGate(command.speedIasKt)}:null;
    g.approach={...next.approach,sequence,speedInstruction:appliedSpeed};g.pose=next.pose;
    if(g.approach.stage==="Complete"){granted.add(key);g.landingHandoff=makeLandingHandoff(g.approach,g.pose,at);g.stage="Awaiting Tower landing";if(landingEnabled&&plan){g.landing=beginLanding(g.landingHandoff,plan,at);g.stage="Tower final";}}
