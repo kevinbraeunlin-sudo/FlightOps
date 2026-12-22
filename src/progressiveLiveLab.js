@@ -39,6 +39,7 @@ import {prepareProgressiveTaxiIn,prepareRollingTaxiIn,taxiInLimit,TAXI_IN_RETRY_
 import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand,arrivalStandPool,arrivalReservationDue} from "./progressiveArrivalStand.js";
 import {distance} from "./runwayPlanning.js";
 import {createArrivalPlanProbe} from "./progressiveArrivalPlan.js";
+import {STAND_RELEASE_RECHECK_MS} from "./progressiveStandRelease.js";
 import {retireGhostDepartures} from "./poeGhostTraffic.js";
 import {activationDepartureWait} from "./airportActivation.js";
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -172,7 +173,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  function updateArrivalStand(t,r,at,trigger,runway=null){
   if(ctx.earlyStandEnabled===false||!r||r.actual.ON!=null||r.actual.IN!=null)return;
   const integrated=integratedArrivalRequired(r.destinationId),old=r.arrivalStand,scope=scopeFor(r.destinationId);
-  const oldPlan=old?.arrivalPlan,changed=integrated&&old?.status==="Reserved"&&(!oldPlan||oldPlan.sourceFetchedAt!==(scope.ctx.data.fetchedAt??null)||runway&&oldPlan.runwayEnd!==runway.ident);
+  const oldPlan=old?.arrivalPlan,future=old?.releaseForecast;
+  const changed=integrated&&old?.status==="Reserved"&&(!oldPlan||oldPlan.sourceFetchedAt!==(scope.ctx.data.fetchedAt??null)||runway&&oldPlan.runwayEnd!==runway.ident||future&&(at-future.checkedAt>=STAND_RELEASE_RECHECK_MS||at>=future.estimatedReleaseAt));
   if(old?.status==="Reserved"&&!changed||old?.retryAt>at)return;
   withScope(scope,()=>{
    const env=ctx.environmentAt(at),g=r.groundPreview;
