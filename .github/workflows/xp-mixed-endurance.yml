@@ -11,6 +11,9 @@ on:
       - 'src/xplanePoeGround.js'
       - 'src/xplanePoeArrival.js'
       - 'test/xpEnduranceScope.test.js'
+      - 'src/progressiveArrivalStand.js'
+      - 'src/progressiveLiveLab.js'
+      - 'test/progressiveTaxiIn.test.js'
 permissions:
   contents: read
 jobs:
@@ -23,7 +26,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --test test/xpEnduranceScope.test.js test/xpArrivalHandoff.test.js test/xpDepartureCrossingPreflight.test.js
+      - run: node --test test/xpEnduranceScope.test.js test/xpArrivalHandoff.test.js test/xpDepartureCrossingPreflight.test.js test/progressiveTaxiIn.test.js
   two:
     needs: scope
     runs-on: ubuntu-latest
