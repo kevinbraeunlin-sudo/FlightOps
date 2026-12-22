@@ -47,7 +47,12 @@ test("branching taxiway network is a soft preference, not an ordered list",()=>{
  assert.deepEqual(computePreferredTaxiRoute(data,profiles,r).nodes,[1,2,3,4]);
  assert.deepEqual(computePreferredTaxiRoute(data,profiles,{...r,blockedWayIds:["way/2"]}).nodes,[1,5,4]);
  assert.deepEqual(computePreferredTaxiRoute(data,profiles,{...r,runwayEnd:"08L"}).nodes,[1,5,4]);
- assert.deepEqual(computePreferredTaxiRoute(data,[],{...r,direction:"departure"}).nodes,[4,5,1]);
+ // The historical toy graph places node 5 east of node 4 and therefore
+ // requires a 180-degree reversal on departure. Keep that safety rejection,
+ // and use a non-reversing physical branch for the positive network case.
+ assert.throws(()=>computePreferredTaxiRoute(data,[],{...r,direction:"departure"}),/No connected taxi route/);
+ const nonReversing={...data,graph:{...data.graph,nodes:{...data.graph.nodes,5:{lat:48.0008,lon:11.0025}}}};
+ assert.deepEqual(computePreferredTaxiRoute(nonReversing,[],{...r,direction:"departure"}).nodes,[4,5,1]);
  assert.equal(profiles[0].runwayNodeId,null);
 });
 
