@@ -38,6 +38,7 @@ import {arrivalWindow,arrivalWakeUntil,finalSlotDeadline,fitsArrivalSlot} from "
 import {prepareProgressiveTaxiIn,prepareRollingTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTaxiDistance} from "./progressiveTaxiIn.js";
 import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand,arrivalStandPool,arrivalReservationDue} from "./progressiveArrivalStand.js";
 import {distance} from "./runwayPlanning.js";
+import {createArrivalPlanProbe} from "./progressiveArrivalPlan.js";
 import {retireGhostDepartures} from "./poeGhostTraffic.js";
 import {activationDepartureWait} from "./airportActivation.js";
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -164,9 +165,22 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  }
  const localVehicles=()=>local().flatMap(v=>{const tow=towVehicle(s,v);if(tow)return [tow];const g=record(v)?.groundPreview,stand=(s.parkedStands??s.initialStands)[v.id],pose=g?.pose??stand?.position;if(!pose)return [];const m=g?.landing&&!g?.taxiIn&&g?.motion?.kind!=="exit ground"?null:g?.motion,active=m&&!m.complete&&!departureTugWaiting(g);return [{id:v.id,modelId:v.modelId,runwayClear:m?.kind==="exit ground",pose:{...pose,heading:pose.heading??stand?.heading??0},...(active?{path:ensurePath(v,g),s:m.s,v:m.v,end:m.end}: {})}];});
  const hasAirMotion=()=>s.tails.some(t=>{const g=record(t)?.groundPreview;return g?.departure?.stage==="Climb"||g?.center&&g.center.stage!=="Complete"||approachActive(g?.approach)||landingActive(g?.landing);});
+ function integratedArrivalRequired(id){
+  const q=scopeFor(id);
+  return !!q&&q.ctx.data?.source==="x-plane-apt.dat"&&q.ctx.earlyStandEnabled!==false&&q.ctx.taxiInEnabled===true&&q.ctx.runwayExitEnabled!==false&&landingEnabled;
+ }
  function updateArrivalStand(t,r,at,trigger,runway=null){
-  if(ctx.earlyStandEnabled===false||!r||r.actual.IN!=null||r.arrivalStand?.status==="Reserved"||r.arrivalStand?.retryAt>at)return;
-  withScope(scopeFor(r.destinationId),()=>{r.arrivalStand=reserveArrivalStand(ctx,s,t,r,at,barriers,r.destinationId===origin.id?localVehicles():[],trigger,runway);});
+  if(ctx.earlyStandEnabled===false||!r||r.actual.ON!=null||r.actual.IN!=null)return;
+  const integrated=integratedArrivalRequired(r.destinationId),old=r.arrivalStand,scope=scopeFor(r.destinationId);
+  const oldPlan=old?.arrivalPlan,changed=integrated&&old?.status==="Reserved"&&(!oldPlan||oldPlan.sourceFetchedAt!==(scope.ctx.data.fetchedAt??null)||runway&&oldPlan.runwayEnd!==runway.ident);
+  if(old?.status==="Reserved"&&!changed||old?.retryAt>at)return;
+  withScope(scope,()=>{
+   const env=ctx.environmentAt(at),g=r.groundPreview;
+   const eligible=integrated?airportRunwayCandidates(origin,g?.pose?.heading??0,"arrival",env,ctx.profile,t.modelId):[];
+   const runways=runway?eligible.filter(x=>x.ident===runway.ident):eligible;
+   const probe=integrated?createArrivalPlanProbe(ctx,t,r,at,barriers,runways):null;
+   r.arrivalStand=reserveArrivalStand(ctx,s,t,r,at,barriers,r.destinationId===origin.id?localVehicles():[],trigger,runway,probe);
+  });
  }
  // Commit an inbound runway in the terminal descent, before Approach handoff.
  // Refresh only on a bounded cadence; retain it while operationally eligible.
@@ -174,7 +188,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   if(!approachEnabled||!g.center||g.center.remainingNm>30||g.center.waypointProgress&&g.center.waypointProgress.nextIndex<g.center.waypointProgress.legs.length)return;
   if(g.arrivalIntent&&at-g.arrivalIntent.checkedAt<30000)return;
   const destination=route(r).destination,candidates=airportRunwayCandidates(destination,g.pose.heading,"arrival",ctx.environmentAt(at),ctx.profile,t.modelId);
-  const old=candidates.find(x=>x.ident===g.arrivalIntent?.runway?.ident),best=old??candidates[0];
+  const old=candidates.find(x=>x.ident===r.arrivalStand?.arrivalPlan?.runwayEnd)??candidates.find(x=>x.ident===g.arrivalIntent?.runway?.ident),best=old??candidates[0];
   g.arrivalIntent={checkedAt:at,runway:best?{ident:best.ident,threshold:best.threshold,opposite:best.opposite,heading:best.heading}:null};
  }
  function finishCenter(g,at,r,t){
@@ -385,6 +399,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   for(const t of s.tails){const r=record(t),g=r?.groundPreview,a=g?.approach;if(!approachActive(a)||a.lastAt===at)continue;
    if(t.phase!=="Airborne"||t.airportId!=null||g.center?.stage!=="Complete")throw Error("Approach ownership mismatch");
    updateArrivalStand(t,r,at,"Approach",a.runway);
+   const arrivalPlanMissing=integratedArrivalRequired(a.destinationId)&&!(r.arrivalStand?.status==="Reserved"&&r.arrivalStand.arrivalPlan?.runwayEnd===a.runway?.ident);
    const sequence=commands.get(t.id)??null,key=approachRunwayKey(a);
    let command=sequence?{...sequence.command,allowHandoff:sequence.command.allowHandoff&&!granted.has(key)}:null;
    const speedCommand=a.stage==="Final"&&ctx.approachControlEnabled!==false?speedCommands.get(t.id)??retainFinalSpeedInstruction(a.speedInstruction):null;
@@ -394,6 +409,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     const speedIasKt=restricted&&Number.isFinite(command?.speedIasKt)?Math.min(command.speedIasKt,speedCommand.speedIasKt):speedCommand.speedIasKt;
     command={...command,speedIasKt,untilNm:speedIasKt===speedCommand.speedIasKt?speedCommand.untilNm:finalSpeedGate(speedIasKt),...(canAvoidHold?{hold:false}:{})};
    }
+   if(arrivalPlanMissing)command={...command,allowHandoff:false};
    let plan=null;
    if(landingEnabled){
     const near=a.stage==="Final"||(a.stage==="Base"&&a.points&&a.points.intercept);
