@@ -59,23 +59,29 @@ for(const runwayEnd of ["05R","23L"])test("XA-TST actual native POE departure MM
 
 
 import {mappedLineUp} from "../src/xplanePoeGround.js";
-import {towerPlan} from "../src/progressiveTower.js";
+import {towerPlan,towerTakeoffProfile} from "../src/progressiveTower.js";
 import {liveGroundPath,liveRunwayLimit,runwayBarriers} from "../src/liveAircraftGround.js";
 import {offset} from "../src/runwayPlanning.js";
 test("Generic intersection departure requires sufficient remaining runway",()=>{
  const origin={id:1,lat:48.69,lng:9.22,elevationFt:1200,icao:"TEST"},p=m=>offset(origin,90,m/1852),opposite=p(3000);
  const source={runways:[{surface:"1",ends:[{ident:"09",coordinates:[origin.lng,origin.lat]},{ident:"27",coordinates:[opposite.lng,opposite.lat]}]}]};
- const runway={id:"xp-runway/0",kind:"runway",ref:"09/27",nodeIds:[1,2,3,4],geometry:[origin,p(900),p(2500),opposite].map(q=>({lat:q.lat,lon:q.lng}))};
+ const runway={id:"xp-runway/0",kind:"runway",ref:"09/27",nodeIds:[1,2,3,4],geometry:[origin,p(500),p(900),p(2500),opposite].map(q=>({lat:q.lat,lon:q.lng}))};
  const nodes=Object.fromEntries(runway.geometry.map((q,i)=>[i+1,q]));
- const data={features:[runway],graph:{nodes,edges:[1,2,3].map(from=>({kind:"runway",from,to:from+1,oneway:"no"}))}};
+ const data={features:[runway],graph:{nodes,edges:[1,2,3,4].map(from=>({kind:"runway",from,to:from+1,oneway:"no"}))}};
  const ctx={profile:{homebase:origin},environmentAt:at=>({wall:at,runways:{1:xpDepartureRunways(source)},winds:{}})};
  const route={origin,destination:p(50000)},barriers=runwayBarriers(data,origin);
- for(const [node,allowed] of [[2,true],[3,false]]){
+ const perf=towerTakeoffProfile(modelId),required=perf.rollM+model.lengthM/2+15;
+ // The active B77W calibration changed after this fixture was authored.
+ // Retain the former 900 m entry as a rejection, and add an earlier valid
+ // intersection. Assert independent physical distance before Tower admission.
+ for(const [node,entryM,allowed] of [[2,500,true],[3,900,false],[4,2500,false]]){
+  assert.equal(3000-entryM-85>=required,allowed,"Fixture must bracket the current modeled roll plus footprint margin");
   const n=nodes[node],entry={lat:n.lat,lng:n.lon},south=offset(entry,180,200/1852);
   const points=mappedLineUp(data,{runwayId:runway.id},{runwayNodeId:node},[south,entry],source,"09");
   const path=liveGroundPath(points,modelId,22.5),limit=liveRunwayLimit(path,barriers,origin,"09");
   const plan=towerPlan(ctx,route,{modelId},{taxi:{runwayEnd:"09"},motion:{s:limit.distance,v:0,complete:true,kind:limit.kind}},path,barriers,0);
-  assert.equal(!!plan,allowed);
+  assert.equal(!!plan,allowed,`B77W entry ${entryM} m; modeled required ${required.toFixed(1)} m`);
+  if(plan)assert.ok(plan.perf.rollM+model.lengthM/2+15<=3000-entryM-85+1);
  }
 });
 
