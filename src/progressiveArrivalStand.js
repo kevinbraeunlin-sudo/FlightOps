@@ -64,6 +64,8 @@ export function arrivalStandPool(ctx,state,tail,record,at,barriers,vehicles=[],r
  const preferred=operatingStandIds(ctx.profile,airportId,"arrival",runway,tail.modelId);
  const select=(pool,occupied)=>selectStand(ctx.profile,airportId,tail.id,at,pool,occupied,claims.reservations,[],tail.flightKey,at,record.routeId,preferred,tail.flightKey+":arrival");
  const pick=pool=>{
+  // Only rank candidates which passed the actual capacity/footprint filter.
+  pool=remaining.filter(s=>pool.some(p=>p.id===s.id));
   const free=select(pool.filter(s=>!releaseForecasts.has(s.id)),claims.occupied);
   if(free)return free;
   const future=pool.filter(s=>{
