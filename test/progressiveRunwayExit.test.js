@@ -223,3 +223,25 @@ test("optional earlier exit endpoint does not replace safe fallback without a ve
  assert.equal(chooseRollout([ordinary,rapid,handoff],free,0,stand,e=>e===handoff?200:null).exit.releaseNodeId,7);
  assert.equal(chooseRollout([ordinary,rapid,handoff],{...free,waitingDepartures:[9]},0,stand,e=>e===handoff?200:null).exit.releaseNodeId,undefined);
 });
+
+test("stopped native arrival retains a clear exit and can inspect a later mapped onward branch without teleportation",()=>{
+ const later=p(90,2750),laterOut=p(135,350,later),branch=p(180,160,out);
+ const native={...data,source:"x-plane-apt.dat",airportId:1,features:[
+  {...data.features[0],nodeIds:[1,2,5,3]},
+  {id:"xp-taxi/1",kind:"taxiway",xpMaxCode:"C"},
+  {id:"xp-taxi/2",kind:"taxiway",xpMaxCode:"C"},
+  {id:"xp-taxi/3",kind:"taxiway",xpMaxCode:"C"}],
+  graph:{nodes:{...data.graph.nodes,5:{lat:later.lat,lon:later.lng},6:{lat:laterOut.lat,lon:laterOut.lng},7:{lat:branch.lat,lon:branch.lng}},edges:[
+  {...data.graph.edges[0],wayId:"xp-taxi/1",ref:"A"},
+  {from:5,to:6,kind:"taxiway",lengthM:350,oneway:"yes",wayId:"xp-taxi/2",ref:"B"},
+  {from:4,to:7,kind:"taxiway",lengthM:160,oneway:"yes",wayId:"xp-taxi/3",ref:"C"}]}};
+ const stopped={...p(90,1800),heading:90,groundSpeedKt:0,altitudeFt:1000,aglFt:0,airborne:false},l={...landing,stage:"Awaiting runway exit"};
+ const probe=(vehicles=[],handoffs=true)=>progressiveExitCandidates(native,o,barriers,l,stopped,vehicles,[],1,"Normal",0,null,handoffs);
+ const all=probe(),short=all.find(e=>e.node===2&&e.releaseNodeId===4),long=all.find(e=>e.node===2&&e.releaseNodeId===7);
+ assert.ok(short);assert.ok(long);assert.ok(long.onwardAlternative);
+ assert.ok(!probe([],false).some(e=>e.releaseNodeId===7));
+ for(const e of [short,long]){assert.ok(distance(exitPose(e,0,1000),stopped)*1852<.01);assert.equal(exitPose(e,0,1000).groundSpeedKt,0);}
+ const blocked=probe([{id:2,modelId:"a320neo",pose:{...out,heading:135}}]);
+ assert.ok(blocked.some(e=>e.node===5));assert.ok(blocked.every(e=>e.node!==2));
+ assert.deepEqual(probe(),all);
+});

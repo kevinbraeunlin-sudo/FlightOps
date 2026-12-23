@@ -66,6 +66,11 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
    // Bound search per connection, so a complex earlier junction cannot
    // exhaust the budget for every later exit on the runway.
    const queue=[[node]];let attempts=0,expanded=0;
+   // For a stopped native arrival, preserve a clear short exit but also
+   // inspect directed branches beyond it for a usable forward taxi handoff.
+   // Do not change rolling trajectories or the existing search bounds.
+   const stoppedNativeHandoffs=stopped&&data.source==="x-plane-apt.dat"&&includeHandoffs;
+   const acceptedPrefixes=new Set();
    while(queue.length&&attempts<MAX_CANDIDATES&&expanded++<MAX_EXPANSIONS){
     const chain=queue.shift(),last=chain.at(-1),q=coord(nodes[last]);
     // Do not spend a geometry/braking candidate on a centreline point
@@ -105,8 +110,12 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       if(returns)return null;
       return {node,runwayId:rw.id,releaseNodeId:last,chain:[...chain],entry,points,heading,start:brakeTarget,initialPose:{...pose},brake,smooth,path,rolloutM:metres(pose,brakeTarget),durationMs:Math.ceil(brake.seconds*1000+smooth.durationMs),entrySpeedKt:stopped?0:smooth.entrySpeedKt,exitAngle,exitRef,entryAlongM:entryM,highSpeed:!stopped&&highSpeed,shapes,crossingKeys,crossingShapes,crossingProtection,modelId:landing.modelId};
      }catch{return null;}};
-     const candidate=buildCandidate(chain);
+     let candidate=buildCandidate(chain);
      if(candidate){
+      if(stoppedNativeHandoffs){
+       if(chain.some((_,i)=>i>=1&&i<chain.length-1&&acceptedPrefixes.has(chain.slice(0,i+1).join(","))))candidate={...candidate,onwardAlternative:true};
+       acceptedPrefixes.add(chain.join(","));
+      }
       // A dense exit often clears the footprint at an intermediate map
       // node. Keep a safe stopping buffer along the same forward exit.
       // X-Plane names one physical taxiway across multiple source edges;
@@ -115,7 +124,7 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       // must still pass the original size, movement and protection checks.
       // If the extension is not verified, keep the original safe exit.
       let selected=candidate;const handoffs=[];
-      if(candidate.highSpeed||!stopped&&data.source==="x-plane-apt.dat"){
+      if(candidate.highSpeed||(!stopped||stoppedNativeHandoffs)&&data.source==="x-plane-apt.dat"){
        const extended=[...chain];let extra=0;
        while(extended.length<MAX_NODES&&extra<240){
         const prev=extended.at(-2),last=extended.at(-1),prior=adj.get(prev)?.find(e=>e.to===last);
@@ -142,7 +151,7 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       // and try each later independently verified tangent. No sharp turn
       // from rest, invented link or permission to enter another runway.
       // Preserve the established default candidate and bound this branch.
-      if(includeHandoffs&&data.source==="x-plane-apt.dat"&&!stopped){
+      if(includeHandoffs&&data.source==="x-plane-apt.dat"&&(!stopped||stoppedNativeHandoffs)){
        const extended=[...chain];let extra=0;
        for(let j=0;j<12&&extended.length<MAX_NODES&&extra<240;j++){
         const prev=extended.at(-2),last=extended.at(-1),prior=adj.get(prev)?.find(e=>e.to===last);
@@ -158,7 +167,7 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
         if(later)candidates.push({...later,onwardAlternative:true});
        }
       }
-      continue;
+      if(!stoppedNativeHandoffs)continue;
      }
     }
     // Prefer continuing the same mapped taxiway through its dense

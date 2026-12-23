@@ -1,11 +1,7 @@
 // Route opening requests infrastructure independently of flight scheduling.
 import {requestXpSource} from "./xpSourceAcquisition.js";
 import {airportDetailsAsync} from "./airportClient.js";
-import {standCatalog} from "./gatePlanning.js";
-import {standCapacityCoverage} from "./standCodes.js";
-import {groundReadiness} from "./groundReadiness.js";
-import {cacheMatches} from "./airportInfrastructure.js";
-import {protectNetworkAirports,readInfrastructure} from "./infrastructureClient.js";
+import {protectNetworkAirports} from "./infrastructureClient.js";
 export function networkAirportIds(homebase,routes=[],openedRoutes=[]){
  const ids=[homebase?.id];for(const r of routes){if(r&&r.enabled!==false)ids.push(r.originAirportId??r.origin?.id,r.destinationAirportId??r.destination?.id);}
  for(const r of openedRoutes){if(r)ids.push(r.origin?.id,r.destination?.id);}
@@ -20,14 +16,16 @@ export function xpNetworkOutcome(xp){
  if(xp?.status==="unavailable")return {state:"unavailable",message:xp.reason||"X-Plane source unavailable",retry:false};
  return {state:"error",message:xp?.validation?.reason??xp?.reason??"X-Plane validation incomplete",retry:true};
 }
+// The only network acquisition path. requestXpSource verifies its own
+// cached bytes against the current source index before auditing.
+export async function acquireNetworkGroundSource(airport,request=requestXpSource,progress=()=>{}){
+ return request(airport,progress);
+}
 const xpStatuses=new Map();
 export function networkStatus(id){const s=statuses.get(id),xp=xpStatuses.get(id);return s||xp?{...s,xp}:null;}
 function xpUpdate(id,value){xpStatuses.set(id,value);for(const fn of listeners)fn(id);}
 export function subscribeNetworkStatus(fn){listeners.add(fn);return ()=>listeners.delete(fn);}
 function update(id,state,message=""){statuses.set(id,{state,message});for(const fn of listeners)fn(id);}
-function loaded(id,data,persistent,airport){
- const g=groundReadiness(data),c=standCapacityCoverage(standCatalog(data,airport.icao||airport.ident));update(id,g.usable?"ready":"partial",(data.source==="x-plane-apt.dat"?"X-Plane":"Existing legacy package")+" · "+(persistent?"Stored locally":"Session only")+" · "+g.connectedStands+"/"+g.stands+" stands connected in both directions"+(g.usable?"":" · Ground routing incomplete")+" · Capacity "+c.known+"/"+c.total+" (package)");
-}
 function later(ms){clearTimeout(timer);timer=setTimeout(pump,ms);}
 async function pump(){
  if(running||!desired.length||navigator.onLine===false||document.visibilityState==="hidden")return;
@@ -46,12 +44,11 @@ async function pump(){
   if(token!==generation||!desired.includes(id))return;
   if(!details){attempted.add(id);update(id,"error","Airport not found in current catalog");return;}
   const a=details.airport;
-  // An existing operational package should not hold up the newly opened airport.
-  const cached=await readInfrastructure(a);
-  if(token!==generation||!desired.includes(id))return;
-  if(cacheMatches(cached.data,a)){waiting.delete(id);attempted.add(id);loaded(id,cached.data,cached.persistent,a);return;}
+  // Owner migration decision: acquire and validate X-Plane for every
+  // committed network airport, even when a legacy operational cache exists.
+  // Source acquisition does NOT replace that cache or activate a new pack.
   let xp=null;
-  try{xp=await requestXpSource(a,message=>{if(desired.includes(id))xpUpdate(id,{status:message.startsWith("Validating ")?"validating":"downloading",reason:message});});if(desired.includes(id))xpUpdate(id,{status:xp.status,summary:xp.summary,persistent:xp.persistent,validation:xp.validation,reason:xp.validation?.reason??xp.reason});}catch(e){xp={status:"error",reason:String(e?.message||e)};if(desired.includes(id))xpUpdate(id,xp);}
+  try{xp=await acquireNetworkGroundSource(a,requestXpSource,message=>{if(desired.includes(id))xpUpdate(id,{status:message.startsWith("Validating ")?"validating":"downloading",reason:message});});if(desired.includes(id))xpUpdate(id,{status:xp.status,summary:xp.summary,persistent:xp.persistent,validation:xp.validation,reason:xp.validation?.reason??xp.reason});}catch(e){xp={status:"error",reason:String(e?.message||e)};if(desired.includes(id))xpUpdate(id,xp);}
   if(token!==generation||!desired.includes(id))return;
   const outcome=xpNetworkOutcome(xp);
   attempted.add(id);
