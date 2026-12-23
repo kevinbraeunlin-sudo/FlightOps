@@ -16,7 +16,9 @@ import {arrivalHandoffBlockedEdges} from "../src/xplanePoeArrival.js";
 const gate=process.argv.includes("--gate224X")?"224X":process.argv.includes("--gate250")?250:process.argv.includes("--gate22")?22:process.argv.includes("--gate18")?18:null;
 const five=gate!==null||process.argv.includes("--five");
 const models=five?["777-300er","787-9","a320-200","787-8","a350-900ulr"]:process.argv.includes("--three")?["777-300er","787-9","a320-200"]:["777-300er","787-9"];
+const transfer=process.argv.includes("--conditional-transfer");
 const additionalDestStands=process.argv.includes("--alternatives")?3:0;
+assert.ok(!transfer||(!five&&models.length===2&&additionalDestStands===0),"Exact two-tail transfer mode only");
 const SAMPLE_MIN=.25; // 15-second snapshots; five-minute samples miss short overlaps.
 const dir="xp-mixed-results",sha=x=>createHash("sha256").update(x).digest("hex"),MIN=60000;
 fs.mkdirSync(dir,{recursive:true});
@@ -43,10 +45,17 @@ try{
   munichRaw=source.raw;assert.equal(sha(munichRaw),"b3d881ef294eec754b05a678574180665fa8349ae0f8c4b18877eff454bcc2c8","EDDM raw source changed");
   result.sources.push({file,sha256:sha(munichRaw),gitBlobSha:source.gitBlobSha,archiveSha256:index.sourceSha256});save();
  }
- const {start,end,scenario,ctx,initial,preflight,expectedLegs}=createXpMixedEnduranceScenario(...raw,{modelIds:models,additionalDestStands,munichRaw});
+ const {start,end,scenario,ctx,initial,preflight,expectedLegs}=createXpMixedEnduranceScenario(...raw,{modelIds:models,additionalDestStands,munichRaw,conditionalTransfer:transfer});
  result.airports=scenario.mappedAirports.map(a=>a.icao);result.requestedHours=(end-start)/3600000;
- assert.equal(expectedLegs,five?40:models.length*8);
+ assert.equal(expectedLegs,transfer?5:five?40:models.length*8);
  result.preflight=preflight;result.expectedLegs=expectedLegs;result.packHashes=Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))]));
+ if(transfer){
+  const {verifyActualConditionalTransfer}=await import("./verify-xp-gate-release.mjs");
+  result.scope="actual shared two-tail occupied Gate67 handover";result.status="running";save();
+  result.transfer=verifyActualConditionalTransfer({start,end,scenario,ctx,initial,preflight,expectedLegs});
+  assert.deepEqual(Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))])),result.packHashes,"Source pack changed");
+  result.status="completed";save();process.exit(0);
+ }
  if(gate!==null){
   const {verifyGateRelease}=await import("./verify-xp-gate-release.mjs");
   result.scope="isolated Gate"+gate+" conditional release probe, real five-tail movement; not full endurance";
