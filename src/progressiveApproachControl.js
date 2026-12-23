@@ -78,6 +78,16 @@ export function predictApproachProximity(a,b){
  }
  return false;
 }
+// Convert directional arrival distance to a provisional merge-time budget.
+// Use the slower of current leader GS and its nominal final TAS; never use
+// departure wake seconds for the predicted arrival pair.
+export function arrivalMergeBudget(leader,follower){
+ const requiredNm=finalWakeGapNm(leader.modelId,follower.modelId);
+ const perf=performanceProfile(leader.modelId,pinnedPerformanceVersion(leader.approach));
+ const nominal=perf?casToTas(perf.approachIAS,leader.pose.altitudeFt):leader.pose.groundSpeedKt;
+ const speed=Math.max(60,Math.min(leader.pose.groundSpeedKt,nominal));
+ return {requiredNm,requiredSeconds:requiredNm*3600/speed};
+}
 export function coordinateApproaches(traffic,history,owners,at){
  const groups=new Map(),results=[];
  for(const a of traffic){
@@ -101,7 +111,8 @@ export function coordinateApproaches(traffic,history,owners,at){
    const requiredNm=leader&&sameFinal?finalWakeGapNm(leader.modelId,a.modelId):APPROACH_GAP_NM;
    const currentLoss=leader!=null&&gap<requiredNm&&(sameFinal||verticalGap<APPROACH_VERTICAL_FT);
    const gapSeconds=leader?a.etaSeconds-leader.etaSeconds:null;
-   const requiredSeconds=leader?wakeSeconds(wakeCategory(leader.modelId),wakeCategory(a.modelId)):null;
+   const merge=leader?arrivalMergeBudget(leader,a):null;
+   const requiredSeconds=merge?.requiredSeconds??null;
    // Detect closure before the Base-to-Final merge, not only after a sampled loss.
    const predictedClose=leader!=null&&predictApproachProximity(a,leader);
    const tight=leader!=null&&(currentLoss||predictedClose||gapSeconds<requiredSeconds);
@@ -112,10 +123,19 @@ export function coordinateApproaches(traffic,history,owners,at){
    // arrivals for a concrete nearby spacing issue or imminent handoff.
    const imminent=stage==="Final"||a.etaSeconds<=120;
    const predictedWakeWait=wakeWait&&at+a.etaSeconds*1000<slotAt;
-   const speedIasKt=tight||runwayBusy&&imminent||predictedWakeWait?(stage==="Final"?170:stage==="Base"?190:200):null;
+   let speedIasKt=tight||runwayBusy&&imminent||predictedWakeWait?(stage==="Final"?170:stage==="Base"?190:200):null;
+   if(leader&&tight&&(stage==="Downwind"||stage==="Base")){
+    const available=leader.etaSeconds+requiredSeconds;
+    const targetGs=a.remainingNm*3600/Math.max(1,available);
+    const perf=performanceProfile(a.modelId,pinnedPerformanceVersion(a.approach));
+    const floor=Math.max(stage==="Base"?180:190,(perf?.approachIAS??145)+20);
+    const current=tasToCas(a.pose.groundSpeedKt,a.pose.altitudeFt);
+    const target=tasToCas(targetGs,a.pose.altitudeFt);
+    if(Number.isFinite(target)&&Number.isFinite(current))speedIasKt=Math.max(floor,Math.min(speedIasKt??200,current,target));
+   }
    // Do not admit a trailing aircraft to a final handoff; delay before the minimum boundary.
    const hold=!allowHandoff&&(stage==="Final"&&(tight||predictedWakeWait||a.approach.runwayUnavailable)&&coords.alongNm<=APPROACH_HOLD_GATE_NM+1e-6&&coords.alongNm>=8.5||stage==="Base"&&(predictedClose||currentLoss||distance(a.pose,a.approach.points.intercept)<4&&(tight||a.approach.runwayUnavailable))||stage==="Downwind"&&(currentLoss||predictedClose&&gap<APPROACH_GAP_NM+1.5&&gapSeconds<requiredSeconds)||a.approach.runwayUnavailable&&(stage==="Entry"||stage==="Downwind"));
-   results.push({id:a.id,key,position:i+1,leaderId:leader?.id??null,etaSeconds:a.etaSeconds,slotAt,runwayBusy,wakeWait,gapNm:gap,requiredSeconds,gapSeconds,currentLoss,predictedClose,unresolved:!!currentLoss,command:{allowHandoff,hold,speedIasKt},advisory:hold?"Sequencing hold":a.approach.runwayUnavailable?"Arrival runway unavailable":runwayBusy?"Runway occupied":wakeWait?"Handoff interval":tight?"Speed restriction":i===0?"First in sequence":"Follow preceding arrival"});
+   results.push({id:a.id,key,position:i+1,leaderId:leader?.id??null,etaSeconds:a.etaSeconds,slotAt,runwayBusy,wakeWait,gapNm:gap,requiredMergeNm:merge?.requiredNm??null,requiredSeconds,gapSeconds,currentLoss,predictedClose,unresolved:!!currentLoss,command:{allowHandoff,hold,speedIasKt},advisory:hold?"Sequencing hold":a.approach.runwayUnavailable?"Arrival runway unavailable":runwayBusy?"Runway occupied":wakeWait?"Handoff interval":tight?"Speed restriction":i===0?"First in sequence":"Follow preceding arrival"});
   }
  }
  return results;

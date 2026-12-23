@@ -367,3 +367,6 @@ test("provisional wake matrix distinguishes super heavy and medium leaders",()=>
 
 import {arrivalWakeGapNm,finalWakeGapNm} from "../src/wakeSeparation.js";
 test("Shared arrival wake matrix is directional and independent of departure timers",()=>{const cats=["super","heavy","medium","light"],expected=[[3,5,7,8],[3,4,5,6],[3,3,3,5],[3,3,3,3]];for(let i=0;i<4;i++)for(let j=0;j<4;j++)assert.equal(arrivalWakeGapNm(cats[i],cats[j]),expected[i][j]);assert.equal(finalWakeGapNm("a380-800","md-11"),5);assert.equal(finalWakeGapNm("md-11","a320neo"),5);assert.equal(wakeSeconds("super","heavy"),120);assert.throws(()=>arrivalWakeGapNm("unknown","medium"));});
+
+import {arrivalMergeBudget} from "../src/progressiveApproachControl.js";
+test("Arrival merge budget uses directional distance and leader speed rather than departure timer",()=>{const leader={modelId:"a380-800",pose:{groundSpeedKt:150,altitudeFt:0},approach:{}},follower={modelId:"a320neo"};const budget=arrivalMergeBudget(leader,follower);assert.equal(budget.requiredNm,7);assert.ok(budget.requiredSeconds>=168);assert.equal(arrivalMergeBudget({...leader,modelId:"a320neo"},{modelId:"a380-800"}).requiredNm,3);});
