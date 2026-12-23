@@ -9,6 +9,9 @@ import {physicalRunway} from "../src/runwayIdentity.js";
 import {finalCoordinates} from "../src/progressiveApproach.js";
 import {towerOwners} from "../src/progressiveTower.js";
 import {landingOwners} from "../src/progressiveLanding.js";
+import {progressiveExitCandidates} from "../src/progressiveRunwayExit.js";
+import {liveGroundPreviewPath} from "../src/liveGroundPreviewPath.js";
+import {liveStoppingShapes} from "../src/liveAircraftGround.js";
 const mode=process.argv[2];assert.ok(["final","gate"].includes(mode));
 const MIN=60000,dir="xp-conflict-results",sha=x=>createHash("sha256").update(x).digest("hex");
 fs.mkdirSync(dir,{recursive:true});
@@ -42,6 +45,12 @@ try{
   }
   if(same&&rolling&&held)result.holdingRollout??={at,wait:g.towerWait,arrivalStage:l.stage};
   if(same&&(final||rolling)&&["Pushback","Taxi route ready","Taxi-out"].includes(g?.stage))result.concurrentTaxi??={at,depStage:g.stage,arrivalStage:l?.stage??a?.approach?.stage};
+  if(l&&["Landing roll","Awaiting runway exit"].includes(l.stage)&&!(result.exitDiagnostics??[]).some(x=>x.stage===l.stage)){
+   const vs=ground.map(p=>{const t=state.tails.find(x=>x.id===p.id),q=state.records[t.flightKey]?.groundPreview,m=q?.motion;return {id:t.id,modelId:t.modelId,pose:p,...(m&&!m.complete&&["Taxi route ready","Taxi-out","Taxi-in"].includes(q.stage)?{path:liveGroundPreviewPath(t,q),s:m.s,v:m.v,end:m.end}:{})};});
+   const base=progressiveExitCandidates(ctx.groundByAirport[airport.id],airport,barriers,l,a.pose,[],[],2,"Normal",0,null,true);
+   const live=progressiveExitCandidates(ctx.groundByAirport[airport.id],airport,barriers,l,a.pose,vs,[...owners,...arrOwners],2,"Normal",0,null,true);
+   (result.exitDiagnostics??=[]).push({at,stage:l.stage,arrivalPose:a.pose,departurePose:g?.pose,departureMotion:g?.motion,departureReason:g?.reason,departureBlocker:g?.blocker,departureRoute:g?.taxi?.route,exitReason:l.exitReason,base:base.map(e=>({ref:e.exitRef,node:e.releaseNodeId,chain:e.chain,conflictingVehicles:vs.filter(v=>v.id!==2&&liveShapesConflict(e.shapes,liveStoppingShapes(v,airport))).map(v=>v.id),conflictingOwners:[...owners,...arrOwners].filter(o=>o.id!==2&&liveShapesConflict(e.shapes,o.fullShapes??o.shapes??[])).map(o=>({id:o.id,stage:o.stage,key:o.key}))})),live:live.map(e=>({ref:e.exitRef,node:e.releaseNodeId}))});save();
+  }
   if(same&&rolling){
    assert.ok(!owners.some(o=>o.id===1&&o.key===l.plan.key&&["Takeoff","Initial climb"].includes(o.stage)),"Departure rolling/climbing on occupied landing runway");
   }
