@@ -368,7 +368,7 @@ test("provisional wake matrix distinguishes super heavy and medium leaders",()=>
 import {arrivalWakeGapNm,finalWakeGapNm} from "../src/wakeSeparation.js";
 test("Shared arrival wake matrix is directional and independent of departure timers",()=>{const cats=["super","heavy","medium","light"],expected=[[3,5,7,8],[3,4,5,6],[3,3,3,5],[3,3,3,3]];for(let i=0;i<4;i++)for(let j=0;j<4;j++)assert.equal(arrivalWakeGapNm(cats[i],cats[j]),expected[i][j]);assert.equal(finalWakeGapNm("a380-800","md-11"),5);assert.equal(finalWakeGapNm("md-11","a320neo"),5);assert.equal(wakeSeconds("super","heavy"),120);assert.throws(()=>arrivalWakeGapNm("unknown","medium"));});
 
-import {arrivalMergeBudget,coordinateApproaches} from "../src/progressiveApproachControl.js";
+import {arrivalMergeBudget,coordinateApproaches,approachRunwayKey,latestHandoffsByRunway} from "../src/progressiveApproachControl.js";
 test("Arrival merge budget uses directional distance and leader speed rather than departure timer",()=>{const leader={modelId:"a380-800",pose:{groundSpeedKt:150,altitudeFt:0},approach:{}},follower={modelId:"a320neo"};const budget=arrivalMergeBudget(leader,follower);assert.equal(budget.requiredNm,7);assert.ok(budget.requiredSeconds>=168);assert.equal(arrivalMergeBudget({...leader,modelId:"a320neo"},{modelId:"a380-800"}).requiredNm,3);});
 
 import {extendDownwind,finalCoordinates,MAX_DOWNWIND_EXTENSION_NM,stepApproach} from "../src/progressiveApproach.js";
@@ -380,4 +380,17 @@ test("Five-model approach sequencing exercises real downwind motion and determin
  const initial=models.map((modelId,i)=>{const pose={...offset(start,270,12-i*3),heading:270,groundSpeedKt:220,altitudeFt:o.elevationFt+3800,aglFt:3800,airborne:true};return {id:i+1,modelId,pose,approach:{stage:"Downwind",modelId,performanceVersion:PERFORMANCE_VERSION,destinationId:1,runway,fieldFt:o.elevationFt,points:{start,base,intercept,side:1},initialPose:pose,startedAt:1000,lastAt:1000,legStartedAt:1000}}});
  function run(rows){let extended=false,restricted=false;const evidence=[];for(let t=2000;t<=61000;t+=1000){const commands=coordinateApproaches(rows,[],[],t-1000);rows=rows.map(row=>{const c=commands.find(x=>x.id===row.id)?.command;const next=stepApproach(row.approach,row.pose,t,c);assert.ok(distance(row.pose,next.pose)<.1);assert.ok(next.pose.airborne);assert.ok((next.approach.downwindExtensionNm??0)<=8);extended||=(next.approach.downwindExtensionNm??0)>0;restricted||=Number.isFinite(c?.speedIasKt);return {...row,...next};});}for(const row of rows)evidence.push({model:row.modelId,stage:row.approach.stage,extension:row.approach.downwindExtensionNm??0,ias:row.pose.iasKt});return {rows,extended,restricted,evidence};}
  const result=run(structuredClone(initial));assert.ok(result.restricted);assert.deepEqual(run(structuredClone(initial)),result);console.log("MIXED_APPROACH_MOTION "+JSON.stringify({extended:result.extended,restricted:result.restricted,rows:result.evidence,replay:true}));
+});
+
+test("Approach historical handoff index matches stable legacy selection across runways and airports",()=>{
+ const history=Array.from({length:5000},(_,i)=>({destinationId:i%7+1,runway:{ident:i%3===0?"09":i%3===1?"27":"18"},at:(i*97)%11300,modelId:i%2?"a380-800":"a320neo"}));
+ const first={destinationId:1,runway:{ident:"09"},at:12000,modelId:"a380-800"};
+ history.push(first,{...first,runway:{ident:"27"},modelId:"a320neo"},{...first,at:13000},{...first,runway:{ident:"invalid"}});
+ const keys=new Set(["1:09/27","2:09/27","3:18/36","99:09/27"]);
+ for(const at of [0,500,7000,12000,13000,100000000]){
+  const index=latestHandoffsByRunway(history,at,keys);
+  for(const key of keys)assert.equal(index.get(key),history.filter(h=>approachRunwayKey(h)===key&&h.at<=at).sort((a,b)=>b.at-a.at)[0]);
+  if(at===12000)assert.equal(index.get("1:09/27"),first);
+ }
+ assert.equal(latestHandoffsByRunway(history,12000,new Set()).size,0);
 });

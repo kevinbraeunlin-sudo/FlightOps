@@ -88,6 +88,19 @@ export function arrivalMergeBudget(leader,follower){
  const speed=Math.max(60,Math.min(leader.pose.groundSpeedKt,nominal));
  return {requiredNm,requiredSeconds:requiredNm*3600/speed};
 }
+// Stable one-pass equivalent of filtering and sorting history per aircraft.
+// Retain the first entry on equal timestamps, matching stable sort order.
+// Expired handoffs are deliberately retained for exact slotAt diagnostics.
+export function latestHandoffsByRunway(history,at,keys){
+ const latest=new Map();
+ for(const h of history){
+  const key=approachRunwayKey(h);
+  if(!keys.has(key)||!(h.at<=at))continue;
+  const prior=latest.get(key);
+  if(!prior||h.at-prior.at>0)latest.set(key,h);
+ }
+ return latest;
+}
 export function coordinateApproaches(traffic,history,owners,at){
  const groups=new Map(),results=[];
  for(const a of traffic){
@@ -97,11 +110,12 @@ export function coordinateApproaches(traffic,history,owners,at){
   row.etaSeconds=row.remainingNm/Math.max(150,a.pose.groundSpeedKt)*3600;
   if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);
  }
+ const latest=latestHandoffsByRunway(history,at,groups);
  for(const [key,rows] of groups){
+  const last=latest.get(key);
   rows.sort((a,b)=>priority(a)-priority(b)||(a.approach.stage==="Final"&&b.approach.stage==="Final"&&a.approach.runway.ident===b.approach.runway.ident?finalCoordinates(a.approach.runway,a.pose).alongNm-finalCoordinates(b.approach.runway,b.pose).alongNm:0)||a.etaSeconds-b.etaSeconds||a.approach.startedAt-b.approach.startedAt||a.id-b.id);
   for(let i=0;i<rows.length;i++){
    const a=rows[i],leader=rows[i-1],stage=a.approach.stage,coords=finalCoordinates(a.approach.runway,a.pose);
-   const last=history.filter(h=>approachRunwayKey(h)===key&&h.at<=at).sort((a,b)=>b.at-a.at)[0];
    const slotAt=last?last.at+1000*wakeSeconds(wakeCategory(last.modelId),wakeCategory(a.modelId)):null;
    const runwayBusy=owners.some(o=>o.key===key&&o.id!==a.id);
    const wakeWait=slotAt!=null&&at<slotAt;
