@@ -49,6 +49,7 @@ try{
    assert.deepEqual(liveRunwayIntrusion(g.pose,dep.modelId,airport,barriers),[],"Ground exit hold inside runway protection");
   }
   if(typeof g?.blocker==="string"&&g.blocker.startsWith("opposing-taxi:2:1:")&&g.motion?.v<=.01){result.opposingHold??={at,pose:g.pose,progress:g.motion.s,blocker:g.blocker,reason:g.reason};assert.deepEqual(liveRunwayIntrusion(g.pose,dep.modelId,airport,barriers),[],"Opposing taxi hold inside runway protection");}
+  if(result.opposingHold&&!result.opposingRelease&&g?.stage==="Taxi-out"&&g.motion?.s>result.opposingHold.progress+5&&!String(g.blocker).startsWith("opposing-taxi:")){result.opposingRelease={at,progress:g.motion.s,arrivalVacatedAt:l?.vacatedAt,arrivalIn:r.actual.IN??null,arrivalProgress:a?.motion?.s};save();}
   if(same&&rolling&&held)result.holdingRollout??={at,wait:g.towerWait,arrivalStage:l.stage};
   if(same&&(final||rolling)&&["Pushback","Taxi route ready","Taxi-out"].includes(g?.stage))result.concurrentTaxi??={at,depStage:g.stage,arrivalStage:l?.stage??a?.approach?.stage};
   if(l&&["Landing roll","Awaiting runway exit"].includes(l.stage)&&!(result.exitDiagnostics??[]).some(x=>x.stage===l.stage)){
@@ -77,6 +78,8 @@ try{
  result.terminalGround={report:liveLabReport(state,scenario),aircraft:[d,r].map(rec=>{const q=rec.groundPreview;return {id:rec.aircraftId,stage:q?.stage,pose:q?.pose,motion:q?.motion,blocker:q?.blocker,reason:q?.reason,towerWait:q?.towerWait,crossingYields:q?.crossingYields,lastRecovery:q?.lastRecovery,route:q?.taxiIn?.route??q?.taxi?.route};})};
  // Departure return leg may finish later than the conflict observation window.
  assert.ok(Number.isFinite(d.actual.OFF)&&Number.isFinite(r.actual.IN),"Actual departure and inbound on-block must complete");
+ assert.ok(result.opposingHold&&result.opposingRelease,"Actual opposing taxi hold and release must be observed");
+ assert.ok(Number.isFinite(result.opposingRelease.arrivalVacatedAt)&&result.opposingRelease.at>=result.opposingRelease.arrivalVacatedAt&&result.opposingRelease.at<r.actual.IN,"Departure must resume after arrival vacates and before arrival on-block");
  assert.equal(physicalRunway(result.departure.runway),physicalRunway(result.arrival.runway),"Conflict must use same physical runway");
  assert.ok(Number.isFinite(l?.vacatedAt)&&g.tower.rollAt>=l.vacatedAt,"Takeoff roll before physical landing runway release");
  if(mode==="final"){assert.ok(result.groundHoldFinal||result.holdingFinal&&result.windowDenied,"No actual final-driven safe Ground hold or Tower denial observed");assert.ok(result.replay,"No replay of actual contested final");}
