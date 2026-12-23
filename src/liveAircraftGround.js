@@ -188,6 +188,89 @@ const delta2 = (a,b) => ({x:a.x-b.x,y:a.y-b.y});
 const pairId = (a,b) => [a,b].sort((x,y)=>x-y).join(":");
 const crossingRunCache = new WeakMap();
 
+// Simulated, not surveyed, taxiway holding lines. One fixed line per
+// eligible directed junction approach; the aircraft nose is the reference.
+// 55 m is a provisional airport-independent straight-approach setback,
+// not a statement about actual markings or declared taxiway widths.
+export const JUNCTION_HOLD_SETBACK_M=55,JUNCTION_NOSE_GAP_M=1;
+const junctionLineCache=new WeakMap();
+function junctionHoldIndex(data,origin){
+ if(!data||data.source!=="x-plane-apt.dat"||data.airportId!==origin.id)return null;
+ const old=junctionLineCache.get(data);
+ if(old?.lat===origin.lat&&old.lng===origin.lng)return old;
+ const incoming=new Map(),neighbours=new Map(),runwayNodes=new Set(),positions=new Map(),rows=[];
+ const add=(map,id,value)=>{if(!map.has(id))map.set(id,[]);map.get(id).push(value);};
+ for(const f of data.features??[]){
+  if(f.kind==="runway"){for(const n of f.nodeIds??[])runwayNodes.add(n);continue;}
+  if(f.kind!=="taxiway"||f.area||f.nodeIds?.length!==f.geometry?.length)continue;
+  const dir=String(f.oneway??"").toLowerCase();
+  for(let i=1;i<f.nodeIds.length;i++){
+   const a=f.nodeIds[i-1],b=f.nodeIds[i],p=f.geometry[i-1],q=f.geometry[i];
+   if(a===b||![p?.lat,p?.lon,q?.lat,q?.lon].every(Number.isFinite))continue;
+   const x=project({lat:p.lat,lng:p.lon},origin),y=project({lat:q.lat,lng:q.lon},origin);
+   if(Math.hypot(y.x-x.x,y.y-x.y)<.05)continue;
+   positions.set(a,x);positions.set(b,y);
+   const name=String(f.ref||f.name||"").trim();
+   const edge={from:a,to:b,wayId:f.id,name};
+   add(neighbours,a,{node:b,name});add(neighbours,b,{node:a,name});
+   if(dir!=="-1")add(incoming,b,edge);
+   if(!["yes","1","true"].includes(dir))add(incoming,a,{...edge,from:b,to:a});
+  }
+ }
+ const degree=id=>new Set((neighbours.get(id)??[]).map(e=>e.node)).size;
+ const junction=id=>degree(id)>=3&&!runwayNodes.has(id);
+ for(const [id,p] of positions){
+  if(!junction(id))continue;
+  for(const approach of incoming.get(id)??[]){
+   const q=positions.get(approach.from),d=delta2(p,q),len=Math.hypot(d.x,d.y),u={x:d.x/len,y:d.y/len};
+   // Follow only unambiguous collinear inbound taxiway links. Do not
+   // extend the line across a previous junction, runway or missing edge.
+   let from=approach.from,to=id,covered=len,valid=true;
+   const seen=new Set([id,from]);
+   while(covered<JUNCTION_HOLD_SETBACK_M){
+    if(degree(from)!==2||runwayNodes.has(from)){valid=false;break;}
+    const preceding=(incoming.get(from)??[]).filter(e=>e.from!==to);
+    const unique=[...new Map(preceding.map(e=>[e.from,e])).values()];
+    if(unique.length!==1||seen.has(unique[0].from)){valid=false;break;}
+    const prev=unique[0].from,r=positions.get(prev),v=delta2(qFor(from),r),m=Math.hypot(v.x,v.y);
+    if(m<.05||dot2(v,u)/m<.9999||Math.abs(cross(u,delta2(p,r)))>.5){valid=false;break;}
+    covered+=m;seen.add(prev);to=from;from=prev;
+   }
+   function qFor(n){return positions.get(n);}
+   if(!valid)continue;
+   const refs=[...new Set((neighbours.get(id)??[]).filter(e=>e.node!==approach.from&&e.name&&e.name!==approach.name).map(e=>e.name))].sort();
+   rows.push({id:String(data.airportId)+":"+String(data.fetchedAt??"")+":"+id+":"+approach.from+":"+approach.wayId,nodeId:id,approachWayId:approach.wayId,approachRef:approach.name,crossingRefs:refs,junction:p,line:{x:p.x-u.x*JUNCTION_HOLD_SETBACK_M,y:p.y-u.y*JUNCTION_HOLD_SETBACK_M},u});
+  }
+ }
+ rows.sort((a,b)=>a.id.localeCompare(b.id));
+ const cells=new Map(),cell=100,key=(x,y)=>Math.floor(x/cell)+":"+Math.floor(y/cell);
+ for(const h of rows)add(cells,key(h.junction.x,h.junction.y),h);
+ const value={lat:origin.lat,lng:origin.lng,rows,near:p=>{
+  const out=[];for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)out.push(...(cells.get(key(p.x+x*cell,p.y+y*cell))??[]));return out;
+ }};
+ junctionLineCache.set(data,value);return value;
+}
+export function taxiJunctionHoldLines(data,origin){return junctionHoldIndex(data,origin)?.rows??[];}
+function mappedNoseHold(index,vehicle,run,along,zone){
+ if(!index||vehicle.path.reverse||vehicle.towAttached||String(vehicle.modelId).startsWith("gse:"))return null;
+ const length=getAircraft(vehicle.modelId)?.lengthM;
+ if(!Number.isFinite(length)||length<=0)return null;
+ const point={x:run.a.x+run.u.x*along,y:run.a.y+run.u.y*along},scale=(run.end-run.start)/run.length;
+ for(const h of index.near(point)){
+  if(Math.hypot(h.junction.x-point.x,h.junction.y-point.y)>.75||dot2(h.u,run.u)<.9999)continue;
+  const delta=delta2(h.line,run.a),lineAlong=dot2(delta,run.u);
+  if(Math.abs(cross(delta,run.u))>.5)continue;
+  const lineAt=run.start+lineAlong*scale,holdAt=lineAt-(length/2+JUNCTION_NOSE_GAP_M)*scale;
+  // Never weaken the existing dynamic protected crossing interval.
+  // Require the entire aircraft to fit on this straight approach and
+  // enough actual stopping distance to obey the newly assigned line.
+  if(holdAt<run.start+(length/2+5)*scale||holdAt>zone.enter+EPS||holdAt>vehicle.end||vehicle.s+stopping(vehicle.v,vehicle.path.kin.deceleration)>holdAt+EPS)continue;
+  return {holdAt,holdLine:{id:h.id,nodeId:h.nodeId,lineAt,approachRef:h.approachRef,crossingRefs:h.crossingRefs,noseGapM:JUNCTION_NOSE_GAP_M}};
+ }
+ return null;
+}
+
+
 function straightRuns(path, origin) {
   const cached = crossingRunCache.get(path);
   if (cached?.lat===origin.lat && cached.lng===origin.lng) return cached.runs;
@@ -334,7 +417,8 @@ export function resolveCrossingYields(proposals) {
  }
  return selected;
 }
-function crossingLimits(vehicles, origin, recovery=null) {
+function crossingLimits(vehicles, origin, recovery=null,groundData=null) {
+  const junctions=junctionHoldIndex(groundData,origin);
   const holds=new Map(), coordinated=new Set(), proposals=[];
   // Reverse movement has the same symmetric protection rectangle. Require a
   // complete verified straight corridor, including for pushback.
@@ -358,7 +442,7 @@ function crossingLimits(vehicles, origin, recovery=null) {
           ca.exit>a.end||cb.exit>b.end||a.s>ca.exit||b.s>cb.exit||
           ca.enter-a.s>A.horizon||cb.enter-b.s>B.horizon) continue;
       const key=pairId(a.id,b.id)+":"+x.start+":"+y.start;
-      candidates.push({ca,cb,key,score:Math.max(0,ca.enter-a.s)+Math.max(0,cb.enter-b.s)});
+      candidates.push({ca,cb,key,aLine:mappedNoseHold(junctions,a,x,alongA,ca),bLine:mappedNoseHold(junctions,b,y,alongB,cb),score:Math.max(0,ca.enter-a.s)+Math.max(0,cb.enter-b.s)});
     }
     // Prefer a stable existing grant when the same local conflict persists.
     // Exact straight corridors and swept turn corridors share one arbiter.
@@ -376,8 +460,8 @@ function crossingLimits(vehicles, origin, recovery=null) {
     // when both can stop. Otherwise stable ready-time/ID priority applies.
     const preferA=recovery?.members.has(a.id)&&recovery.members.has(b.id)&&(a.id===recovery.leader||b.id===recovery.leader)?a.id!==recovery.leader:
       aWasYielding!==bWasYielding?!!aWasYielding:a.path.reverse!==b.path.reverse?a.path.reverse:false;
-    const aHold={key:c.key,kind:c.kind||"crossing",loserId:a.id,otherId:b.id,holdAt:c.ca.enter,releaseAt:c.cb.exit};
-    const bHold={key:c.key,kind:c.kind||"crossing",loserId:b.id,otherId:a.id,holdAt:c.cb.enter,releaseAt:c.ca.exit};
+    const aHold={key:c.key,kind:c.kind||"crossing",loserId:a.id,otherId:b.id,holdAt:c.ca.enter,releaseAt:c.cb.exit,...(c.aLine??{})};
+    const bHold={key:c.key,kind:c.kind||"crossing",loserId:b.id,otherId:a.id,holdAt:c.cb.enter,releaseAt:c.ca.exit,...(c.bLine??{})};
     proposals.push((preferA?[aHold,bHold]:[bHold,aHold]).filter(h=>h.loserId===a.id?ay:by));
   }
   for(const {loserId,...h} of resolveCrossingYields(proposals)){
@@ -414,9 +498,9 @@ function alignedTrailing(a,b,origin){
  const own=liveShape(a.pose,a.modelId,origin,a.towAttached===true),other=liveShape(b.pose,b.modelId,origin,b.towAttached===true),d=delta2(other,own);
  return dot2(d,own.u)<-1&&Math.abs(dot2(d,own.v))<Math.min(own.halfWidth,other.halfWidth);
 }
-function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[],currentEnvelopes=null){
+function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[],currentEnvelopes=null,groundData=null){
  const index=spatialIndex(),priority=[],result=[],byId=new Map(vehicles.map(v=>[v.id,v]));
- const {holds,coordinated}=crossingLimits(vehicles,origin,recovery);
+ const {holds,coordinated}=crossingLimits(vehicles,origin,recovery,groundData);
  for(const a of vehicles)index.add(a.id,currentEnvelopes?.get(a.id)??stoppingSweep(a,origin),[],a.parked===true&&!a.path);
  // Only the specifically admitted departure can share a future airborne
  // final reservation. Actual aircraft stopping envelopes above have no exemption.
@@ -446,7 +530,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[],curr
      if(peak>row.p.cap*row.p.cap+energyTolerance)return {ok:false,reason:"path speed / stop limit",d,next,cap:row.p.cap,stop};
     }
    }
-   if(crossing&&stop>crossing.holdAt+EPS)return {ok:false,reason:crossing.kind==="curve/merge"?"Yield at curve / merge":"Yield at crossing",blocker:crossing.otherId,d,next};
+   if(crossing&&stop>crossing.holdAt+EPS)return {ok:false,reason:crossing.holdLine?"Hold short of "+(crossing.holdLine.crossingRefs.join("/")||"junction "+crossing.holdLine.nodeId):crossing.kind==="curve/merge"?"Yield at curve / merge":"Yield at crossing",blocker:crossing.otherId,d,next};
    const shapes=liveSweep(path,s,Math.min(end,stop),origin,true,a.towAttached===true);
    // Hard swept boxes always include their 5m margins, even behind.
    let blocker=index.blocker(a.id,shapes,null,a.towParkedClearance===true);
@@ -507,13 +591,13 @@ export function recoveryCorridorClear(vehicle,vehicles,origin,to,protectedCorrid
 export function groundStepCycles(choices){
  return stoppedWaitCycles(choices.map(v=>({id:v.id,active:!!v.path&&!v.complete,stopped:v.v<=EPS&&v.movedM<=EPS,blocker:v.blocker})));
 }
-export function stepLiveGround(vehicles,origin,protectedCorridors=[]){
+export function stepLiveGround(vehicles,origin,protectedCorridors=[],groundData=null){
  // Transient trial diagnostics are not input policy, even for direct callers.
  vehicles=vehicles.map(({deadlockRecovery,recoveryMembers,...v})=>v);
  // One immutable set of actual braking envelopes per input tick. Recovery
  // trials change priority only, never the input poses, paths or speeds.
  const currentEnvelopes=new Map(vehicles.map(v=>[v.id,stoppingSweep(v,origin)]));
- const baseline=stepWithPolicy(vehicles,origin,null,protectedCorridors,currentEnvelopes),cycles=groundStepCycles(baseline);
+ const baseline=stepWithPolicy(vehicles,origin,null,protectedCorridors,currentEnvelopes,groundData),cycles=groundStepCycles(baseline);
  if(!cycles.length)return baseline;
  const candidates=[...vehicles].sort((a,b)=>(a.priority??Infinity)-(b.priority??Infinity)||a.id-b.id);
  // At most one successful recovery per second; cap trial count even at hubs.
@@ -527,7 +611,7 @@ export function stepLiveGround(vehicles,origin,protectedCorridors=[]){
    const until=Math.min(a.end,a.s+Math.max(60,2*radius(liveShape(a.pose,a.modelId,origin,a.towAttached===true))));
    if(!recoveryCorridorClear(a,vehicles,origin,until,protectedCorridors,currentEnvelopes))continue;
    attempts++;
-   const retry=stepWithPolicy(vehicles,origin,{members,leader:a.id},protectedCorridors,currentEnvelopes);
+   const retry=stepWithPolicy(vehicles,origin,{members,leader:a.id},protectedCorridors,currentEnvelopes,groundData);
    const moved=retry.find(v=>v.id===a.id);
    if(moved?.movedM>.02&&!groundStepCycles(retry).some(c=>c.includes(a.id))){
     return retry.map(v=>v.id===a.id?{...v,deadlockRecovery:"priority",recoveryMembers:cycle}:v);

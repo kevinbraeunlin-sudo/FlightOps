@@ -210,3 +210,44 @@ test("arrival forecast cannot displace an actual occupant, committed Tower grant
  const wrongRunway=structuredClone(state);wrongRunway.records.in.groundPreview.arrivalIntent.runway.ident="11";
  assert.deepEqual(check(wrongRunway,exitTestData,fleet,[]),[]);
 });
+
+import {taxiJunctionHoldLines,JUNCTION_HOLD_SETBACK_M,JUNCTION_NOSE_GAP_M} from "../src/liveAircraftGround.js";
+import {getAircraft} from "../src/aircraft.js";
+function namedJunctionFixture(){
+ const origin={...o,id:77},points=[o,p(270,260),p(90,260),p(180,260),p(0,260)];
+ const f=(id,node,ref,oneway="no")=>({id,kind:"taxiway",ref,oneway,nodeIds:[node,0],geometry:[points[node],points[0]].map(q=>({lat:q.lat,lon:q.lng}))});
+ const data={airportId:77,source:"x-plane-apt.dat",fetchedAt:123,features:[f("west",1,"A"),f("east",2,"A"),f("south",3,"B"),f("north",4,"B")]};
+ return {origin,data,points};
+}
+test("fixed simulated junction lines are directed, source scoped and absent from runway approaches",()=>{
+ const {origin,data}=namedJunctionFixture(),lines=taxiJunctionHoldLines(data,origin);
+ assert.equal(lines.length,4);
+ assert.ok(lines.every(h=>Math.abs(Math.hypot(h.line.x-h.junction.x,h.line.y-h.junction.y)-JUNCTION_HOLD_SETBACK_M)<1e-6));
+ assert.deepEqual(taxiJunctionHoldLines(data,{...origin,id:88}),[]);
+ const oneWay=structuredClone(data);oneWay.features[0].oneway="-1";
+ assert.equal(taxiJunctionHoldLines(oneWay,origin).length,3);
+ const runway=structuredClone(data);runway.features[0].kind="runway";
+ assert.deepEqual(taxiJunctionHoldLines(runway,origin),[]);
+});
+test("different aircraft noses target the same hold line; no conflict means no hold",()=>{
+ const {origin,data,points}=namedJunctionFixture();
+ const passingPath=liveGroundPath([points[3],points[4]],"a320neo",22.5);
+ const passing={id:1,modelId:"a320neo",path:passingPath,s:115,v:0,end:passingPath.length,pose:livePose(passingPath,115),priority:1};
+ const assigned=[];
+ for(const modelId of ["a319-100","a380-800"]){
+  const path=liveGroundPath([points[1],points[2]],modelId,22.5);
+  const a={id:2,modelId,path,s:115,v:0,end:path.length,pose:livePose(path,115),priority:2};
+  const only=stepLiveGround([a],origin,[],data)[0];
+  assert.deepEqual(only.crossingYields,[]);assert.ok(only.movedM>0);
+  const next=stepLiveGround([passing,a],origin,[],data);
+  assert.deepEqual(next,stepLiveGround([a,passing],origin,[],data));
+  const h=next.find(x=>x.id===2).crossingYields[0];
+  assert.ok(h?.holdLine);assert.deepEqual(h.holdLine.crossingRefs,["B"]);
+  const noseGap=h.holdLine.lineAt-h.holdAt-getAircraft(modelId).lengthM/2;
+  assert.ok(Math.abs(noseGap-JUNCTION_NOSE_GAP_M)<.1);
+  assigned.push(h);
+ }
+ assert.equal(assigned[0].holdLine.id,assigned[1].holdLine.id);
+ assert.ok(Math.abs(assigned[0].holdLine.lineAt-assigned[1].holdLine.lineAt)<.01);
+ assert.ok(assigned[1].holdAt<assigned[0].holdAt);
+});
