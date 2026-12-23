@@ -124,8 +124,12 @@ export function stepLanding(l,pose,at,command=null){
  }
  const touchdown=agl<=1e-6&&positionM>=LANDING_TOUCHDOWN_M-1&&positionM<=700&&stable&&remaining>=needed;
  if(touchdown)return {pose:{...nextPose,altitudeFt:p.fieldFt,aglFt:0,airborne:false},landing:{...l,stage:"Landing roll",lastAt:at,touchdownAt:at,touchdownPose:{...nextPose,altitudeFt:p.fieldFt,aglFt:0,airborne:false},rollM:0,remainingRunwayM:remaining},touchdown:true};
- const failed=positionM>700||agl<=1e-6||at-l.startedAt>8*60000;
- if(failed)return {pose:{...nextPose,altitudeFt:Math.max(p.fieldFt+1,nextPose.altitudeFt),aglFt:Math.max(1,agl)},landing:{...l,stage:"Go-around",lastAt:at,goAroundAt:at,decisionEvidence:decisionEvidence(),reason:"Unstable touchdown geometry or speed"}};
+ // Allow long established finals their model-dependent travel time.
+ const initialNm=Math.max(0,finalCoordinates(p,l.initialPose??pose).alongNm);
+ const finalBudgetMs=Math.max(8*60000,(initialNm+LANDING_TOUCHDOWN_M/1852)/Math.max(60,p.vappIasKt-10)*3600000+60000);
+ const timedOut=at-l.startedAt>finalBudgetMs;
+ const failed=positionM>700||agl<=1e-6||timedOut;
+ if(failed)return {pose:{...nextPose,altitudeFt:Math.max(p.fieldFt+1,nextPose.altitudeFt),aglFt:Math.max(1,agl)},landing:{...l,stage:"Go-around",lastAt:at,goAroundAt:at,decisionEvidence:decisionEvidence(),reason:timedOut?"Final travel time exceeded":"Unstable touchdown geometry or speed"}};
  return {pose:nextPose,landing:{...l,lastAt:at,targetIasKt:targetIas,alongNm:c.alongNm,crossNm:c.crossNm,verticalRateFpm:(agl-oldAgl)*60/dt}};
 }
 
