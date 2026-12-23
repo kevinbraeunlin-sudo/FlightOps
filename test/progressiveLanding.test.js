@@ -183,3 +183,21 @@ test("long A380 final is not aborted by the old eight-minute timeout",()=>{
  const mid=run(l,p,480000);assert.equal(mid.landing.stage,"Final");
  assert.deepEqual(run(mid.landing,mid.pose,900000),end);
 });
+
+import {AIRCRAFT} from "../src/aircraft.js";
+import {performanceProfile,PERFORMANCE_VERSION} from "../src/flightPerformance.js";
+for(const model of AIRCRAFT.filter(a=>a.marketEligible&&["narrow","wide","regional","cargo"].includes(a.role))){
+ test("catalogue landing audit: "+model.id,()=>{
+  const perf=performanceProfile(model.id,PERFORMANCE_VERSION);assert.ok(perf,"Missing performance");
+  const r={...runway,opposite:offset(threshold,90,4500/1852),lengthFt:14764};
+  for(const nm of [8,24]){
+   const agl=318*(nm+.22),p={...pose,...offset(threshold,270,nm),altitudeFt:1000+agl,aglFt:agl,groundSpeedKt:casToTas(Math.min(180,perf.approachIAS+20),1000+agl)};
+   const h={...handoff,modelId:model.id,performanceVersion:PERFORMANCE_VERSION,runway:r,pose:p},plan=landingPlan(h,model.id);
+   assert.ok(plan,"Missing feasible landing plan");
+   const l={...beginLanding(h,plan,0),clearance:{granted:true,reason:"Runway clear"}};
+   const end=run(l,p,1800000);
+   assert.equal(end.touches,1,JSON.stringify(end.landing));assert.equal(end.landing.stage,"Awaiting runway exit");assert.equal(end.pose.groundSpeedKt,0);
+   console.log("LANDING_AUDIT "+JSON.stringify({model:model.id,nm,vapp:plan.vappIasKt,on:end.landing.touchdownAt,stop:end.landing.stoppedAt}));
+  }
+ });
+}
