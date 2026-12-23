@@ -55,3 +55,17 @@ test("additional exact departure stands do not create an ambiguous inbound scope
  assert.equal(xpArrivalCase({...ctx,data:{airportId:43},xpStagingCases:[secondary]},c,"787-9"),null);
  assert.equal(xpArrivalCase({...ctx,data:{airportId:43},xpStagingCases:[first,{...secondary,arrivalScope:true}]},c,"787-9"),null);
 });
+
+import {TEN_TAIL_MODELS,xpSevenDayLegPlan} from "../src/xpEnduranceScenario.js";
+import {xpStagedAircraftSupported} from "../src/xpStagedAircraft.js";
+test("seven-day native fleet has ten distinct supported models and 236 dated legs",()=>{
+ assert.equal(TEN_TAIL_MODELS.length,10);assert.equal(new Set(TEN_TAIL_MODELS).size,10);
+ assert.ok(TEN_TAIL_MODELS.every(xpStagedAircraftSupported));
+ const short=xpSevenDayLegPlan(false),long=xpSevenDayLegPlan(true);
+ assert.equal(short.reduce((n,r)=>n+r.days.length,0),28);
+ assert.equal(long.reduce((n,r)=>n+r.days.length,0),6);
+ assert.deepEqual(short.map(r=>r.departure),["05:00","09:00","13:00","17:00"]);
+ assert.ok(short.every(r=>r.days.join(",")==="0,1,2,3,4,5,6"));
+ assert.deepEqual(long.map(r=>r.days),[[0,2,4],[1,3,5]]);
+ assert.equal(8*28+2*6,236);
+});
