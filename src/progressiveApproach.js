@@ -36,7 +36,7 @@ export function rejoinMissedApproach(a,pose,at){
  const start=offset(offset(rw.threshold,rw.heading,along+1.5),rw.heading+side*90,5);
  const base=offset(offset(rw.threshold,rw.heading+180,13),rw.heading+side*90,5),intercept=offset(rw.threshold,rw.heading+180,13);
  const {completedAt,reason,sequence,speedInstruction,holdTurnDeg,holdStartedAt,...rest}=a;
- return {...rest,stage:"Entry",points:{start,base,intercept,side},initialPose:{...pose},startedAt:at,lastAt:at,legStartedAt:at,runwaySelectedAt:at,runwayCheckedAt:at,holdCount:0,runwayUnavailable:false,aligned:false,stabilized:false,missedRejoinAt:at,verticalRateFpm:0};
+ return {...rest,stage:"Entry",points:{start,base,intercept,side},downwindExtensionNm:0,initialPose:{...pose},startedAt:at,lastAt:at,legStartedAt:at,runwaySelectedAt:at,runwayCheckedAt:at,holdCount:0,runwayUnavailable:false,aligned:false,stabilized:false,missedRejoinAt:at,verticalRateFpm:0};
 }
 export function beginApproachGoAround(a,reason){
  return {...a,stage:"Go-around",goAroundAt:a.lastAt,goAroundCount:(a.goAroundCount??0)+1,goAroundReason:reason,sequence:null,speedInstruction:null,aligned:false,stabilized:false};
@@ -76,7 +76,16 @@ export function reassessApproachRunway(a,pose,destination,at,env,profile=null){
  // the sequence controller delays it, and an early rejoin may then reselect.
  if(!early||!best||!(!current||significant)||(a.runwayReplans??0)>=2)return checked;
  const runway={ident:best.ident,threshold:{lat:best.threshold.lat,lng:best.threshold.lng},opposite:{lat:best.opposite.lat,lng:best.opposite.lng},heading:best.heading,lengthFt:best.lengthFt,operatingFlow:best.operatingFlow??null};
- return {...checked,...choosePattern(runway,pose,a.fieldFt),runway,runwayUnavailable:false,runwaySelectedAt:at,legStartedAt:at,runwayReplans:(a.runwayReplans??0)+1,previousRunway:a.runway.ident,runwayChangeReason:current?"Significant wind preference":"Previous runway unavailable"};
+ return {...checked,...choosePattern(runway,pose,a.fieldFt),downwindExtensionNm:0,runway,runwayUnavailable:false,runwaySelectedAt:at,legStartedAt:at,runwayReplans:(a.runwayReplans??0)+1,previousRunway:a.runway.ident,runwayChangeReason:current?"Significant wind preference":"Previous runway unavailable"};
+}
+// Extend both base and intercept along the runway reciprocal, never move the aircraft.
+export const MAX_DOWNWIND_EXTENSION_NM=8;
+export function extendDownwind(a,requestedNm){
+ if(a.stage!=="Downwind"||!a.points||!Number.isFinite(requestedNm)||requestedNm<=0)return a;
+ const used=a.downwindExtensionNm??0,delta=Math.min(requestedNm,MAX_DOWNWIND_EXTENSION_NM-used);
+ if(delta<=0)return a;
+ const heading=a.runway.heading+180;
+ return {...a,downwindExtensionNm:used+delta,points:{...a.points,base:offset(a.points.base,heading,delta),intercept:offset(a.points.intercept,heading,delta)}};
 }
 function stageTarget(a,pose){
  if(a.stage==="Entry")return a.points.start;
@@ -109,6 +118,7 @@ export function stepApproach(a,pose,at,command=null){
  if(!approachActive(a)||at===a.lastAt)return {approach:a,pose};
  const p=performanceProfile(a.modelId,pinnedPerformanceVersion(a)),turn=departureTurnProfile(a.modelId),dt=(at-a.lastAt)/1000;
  if(!p||!turn||!validPose(pose)||!Number.isFinite(dt)||dt<=0||dt>1)throw Error("Invalid Approach motion step");
+ if(a.stage==="Downwind"&&!command?.hold&&!a.runwayUnavailable)a=extendDownwind(a,command?.extendDownwindNm);
  let stage=a.stage,legStartedAt=a.legStartedAt;
  if(stage==="Final"&&command?.goAroundReason){a=beginApproachGoAround(a,command.goAroundReason);stage=a.stage;}
  if(stage==="Go-around"){
@@ -129,7 +139,7 @@ export function stepApproach(a,pose,at,command=null){
   const turnDeg=(a.holdTurnDeg??0)+delta,done=turnDeg>=360;
   const c=finalCoordinates(a.runway,nextPose);
   let next={...a,lastAt:at,holdTurnDeg:turnDeg,targetIasKt:200,verticalRateFpm:0,alongNm:c.alongNm,crossNm:c.crossNm,destinationAglFt:pose.altitudeFt-a.fieldFt,stabilized:false,aligned:false};
-  if(done){const pattern=choosePattern(a.runway,nextPose,a.fieldFt);next={...next,...pattern,legStartedAt:at,holdTurnDeg:0};}
+  if(done){const pattern=choosePattern(a.runway,nextPose,a.fieldFt);next={...next,...pattern,downwindExtensionNm:0,legStartedAt:at,holdTurnDeg:0};}
   if(at-a.startedAt>40*60000||nextPose.altitudeFt-a.fieldFt<1500)next={...next,stage:"Unresolved",completedAt:at,reason:"Sequencing hold exceeded modeled boundary"};
   return {pose:nextPose,approach:next};
  }
@@ -143,7 +153,7 @@ export function stepApproach(a,pose,at,command=null){
  const targetAltitude=stage==="Final"?finalAltitude:a.fieldFt+(stage==="Entry"?5000:3800);
  // No forced climb merely to capture a profile, and no descent below the terminal floor.
  const altitudeFt=Math.min(pose.altitudeFt,Math.max(targetAltitude,pose.altitudeFt-(stage==="Final"?1200:1800)*dt/60));
- const ias=stage==="Final"?finalSpeedTarget(p.approachIAS,coords.alongNm,pose,targetIas(stage),command):Math.min(targetIas(stage),Number.isFinite(command?.speedIasKt)?Math.max(190,command.speedIasKt):Infinity),desired=casToTas(ias,altitudeFt);
+ const ias=stage==="Final"?finalSpeedTarget(p.approachIAS,coords.alongNm,pose,targetIas(stage),command):Math.min(targetIas(stage),Number.isFinite(command?.speedIasKt)?Math.max(stage==="Base"?180:190,p.approachIAS+20,command.speedIasKt):Infinity),desired=casToTas(ias,altitudeFt);
  const speed=pose.groundSpeedKt+clamp(desired-pose.groundSpeedKt,-1.5*dt,1.5*dt),mean=(speed+pose.groundSpeedKt)/2;
  const delta=clamp(error,-departureTurnRate(mean,turn.bankDeg)*dt,departureTurnRate(mean,turn.bankDeg)*dt);
  const point=offset(pose,norm(pose.heading+delta/2),mean*dt/3600);

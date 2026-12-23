@@ -17,6 +17,7 @@ on:
       - 'src/progressiveTower.js'
       - 'src/wakeSeparation.js'
       - 'src/progressiveApproachControl.js'
+      - 'src/progressiveApproach.js'
       - 'src/progressiveLanding.js'
       - 'test/progressiveLanding.test.js'
       - 'src/liveAircraftGround.js'

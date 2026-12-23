@@ -5,7 +5,7 @@ import {finalSpeedTarget,selectFinalSpeedInstruction,FINAL_SPEED_RELEASE_NM,FINA
 import {physicalRunway} from "./runwayIdentity.js";
 import {wakeCategory,wakeSeconds,finalWakeGapNm} from "./wakeSeparation.js";
 export {finalWakeGapNm} from "./wakeSeparation.js";
-import {approachActive,finalCoordinates,APPROACH_TOWER_NM} from "./progressiveApproach.js";
+import {approachActive,finalCoordinates,APPROACH_TOWER_NM,MAX_DOWNWIND_EXTENSION_NM} from "./progressiveApproach.js";
 import {LANDING_DECISION_AGL_FT,LANDING_DECISION_ALONG_NM,FINAL_GLIDE_FT_PER_NM,MODELED_TOUCHDOWN_M} from "./finalDecision.js";
 export const APPROACH_GAP_NM=3,APPROACH_VERTICAL_FT=1000,APPROACH_HOLD_GATE_NM=10;
 // Actual runway-aligned inbound traffic includes Tower finals after handoff.
@@ -61,9 +61,9 @@ export const approachRunwayKey=a=>a?.destinationId==null||!physicalRunway(a?.run
 function remaining(a,p){
  if(a.stage==="Final")return Math.max(0,finalCoordinates(a.runway,p).alongNm-8);
  if(a.stage==="Hold")return 20; // deterministic estimate, not a touchdown ETA
- if(a.stage==="Base")return distance(p,a.points.intercept)+5;
- if(a.stage==="Downwind")return distance(p,a.points.base)+distance(a.points.base,a.points.intercept)+5;
- return distance(p,a.points.start)+distance(a.points.start,a.points.base)+distance(a.points.base,a.points.intercept)+5;
+ if(a.stage==="Base")return distance(p,a.points.intercept)+Math.max(0,finalCoordinates(a.runway,a.points.intercept).alongNm-APPROACH_TOWER_NM);
+ if(a.stage==="Downwind")return distance(p,a.points.base)+distance(a.points.base,a.points.intercept)+Math.max(0,finalCoordinates(a.runway,a.points.intercept).alongNm-APPROACH_TOWER_NM);
+ return distance(p,a.points.start)+distance(a.points.start,a.points.base)+distance(a.points.base,a.points.intercept)+Math.max(0,finalCoordinates(a.runway,a.points.intercept).alongNm-APPROACH_TOWER_NM);
 }
 const priority=x=>x.approach.stage==="Final"?0:x.approach.stage==="Base"?1:x.approach.stage==="Downwind"?2:x.approach.stage==="Hold"?3:4;
 // A bounded straight-track forecast is a game sequencing trigger, not a
@@ -133,9 +133,15 @@ export function coordinateApproaches(traffic,history,owners,at){
     const target=tasToCas(targetGs,a.pose.altitudeFt);
     if(Number.isFinite(target)&&Number.isFinite(current))speedIasKt=Math.max(floor,Math.min(speedIasKt??200,current,target));
    }
+   // Extend before the turn only for predicted merge deficit, not an actual local loss.
+   let extendDownwindNm=0;
+   if(stage==="Downwind"&&leader&&tight&&!currentLoss&&!predictedClose&&!a.approach.runwayUnavailable&&Number.isFinite(speedIasKt)){
+    const gs=casToTas(speedIasKt,a.pose.altitudeFt),deficit=leader.etaSeconds+requiredSeconds-a.remainingNm*3600/gs;
+    if(deficit>10&&Number.isFinite(gs))extendDownwindNm=Math.max(0,Math.min(MAX_DOWNWIND_EXTENSION_NM-(a.approach.downwindExtensionNm??0),Math.ceil(deficit*gs/7200*2)/2));
+   }
    // Do not admit a trailing aircraft to a final handoff; delay before the minimum boundary.
    const hold=!allowHandoff&&(stage==="Final"&&(tight||predictedWakeWait||a.approach.runwayUnavailable)&&coords.alongNm<=APPROACH_HOLD_GATE_NM+1e-6&&coords.alongNm>=8.5||stage==="Base"&&(predictedClose||currentLoss||distance(a.pose,a.approach.points.intercept)<4&&(tight||a.approach.runwayUnavailable))||stage==="Downwind"&&(currentLoss||predictedClose&&gap<APPROACH_GAP_NM+1.5&&gapSeconds<requiredSeconds)||a.approach.runwayUnavailable&&(stage==="Entry"||stage==="Downwind"));
-   results.push({id:a.id,key,position:i+1,leaderId:leader?.id??null,etaSeconds:a.etaSeconds,slotAt,runwayBusy,wakeWait,gapNm:gap,requiredMergeNm:merge?.requiredNm??null,requiredSeconds,gapSeconds,currentLoss,predictedClose,unresolved:!!currentLoss,command:{allowHandoff,hold,speedIasKt},advisory:hold?"Sequencing hold":a.approach.runwayUnavailable?"Arrival runway unavailable":runwayBusy?"Runway occupied":wakeWait?"Handoff interval":tight?"Speed restriction":i===0?"First in sequence":"Follow preceding arrival"});
+   results.push({id:a.id,key,position:i+1,leaderId:leader?.id??null,etaSeconds:a.etaSeconds,slotAt,runwayBusy,wakeWait,gapNm:gap,requiredMergeNm:merge?.requiredNm??null,requiredSeconds,gapSeconds,currentLoss,predictedClose,unresolved:!!currentLoss,command:{allowHandoff,hold,speedIasKt,extendDownwindNm:hold?0:extendDownwindNm},advisory:hold?"Sequencing hold":extendDownwindNm>0?"Extend downwind":a.approach.runwayUnavailable?"Arrival runway unavailable":runwayBusy?"Runway occupied":wakeWait?"Handoff interval":tight?"Speed restriction":i===0?"First in sequence":"Follow preceding arrival"});
   }
  }
  return results;
