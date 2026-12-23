@@ -1,0 +1,36 @@
+name: FlightOps native Monterrey runway conflict
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/xp-monterrey-conflict.yml'
+      - 'scripts/verify-xp-monterrey-conflict.mjs'
+      - 'src/xpEnduranceScenario.js'
+      - 'src/progressiveArrivalWindow.js'
+      - 'src/progressiveLiveLab.js'
+      - 'src/progressiveTower.js'
+      - 'src/progressiveLanding.js'
+permissions:
+  contents: read
+jobs:
+  conflict:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [final, gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node scripts/verify-xp-monterrey-conflict.mjs ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mty-runway-conflict-${{ matrix.mode }}
+          path: xp-conflict-results/
+          if-no-files-found: warn
