@@ -77,7 +77,8 @@ export const TEN_TAIL_MODELS=Object.freeze(["777-300er","787-9","a320-200","787-
 export function xpSevenDayLegPlan(long){
  return long?[{departure:"06:00",days:[0,2,4],reverse:false,blockMinutes:840},{departure:"06:00",days:[1,3,5],reverse:true,blockMinutes:840}]:xpEnduranceLegPlan().map(l=>({...l,days:[0,1,2,3,4,5,6]}));
 }
-export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-300er","787-9"] ,additionalDestStands=0,munichRaw=null,a320HomeStandId=null,conditionalTransfer=false,sevenDay=false}={}){
+export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-300er","787-9"] ,additionalDestStands=0,munichRaw=null,a320HomeStandId=null,conditionalTransfer=false,sevenDay=false,runwayConflict=null}={}){
+ if(runwayConflict!==null&&(!["final","gate"].includes(runwayConflict)||JSON.stringify(modelIds)!==JSON.stringify(["777-300er","787-9"])||munichRaw!==null||additionalDestStands!==0||conditionalTransfer||sevenDay||a320HomeStandId!==null))throw Error("Exact two-tail Monterrey runway conflict fixture required");
  if(sevenDay&&(JSON.stringify(modelIds)!==JSON.stringify(TEN_TAIL_MODELS)||munichRaw===null||conditionalTransfer||a320HomeStandId!==null))throw Error("Seven-day fixture requires the exact ten-model shared native scope");
  if(conditionalTransfer&&(JSON.stringify(modelIds)!==JSON.stringify(["777-300er","787-9"])||munichRaw!==null||additionalDestStands!==0||a320HomeStandId!==null))throw Error("Conditional transfer requires the original exact two-tail native fixture");
  if(a320HomeStandId!==null&&(!["xp-stand/10","xp-stand/11","xp-stand/12","xp-stand/13"].includes(a320HomeStandId)||!modelIds.includes("a320-200")))throw Error("Unsupported exact A320 gate diagnostic");
@@ -94,7 +95,7 @@ export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-30
  let expectedLegs=0;
  for(const [i,modelId] of modelIds.entries()){
   const long=extended&&(i===3||i===4),station=long?muc:mty,dest=station.airport,destPairs=long?mucPairs:mtyPairs,stationTarget=long?DESTINATIONS.EDDM:target;
-  const legPlan=sevenDay?xpSevenDayLegPlan(long):conditionalTransfer?xpEnduranceLegPlan().slice(0,i===0?3:2).map((l,j)=>({...l,days:[0],departure:i===1&&j===1?"12:10":l.departure})):long?[{departure:"06:00",days:[0],reverse:false,blockMinutes:840},{departure:"06:00",days:[1],reverse:true,blockMinutes:840}]:xpEnduranceLegPlan().map(l=>({...l,days:extended?[0,1,2]:l.days}));
+  const legPlan=runwayConflict?xpEnduranceLegPlan().slice(0,2).map((l,j)=>({...l,days:[0],departure:i===1&&j===0?(runwayConflict==="final"?"07:55":"07:47"):i===1&&j===1?"12:00":l.departure})):sevenDay?xpSevenDayLegPlan(long):conditionalTransfer?xpEnduranceLegPlan().slice(0,i===0?3:2).map((l,j)=>({...l,days:[0],departure:i===1&&j===1?"12:10":l.departure})):long?[{departure:"06:00",days:[0],reverse:false,blockMinutes:840},{departure:"06:00",days:[1],reverse:true,blockMinutes:840}]:xpEnduranceLegPlan().map(l=>({...l,days:extended?[0,1,2]:l.days}));
   expectedLegs+=legPlan.reduce((n,r)=>n+r.days.length,0);
   const id=i+1;
   const exact=i===0?"xp-stand/57":modelId==="a320-200"?a320HomeStandId:null;
