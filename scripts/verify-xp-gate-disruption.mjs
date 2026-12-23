@@ -35,10 +35,12 @@ try{
  assert.equal(reassigned.status,"Reserved");assert.equal(reassigned.stand.id,alternate.id);assert.equal(reassigned.assignedAt,at);assert.equal(reassigned.releaseForecast,undefined);assert.equal(reassigned.history.at(-1).standId,old.stand.id);
  assert.equal(arrivalStandPool(expanded,blocked,inbound,blockedR,at,b,vs).pick([old.stand]),null);
  // A competing exclusive claim on the fallback must also be respected.
- const rival=structuredClone(blocked),rivalKey="diagnostic-competitor";
+ const rival=structuredClone(blocked),rivalScheduled=blockedR.scheduled-5*MIN,rivalKey=blockedR.routeId+":"+rivalScheduled;
+ assert.notEqual(rivalKey,inbound.flightKey);assert.equal(rival.records[rivalKey],undefined);
  rival.tails.push({...inbound,id:99,flightKey:rivalKey});
- rival.records[rivalKey]={...structuredClone(blockedR),aircraftId:99,arrivalStand:{...reassigned,tailId:99,flightKey:rivalKey}};
- const noStand=reserveArrivalStand(expanded,rival,inbound,rival.records[inbound.flightKey],at,b,vs,"Approach",null,probe(expanded));
+ rival.records[rivalKey]={...structuredClone(blockedR),scheduled:rivalScheduled,aircraftId:99,arrivalStand:{...reassigned,tailId:99,flightKey:rivalKey}};
+ const rivalCtx={...expanded,profile:{...expanded.profile,fleet:[...expanded.profile.fleet,{...expanded.profile.fleet.find(t=>t.id===inbound.id),id:99}]}};
+ const noStand=reserveArrivalStand(rivalCtx,rival,inbound,rival.records[inbound.flightKey],at,b,vs,"Approach",null,probe(rivalCtx));
  assert.equal(noStand.status,"Pending");
  assert.equal(JSON.stringify(blocked),blockedBefore);assert.equal(JSON.stringify(state),prior);
  assert.equal(blockedR.actual.ON,undefined);assert.equal(blockedR.actual.IN,undefined);
