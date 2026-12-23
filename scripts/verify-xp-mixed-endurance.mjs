@@ -103,6 +103,17 @@ try{
   result.simultaneousActive ||= new Set(active.map(([,r])=>r.aircraftId)).size>=2;
   const sample={minute:m,completed:result.completed,active:active.map(([key,r])=>({key,aircraftId:r.aircraftId,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason??r.groundPreview?.towerWait})),blocked:report.blocked,waiting:report.waiting,runwayIntrusions:report.runwayIntrusions,cycles:report.cycles};
   result.latest=sample;fs.appendFileSync(trace,JSON.stringify(sample)+"\n");
+  // Preserve the first actual cycle and first runway-exit stall rather than
+  // only the end-of-week symptom. Include exact local paths and recovery
+  // counters to distinguish a failed forward reroute from a forecast hold.
+  if(!result.firstGroundCycle&&report.cycles?.length){
+   const ids=new Set(report.cycles.flat()),airportIds=new Set(state.tails.filter(t=>ids.has(t.id)).map(t=>t.airportId));
+   result.firstGroundCycle={minute:m,cursor:state.cursor,cycles:report.cycles,recovery:report.recovery,local:state.tails.filter(t=>airportIds.has(t.airportId)).map(t=>({id:t.id,modelId:t.modelId,airportId:t.airportId,phase:t.phase,flightKey:t.flightKey,groundPreview:state.records[t.flightKey]?.groundPreview}))};save();
+  }
+  if(!result.firstRunwayExitStall){
+   const stalled=rows.find(([,r])=>r.groundPreview?.landing?.stage==="Awaiting runway exit");
+   if(stalled){result.firstRunwayExitStall={minute:m,key:stalled[0],record:stalled[1],recovery:report.recovery};save();}
+  }
   // Keep the 15-second safety/replay cadence. For the larger fixture,
   // persist the detailed summary every minute and on every caught failure.
   if(!ten||m%1===0)save();
@@ -165,4 +176,4 @@ try{
  assert.ok(state.tails.every(t=>t.airportId===42),"Tail did not return home");
  assert.deepEqual(Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))])),result.packHashes,"Source pack mutated");
  result.status="passed";save();console.log("MIXED SUCCESS "+JSON.stringify({models,additionalDestStands,airports:result.airports,requestedHours:result.requestedHours,firstSimultaneousTaxi:result.firstSimultaneousTaxi??null,conditionalStandObserved:result.conditionalStandObserved??false,completed:result.completed,expectedLegs,sampleSeconds:result.sampleSeconds,firstSimultaneousGround:result.firstSimultaneousGround,simultaneousGround:result.simultaneousGround,replayVerified:result.replayVerified,preflight:result.preflight.map(({attempts,...x})=>x),legs:result.legs.map(x=>({key:x.key,modelId:x.modelId,actual:x.actual,arrivalStand:x.arrivalStand,arrivalReservation:x.arrivalReservation,goArounds:x.goArounds}))}));
-}catch(e){result.status="failed";result.error=String(e?.stack??e);if(e?.preflight)result.failedPreflight=e.preflight;save();console.error(result.error);console.error("MIXED FAILURE "+JSON.stringify({models:result.models,airports:result.airports,firstSimultaneousTaxi:result.firstSimultaneousTaxi??null,conditionalStandObserved:result.conditionalStandObserved??false,simulatedMinutes:result.simulatedMinutes,completed:result.completed,expectedLegs:result.expectedLegs,sampleSeconds:result.sampleSeconds,firstSimultaneousGround:result.firstSimultaneousGround,simultaneousGround:result.simultaneousGround,simultaneousActive:result.simultaneousActive,replayVerified:result.replayVerified,preflight:result.preflight?.map(({attempts,...x})=>x),failedPreflight:result.failedPreflight?.icao??null,legs:result.legs,stallProbes:result.stallProbes,latest:result.latest}));process.exitCode=1;}
+}catch(e){result.status="failed";result.error=String(e?.stack??e);if(e?.preflight)result.failedPreflight=e.preflight;save();console.error(result.error);console.error("MIXED FAILURE "+JSON.stringify({models:result.models,airports:result.airports,firstSimultaneousTaxi:result.firstSimultaneousTaxi??null,conditionalStandObserved:result.conditionalStandObserved??false,simulatedMinutes:result.simulatedMinutes,completed:result.completed,expectedLegs:result.expectedLegs,sampleSeconds:result.sampleSeconds,firstSimultaneousGround:result.firstSimultaneousGround,simultaneousGround:result.simultaneousGround,simultaneousActive:result.simultaneousActive,replayVerified:result.replayVerified,preflight:result.preflight?.map(({attempts,...x})=>x),failedPreflight:result.failedPreflight?.icao??null,legs:result.legs,stallProbes:result.stallProbes,firstGroundCycle:result.firstGroundCycle?{minute:result.firstGroundCycle.minute,cycles:result.firstGroundCycle.cycles,recovery:result.firstGroundCycle.recovery}:null,firstRunwayExitStall:result.firstRunwayExitStall?{minute:result.firstRunwayExitStall.minute,key:result.firstRunwayExitStall.key}:null,latest:result.latest}));process.exitCode=1;}

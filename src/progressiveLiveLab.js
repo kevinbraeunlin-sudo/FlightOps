@@ -15,7 +15,7 @@ import {getAircraft} from "./aircraft.js";
 import {stoppedWaitCycles,recoverySignature} from "./groundDeadlock.js";
 import {groundStepCycles} from "./liveAircraftGround.js";
 import {tryGroundRecoveryRoute,tryArrivalRecoveryRoute} from "./groundRecoveryRouting.js";
-import {opposingArrivalTaxiCorridors} from "./progressiveOpposingTaxi.js";
+import {opposingArrivalTaxiCorridors,opposingDepartureTaxiCorridors} from "./progressiveOpposingTaxi.js";
 import {towerPlan,towerQueue,towerCanLineUp,towerTakeoffWait,towerRollPose,towerClimbPose,towerOwners} from "./progressiveTower.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {crossingPlan,crossingGrantBlocker,nextCrossingContact,contactCrossingTower,completeCrossingContact} from "./progressiveRunwayCrossing.js";
@@ -837,7 +837,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   // inside an already-authorized Tower crossing or line-up.
   const groundVehicles=vehicles.map(v=>{const g=record(tailById(v.id))?.groundPreview;return {...v,junctionHoldEligible:!!g&&["Taxi route ready","Taxi-out","Taxi-in"].includes(g.stage)&&g.crossingContact?.controller!=="Tower"&&!g.crossing};});
   const opposingProtection=active?opposingArrivalTaxiCorridors(s,origin,ctx.data,groundVehicles,now,departBefore):[];
-  const choices=active?stepLiveGround(groundVehicles,origin,[...corridors,...exitProtection,...opposingProtection],ctx.data):[],end=now+LIVE_STEP_MS;
+  const departureOpposingProtection=opposingDepartureTaxiCorridors(s,origin,ctx.data,groundVehicles);
+  const choices=active?stepLiveGround(groundVehicles,origin,[...corridors,...exitProtection,...opposingProtection,...departureOpposingProtection],ctx.data):[],end=now+LIVE_STEP_MS;
   for(const x of choices)if(x.deadlockRecovery==="priority")s.groundRecovery.priority++;
   for(const x of choices){
    if(applyTowGroundChoice(s,x,origin,barriers,end))continue;
@@ -854,7 +855,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(current.stage==="Pushback"&&x.movedM>EPS&&current.actualStartedAt==null)current.actualStartedAt=now;
    current.pose=current.taxiIn||current.motion?.kind==="exit ground"?{...x.pose,airborne:false,aglFt:0,altitudeFt:current.landing.plan.fieldFt}:x.pose;current.lastStepM=x.movedM;current.lastStepAt=end;current.runwayIntrusion=liveRunwayIntrusion(x.pose,t.modelId,origin,barriers).filter(k=>!(current.tower?.stage==="Line-up"&&k===current.tower.plan.key)&&!(current.stage==="Runway crossing"&&k===current.crossing?.plan.key));
    if(current.runwayIntrusion.length)throw Error("POE runway protection violated by aircraft "+t.id+" at "+new Date(end).toISOString()+" ("+current.runwayIntrusion.join(",")+")");
-   current.motion={...current.motion,s:x.s,v:x.v,complete:!!x.complete};current.blocker=x.blocker??null;current.reason=typeof x.blocker==="string"&&x.blocker.startsWith("arrival-exit:")?"Ground hold for arrival exit":typeof x.blocker==="string"&&x.blocker.startsWith("opposing-taxi:")?"Ground hold for opposing taxi traffic":x.reason??null;current.crossingYields=x.crossingYields||[];
+   current.motion={...current.motion,s:x.s,v:x.v,complete:!!x.complete};current.blocker=x.blocker??null;current.reason=typeof x.blocker==="string"&&x.blocker.startsWith("arrival-exit:")?"Ground hold for arrival exit":typeof x.blocker==="string"&&(x.blocker.startsWith("opposing-taxi:")||x.blocker.startsWith("opposing-departure:"))?"Ground hold for opposing taxi traffic":x.reason??null;current.crossingYields=x.crossingYields||[];
    if(x.deadlockRecovery==="priority")current.lastRecovery={kind:"priority",at:end,members:x.recoveryMembers};
    if(current.stage==="Taxi route ready"&&x.movedM>EPS){current.stage="Taxi-out";const cached=paths.get(t.id);if(cached)cached.stage="Taxi-out";}
   }

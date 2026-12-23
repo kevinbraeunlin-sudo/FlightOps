@@ -110,3 +110,50 @@ export function opposingArrivalTaxiCorridors(state,origin,data,vehicles,now,depa
  }
  return result;
 }
+
+// Prevent two ordinary outbound aircraft from committing to the same
+// bidirectional single-lane segment in opposing directions. This is a
+// Ground-only look-ahead restriction, never a runway authorization.
+// Use the existing mapped segment and whole-footprint sweep, not a new
+// route or a forced stop inside a committed braking envelope.
+export function opposingDepartureTaxiCorridors(state,origin,data,vehicles){
+ if(data?.source!=="x-plane-apt.dat"||data.airportId!==origin.id||!data.graph?.nodes)return [];
+ const tails=new Map(state.tails.map(t=>[t.id,t])),allowed=graphEdges(data),result=[];
+ const departures=vehicles.flatMap(v=>{
+  const t=tails.get(v.id),g=t&&state.records[t.flightKey]?.groundPreview;
+  if(!v.path||v.path.reverse||v.towAttached||v.junctionHoldEligible===false||!["Taxi route ready","Taxi-out"].includes(g?.stage)||g.crossing||g.crossingContact?.controller==="Tower"||!g.taxi?.route?.directedEdges?.length)return [];
+  return [{v,edges:g.taxi.route.directedEdges}];
+ }).sort((a,b)=>(a.v.priority??Infinity)-(b.v.priority??Infinity)||a.v.id-b.v.id);
+ if(departures.length<2)return [];
+ // Fixed priority for uncommitted pairs; a vehicle already entering the
+ // shared lane wins only if the other can still stop clear. Do not claim
+ // an escape from a cycle when both braking envelopes already occupy it.
+ function candidate(a,b,block){
+  const begin=data.graph.nodes[block.from],finish=data.graph.nodes[block.to];
+  const aa=nodeSpan(a.v.path,begin,origin),ab=nodeSpan(a.v.path,finish,origin);
+  const ba=nodeSpan(b.v.path,finish,origin),bb=nodeSpan(b.v.path,begin,origin);
+  if(!aa||!ab||!ba||!bb||aa.lo>=ab.hi||ba.lo>=bb.hi||aa.lo>=a.v.end||ba.lo>=b.v.end)return null;
+  const clearance=2*footprintRadius(liveShape(livePose(a.v.path,ab.hi),a.v.modelId,origin))+10;
+  const otherClearance=2*footprintRadius(liveShape(livePose(b.v.path,bb.hi),b.v.modelId,origin))+10;
+  const clearTo=ab.hi+clearance,otherClearTo=bb.hi+otherClearance;
+  // Do not reserve a lane when either route terminates before its aircraft
+  // can clear the junction; ordinary physical arbitration remains active.
+  if(clearTo>a.v.end+EPS||otherClearTo>b.v.end+EPS||a.v.s>=clearTo-EPS||b.v.s>=otherClearTo-EPS)return null;
+  const shapes=liveSweep(a.v.path,aa.lo,clearTo,origin,true);
+  if(liveShapesConflict(shapes,liveStoppingShapes(b.v,origin)))return null;
+  // Never create a priority promise that assumes another stopped aircraft
+  // will move. At least the winner's currently remaining shared corridor
+  // must be physically clear of all other actual stopping envelopes.
+  if(vehicles.some(v=>v.id!==a.v.id&&v.id!==b.v.id&&liveShapesConflict(shapes,liveStoppingShapes(v,origin))))return null;
+  return {id:"opposing-departure:"+a.v.id+":"+b.v.id+":"+block.from+":"+block.to,stage:"Ground opposing departures",shapes,admittedIds:vehicles.filter(v=>v.id!==b.v.id).map(v=>v.id),leaderId:a.v.id,followerId:b.v.id,edges:block.edges,clearTo};
+ }
+ for(let i=0;i<departures.length;i++)for(let j=i+1;j<departures.length;j++){
+  const a=departures[i],b=departures[j];
+  for(const block of sharedBlocks(a.edges,b.edges,allowed)){
+   const first=candidate(a,b,block);
+   const second=first?null:candidate(b,a,{from:block.to,to:block.from,edges:block.edges.slice().reverse().map(reversed)});
+   if(first||second)result.push(first??second);
+  }
+ }
+ return result;
+}
