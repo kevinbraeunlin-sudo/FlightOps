@@ -2647,3 +2647,6 @@ Suggested next implementation order: confirm latest combined CI and deployment f
 
 ### CORE-003 — fleet landing audit actual CI evidence
 - Run51277063016 job158395371854 revision3316b6fbe8d2de33763a9dc112e5b3ff6e5b3e8b: Tower/crossings 205/209, 93/97 commercial models complete both controlled 8/24NM finals (186 actual touchdowns and stops). DC-10/DC-10F/MD-11/MD-11F fail missing performance before movement; do not silently substitute. A380 VAPP150, ON177s/487s, stop215s/525s, long-final replay test passes. B77W/B789 native 48h green. Ground routing job failed, details not yet re-audited. Munich native A380 and 24h stress not yet run; no native acceptance claim. No runtime change in this evidence update.
+
+### CORE-003 — McDonnell Douglas provisional integration
+- Add separate DC-10-30/DC-10-30F/MD-11/MD-11F profiles, kg only, individual approach/rotation/climb and ground calibration; correct Heavy wake family. Working reference weights require independent variant/source recheck; DC-10 passenger empty/fuel/cabin values not supplied, no invented values. Existing performance version unchanged because these models previously lacked a source; no migration or admission claim. Map artwork deferred. Fleet audit triggered; actual results pending. Native rotations and Munich endurance remain open.

@@ -362,3 +362,5 @@ test("provisional wake matrix distinguishes super heavy and medium leaders",()=>
  assert.equal(wakeSeconds(wakeCategory("777-300er"),wakeCategory("a320neo")),120);
  assert.equal(wakeSeconds(wakeCategory("a320neo"),wakeCategory("e190")),60);
 });
+
+ test("McDonnell Douglas variants use Heavy wake",()=>{for(const id of ["dc-10","dc-10f","md-11","md-11f"])assert.equal(wakeCategory(id),"heavy");});

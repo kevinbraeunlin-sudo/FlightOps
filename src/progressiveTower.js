@@ -82,7 +82,7 @@ export function towerClimbPose(plan,elapsed){
 // (including 767 variants), not merely wingspan.
 export function wakeCategory(modelId){
  if(modelId==="a380-800")return "super";
- if(/^(a30|a31[0]|a33|a34|a35|747|767|777|787|707-320)/.test(modelId))return "heavy";
+ if(/^(a30|a31[0]|a33|a34|a35|747|767|777|787|707-320|dc-10|md-11)/.test(modelId))return "heavy";
  return "medium";
 }
 export function wakeSeconds(leader,follower){
