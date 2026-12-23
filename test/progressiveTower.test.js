@@ -144,3 +144,70 @@ test("completed line-up behind a departure no longer blocks takeoff; forward tra
  assert.equal(towerTakeoffWait(plan,[crossing],[],1,o,now,0),"Runway corridor occupied");
  assert.equal(towerTakeoffWait(plan,[{...crossing,key:plan.key,shapes:[box(-120,0)]}],[],1,o,now,0),"Preceding runway traffic");
 });
+
+import {landingPlan,beginLanding} from "../src/progressiveLanding.js";
+import {stripController} from "../src/progressiveFlightStrip.js";
+function mixedFinalFixture(){
+ const threshold=o,opposite=p(90,3600),origin=o,entry=p(90,20),line=p(90,100),south=offset(entry,180,200/1852);
+ const remote={...p(90,50000),id:2,elevationFt:1200};
+ const data={features:[{kind:"runway",ref:"09/27",geometry:[threshold,opposite].map(q=>({lat:q.lat,lon:q.lng}))}]};
+ const ctx={data,profile:{homebase:o,routes:[{id:1,origin,destination:remote},{id:2,origin:remote,destination:o}]},environmentAt:at=>({wall:at,runways:{1:[{le:"09",he:"27",lePoint:threshold,hePoint:opposite,lengthFt:11811,surface:"ASP"}]},winds:{}}),departureEnabled:false,approachControlEnabled:false,runwayExitEnabled:false,taxiInEnabled:false};
+ const points=[south,entry,line],path=liveGroundPath(points,"a320neo",22.5),barriers=runwayBarriers(data,o),limit=liveRunwayLimit(path,barriers,o,"09");
+ const g={stage:"Holding point",live:true,pose:livePose(path,limit.distance),motion:{s:limit.distance,v:0,complete:true,end:limit.distance,kind:limit.kind},taxi:{points,speedKt:22.5,runwayEnd:"09"}};
+ const s={version:1,cursor:1000,groundMode:"live-outbound",initialStands:{},queue:[],tails:[{id:1,modelId:"a320neo",airportId:1,phase:"Holding point",phaseAt:1000,readyAt:0,flightKey:"1:0"}],records:{"1:0":{aircraftId:1,routeId:1,scheduled:0,originId:1,destinationId:2,actual:{OUT:0},groundPreview:g}}};
+ function addFinal(state,nm){
+  const at=state.cursor,runway={ident:"09",threshold,opposite,heading:90,lengthFt:11811};
+  const pose={...offset(threshold,270,nm),heading:90,groundSpeedKt:180,altitudeFt:o.elevationFt+318*(nm+.22),aglFt:318*(nm+.22),airborne:true};
+  const h={status:"Awaiting Tower landing",at,flightKey:"2:0",routeId:2,modelId:"a320neo",actualOff:-1000,pose,destinationId:1,runway,fieldFt:o.elevationFt};
+  const plan=landingPlan(h,"a320neo",o,barriers);
+  assert.ok(plan);
+  state.tails.push({id:2,modelId:"a320neo",airportId:null,phase:"Airborne",phaseAt:at,flightKey:"2:0"});
+  state.records["2:0"]={aircraftId:2,routeId:2,originId:2,destinationId:1,actual:{OUT:-2000,OFF:-1000},groundPreview:{live:true,stage:"Tower final",pose,approach:{stage:"Complete"},landingHandoff:h,landing:{...beginLanding(h,plan,at),clearance:{granted:false,reason:"Awaiting actual runway clearance check",at}}}};
+  return state;
+ }
+ return {s,ctx,path,limit,addFinal};
+}
+test("live same-direction final: lined-up departure starts in a real time window and arrival clearance follows actual Tower release",()=>{
+ const {s,ctx,addFinal}=mixedFinalFixture();
+ let state=s;
+ for(let i=0;i<180&&state.records["1:0"].groundPreview.tower?.stage!=="Line-up ready";i++)state=advanceLiveProgressiveDay(state,state.cursor+1000,ctx);
+ const z=state.records["1:0"].groundPreview.tower;
+ assert.equal(z?.stage,"Line-up ready");
+ // Set a controlled synthetic final by the actual model's roll+protected
+ // climb duration and the 30s threshold reserve, not a fabricated OFF.
+ const nm=Math.max(3.6,(z.plan.perf.seconds+z.plan.handoffSeconds+35)*180/3600);
+ assert.ok(nm<7,"fixture must exercise the close dynamic window");
+ state=addFinal(state,nm);
+ const checkpoint=structuredClone(state);
+ let withheld=false,cleared=false,handedOff=false;
+ for(let i=0;i<300;i++){
+  state=advanceLiveProgressiveDay(state,state.cursor+1000,ctx);
+  const d=state.records["1:0"],r=state.records["2:0"],tower=d.groundPreview.tower,l=r.groundPreview.landing;
+  if(["Takeoff","Initial climb"].includes(tower.stage)){
+   assert.equal(l.clearance?.granted,false);assert.equal(r.actual.ON,undefined);withheld=true;
+  }
+  if(tower.stage==="Handoff"){handedOff=true;if(l.clearance?.granted)cleared=true;}
+  if(r.actual.ON!=null)break;
+ }
+ const d=state.records["1:0"],r=state.records["2:0"],tower=d.groundPreview.tower;
+ assert.ok(withheld&&handedOff&&cleared);
+ assert.ok(d.actual.OFF!=null&&r.actual.ON>tower.handoffAt);
+ assert.deepEqual(advanceLiveProgressiveDay(checkpoint,state.cursor,ctx),state);
+});
+test("live Ground reaches a conflict-free runway holding point even with an imminent final; Tower alone withholds runway entry",()=>{
+ const {s,ctx,path,limit,addFinal}=mixedFinalFixture();
+ const g=s.records["1:0"].groundPreview;g.stage="Taxi-out";g.pose=livePose(path,0);g.motion={...g.motion,s:0,v:0,complete:false};s.tails[0].phase="Taxi-out";
+ let state=addFinal(s,4.5),holding=false;
+ for(let i=0;i<90;i++){
+  state=advanceLiveProgressiveDay(state,state.cursor+1000,ctx);
+  const d=state.records["1:0"],r=state.records["2:0"],q=d.groundPreview;
+  assert.equal(q.tower,undefined);assert.equal(d.actual.OFF,undefined);
+  if(q.stage==="Holding point"){assert.equal(q.motion.s,limit.distance);assert.equal(q.motion.v,0);assert.equal(stripController(d,state.tails[0]),"Tower");assert.ok(Number.isFinite(d.towerContactAt));holding=true;break;}
+  assert.equal(q.stage,"Taxi-out");assert.equal(stripController(d,state.tails[0]),"Ground");
+  assert.equal(r.actual.ON,undefined);
+ }
+ assert.ok(holding,"ordinary taxi must not be vetoed by airborne final traffic");
+ state=advanceLiveProgressiveDay(state,state.cursor+1000,ctx);
+ assert.equal(state.records["1:0"].groundPreview.stage,"Holding point");
+ assert.equal(state.records["1:0"].groundPreview.towerWait,"Arrival window insufficient");
+});
