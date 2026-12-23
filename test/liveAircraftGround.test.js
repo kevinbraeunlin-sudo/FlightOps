@@ -279,3 +279,52 @@ test("Tower-controlled movement retains original dynamic safety limits, not name
  const next=stepLiveGround([a,b],origin,[],data).find(x=>x.id===2);
  assert.ok(next.crossingYields.length>0);assert.ok(next.crossingYields.every(x=>!x.holdLine));
 });
+
+import {opposingArrivalTaxiCorridors} from "../src/progressiveOpposingTaxi.js";
+function opposingTaxiFixture(){
+ const origin={...o,id:77},point=(x,y)=>offset(offset(origin,90,x/1852),0,y/1852);
+ const points={1:point(-400,0),2:point(0,0),3:point(260,0),4:point(0,400),5:point(500,0),6:point(-400,-250),7:point(500,-250)};
+ const data={airportId:77,source:"x-plane-apt.dat",fetchedAt:123,graph:{nodes:Object.fromEntries(Object.entries(points).map(([id,q])=>[id,{lat:q.lat,lon:q.lng}])),edges:[[1,2],[2,3],[3,5],[2,4],[6,7]].map(([from,to])=>({from,to,kind:"taxiway",oneway:"no"}))}};
+ const route=(ids)=>({directedEdges:ids.slice(1).map((id,i)=>ids[i]+":"+id)}),mk=(id,model,ids)=>{const path=liveGroundPath(ids.map(n=>points[n]),model,22.5);return {id,modelId:model,path,s:0,v:0,end:path.length,pose:livePose(path,0),priority:id};};
+ const dep=mk(1,"a380-800",[1,2,3,5]),arr=mk(2,"a320neo",[5,3,2,4]),parallel=mk(3,"a319-100",[6,7]);
+ const now=1000000,departureRoute=route([1,2,3,5]),arrivalRoute=route([5,3,2,4]);
+ const state={tails:[{id:1,modelId:dep.modelId,flightKey:"out"},{id:2,modelId:arr.modelId,flightKey:"in"},{id:3,modelId:parallel.modelId,flightKey:"other"}],records:{out:{destinationId:88,groundPreview:{stage:"Taxi-out",taxi:{route:departureRoute}}},in:{destinationId:77,actual:{ON:null},estimatedArrival:now+5*60000,arrivalStand:{status:"Reserved",arrivalPlan:{airportId:77,modelId:arr.modelId,source:data.source,sourceFetchedAt:123,runwayEnd:"29",taxiPoints:[5,3,2,4].map(n=>points[n]),directedEdges:arrivalRoute.directedEdges}},groundPreview:{pose:{...point(0,-10000),airborne:true,groundSpeedKt:200},center:{remainingNm:6,stage:"Descent"},arrivalIntent:{runway:{ident:"29"}}}},other:{destinationId:99,groundPreview:{stage:"Taxi-out",taxi:{route:route([6,7])}}}}};
+ return {origin,data,state,now,dep,arr,parallel,arrivalRoute};
+}
+test("opposing taxi forecast protects only the reversed shared section and its divergence",()=>{
+ const {origin,data,state,now,dep,parallel}=opposingTaxiFixture(),v=[dep,parallel];
+ const c=opposingArrivalTaxiCorridors(state,origin,data,v,now);
+ assert.equal(c.length,1);assert.deepEqual(c[0].edges,["5:3","3:2"]);assert.deepEqual(c[0].admittedIds,[3]);
+ assert.ok(c[0].clearTo>500&&c[0].clearTo<650);
+ assert.deepEqual(opposingArrivalTaxiCorridors(state,{...origin,id:88},data,v,now),[]);
+ const same=structuredClone(state);same.records.in.arrivalStand.arrivalPlan.directedEdges=["2:3","3:5"];
+ assert.deepEqual(opposingArrivalTaxiCorridors(same,origin,data,v,now),[]);
+ const already={...dep,s:450,pose:livePose(dep.path,450)};
+ assert.deepEqual(opposingArrivalTaxiCorridors(state,origin,data,[already,parallel],now),[]);
+ const tower=structuredClone(state);tower.records.out.groundPreview.crossingContact={controller:"Tower"};
+ assert.deepEqual(opposingArrivalTaxiCorridors(tower,origin,data,v,now),[]);
+});
+test("opposing arrival passes a stopped departure at the divergence; both then complete",()=>{
+ const {origin,data,state,now,dep,arr,parallel,arrivalRoute}=opposingTaxiFixture();
+ let fleet=[dep,parallel],held=false,release=false;
+ for(let i=0;i<130;i++){
+  const c=opposingArrivalTaxiCorridors(state,origin,data,fleet,now+i*1000);
+  fleet=stepLiveGround(fleet,origin,c);
+  const a=fleet.find(x=>x.id===1);
+  held||=a.v<.02&&String(a.blocker).startsWith("opposing-taxi:");
+ }
+ assert.ok(held);assert.ok(fleet.find(x=>x.id===3).s>800);
+ const heldAt=fleet.find(x=>x.id===1).s;assert.ok(heldAt>100&&heldAt<400);
+ const r=state.records.in;r.actual.ON=now+130000;r.groundPreview={pose:arr.pose,landing:{stage:"Vacated"},taxiIn:{route:arrivalRoute},motion:{s:0}};
+ fleet=[fleet.find(x=>x.id===1),arr];
+ for(let i=0;i<400;i++){
+  const c=opposingArrivalTaxiCorridors(state,origin,data,fleet,now+(130+i)*1000);
+  const a=fleet.find(x=>x.id===2);if(c.length)assert.ok(a.s<c[0].clearTo+1e-5);
+  const next=stepLiveGround(fleet,origin,c);assert.deepEqual(next,stepLiveGround([...fleet].reverse(),origin,c));
+  assert.ok(!liveShapesConflict(liveStoppingShapes(next[0],origin),liveStoppingShapes(next[1],origin)));
+  fleet=next;r.groundPreview.motion.s=fleet.find(x=>x.id===2).s;
+  if(!c.length&&fleet.find(x=>x.id===1).s>heldAt+5)release=true;
+  if(fleet.every(x=>x.complete))break;
+ }
+ assert.ok(release);assert.ok(fleet.every(x=>x.complete));
+});

@@ -36,7 +36,7 @@ try{
   for(let i=0;i<ground.length;i++)for(let j=i+1;j<ground.length;j++)assert.ok(!liveShapesConflict([liveShape(ground[i],ground[i].modelId,airport)],[liveShape(ground[j],ground[j].modelId,airport)]),"Ground footprint overlap at "+new Date(at).toISOString());
   const depRunway=g?.tower?.plan?.ident??g?.taxi?.runwayEnd??g?.runwayEnd??"11",arrRunway=l?.plan?.ident??a?.approach?.runway?.ident;
   const same=!!arrRunway&&physicalRunway(depRunway)===physicalRunway(arrRunway),final=l?.stage==="Final"||a?.approach?.stage==="Final"&&!l,rolling=!!l&&["Landing roll","Runway exit","Awaiting runway exit"].includes(l.stage);
-  const held=g?.stage==="Holding point",exitHeld=typeof g?.blocker==="string"&&g.blocker==="arrival-exit:2"&&g.motion?.v<=.01,waiting=dep.airportId===airport.id&&d.actual.OUT==null&&["Ready for departure","Final checks","Boarding","Ground handling"].includes(dep.phase);
+  const held=g?.stage==="Holding point",exitHeld=typeof g?.blocker==="string"&&(g.blocker==="arrival-exit:2"||g.blocker.startsWith("opposing-taxi:2:1:"))&&g.motion?.v<=.01,waiting=dep.airportId===airport.id&&d.actual.OUT==null&&["Ready for departure","Final checks","Boarding","Ground handling"].includes(dep.phase);
   const pose=a?.pose,rw=l?.plan??a?.approach?.runway,along=final&&pose&&rw?finalCoordinates(rw,pose).alongNm:null;
   if(same&&(final||rolling)&&waiting){result.gateOverlap??={at,phase:dep.phase,arrivalStage:l?.stage??a?.approach?.stage,alongNm:along};if(dep.phase==="Ready for departure")result.readyGateOverlap??={at,phase:dep.phase,arrivalStage:l?.stage??a?.approach?.stage,alongNm:along};}
   if(same&&final&&held){
@@ -48,6 +48,7 @@ try{
    assert.ok(g.motion.s<g.motion.end,"Ground hold must precede the obstructing path endpoint");
    assert.deepEqual(liveRunwayIntrusion(g.pose,dep.modelId,airport,barriers),[],"Ground exit hold inside runway protection");
   }
+  if(typeof g?.blocker==="string"&&g.blocker.startsWith("opposing-taxi:2:1:")&&g.motion?.v<=.01){result.opposingHold??={at,pose:g.pose,progress:g.motion.s,blocker:g.blocker,reason:g.reason};assert.deepEqual(liveRunwayIntrusion(g.pose,dep.modelId,airport,barriers),[],"Opposing taxi hold inside runway protection");}
   if(same&&rolling&&held)result.holdingRollout??={at,wait:g.towerWait,arrivalStage:l.stage};
   if(same&&(final||rolling)&&["Pushback","Taxi route ready","Taxi-out"].includes(g?.stage))result.concurrentTaxi??={at,depStage:g.stage,arrivalStage:l?.stage??a?.approach?.stage};
   if(l&&["Landing roll","Awaiting runway exit"].includes(l.stage)&&!(result.exitDiagnostics??[]).some(x=>x.stage===l.stage)){
