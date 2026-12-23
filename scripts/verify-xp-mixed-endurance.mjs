@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {createXpMixedEnduranceScenario} from "../src/xpEnduranceScenario.js";
+import {createXpMixedEnduranceScenario,TEN_TAIL_MODELS} from "../src/xpEnduranceScenario.js";
 import {advanceLiveProgressiveDay,liveLabMarkers,liveLabReport} from "../src/progressiveLiveLab.js";
 import {liveShape,liveShapesConflict} from "../src/liveAircraftGround.js";
 import {arrivalStandClaims,arrivalStandPool} from "../src/progressiveArrivalStand.js";
@@ -14,22 +14,24 @@ import {computeTaxiRouteFromArrivalRelease} from "../src/taxiRouting.js";
 import {standRoutingSource} from "../src/standLeadIn.js";
 import {arrivalHandoffBlockedEdges} from "../src/xplanePoeArrival.js";
 const gate=process.argv.includes("--gate224X")?"224X":process.argv.includes("--gate250")?250:process.argv.includes("--gate22")?22:process.argv.includes("--gate18")?18:null;
+const ten=process.argv.includes("--ten");
 const five=gate!==null||process.argv.includes("--five");
-const models=five?["777-300er","787-9","a320-200","787-8","a350-900ulr"]:process.argv.includes("--three")?["777-300er","787-9","a320-200"]:["777-300er","787-9"];
+assert.ok(!ten||!five&&!process.argv.includes("--three"),"Select one fleet size");
+const models=ten?[...TEN_TAIL_MODELS]:five?["777-300er","787-9","a320-200","787-8","a350-900ulr"]:process.argv.includes("--three")?["777-300er","787-9","a320-200"]:["777-300er","787-9"];
 const transfer=process.argv.includes("--conditional-transfer");
 const additionalDestStands=process.argv.includes("--alternatives")?3:0;
-assert.ok(!transfer||(!five&&models.length===2&&additionalDestStands===0),"Exact two-tail transfer mode only");
+assert.ok(!transfer||(!ten&&!five&&models.length===2&&additionalDestStands===0),"Exact two-tail transfer mode only");
 const SAMPLE_MIN=.25; // 15-second snapshots; five-minute samples miss short overlaps.
 const dir="xp-mixed-results",sha=x=>createHash("sha256").update(x).digest("hex"),MIN=60000;
 fs.mkdirSync(dir,{recursive:true});
-const result={revision:process.env.GITHUB_SHA??null,models,additionalDestStands,sampleSeconds:SAMPLE_MIN*60,scope:"isolated shared native POE; sampled ground checks; no production admission",status:"preparing",simulatedMinutes:0,expectedLegs:five?40:models.length*8,completed:0,replayVerified:false,simultaneousGround:false,simultaneousActive:false,legs:[]};
+const result={revision:process.env.GITHUB_SHA??null,models,additionalDestStands,sampleSeconds:SAMPLE_MIN*60,scope:"isolated shared native POE; sampled ground checks; no production admission",status:"preparing",simulatedMinutes:0,expectedLegs:ten?236:five?40:models.length*8,completed:0,replayVerified:false,simultaneousGround:false,simultaneousActive:false,legs:[]};
 const save=()=>fs.writeFileSync(dir+"/summary.json",JSON.stringify(result,null,2));
 save();
 try{
  const raw=["public/xplane-preview/MMMX.dat","public/xplane-preview/MMMY/MMMY.dat"].map(file=>{const bytes=fs.readFileSync(file,"utf8");(result.sources??=[]).push({file,sha256:sha(bytes)});return bytes;});
  save();
  let munichRaw=null;
- if(five){
+ if(five||ten){
   const {normalizeXpSourceIndex,verifyXpSourceBytes}=await import("../src/xpSourceAcquisition.js");
   const base="https://kevinbraeunlin-sudo.github.io/FlightOps/xplane-preview/";
   async function bytes(url,limit){
@@ -45,9 +47,9 @@ try{
   munichRaw=source.raw;assert.equal(sha(munichRaw),"b3d881ef294eec754b05a678574180665fa8349ae0f8c4b18877eff454bcc2c8","EDDM raw source changed");
   result.sources.push({file,sha256:sha(munichRaw),gitBlobSha:source.gitBlobSha,archiveSha256:index.sourceSha256});save();
  }
- const {start,end,scenario,ctx,initial,preflight,expectedLegs}=createXpMixedEnduranceScenario(...raw,{modelIds:models,additionalDestStands,munichRaw,conditionalTransfer:transfer});
+ const {start,end,scenario,ctx,initial,preflight,expectedLegs}=createXpMixedEnduranceScenario(...raw,{modelIds:models,additionalDestStands,munichRaw,conditionalTransfer:transfer,sevenDay:ten});
  result.airports=scenario.mappedAirports.map(a=>a.icao);result.requestedHours=(end-start)/3600000;
- assert.equal(expectedLegs,transfer?5:five?40:models.length*8);
+ assert.equal(expectedLegs,transfer?5:ten?236:five?40:models.length*8);
  result.preflight=preflight;result.expectedLegs=expectedLegs;result.packHashes=Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))]));
  if(transfer){
   const {verifyActualConditionalTransfer}=await import("./verify-xp-gate-release.mjs");
@@ -101,7 +103,9 @@ try{
   result.simultaneousActive ||= new Set(active.map(([,r])=>r.aircraftId)).size>=2;
   const sample={minute:m,completed:result.completed,active:active.map(([key,r])=>({key,aircraftId:r.aircraftId,stage:r.groundPreview?.stage,reason:r.groundPreview?.reason??r.groundPreview?.towerWait})),blocked:report.blocked,waiting:report.waiting,runwayIntrusions:report.runwayIntrusions,cycles:report.cycles};
   result.latest=sample;fs.appendFileSync(trace,JSON.stringify(sample)+"\n");
-  save();
+  // Keep the 15-second safety/replay cadence. For the larger fixture,
+  // persist the detailed summary every minute and on every caught failure.
+  if(!ten||m%1===0)save();
   assert.equal(state.cursor,start+m*MIN);assert.equal(state.tails.length,models.length);
   assert.equal(report.runwayIntrusions,0,"Sampled unauthorized runway intrusion");
   assert.ok(markers.every(x=>[x.lat,x.lng,x.heading].every(finite)));
@@ -153,6 +157,10 @@ try{
  assert.equal(result.completed,expectedLegs,"Uncompleted dated legs; inspect exact phase/stand evidence");
  assert.ok(result.simultaneousActive,"No actual overlapping active flights");
  assert.ok(result.simultaneousGround,"No sampled simultaneous moving ground traffic");
+ if(ten){
+  assert.ok(result.firstSimultaneousTaxi,"No sampled simultaneous ordinary taxi traffic");
+  for(const leg of result.legs)assert.ok(Number.isFinite(leg.arrivalReservation?.leadMinutes)&&leg.arrivalReservation.leadMinutes>=20,"Reservation lead below twenty minutes: "+leg.key);
+ }
  assert.ok(result.replayVerified,"No overlapping checkpoint replay");
  assert.ok(state.tails.every(t=>t.airportId===42),"Tail did not return home");
  assert.deepEqual(Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))])),result.packHashes,"Source pack mutated");
