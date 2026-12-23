@@ -176,8 +176,8 @@ function stoppingSweep(v,origin){
 function spatialIndex(){
  const cells=new Map(),cell=100;
  const keys=r=>{const d=radius(r),out=[];for(let x=Math.floor((r.x-d)/cell);x<=Math.floor((r.x+d)/cell);x++)for(let y=Math.floor((r.y-d)/cell);y<=Math.floor((r.y+d)/cell);y++)out.push(x+":"+y);return out;};
- return {add(id,shapes,admittedIds=[],parked=false){for(const r of shapes)for(const k of keys(r)){if(!cells.has(k))cells.set(k,[]);cells.get(k).push({id,r,admittedIds,parked});}},
-  blocker(id,shapes,ignore=null,towParked=false){for(const r of shapes){const seen=new Set();for(const k of keys(r))for(const x of cells.get(k)||[]){if(x.id===id||x.admittedIds.includes(id)||ignore?.(x.id)||seen.has(x.r))continue;seen.add(x.r);if(towParked&&x.parked?towParkedIntersects(r,x.r):intersects(r,x.r))return x.id;}}return null;}};
+ return {add(id,shapes,admittedIds=[],parked=false,reserveExemptIds=[]){for(const r of shapes)for(const k of keys(r)){if(!cells.has(k))cells.set(k,[]);cells.get(k).push({id,r,admittedIds,parked,reserveExemptIds});}},
+  blocker(id,shapes,ignore=null,towParked=false,optionalReserve=false){for(const r of shapes){const seen=new Set();for(const k of keys(r))for(const x of cells.get(k)||[]){if(x.id===id||x.admittedIds.includes(id)||optionalReserve&&x.reserveExemptIds.includes(id)||ignore?.(x.id)||seen.has(x.r))continue;seen.add(x.r);if(towParked&&x.parked?towParkedIntersects(r,x.r):intersects(r,x.r))return x.id;}}return null;}};
 }
 // Predictive coordination for verified straight crossing corridors.
 // Existing swept-envelope checks remain the final physical authority.
@@ -527,7 +527,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[],curr
  for(const a of vehicles)index.add(a.id,currentEnvelopes?.get(a.id)??stoppingSweep(a,origin),[],a.parked===true&&!a.path);
  // Only the specifically admitted departure can share a future airborne
  // final reservation. Actual aircraft stopping envelopes above have no exemption.
- for(const c of protectedCorridors)index.add(c.id,c.shapes,c.admittedIds??[]);
+ for(const c of protectedCorridors)index.add(c.id,c.shapes,c.admittedIds??[],false,c.stage==="Landing final"?(c.reserveExemptIds??[]):[]);
  for(const a of [...vehicles].sort((a,b)=>(a.priority??Infinity)-(b.priority??Infinity)||a.id-b.id)){
   if(!a.path){result.push({...a,crossingYields:[],movedM:0});continue;}
   const crossingYields=holds.get(a.id)||[],crossing=crossingYields[0];
@@ -562,7 +562,7 @@ function stepWithPolicy(vehicles,origin,recovery=null,protectedCorridors=[],curr
    // Their mandatory actual stopping envelopes were checked above.
    if(reserve&&blocker==null){
     const padded=shapes.map(r=>({...r,halfLength:r.halfLength+.35,halfWidth:r.halfWidth+.35}));
-    blocker=index.blocker(a.id,padded,id=>alignedTrailing(a,byId.get(id),origin),a.towParkedClearance===true);
+    blocker=index.blocker(a.id,padded,id=>alignedTrailing(a,byId.get(id),origin),a.towParkedClearance===true,true);
    }
    if(reserve&&blocker==null&&d>EPS){
     const future=liveSweep(path,Math.min(end,stop),Math.min(end,stop+GROUND_FOLLOW_GAP_M),origin,true,a.towAttached===true);

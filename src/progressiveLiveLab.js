@@ -809,7 +809,20 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  }
 
  function moveGround(now,{owners,vehicles,active}){
-  const corridors=owners.map(o=>["Landing final","Go-around"].includes(o.stage)?{...o,admittedIds:owners.filter(d=>d.stage==="Line-up"&&d.key===o.key&&d.ident===o.ident&&record(tailById(d.id))?.groundPreview?.tower?.arrivalSlotIds?.includes(o.id)).map(d=>d.id)}:o);
+  const corridors=owners.map(o=>{
+   if(!["Landing final","Go-around"].includes(o.stage))return o;
+   const admittedIds=owners.filter(d=>d.stage==="Line-up"&&d.key===o.key&&d.ident===o.ident&&record(tailById(d.id))?.groundPreview?.tower?.arrivalSlotIds?.includes(o.id)).map(d=>d.id);
+   // An airborne final's runway reservation is not an actual parked/rolling
+   // aircraft. A verified ordinary taxi-to-hold segment must be able to
+   // finish at its geometrically clear endpoint. Only the optional .35m
+   // numerical reserve is exempted, never the hard 5m swept footprint,
+   // actual stopping envelopes, runway intrusion checks or other owners.
+   const reserveExemptIds=o.stage==="Landing final"?vehicles.filter(v=>{
+    const g=record(tailById(v.id))?.groundPreview;
+    return v.path&&!v.path.reverse&&!v.towAttached&&["Taxi route ready","Taxi-out"].includes(g?.stage)&&g.motion?.kind==="holding point"&&v.end===g.motion.end&&Number.isFinite(v.end)&&physicalRunway(g.taxi?.runwayEnd)===o.key&&!g.crossing&&g.crossingContact?.controller!=="Tower"&&!liveRunwayIntrusion(livePose(v.path,v.end),v.modelId,origin,barriers).length;
+   }).map(v=>v.id):[];
+   return {...o,admittedIds,reserveExemptIds};
+  });
   // Forecast restrictions affect only ordinary Ground movement; the
   // existing actual Tower owner list and runway grants are unchanged.
   const departBefore=active?departureTrafficWindows(vehicles,owners,now):new Set();
