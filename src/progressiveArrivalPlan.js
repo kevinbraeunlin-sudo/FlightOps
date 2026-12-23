@@ -6,6 +6,7 @@ import {casToTas,pinnedPerformanceVersion} from "./flightPerformance.js";
 import {progressiveExitCandidates,exitPose} from "./progressiveRunwayExit.js";
 import {predictedArrivalTaxiPlan} from "./progressiveTaxiIn.js";
 import {chooseRollout} from "./progressiveRolloutControl.js";
+import {liveSweep} from "./liveAircraftGround.js";
 
 export function createArrivalPlanProbe(ctx,tail,record,at,barriers,runways){
  const origin=ctx.profile.homebase,env=ctx.environmentAt(at),g=record.groundPreview;
@@ -36,7 +37,7 @@ export function createArrivalPlanProbe(ctx,tail,record,at,barriers,runways){
    const e=valid.find(x=>x.releaseNodeId===choice.exit.releaseNodeId&&x.chain.join(",")===choice.exit.chain.join(","));
    if(!e)continue;
    const path=paths.get(e);
-   return {version:1,plannedAt:at,airportId:origin.id,source:ctx.data.source??null,sourceFetchedAt:ctx.data.fetchedAt??null,modelId:tail.modelId,standId:stand.id,runwayEnd:runway.ident,runway:{ident:runway.ident,threshold:runway.threshold,opposite:runway.opposite,heading:runway.heading,lengthFt:runway.lengthFt},exitNode:e.node,exitRef:e.exitRef,releaseNodeId:e.releaseNodeId,exitChain:e.chain,exitClearMs:e.clearMs,taxiDistanceM:path.distanceM,taxiPoints:path.points,directedEdges:path.route?.directedEdges??[],handoff:path.handoff,touchdown:trial.pose};
+   return {version:1,plannedAt:at,airportId:origin.id,source:ctx.data.source??null,sourceFetchedAt:ctx.data.fetchedAt??null,modelId:tail.modelId,standId:stand.id,runwayEnd:runway.ident,runway:{ident:runway.ident,threshold:runway.threshold,opposite:runway.opposite,heading:runway.heading,lengthFt:runway.lengthFt},exitNode:e.node,exitRef:e.exitRef,releaseNodeId:e.releaseNodeId,exitChain:e.chain,exitClearMs:e.clearMs,exitGroundShapes:liveSweep(e.path,0,e.path.length,origin,true),taxiDistanceM:path.distanceM,taxiPoints:path.points,directedEdges:path.route?.directedEdges??[],handoff:path.handoff,touchdown:trial.pose};
   }
   return null;
  };

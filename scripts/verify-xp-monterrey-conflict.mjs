@@ -36,12 +36,17 @@ try{
   for(let i=0;i<ground.length;i++)for(let j=i+1;j<ground.length;j++)assert.ok(!liveShapesConflict([liveShape(ground[i],ground[i].modelId,airport)],[liveShape(ground[j],ground[j].modelId,airport)]),"Ground footprint overlap at "+new Date(at).toISOString());
   const depRunway=g?.tower?.plan?.ident??g?.taxi?.runwayEnd??g?.runwayEnd??"11",arrRunway=l?.plan?.ident??a?.approach?.runway?.ident;
   const same=!!arrRunway&&physicalRunway(depRunway)===physicalRunway(arrRunway),final=l?.stage==="Final"||a?.approach?.stage==="Final"&&!l,rolling=!!l&&["Landing roll","Runway exit","Awaiting runway exit"].includes(l.stage);
-  const held=g?.stage==="Holding point",waiting=dep.airportId===airport.id&&d.actual.OUT==null&&["Ready for departure","Final checks","Boarding","Ground handling"].includes(dep.phase);
+  const held=g?.stage==="Holding point",exitHeld=typeof g?.blocker==="string"&&g.blocker==="arrival-exit:2"&&g.motion?.v<=.01,waiting=dep.airportId===airport.id&&d.actual.OUT==null&&["Ready for departure","Final checks","Boarding","Ground handling"].includes(dep.phase);
   const pose=a?.pose,rw=l?.plan??a?.approach?.runway,along=final&&pose&&rw?finalCoordinates(rw,pose).alongNm:null;
   if(same&&(final||rolling)&&waiting){result.gateOverlap??={at,phase:dep.phase,arrivalStage:l?.stage??a?.approach?.stage,alongNm:along};if(dep.phase==="Ready for departure")result.readyGateOverlap??={at,phase:dep.phase,arrivalStage:l?.stage??a?.approach?.stage,alongNm:along};}
   if(same&&final&&held){
    result.holdingFinal??={at,wait:g.towerWait,alongNm:along,window:g.arrivalWindow};
    if(g.towerWait==="Arrival window insufficient")result.windowDenied??={at,alongNm:along,window:g.arrivalWindow};
+  }
+  if(same&&final&&exitHeld){
+   result.groundHoldFinal??={at,alongNm:along,stage:g.stage,reason:g.reason,progress:g.motion.s,end:g.motion.end};
+   assert.ok(g.motion.s<g.motion.end,"Ground hold must precede the obstructing path endpoint");
+   assert.deepEqual(liveRunwayIntrusion(g.pose,dep.modelId,airport,barriers),[],"Ground exit hold inside runway protection");
   }
   if(same&&rolling&&held)result.holdingRollout??={at,wait:g.towerWait,arrivalStage:l.stage};
   if(same&&(final||rolling)&&["Pushback","Taxi route ready","Taxi-out"].includes(g?.stage))result.concurrentTaxi??={at,depStage:g.stage,arrivalStage:l?.stage??a?.approach?.stage};
@@ -60,7 +65,7 @@ try{
   }
   const sig=JSON.stringify([dep.phase,g?.stage,g?.towerWait,arr.phase,a?.stage,l?.stage,arrRunway,depRunway,g?.tower?.stage]);
   if(sig!==signature){result.evidence.push({at,depPhase:dep.phase,depStage:g?.stage,depWait:g?.towerWait,depRunway,arrivalPhase:arr.phase,arrivalStage:a?.stage,landingStage:l?.stage,arrRunway,alongNm:along,depOut:d.actual.OUT,depOff:d.actual.OFF,arrivalOn:r.actual.ON,arrivalIn:r.actual.IN,vacatedAt:l?.vacatedAt,runwayOwners:[...owners,...arrOwners].map(o=>({id:o.id,stage:o.stage,key:o.key,ident:o.ident}))});signature=sig;save();}
-  if(!checkpoint&&same&&final&&held)checkpoint={at,state:structuredClone(state)};
+  if(!checkpoint&&same&&final&&(held||exitHeld))checkpoint={at,state:structuredClone(state)};
   if(checkpoint&&!result.replay&&at===checkpoint.at+30000){let replay=checkpoint.state;for(let t=checkpoint.at+1000;t<=at;t+=1000)replay=advanceLiveProgressiveDay(replay,t,ctx);assert.deepEqual(replay,state,"Conflict checkpoint replay diverged");result.replay=true;}
   result.checks++;
   if(d.actual.IN!=null&&r.actual.IN!=null)break;
@@ -72,7 +77,7 @@ try{
  assert.ok(Number.isFinite(d.actual.OFF)&&Number.isFinite(r.actual.IN),"Actual departure and inbound on-block must complete");
  assert.equal(physicalRunway(result.departure.runway),physicalRunway(result.arrival.runway),"Conflict must use same physical runway");
  assert.ok(Number.isFinite(l?.vacatedAt)&&g.tower.rollAt>=l.vacatedAt,"Takeoff roll before physical landing runway release");
- if(mode==="final"){assert.ok(result.holdingFinal&&result.windowDenied,"No actual final-driven holding-point denial observed");assert.ok(result.replay,"No replay of actual contested final");}
+ if(mode==="final"){assert.ok(result.groundHoldFinal||result.holdingFinal&&result.windowDenied,"No actual final-driven safe Ground hold or Tower denial observed");assert.ok(result.replay,"No replay of actual contested final");}
  if(mode==="gate")assert.ok(result.readyGateOverlap||result.concurrentTaxi,"No ready gate/early taxi overlap with landing traffic");
  assert.deepEqual(Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))])),result.packHashes);
  result.status="passed";save();console.log("MONTERREY_CONFLICT "+JSON.stringify(result));

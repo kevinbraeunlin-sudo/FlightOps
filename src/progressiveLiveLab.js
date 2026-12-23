@@ -39,10 +39,44 @@ import {prepareProgressiveTaxiIn,prepareRollingTaxiIn,taxiInLimit,TAXI_IN_RETRY_
 import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand,arrivalStandPool,arrivalReservationDue} from "./progressiveArrivalStand.js";
 import {distance} from "./runwayPlanning.js";
 import {createArrivalPlanProbe} from "./progressiveArrivalPlan.js";
-import {STAND_RELEASE_RECHECK_MS} from "./progressiveStandRelease.js";
+import {STAND_RELEASE_RECHECK_MS,standReleaseArrivalETA} from "./progressiveStandRelease.js";
 import {retireGhostDepartures} from "./poeGhostTraffic.js";
 import {activationDepartureWait} from "./airportActivation.js";
 const clone=x=>JSON.parse(JSON.stringify(x));
+
+// Ground-only forecast protection for one imminent, source-verified exit.
+// The normal AFC spatial/braking controller consumes it as a local movement
+// constraint, not as runway ownership, a taxiway lock or a clearance.
+// A forecast must NEVER be inserted over an actual stopping envelope.
+export const ARRIVAL_EXIT_PROTECTION_LEAD_MS=15*60000;
+export function arrivalExitGroundCorridors(state,origin,data,vehicles,owners,now){
+ if(data?.source!=="x-plane-apt.dat")return [];
+ const candidates=[];
+ for(const t of state.tails){
+  const r=state.records[t.flightKey],g=r?.groundPreview,p=r?.arrivalStand?.arrivalPlan,l=g?.landing,a=g?.approach;
+  if(r?.destinationId!==origin.id||r.arrivalStand?.status!=="Reserved"||!p||p.airportId!==origin.id||p.modelId!==t.modelId||p.source!==data.source||p.sourceFetchedAt!==(data.fetchedAt??null))continue;
+  if(l&&(!["Final","Landing roll","Awaiting runway exit"].includes(l.stage)||l.exit)||!l&&(r.actual?.ON!=null||!g.pose?.airborne||a?.stage==="Go-around"||a?.stage==="Hold"||!a&&g.center?.descentStartedAt==null))continue;
+  const runway=l?.plan?.ident??a?.runway?.ident??g.arrivalIntent?.runway?.ident??p.runwayEnd;
+  if(runway!==p.runwayEnd)continue;
+  const eta=l&&l.stage!=="Final"?now:standReleaseArrivalETA(r,now,origin);
+  if(!Number.isFinite(eta)||eta>now+ARRIVAL_EXIT_PROTECTION_LEAD_MS)continue;
+  const shapes=p.exitGroundShapes;
+  if(!Array.isArray(shapes)||!shapes.length||shapes.some(x=>![x.x,x.y,x.halfLength,x.halfWidth,x.u?.x,x.u?.y,x.v?.x,x.v?.y].every(Number.isFinite)||x.halfLength<=0||x.halfWidth<=0))continue;
+  candidates.push({tailId:t.id,eta,key:physicalRunway(p.runwayEnd),shapes});
+ }
+ if(!candidates.length)return [];
+ const envelopes=vehicles.map(v=>({id:v.id,shapes:liveStoppingShapes(v,origin)})),result=[];
+ for(const c of candidates.sort((a,b)=>a.eta-b.eta||a.tailId-b.tailId)){
+  if(!c.key||result.some(o=>o.key===c.key||liveShapesConflict(o.shapes,c.shapes)))continue;
+  // Actual occupants or previously granted movements cannot be displaced
+  // by a forecast. Recheck next tick; a blocked forecast is not clearance.
+  if(envelopes.some(v=>v.id!==c.tailId&&liveShapesConflict(c.shapes,v.shapes))||
+     owners.some(o=>o.id!==c.tailId&&!["Landing final","Go-around"].includes(o.stage)&&liveShapesConflict(c.shapes,o.shapes??[])))continue;
+  result.push({id:"arrival-exit:"+c.tailId,stage:"Ground arrival exit",key:c.key,shapes:c.shapes,admittedIds:[c.tailId]});
+ }
+ return result;
+}
+
 
 // Checkpoint-local index only: no cache enters a save or changes aircraft order.
 // Lifecycle events replace the state/tails array; ghost retirement may replace
@@ -174,7 +208,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   if(ctx.earlyStandEnabled===false||!r||r.actual.ON!=null||r.actual.IN!=null)return;
   const integrated=integratedArrivalRequired(r.destinationId),old=r.arrivalStand,scope=scopeFor(r.destinationId);
   const oldPlan=old?.arrivalPlan,future=old?.releaseForecast;
-  const changed=integrated&&old?.status==="Reserved"&&(!oldPlan||oldPlan.sourceFetchedAt!==(scope.ctx.data.fetchedAt??null)||runway&&oldPlan.runwayEnd!==runway.ident||future&&(at-future.checkedAt>=STAND_RELEASE_RECHECK_MS||at>=future.estimatedReleaseAt));
+  const changed=integrated&&old?.status==="Reserved"&&(!oldPlan||!Array.isArray(oldPlan.exitGroundShapes)||oldPlan.sourceFetchedAt!==(scope.ctx.data.fetchedAt??null)||runway&&oldPlan.runwayEnd!==runway.ident||future&&(at-future.checkedAt>=STAND_RELEASE_RECHECK_MS||at>=future.estimatedReleaseAt));
   if(old?.status==="Reserved"&&!changed||old?.retryAt>at)return;
   withScope(scope,()=>{
    const env=ctx.environmentAt(at),g=r.groundPreview;
@@ -711,7 +745,10 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  }
  function moveGround(now,{owners,vehicles,active}){
   const corridors=owners.map(o=>["Landing final","Go-around"].includes(o.stage)?{...o,admittedIds:owners.filter(d=>d.stage==="Line-up"&&d.key===o.key&&d.ident===o.ident&&record(tailById(d.id))?.groundPreview?.tower?.arrivalSlotIds?.includes(o.id)).map(d=>d.id)}:o);
-  const choices=active?stepLiveGround(vehicles,origin,corridors):[],end=now+LIVE_STEP_MS;
+  // Forecast restrictions affect only ordinary Ground movement; the
+  // existing actual Tower owner list and runway grants are unchanged.
+  const exitProtection=active?arrivalExitGroundCorridors(s,origin,ctx.data,vehicles,owners,now):[];
+  const choices=active?stepLiveGround(vehicles,origin,[...corridors,...exitProtection]):[],end=now+LIVE_STEP_MS;
   for(const x of choices)if(x.deadlockRecovery==="priority")s.groundRecovery.priority++;
   for(const x of choices){
    if(applyTowGroundChoice(s,x,origin,barriers,end))continue;
@@ -728,7 +765,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(current.stage==="Pushback"&&x.movedM>EPS&&current.actualStartedAt==null)current.actualStartedAt=now;
    current.pose=current.taxiIn||current.motion?.kind==="exit ground"?{...x.pose,airborne:false,aglFt:0,altitudeFt:current.landing.plan.fieldFt}:x.pose;current.lastStepM=x.movedM;current.lastStepAt=end;current.runwayIntrusion=liveRunwayIntrusion(x.pose,t.modelId,origin,barriers).filter(k=>!(current.tower?.stage==="Line-up"&&k===current.tower.plan.key)&&!(current.stage==="Runway crossing"&&k===current.crossing?.plan.key));
    if(current.runwayIntrusion.length)throw Error("POE runway protection violated by aircraft "+t.id+" at "+new Date(end).toISOString()+" ("+current.runwayIntrusion.join(",")+")");
-   current.motion={...current.motion,s:x.s,v:x.v,complete:!!x.complete};current.blocker=x.blocker??null;current.reason=x.reason??null;current.crossingYields=x.crossingYields||[];
+   current.motion={...current.motion,s:x.s,v:x.v,complete:!!x.complete};current.blocker=x.blocker??null;current.reason=typeof x.blocker==="string"&&x.blocker.startsWith("arrival-exit:")?"Ground hold for arrival exit":x.reason??null;current.crossingYields=x.crossingYields||[];
    if(x.deadlockRecovery==="priority")current.lastRecovery={kind:"priority",at:end,members:x.recoveryMembers};
    if(current.stage==="Taxi route ready"&&x.movedM>EPS){current.stage="Taxi-out";const cached=paths.get(t.id);if(cached)cached.stage="Taxi-out";}
   }
