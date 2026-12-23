@@ -1,0 +1,71 @@
+// Real shared native POE, two independently staged aircraft, no pose injection.
+import fs from "node:fs";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {createXpMixedEnduranceScenario} from "../src/xpEnduranceScenario.js";
+import {advanceLiveProgressiveDay,liveLabMarkers,liveLabReport} from "../src/progressiveLiveLab.js";
+import {liveShape,liveShapesConflict,liveRunwayIntrusion,runwayBarriers} from "../src/liveAircraftGround.js";
+import {physicalRunway} from "../src/runwayIdentity.js";
+import {finalCoordinates} from "../src/progressiveApproach.js";
+import {towerOwners} from "../src/progressiveTower.js";
+import {landingOwners} from "../src/progressiveLanding.js";
+const mode=process.argv[2];assert.ok(["final","gate"].includes(mode));
+const MIN=60000,dir="xp-conflict-results",sha=x=>createHash("sha256").update(x).digest("hex");
+fs.mkdirSync(dir,{recursive:true});
+const result={revision:process.env.GITHUB_SHA??null,mode,status:"preparing",evidence:[],checks:0};
+const save=()=>fs.writeFileSync(dir+"/summary.json",JSON.stringify(result,null,2));
+save();
+try{
+ const raw=["public/xplane-preview/MMMX.dat","public/xplane-preview/MMMY/MMMY.dat"].map(file=>{const x=fs.readFileSync(file,"utf8");(result.sources??=[]).push({file,sha256:sha(x)});return x;});
+ const f=createXpMixedEnduranceScenario(...raw,{runwayConflict:mode}),{start,initial,ctx,scenario}=f,airport=scenario.mappedAirports.find(a=>a.icao==="MMMY"),barriers=runwayBarriers(ctx.groundByAirport[airport.id],airport);
+ result.preflight=f.preflight;result.packHashes=Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))]));
+ const records=Object.entries(initial.records),[depKey]=records.find(([,r])=>r.aircraftId===1&&r.originId===airport.id),[arrKey]=records.find(([,r])=>r.aircraftId===2&&r.destinationId===airport.id);
+ const [firstKey]=records.find(([,r])=>r.aircraftId===1&&r.destinationId===airport.id);
+ let state=advanceLiveProgressiveDay(initial,start+525*MIN,ctx),signature=null,checkpoint=null;
+ assert.ok(state.records[firstKey].actual.IN<state.cursor,"Departing owner must have arrived normally at MMMY");
+ result.status="running";
+ for(let at=state.cursor;at<=start+615*MIN;at+=1000){
+  state=advanceLiveProgressiveDay(state,at,ctx);
+  const d=state.records[depKey],r=state.records[arrKey],g=d.groundPreview,a=r.groundPreview,l=a?.landing;
+  const dep=state.tails.find(t=>t.id===1),arr=state.tails.find(t=>t.id===2),owners=towerOwners(state,airport.id),arrOwners=landingOwners(state,airport.id,airport);
+  const markers=liveLabMarkers(state,scenario),ground=markers.filter(x=>x.airportId===airport.id&&!x.airborne),report=liveLabReport(state,scenario);
+  assert.equal(report.runwayIntrusions,0);
+  for(let i=0;i<ground.length;i++)for(let j=i+1;j<ground.length;j++)assert.ok(!liveShapesConflict([liveShape(ground[i],ground[i].modelId,airport)],[liveShape(ground[j],ground[j].modelId,airport)]),"Ground footprint overlap at "+new Date(at).toISOString());
+  const depRunway=g?.tower?.plan?.ident??g?.taxi?.runwayEnd??g?.runwayEnd??"11",arrRunway=l?.plan?.ident??a?.approach?.runway?.ident;
+  const same=!!arrRunway&&physicalRunway(depRunway)===physicalRunway(arrRunway),final=l?.stage==="Final"||a?.approach?.stage==="Final"&&!l,rolling=!!l&&["Landing roll","Runway exit","Awaiting runway exit"].includes(l.stage);
+  const held=g?.stage==="Holding point",waiting=dep.airportId===airport.id&&d.actual.OUT==null&&["Ready for departure","Final checks","Boarding","Ground handling"].includes(dep.phase);
+  const pose=a?.pose,rw=l?.plan??a?.approach?.runway,along=final&&pose&&rw?finalCoordinates(rw,pose).alongNm:null;
+  if(same&&(final||rolling)&&waiting)result.gateOverlap??={at,phase:dep.phase,arrivalStage:l?.stage??a?.approach?.stage,alongNm:along};
+  if(same&&final&&held){
+   result.holdingFinal??={at,wait:g.towerWait,alongNm:along,window:g.arrivalWindow};
+   if(g.towerWait==="Arrival window insufficient")result.windowDenied??={at,alongNm:along,window:g.arrivalWindow};
+  }
+  if(same&&rolling&&held)result.holdingRollout??={at,wait:g.towerWait,arrivalStage:l.stage};
+  if(same&&(final||rolling)&&["Pushback","Taxi route ready","Taxi-out"].includes(g?.stage))result.concurrentTaxi??={at,depStage:g.stage,arrivalStage:l?.stage??a?.approach?.stage};
+  if(same&&rolling){
+   assert.ok(!owners.some(o=>o.id===1&&o.key===l.plan.key&&["Takeoff","Initial climb"].includes(o.stage)),"Departure rolling/climbing on occupied landing runway");
+  }
+  if(held&&g?.towerWait&&same&&(final||rolling)){
+   assert.equal(g.motion?.v,0,"Holding point must remain stationary");
+   assert.deepEqual(liveRunwayIntrusion(g.pose,dep.modelId,airport,barriers),[],"Holding aircraft inside runway protection");
+  }
+  const sig=JSON.stringify([dep.phase,g?.stage,g?.towerWait,arr.phase,a?.stage,l?.stage,arrRunway,depRunway,g?.tower?.stage]);
+  if(sig!==signature){result.evidence.push({at,depPhase:dep.phase,depStage:g?.stage,depWait:g?.towerWait,depRunway,arrivalPhase:arr.phase,arrivalStage:a?.stage,landingStage:l?.stage,arrRunway,alongNm:along,depOut:d.actual.OUT,depOff:d.actual.OFF,arrivalOn:r.actual.ON,arrivalIn:r.actual.IN,vacatedAt:l?.vacatedAt,runwayOwners:[...owners,...arrOwners].map(o=>({id:o.id,stage:o.stage,key:o.key,ident:o.ident}))});signature=sig;save();}
+  if(!checkpoint&&same&&final&&held)checkpoint={at,state:structuredClone(state)};
+  if(checkpoint&&!result.replay&&at===checkpoint.at+30000){const replay=advanceLiveProgressiveDay(checkpoint.state,at,ctx);assert.deepEqual(replay,state,"Conflict checkpoint replay diverged");result.replay=true;}
+  result.checks++;
+  if(d.actual.IN!=null&&r.actual.IN!=null)break;
+ }
+ const d=state.records[depKey],r=state.records[arrKey],g=d.groundPreview,l=r.groundPreview?.landing;
+ result.departure={actual:d.actual,runway:g?.tower?.plan?.ident,grantedAt:g?.tower?.grantedAt,rollAt:g?.tower?.rollAt,offAt:g?.tower?.offAt,stage:g?.stage};
+ result.arrival={actual:r.actual,runway:l?.plan?.ident,vacatedAt:l?.vacatedAt,exit:l?.exit?.exitRef,stage:r.groundPreview?.stage,goArounds:r.groundPreview?.approach?.goAroundCount??0,stand:r.arrivalStand?.stand?.id};
+ // Departure return leg may finish later than the conflict observation window.
+ assert.ok(Number.isFinite(d.actual.OFF)&&Number.isFinite(r.actual.IN),"Actual departure and inbound on-block must complete");
+ assert.equal(physicalRunway(result.departure.runway),physicalRunway(result.arrival.runway),"Conflict must use same physical runway");
+ assert.ok(Number.isFinite(l?.vacatedAt)&&g.tower.rollAt>=l.vacatedAt,"Takeoff roll before physical landing runway release");
+ assert.ok(result.holdingFinal||result.holdingRollout,"No actual holding-point conflict observed");
+ if(mode==="final"){assert.ok(result.holdingFinal&&result.windowDenied,"No actual final-driven holding-point denial observed");assert.ok(result.replay,"No replay of actual contested final");}
+ if(mode==="gate")assert.ok(result.gateOverlap||result.concurrentTaxi,"No gate/early taxi overlap with landing traffic");
+ assert.deepEqual(Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))])),result.packHashes);
+ result.status="passed";save();console.log("MONTERREY_CONFLICT "+JSON.stringify(result));
+}catch(e){result.status="failed";result.error=String(e?.stack??e);if(e.preflight)result.failedPreflight=e.preflight;save();console.error("MONTERREY_CONFLICT "+JSON.stringify(result));process.exitCode=1;}
