@@ -289,3 +289,77 @@ function runMixedTowerQueue(secondFinalNm,expectBetween){
 }
 test("three queued departures and two simultaneous finals use actual runway windows, releases and wake spacing",()=>runMixedTowerQueue(15.5,false));
 test("wider spacing between two finals is used for one additional departure, not blocked until both land",()=>runMixedTowerQueue(19.5,true));
+import {wakeCategory,wakeSeconds} from "../src/progressiveTower.js";
+import {performanceProfile,casToTas,PERFORMANCE_VERSION} from "../src/flightPerformance.js";
+function runFleetTowerQueue(secondFinalNm){
+ const threshold=o,opposite=p(90,4500),origin=o,remote={...p(90,50000),id:2,elevationFt:1200};
+ const entry=p(90,20),line=p(90,100),south=offset(entry,180,950/1852);
+ const e1=p(90,3000),e2=p(90,3800),out1=offset(e1,135,600/1852),out2=offset(e2,45,600/1852);
+ const xy=q=>({lat:q.lat,lon:q.lng});
+ const data={features:[{id:1,kind:"runway",ref:"09/27",nodeIds:[1,2,3,4],geometry:[threshold,e1,e2,opposite].map(xy)}],graph:{nodes:Object.fromEntries([threshold,e1,e2,opposite,out1,out2].map((q,i)=>[i+1,xy(q)])),edges:[{from:2,to:5,kind:"taxiway",lengthM:600,oneway:"yes"},{from:3,to:6,kind:"taxiway",lengthM:600,oneway:"yes"}]}};
+ const ctx={data,profile:{homebase:o,routes:[{id:1,origin,destination:remote},{id:2,origin:remote,destination:o}]},environmentAt:at=>({wall:at,runways:{1:[{le:"09",he:"27",lePoint:threshold,hePoint:opposite,lengthFt:14764,surface:"ASP"}]},winds:{}}),departureEnabled:false,approachControlEnabled:false,earlyStandEnabled:false,taxiInEnabled:false};
+ const points=[south,entry,line],barriers=runwayBarriers(data,o),models={1:"777-300er",2:"a320neo",3:"e190",4:"787-9",5:"a380-800"};
+ const start=1000,state={version:1,cursor:start,groundMode:"live-outbound",performanceVersion:PERFORMANCE_VERSION,initialStands:{},queue:[],tails:[],records:{}};
+ for(const id of [1,2,3]){
+  const modelId=models[id],path=liveGroundPath(points,modelId,22.5),limit=liveRunwayLimit(path,barriers,o,"09");assert.equal(limit.kind,"holding point");const key="d:"+id,s=limit.distance-(id-1)*160,phase=id===1?"Holding point":"Taxi-out";
+  state.tails.push({id,modelId,airportId:1,phase,phaseAt:start,readyAt:0,flightKey:key});
+  state.records[key]={aircraftId:id,routeId:1,scheduled:id,originId:1,destinationId:2,actual:{OUT:0},groundPreview:{stage:phase,live:true,pose:livePose(path,s),motion:{s,v:0,complete:id===1,end:limit.distance,kind:limit.kind},taxi:{points,speedKt:22.5,runwayEnd:"09"}}};
+ }
+ for(const [id,nm] of [[4,12],[5,secondFinalNm]]){
+  const modelId=models[id],key="a:"+id,runway={ident:"09",threshold,opposite,heading:90,lengthFt:14764};
+  const pose={...offset(threshold,270,nm),heading:90,groundSpeedKt:casToTas(performanceProfile(modelId).approachIAS+20,o.elevationFt+318*(nm+.22)),altitudeFt:o.elevationFt+318*(nm+.22),aglFt:318*(nm+.22),airborne:true};
+  const h={status:"Awaiting Tower landing",at:start,flightKey:key,routeId:2,modelId,actualOff:-1000,pose,destinationId:1,runway,fieldFt:o.elevationFt};
+  const plan=landingPlan(h,modelId,o,barriers);assert.ok(plan);
+  state.tails.push({id,modelId,airportId:null,phase:"Airborne",phaseAt:start,flightKey:key});
+  state.records[key]={aircraftId:id,routeId:2,originId:2,destinationId:1,actual:{OUT:-2000,OFF:-1000},groundPreview:{live:true,stage:"Tower final",pose,approach:{stage:"Complete"},landingHandoff:h,landing:{...beginLanding(h,plan,start),clearance:{granted:false,reason:"Awaiting actual runway clearance check",at:start}}}};
+ }
+ let s=state,checkpoint=null,held=false,withheld=false,following=false,arrivalsReleased=false;
+ const evidence=()=>Object.fromEntries(Object.entries(s.records).map(([k,r])=>{const g=r.groundPreview;return [k,{stage:g.stage,off:r.actual.OFF,on:r.actual.ON,hold:r.towerContactAt,roll:g.tower?.rollAt,handoff:g.tower?.handoffAt,clear:g.landing?.vacatedAt,reason:g.towerWait??g.reason,exitReason:g.landing?.exitReason,blocker:g.blocker}]}));
+ for(let i=0;i<1800;i++){
+  s=advanceLiveProgressiveDay(s,s.cursor+1000,ctx);
+  const owners=towerOwners(s,1),land=landingOwners(s,1,o);
+  const dep=owners.filter(x=>["Takeoff","Initial climb"].includes(x.stage));
+  assert.ok(dep.length<=1,"more than one active takeoff on same physical runway");
+  const actualLand=land.filter(x=>["Landing roll","Runway exit","Awaiting runway exit"].includes(x.stage));
+  assert.ok(!dep.length||!actualLand.length,"takeoff overlaps actual runway landing occupancy");
+  for(const id of [4,5]){
+   const r=s.records["a:"+id],l=r.groundPreview.landing;
+   if(l.stage==="Final"&&dep.length){assert.equal(l.clearance?.granted,false);withheld=true;}
+   assert.notEqual(l.stage,"Go-around",JSON.stringify(evidence()));
+  }
+  const first=s.records["d:1"],second=s.records["d:2"],third=s.records["d:3"];
+  if(second.groundPreview.stage==="Taxi-out"&&third.groundPreview.stage==="Taxi-out")following=true;
+  if(second.groundPreview.stage==="Holding point"&&second.groundPreview.towerWait){held=true;assert.equal(stripController(second,s.tails.find(t=>t.id===2)),"Tower");}
+  if(!checkpoint&&held&&withheld)checkpoint=structuredClone(s);
+  for(const t of s.tails.filter(t=>t.airportId===1)){
+   const r=s.records[t.flightKey],g=r.groundPreview;
+   if(!g.pose||g.pose.airborne)continue;
+   const own=[...owners,...land].filter(o=>o.id===t.id);
+   assert.ok(liveRunwayIntrusion(g.pose,t.modelId,o,barriers).every(key=>own.some(x=>x.key===key)),JSON.stringify(evidence()));
+  }
+  const ground=s.tails.filter(t=>t.airportId===1&&!s.records[t.flightKey].groundPreview.pose?.airborne);
+  for(let a=0;a<ground.length;a++)for(let b=a+1;b<ground.length;b++){
+   const x=ground[a],y=ground[b],u=s.records[x.flightKey].groundPreview.pose,v=s.records[y.flightKey].groundPreview.pose;
+   assert.ok(!liveShapesConflict([liveShape(u,x.modelId,o)],[liveShape(v,y.modelId,o)]),"ground protection overlap "+JSON.stringify(evidence()));
+  }
+  arrivalsReleased=[4,5].every(id=>Number.isFinite(s.records["a:"+id].groundPreview.landing.vacatedAt));
+  if(arrivalsReleased&&[first,second,third].every(r=>r.groundPreview.tower?.stage==="Handoff"))break;
+ }
+ const d=[1,2,3].map(id=>s.records["d:"+id]),a=[4,5].map(id=>s.records["a:"+id]);
+ assert.ok(arrivalsReleased&&d.every(r=>Number.isFinite(r.actual.OFF)&&r.groundPreview.tower?.stage==="Handoff"),JSON.stringify(evidence()));
+ assert.ok(d[0].groundPreview.tower.handoffAt<a[0].actual.ON,JSON.stringify(evidence()));
+ assert.ok(d[1].actual.OFF>d[0].actual.OFF&&d[2].actual.OFF>d[1].actual.OFF,JSON.stringify(evidence()));
+ for(let i=1;i<d.length;i++)assert.ok(d[i].groundPreview.tower.rollAt>=d[i-1].actual.OFF+1000*wakeSeconds(wakeCategory(models[i]),wakeCategory(models[i+1])));
+ for(const r of d.slice(1))assert.ok(r.groundPreview.tower.rollAt>=a[0].groundPreview.landing.vacatedAt,JSON.stringify(evidence()));
+ assert.ok(a[1].actual.ON>a[0].groundPreview.landing.vacatedAt);
+ assert.ok(held&&withheld&&following&&checkpoint,JSON.stringify(evidence()));
+ assert.deepEqual(advanceLiveProgressiveDay(checkpoint,s.cursor,ctx),s);
+ assert.notEqual(a[0].groundPreview.landing.plan.vappIasKt,a[1].groundPreview.landing.plan.vappIasKt);
+ console.log("TOWER_FLEET "+JSON.stringify({secondFinalNm,models,timeline:evidence(),vapp:a.map(r=>r.groundPreview.landing.plan.vappIasKt),rollSeconds:d.map(r=>r.groundPreview.tower.plan.perf.seconds),replay:true}));
+}
+test("mixed heavy medium and super fleet uses individual performance and actual runway releases",()=>runFleetTowerQueue(24));
+test("provisional wake matrix distinguishes super heavy and medium leaders",()=>{
+ assert.equal(wakeSeconds(wakeCategory("a380-800"),wakeCategory("e190")),180);
+ assert.equal(wakeSeconds(wakeCategory("777-300er"),wakeCategory("a320neo")),120);
+ assert.equal(wakeSeconds(wakeCategory("a320neo"),wakeCategory("e190")),60);
+});
