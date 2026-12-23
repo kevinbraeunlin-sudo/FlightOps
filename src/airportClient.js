@@ -1,13 +1,13 @@
 // One session worker owns the catalog and index; return only bounded search results.
-let worker=null,ready=null,serial=0;
+let worker=null,ready=null,serial=0,phase="worker bootstrap";
 const pending=new Map(),cache=new Map();
 export function searchKey(query="",filters={},limit=60){return JSON.stringify([query.trim().toLowerCase(),filters.type||"all",!!filters.scheduled,filters.diagnostic===true,filters.browse===true,limit]);}
 function fail(error){if(worker)worker.terminate();worker=null;ready=null;cache.clear();for(const p of pending.values()){clearTimeout(p.timer);p.reject(error);}pending.clear();}
 function send(type,extra={}){
  return new Promise((resolve,reject)=>{
   try{
-   if(!worker){worker=new Worker(new URL("./airportWorker.js",import.meta.url),{type:"module"});worker.onmessage=({data:m})=>{const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);m.ok?p.resolve(m.value):p.reject(Error(m.error));};worker.onerror=e=>fail(Error(e.message||"Airport worker failed"));worker.onmessageerror=()=>fail(Error("Airport response could not be decoded"));}
-   const id=++serial,timer=setTimeout(()=>fail(Error("Airport database request timed out")),type==="init"?60000:15000);pending.set(id,{resolve,reject,timer});worker.postMessage({type,id,...extra});
+   if(!worker){phase="worker bootstrap";worker=new Worker(new URL("./airportWorker.js",import.meta.url),{type:"module"});worker.onmessage=({data:m})=>{if(m.phase){phase=m.phase;return;}const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);if(m.ok)p.resolve(m.value);else if(p.type==="init"){const error=Error(m.error);fail(error);p.reject(error);}else p.reject(Error(m.error));};worker.onerror=e=>fail(Error("Airport worker ("+phase+"): "+(e.message||"browser terminated or could not load worker")+(e.filename?" ["+e.filename+":"+e.lineno+"]":"")));worker.onmessageerror=()=>fail(Error("Airport response could not be decoded"));}
+   const id=++serial,timer=setTimeout(()=>fail(Error("Airport database request timed out ("+phase+")")),type==="init"?60000:15000);pending.set(id,{resolve,reject,timer,type});worker.postMessage({type,id,...extra});
   }catch(e){fail(e);reject(e);}
  });
 }
