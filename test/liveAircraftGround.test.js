@@ -161,3 +161,52 @@ test("legacy towing beside parked aircraft uses one 5m combined clearance, not 1
  assert.equal(next(tow,close).movedM,0);
  assert.equal(parkedTowObstruction([a.path],[close],o),2);
 });
+
+import {arrivalExitGroundCorridors} from "../src/progressiveLiveLab.js";
+import {liveStoppingShapes,liveShapesConflict} from "../src/liveAircraftGround.js";
+const exitTestOrigin={id:77,lat:48.69,lng:9.22},exitTestData={source:"x-plane-apt.dat",fetchedAt:123},exitTestNow=1000000;
+const exitTestPoint=(x,y)=>offset(offset(exitTestOrigin,90,x/1852),0,y/1852);
+function exitProtectionFixture(){
+ const route=(a,b)=>liveGroundPath([a,b],"a320neo",22.5);
+ const dep=route(exitTestPoint(-400,0),exitTestPoint(350,0)),parallel=route(exitTestPoint(-400,250),exitTestPoint(350,250)),arr=route(exitTestPoint(80,-100),exitTestPoint(80,100));
+ const mover=(id,path)=>({id,modelId:"a320neo",path,s:0,v:0,end:path.length,pose:livePose(path,0),priority:id});
+ const shapes=liveSweep(arr,0,arr.length,exitTestOrigin,true);
+ const state={tails:[{id:2,flightKey:"in",modelId:"a320neo"}],records:{in:{destinationId:77,actual:{ON:null},estimatedArrival:exitTestNow+8*60000,arrivalStand:{status:"Reserved",arrivalPlan:{airportId:77,modelId:"a320neo",source:exitTestData.source,sourceFetchedAt:123,runwayEnd:"29",exitGroundShapes:shapes}},groundPreview:{pose:{...exitTestPoint(0,-10000),airborne:true,groundSpeedKt:200},center:{descentStartedAt:exitTestNow-60000,stage:"Descent",remainingNm:6},arrivalIntent:{runway:{ident:"29"}}}}}};
+ return {state,shapes,arr,fleet:[mover(1,dep),mover(3,parallel)]};
+}
+test("imminent native arrival exit holds only conflicting Ground traffic and releases without timer",()=>{
+ const {state,shapes,fleet:initial}=exitProtectionFixture();
+ let fleet=initial,held=false;
+ for(let i=0;i<150;i++){
+  const corridors=arrivalExitGroundCorridors(state,exitTestOrigin,exitTestData,fleet,[],exitTestNow+i*1000);
+  assert.equal(corridors.length,1);
+  assert.deepEqual(corridors[0].admittedIds,[2]);
+  const next=stepLiveGround(fleet,exitTestOrigin,corridors);
+  assert.deepEqual(next,stepLiveGround([...fleet].reverse(),exitTestOrigin,corridors));
+  const a=next.find(x=>x.id===1);
+  assert.ok(!liveShapesConflict(liveStoppingShapes(a,exitTestOrigin),shapes));
+  held||=a.v<.01&&a.blocker==="arrival-exit:2";
+  fleet=next;
+ }
+ assert.ok(held);
+ assert.ok(fleet.find(x=>x.id===3).complete);
+ const old=fleet.find(x=>x.id===1).s;
+ assert.ok(old>300&&old<fleet.find(x=>x.id===1).end);
+ const clear=structuredClone(state);clear.records.in.groundPreview.landing={stage:"Runway clear",exit:{}};clear.records.in.actual.ON=exitTestNow+1000;
+ assert.deepEqual(arrivalExitGroundCorridors(clear,exitTestOrigin,exitTestData,fleet,[],exitTestNow),[]);
+ for(let i=0;i<30;i++)fleet=stepLiveGround(fleet,exitTestOrigin,[]);
+ assert.ok(fleet.find(x=>x.id===1).s>old+10);
+});
+test("arrival forecast cannot displace an actual occupant, committed Tower grant or stale source",()=>{
+ const {state,shapes,arr,fleet}=exitProtectionFixture();
+ const check=(s,d,v,o)=>arrivalExitGroundCorridors(s,exitTestOrigin,d,v,o,exitTestNow);
+ assert.equal(check(state,exitTestData,fleet,[]).length,1);
+ assert.deepEqual(check(state,{...exitTestData,fetchedAt:456},fleet,[]),[]);
+ const existing={id:4,modelId:"a320neo",pose:livePose(arr,arr.length/2)};
+ assert.deepEqual(check(state,exitTestData,[...fleet,existing],[]),[]);
+ assert.deepEqual(check(state,exitTestData,fleet,[{id:4,stage:"Runway crossing",shapes}]),[]);
+ const distant=structuredClone(state);distant.records.in.estimatedArrival=exitTestNow+60*60000;distant.records.in.groundPreview.center.remainingNm=180;
+ assert.deepEqual(check(distant,exitTestData,fleet,[]),[]);
+ const wrongRunway=structuredClone(state);wrongRunway.records.in.groundPreview.arrivalIntent.runway.ident="11";
+ assert.deepEqual(check(wrongRunway,exitTestData,fleet,[]),[]);
+});
