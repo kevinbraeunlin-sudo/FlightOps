@@ -6,6 +6,7 @@ import {towMotionSnapshot} from "./towMapMotion.js";
 // POE-05: live Tower owns authorized runway movements and initial climb.
 // POE-06: Departure owns the live post-handoff initial climb.
 import {createOwnedLifecycleTransitions,ACTUAL_TURNAROUND} from "./progressiveLifecycle.js";
+import {createRunwayRecordIndex} from "./progressiveRunwayHistory.js";
 import {initMappedProgressiveDayFromOccupancy} from "./progressiveMappedLab.js";
 import {prepareProgressiveGround,completeProgressivePushback} from "./progressiveGround.js";
 import {departurePlanRetryEligible,departurePlanWakeAt,DEPARTURE_PLAN_RETRY_MS} from "./departurePlanRetry.js";
@@ -15,7 +16,7 @@ import {stoppedWaitCycles,recoverySignature} from "./groundDeadlock.js";
 import {groundStepCycles} from "./liveAircraftGround.js";
 import {tryGroundRecoveryRoute,tryArrivalRecoveryRoute} from "./groundRecoveryRouting.js";
 import {opposingArrivalTaxiCorridors} from "./progressiveOpposingTaxi.js";
-import {towerPlan,towerQueue,towerCanLineUp,towerTakeoffWait,towerWakeUntil,towerRollPose,towerClimbPose,towerOwners} from "./progressiveTower.js";
+import {towerPlan,towerQueue,towerCanLineUp,towerTakeoffWait,towerRollPose,towerClimbPose,towerOwners} from "./progressiveTower.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {crossingPlan,crossingGrantBlocker,nextCrossingContact,contactCrossingTower,completeCrossingContact} from "./progressiveRunwayCrossing.js";
 import {airportRunwayCandidates,bearing} from "./runwayPlanning.js";
@@ -30,12 +31,12 @@ import {coordinateCenters,CENTER_CONTROL_INTERVAL_MS} from "./progressiveCenterC
 import {beginApproach,stepApproach,approachActive,makeLandingHandoff,reassessApproachRunway,APPROACH_RUNWAY_RECHECK_MS,finalCoordinates,beginApproachGoAround,rejoinMissedApproach,MISSED_CIRCUIT_AGL_FT} from "./progressiveApproach.js";
 import {coordinateApproaches,approachRunwayKey,finalTrafficGap,coordinateFinalSpeeds,finalGoAroundReason,untrackedHandoffHistory} from "./progressiveApproachControl.js";
 import {retainFinalSpeedInstruction,finalSpeedGate} from "./finalSpeed.js";
-import {landingPlan,beginLanding,stepLanding,landingActive,landingOwners,landingOwnsRunway,canReserveLanding,landingConflictOwners,landingClearance} from "./progressiveLanding.js";
+import {landingPlan,beginLanding,stepLanding,landingActive,landingOwners,landingOwnsRunway,canReserveLanding,landingConflictOwners} from "./progressiveLanding.js";
 import {progressiveExitCandidates,exitPose,exitRemainingShapes,lineUpBehindExit,exitPathProgress,exitGroundPath,releaseExitCrossings} from "./progressiveRunwayExit.js";
 import {rolloutTraffic,rolloutUrgent,chooseRollout} from "./progressiveRolloutControl.js";
 import {progressiveBrakeAt} from "./progressiveLandingBrake.js";
 import {liveGroundPreviewPath} from "./liveGroundPreviewPath.js";
-import {arrivalWindow,arrivalWakeUntil,finalSlotDeadline,fitsArrivalSlot,refreshPatternWindows,patternWindowCurrent,PATTERN_WINDOW_RECHECK_MS} from "./progressiveArrivalWindow.js";
+import {arrivalWindow,finalSlotDeadline,fitsArrivalSlot,refreshPatternWindows,patternWindowCurrent,PATTERN_WINDOW_RECHECK_MS} from "./progressiveArrivalWindow.js";
 import {prepareProgressiveTaxiIn,prepareRollingTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTaxiDistance} from "./progressiveTaxiIn.js";
 import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand,arrivalStandPool,arrivalReservationDue} from "./progressiveArrivalStand.js";
 import {distance} from "./runwayPlanning.js";
@@ -141,6 +142,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  target=Math.floor(target/LIVE_STEP_MS)*LIVE_STEP_MS;
  let s=clone(state);
  const lifecycle=createOwnedLifecycleTransitions(s);
+ const runwayIndex=createRunwayRecordIndex(s);
  s.groundRecovery??={priority:0,reroutes:0,attempts:0};
  s.parkedStands??=clone(s.initialStands);
  const airports=rootCtx.mappedAirports??[rootCtx.profile.homebase],scopes=airports.map(airport=>{
@@ -180,7 +182,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   return {runways,entries};
  }
  const towerEnabled=ctx.towerEnabled!==false,departureEnabled=ctx.departureEnabled!==false,centerEnabled=ctx.centerEnabled!==false,approachEnabled=ctx.approachEnabled!==false,landingEnabled=ctx.landingEnabled!==false&&towerEnabled;
- const localOwners=()=>[...towerOwners(s,origin.id),...landingOwners(s,origin.id,origin)];
+ const localOwners=()=>[...runwayIndex.tower(s,origin.id),...runwayIndex.landing(s,origin.id,origin)];
  // The arrival remains the logical owner for other arrivals and crossings.
  // Only its explicitly timed departure can use the future runway slot.
  const departureSlotOwners=(owners,window,plan)=>owners.filter(o=>!(o.stage==="Landing final"&&o.key===plan.key&&o.ident===plan.ident&&window.finalSlots?.includes(o.id)));
@@ -417,7 +419,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    const spacingReason=l.stage==="Final"?finalGoAroundReason(speedCommands.get(id)):null;
    if(spacingReason){l.stage="Go-around";l.goAroundAt=l.lastAt;l.reason=spacingReason;}
    if(l.stage==="Final"){
-    const clearance=landingClearance(s,l.plan,id,g.pose,mappedLanding?localOwners():landingOwners(s,l.plan.airportId),mappedLanding?localVehicles():[],mappedLanding?origin:null);
+    const clearance=runwayIndex.clearance(s,l.plan,id,g.pose,mappedLanding?localOwners():runwayIndex.landing(s,l.plan.airportId),mappedLanding?localVehicles():[],mappedLanding?origin:null);
     l.clearance={...clearance,at:l.clearance?.granted===clearance.granted&&l.clearance?.reason===clearance.reason?l.clearance.at:l.lastAt};
     // stepLanding checks the actual 200ft AGL crossing; no automatic
     // go-around merely for occupancy at the earlier departure slot gate.
@@ -454,7 +456,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   // Actual outbound owners only exist at the mapped home airport in this preview.
   // Pending handoffs are history for spacing, NOT completed landings or runway occupancy.
   const history=untrackedHandoffHistory(s);
-  const occupied=[...towerOwners(s).map(o=>({id:o.id,key:String(o.airportId??origin.id)+":"+o.key})),...landingOwners(s).map(o=>({id:o.id,key:String(o.airportId)+":"+o.key}))];
+  const occupied=[...runwayIndex.tower(s).map(o=>({id:o.id,key:String(o.airportId??origin.id)+":"+o.key})),...runwayIndex.landing(s).map(o=>({id:o.id,key:String(o.airportId)+":"+o.key}))];
   const commands=new Map(ctx.approachControlEnabled===false?[]:coordinateApproaches(traffic,history,occupied,at-LIVE_STEP_MS).map(x=>[x.id,x]));
   const granted=new Set(),speedCommands=ctx.approachControlEnabled===false?new Map():coordinateFinalSpeeds(s);
   for(const t of s.tails){const r=record(t),g=r?.groundPreview,a=g?.approach;if(!approachActive(a)||a.lastAt===at)continue;
@@ -480,7 +482,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     if(near){
      withScope(scopeFor(a.destinationId),()=>{
       plan=landingPlan(a,t.modelId,origin,barriers,ctx.environmentAt(now).runwayConditions?.[a.destinationId]??null);
-      const sameAirport=a.destinationId===origin.id,owners=sameAirport?localOwners():landingOwners(s,a.destinationId),ground=sameAirport?localVehicles():[];
+      const sameAirport=a.destinationId===origin.id,owners=sameAirport?localOwners():runwayIndex.landing(s,a.destinationId),ground=sameAirport?localVehicles():[];
       // A departure already rolling/climbing may finish before the
       // incoming final reaches its decision gate. Never assume a waiting
       // aircraft will start. The final gate rechecks actual clearance.
@@ -712,7 +714,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     if(!plan){g.towerWait="Runway geometry / performance not verified";continue;}
     const preceding=owners.filter(o=>o.key===plan.key&&["Landing roll","Runway exit"].includes(o.stage));
     const conditional=preceding.filter(o=>lineUpBehindExit(plan,o));
-    const wake=Math.max(towerWakeUntil(s,plan,t.modelId),arrivalWakeUntil(s,origin.id,plan,t.modelId));
+    const wake=Math.max(runwayIndex.departureWake(s,plan,t.modelId),runwayIndex.arrivalWake(s,origin.id,plan,t.modelId));
     const lineSeconds=lineUpSeconds(t,g,path,plan);
     const readyAt=Math.max(now+lineSeconds*1000,wake,...conditional.map(o=>o.vacateAt));
     const window=arrivalWindow(s,origin,plan,t.id,now,readyAt+plan.handoffSeconds*1000+plan.perf.seconds*1000,barriers,"lineup");
@@ -735,7 +737,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    for(const own of owners.filter(o=>o.stage==="Line-up ready").sort((a,b)=>a.grantedAt-b.grantedAt||a.id-b.id)){
     const t=tailById(own.id),r=record(t),g=r.groundPreview,z=g.tower,rr=route(r);
     const runway=airportRunwayCandidates(rr.origin,bearing(rr.origin,rr.destination),"departure",ctx.environmentAt(now),ctx.profile,t.modelId).find(q=>q.ident===z.plan.ident);
-    const wakeUntil=Math.max(towerWakeUntil(s,z.plan,t.modelId),arrivalWakeUntil(s,origin.id,z.plan,t.modelId));
+    const wakeUntil=Math.max(runwayIndex.departureWake(s,z.plan,t.modelId),runwayIndex.arrivalWake(s,origin.id,z.plan,t.modelId));
     g.wakeUntil=wakeUntil;
     g.arrivalWindow=arrivalWindow(s,origin,z.plan,t.id,now,now+(z.plan.perf.seconds+z.plan.handoffSeconds)*1000,barriers);
     g.towerWait=runway?towerTakeoffWait(z.plan,departureSlotOwners(owners,g.arrivalWindow,z.plan),vehicles,t.id,origin,now,wakeUntil):"Runway direction unavailable";
@@ -788,7 +790,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
        if(mover.v<1e-6&&mover.movedM<1e-6&&!mover.complete)break;
       }
       if(mover.complete){
-       const wake=Math.max(towerWakeUntil(s,plan,t.modelId),arrivalWakeUntil(s,origin.id,plan,t.modelId));
+       const wake=Math.max(runwayIndex.departureWake(s,plan,t.modelId),runwayIndex.arrivalWake(s,origin.id,plan,t.modelId));
        const readyAt=Math.max(now+(seconds+lineUpSeconds(t,hold,v.path,plan)+20)*1000,wake);
        forecast.clearAt=readyAt+(plan.perf.seconds+plan.handoffSeconds+5)*1000;
        forecast.taxiSeconds=seconds;forecast.runwayShapes=plan.shapes;

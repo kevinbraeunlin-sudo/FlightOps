@@ -394,3 +394,37 @@ test("Approach historical handoff index matches stable legacy selection across r
  }
  assert.equal(latestHandoffsByRunway(history,12000,new Set()).size,0);
 });
+
+import {createRunwayRecordIndex} from "../src/progressiveRunwayHistory.js";
+import {arrivalWakeUntil} from "../src/progressiveArrivalWindow.js";
+test("private runway history index preserves exact ownership and wake across airports, categories and lifecycle copies",()=>{
+ const key="09/27",p1={key,airportId:1},p2={key,airportId:2},records={};
+ for(let i=0;i<5000;i++){
+  const airportId=i%2+1,modelId=["a380-800","777-300er","a320neo"][i%3],at=i*1000;
+  records["old:"+i]={status:"complete",aircraftId:i+10,originId:airportId,destinationId:airportId,actual:{ON:at+10,IN:at+20},groundPreview:{stage:"On-block",tower:{stage:"Handoff",offAt:at,plan:{key,airportId,modelId}},landing:{stage:"Vacated",modelId,plan:{key,airportId}}}};
+ }
+ const oldHeavy=records["old:0"];oldHeavy.groundPreview.tower.offAt=6000000;
+ const legacy={status:"complete",aircraftId:1,originId:1,actual:{IN:0},groundPreview:{stage:"On-block",tower:{stage:"Handoff",offAt:7000000,plan:{key,airportId:1}}}};
+ records.legacy=legacy;
+ records.active={aircraftId:1,originId:1,actual:{},groundPreview:{tower:{stage:"Line-up",plan:{...p1,shapes:[],lineShapes:[]},grantedAt:8000000}}};
+ records.uncleared={status:"complete",aircraftId:2,originId:2,actual:{IN:0},groundPreview:{stage:"On-block",crossing:{plan:{key,shapes:[]},grantedAt:1}}};
+ const s={records,tails:[{id:1,modelId:"a320neo",flightKey:"active"}],queue:[],ghostArchive:[]},idx=createRunwayRecordIndex(s);
+ assert.equal(idx.dynamicCount,3);
+ function compare(state){
+  for(const airportId of [null,1,2,3]){
+   assert.deepEqual(idx.tower(state,airportId),towerOwners(state,airportId));
+   assert.deepEqual(idx.landing(state,airportId),landingOwners(state,airportId));
+   for(const model of ["a320neo","a380-800","777-300er"]){
+    const plan={key,airportId};
+    assert.equal(idx.departureWake(state,plan,model),towerWakeUntil(state,plan,model));
+    if(airportId!=null)assert.equal(idx.arrivalWake(state,airportId,plan,model),arrivalWakeUntil(state,airportId,plan,model));
+   }
+  }
+ }
+ compare(s);
+ const next=JSON.parse(JSON.stringify(s));next.tails[0].modelId="a380-800";
+ next.records.active.groundPreview.tower.stage="Handoff";next.records.active.groundPreview.tower.offAt=9000000;next.records.active.groundPreview.tower.plan.modelId="777-300er";
+ next.records.uncleared.groundPreview.crossing.clearedAt=9000000;
+ next.ghostArchive.push({...next.records.active,groundPreview:{tower:{stage:"Handoff",offAt:9500000,plan:{...p2,modelId:"a380-800"}}}});
+ compare(next);delete next.records.active;compare(next);
+});

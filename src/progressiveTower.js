@@ -82,9 +82,9 @@ export function towerClimbPose(plan,elapsed){
 // Provisional gameplay wake categories, not certified ATC separation.
 // A380 is treated separately. Other heavy types use known family identity
 // (including 767 variants), not merely wingspan.
-export function towerWakeUntil(state,plan,modelId){
+export function towerWakeUntil(state,plan,modelId,records=Object.values(state.records)){
  let until=0;
- for(const r of [...Object.values(state.records),...(state.ghostArchive??[])]){
+ for(const r of [...records,...(state.ghostArchive??[])]){
   const z=r.groundPreview?.tower;
   if(z?.plan.key!==plan.key||plan.airportId!=null&&(z.plan.airportId??r.originId)!==plan.airportId||!Number.isFinite(z.offAt))continue;
   const leader=state.tails.find(t=>t.id===r.aircraftId);
@@ -92,8 +92,8 @@ export function towerWakeUntil(state,plan,modelId){
  }
  return until;
 }
-export function towerOwners(state,airportId=null){
- return [...crossingOwners(state,airportId),...Object.values(state.records).flatMap(r=>{
+export function towerOwners(state,airportId=null,records=Object.values(state.records)){
+ return [...crossingOwners(state,airportId,records),...records.flatMap(r=>{
   const z=r.groundPreview?.tower;if(!z||z.stage==="Handoff"||airportId!=null&&(z.plan.airportId??r.originId)!==airportId)return [];
   const plan=z.plan,shapes=z.stage==="Line-up"?plan.lineShapes:z.stage==="Line-up ready"?plan.readyShapes:plan.shapes;
   const primary={id:r.aircraftId,...plan,airportId:plan.airportId??r.originId,fullShapes:plan.shapes,shapes:shapes||plan.shapes,stage:z.stage,grantedAt:z.grantedAt};

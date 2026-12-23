@@ -186,9 +186,9 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
  const allowed=earliest===null||fitsArrivalSlot(clearAt,earliest);
  return {allowed,earliest,otherId,clearAt,source,arrivalRunway,finalSlots:allowed?finalSlots:[],deferredArrivals,bufferSeconds:ARRIVAL_WINDOW_BUFFER_S,decisionGateNm:phase==="rollout"?LANDING_DECISION_ALONG_NM:TAKEOFF_FINAL_GATE_NM,lineUpGateNm:LINE_UP_FINAL_GATE_NM,takeoffGateNm:TAKEOFF_FINAL_GATE_NM,slackSeconds:earliest===null?null:(earliest-clearAt)/1000};
 }
-export function arrivalWakeUntil(state,airportId,plan,modelId){
+export function arrivalWakeUntil(state,airportId,plan,modelId,records=Object.values(state.records)){
  let at=0;
- for(const r of Object.values(state.records)){
+ for(const r of records){
   const l=r.groundPreview?.landing;
   if(l?.plan.airportId!==airportId||l.plan.key!==plan.key||r.actual.ON==null)continue;
   at=Math.max(at,r.actual.ON+1000*wakeSeconds(wakeCategory(l.modelId),wakeCategory(modelId)));

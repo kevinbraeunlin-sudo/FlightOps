@@ -55,8 +55,8 @@ export function crossingGrantBlocker(plan,owners,vehicles,id,origin){
 export function crossingCanGrant(plan,owners,vehicles,id,origin){
  return crossingGrantBlocker(plan,owners,vehicles,id,origin)===null;
 }
-export function crossingOwners(state,airportId=null){
- return Object.values(state.records).flatMap(r=>{const c=r.groundPreview?.crossing,airport=r.groundPreview?.taxiIn?r.destinationId:r.originId;if(!c||c.clearedAt!=null||airportId!=null&&airport!==airportId)return [];return [{id:r.aircraftId,airportId:airport,key:c.plan.key,ident:c.plan.key,stage:"Runway crossing",shareableCrossing:true,shapes:c.plan.shapes,fullShapes:c.plan.shapes,grantedAt:c.grantedAt}];});
+export function crossingOwners(state,airportId=null,records=Object.values(state.records)){
+ return records.flatMap(r=>{const c=r.groundPreview?.crossing,airport=r.groundPreview?.taxiIn?r.destinationId:r.originId;if(!c||c.clearedAt!=null||airportId!=null&&airport!==airportId)return [];return [{id:r.aircraftId,airportId:airport,key:c.plan.key,ident:c.plan.key,stage:"Runway crossing",shareableCrossing:true,shapes:c.plan.shapes,fullShapes:c.plan.shapes,grantedAt:c.grantedAt}];});
 }
 
  // Communication ownership is distinct from a physical runway reservation.

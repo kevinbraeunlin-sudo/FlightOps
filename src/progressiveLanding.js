@@ -36,8 +36,8 @@ export function landingPlan(h,modelId,origin=null,barriers=[],condition=null){
  }
  return {performanceVersion,key,airportId:h.destinationId,ident:r.ident,heading:r.heading,threshold:{...r.threshold},opposite:{...r.opposite},lengthM,operatingFlow:r.operatingFlow??null,fieldFt:h.fieldFt,vappIasKt:p.approachIAS,braking,stoppingM,shapes,fullShapes:shapes};
 }
-export function landingOwners(state,airportId=null,origin=null){
- return Object.values(state.records).flatMap(r=>{
+export function landingOwners(state,airportId=null,origin=null,records=Object.values(state.records)){
+ return records.flatMap(r=>{
   const l=r.groundPreview?.landing,a=r.groundPreview?.approach,pose=r.groundPreview?.pose;
   if(!l&&a?.stage==="Go-around"&&pose?.airborne&&(airportId==null||a.destinationId===airportId)&&-finalCoordinates(a.runway,pose).alongNm<distance(a.runway.threshold,a.runway.opposite)+.1){
    return [{id:r.aircraftId,key:physicalRunway(a.runway.ident),ident:a.runway.ident,airportId:a.destinationId,stage:"Go-around",shapes:[],fullShapes:[],grantedAt:a.goAroundAt}];
@@ -136,11 +136,11 @@ export function stepLanding(l,pose,at,command=null){
 
  // Same-direction final sequencing is independent of runway occupancy.
  // Only the first established Tower final may hold a landing clearance.
-export function landingClearance(state,plan,id,pose,owners,vehicles=[],origin=null){
+export function landingClearance(state,plan,id,pose,owners,vehicles=[],origin=null,records=Object.values(state.records)){
  const free=canReserveLanding(plan,id,landingConflictOwners(plan,owners),vehicles,origin);
  if(!free)return {granted:false,reason:"Runway occupied"};
  const along=finalCoordinates(plan,pose).alongNm;
- const leader=Object.values(state.records).some(r=>{
+ const leader=records.some(r=>{
   const l=r.groundPreview?.landing,p=r.groundPreview?.pose;
   if(r.aircraftId===id||l?.stage!=="Final"||l.plan.airportId!==plan.airportId||l.plan.ident!==plan.ident||!p?.airborne)return false;
   const other=finalCoordinates(plan,p).alongNm;
