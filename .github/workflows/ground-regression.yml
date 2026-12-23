@@ -12,6 +12,8 @@ on:
       - 'src/progressiveArrivalWindow.js'
       - 'test/poeArrivalWindow.test.js'
       - 'test/progressiveTower.test.js'
+      - 'src/progressiveLanding.js'
+      - 'test/progressiveLanding.test.js'
       - 'src/liveAircraftGround.js'
       - 'test/liveAircraftGround.test.js'
       - 'scripts/test-xplane-b77w.mjs'
