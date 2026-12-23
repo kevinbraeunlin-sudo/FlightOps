@@ -89,3 +89,34 @@ export function verifyGateRelease(f,gate){
 }
 
 export function verifyGate18Release(f){return verifyGateRelease(f,18);}
+
+// Actual inbound and departure share one POE state; no hypothetical records.
+// Verify the engine's own scheduled rechecks rather than calling the allocator.
+export function verifyActualConditionalTransfer(f){
+ const MIN=60000,airport=f.scenario.mappedAirports[0],stand=f.ctx.environmentAt(f.start).stands[airport.id].find(s=>s.id==="xp-stand/57");
+ assert.ok(stand);const records=Object.entries(f.initial.records);
+ const [ownerKey]=records.filter(([,r])=>r.aircraftId===1&&r.originId===airport.id).sort((a,b)=>a[1].scheduled-b[1].scheduled).at(-1);
+ const [inboundKey]=records.find(([,r])=>r.aircraftId===2&&r.destinationId===airport.id);
+ let state=advanceLiveProgressiveDay(f.initial,f.start+740*MIN,f.ctx),assignedAt=null,conditional=false,moving=false,confirmed=false;
+ const evidence=[];let priorSignature=null;
+ for(let at=f.start+740*MIN;at<=f.start+840*MIN;at+=15000){
+  state=advanceLiveProgressiveDay(state,at,f.ctx);
+  const r=state.records[inboundKey],owner=state.records[ownerKey],a=r.arrivalStand,g=owner.groundPreview;
+  const signature=JSON.stringify([a?.status,a?.stand?.id,a?.assignedAt,a?.releaseForecast?.checkedAt,a?.releaseForecast?.moving,g?.stage,g?.tugService?.stage]);
+  if(signature!==priorSignature){evidence.push({at,status:a?.status,stand:a?.stand?.id,assignedAt:a?.assignedAt,forecast:a?.releaseForecast,ownerStage:g?.stage,ownerTug:g?.tugService?.stage,ownerOut:owner.actual.OUT,inboundActual:r.actual,reason:a?.reason});priorSignature=signature;}
+  if(a?.status==="Reserved"&&a.releaseForecast){
+   assert.equal(a.stand.id,stand.id);assert.equal(a.releaseForecast.aircraftId,1);assert.equal(a.releaseForecast.flightKey,ownerKey);
+   if(assignedAt===null)assignedAt=a.assignedAt;
+   conditional=true;if(a.releaseForecast.moving){assert.ok(owner.actual.OUT!=null);moving=true;}
+  }
+  if(conditional){assert.ok(["Reserved","Occupied"].includes(a?.status),"Lost actual conditional claim at "+new Date(at).toISOString()+" "+JSON.stringify(evidence.slice(-3)));assert.equal(a.assignedAt,assignedAt);assert.equal(a.stand.id,stand.id);if(!a.releaseForecast)confirmed=true;}
+  if(r.actual.IN!=null)break;
+ }
+ const r=state.records[inboundKey],owner=state.records[ownerKey];
+ const result={conditional,moving,confirmed,assignedAt,ownerActual:owner.actual,inboundActual:r.actual,arrivalStand:r.arrivalStand,leadMinutes:(r.actual.ON-assignedAt)/MIN,evidence};
+ console.log("ACTUAL_CONDITIONAL_TRANSFER "+JSON.stringify(result));
+ assert.ok(conditional&&moving&&confirmed,"Actual engine must retain and reforecast a moving-owner reservation before confirming vacancy");
+ assert.ok([r.actual.OUT,r.actual.OFF,r.actual.ON,r.actual.IN].every(Number.isFinite)&&r.actual.OUT<r.actual.OFF&&r.actual.OFF<r.actual.ON&&r.actual.ON<r.actual.IN,"Actual ordered inbound milestones required");
+ assert.equal(r.arrivalStand.stand.id,stand.id);assert.ok(result.leadMinutes>=20,"Reservation lead below twenty minutes");
+ return result;
+}
