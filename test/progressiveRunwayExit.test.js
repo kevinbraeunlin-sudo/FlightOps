@@ -238,7 +238,7 @@ test("stopped native arrival retains a clear exit and can inspect a later mapped
  const stopped={...p(90,1800),heading:90,groundSpeedKt:0,altitudeFt:1000,aglFt:0,airborne:false},l={...landing,stage:"Awaiting runway exit"};
  const probe=(vehicles=[],handoffs=true)=>progressiveExitCandidates(native,o,barriers,l,stopped,vehicles,[],1,"Normal",0,null,handoffs);
  const all=probe(),short=all.find(e=>e.node===2&&e.releaseNodeId===4),long=all.find(e=>e.node===2&&e.releaseNodeId===7);
- assert.ok(short);assert.ok(long);assert.ok(long.onwardAlternative);
+ assert.ok(short);assert.ok(!short.onwardAlternative);assert.ok(long);assert.ok(long.onwardAlternative);
  assert.ok(!probe([],false).some(e=>e.releaseNodeId===7));
  for(const e of [short,long]){assert.ok(distance(exitPose(e,0,1000),stopped)*1852<.01);assert.equal(exitPose(e,0,1000).groundSpeedKt,0);}
  const blocked=probe([{id:2,modelId:"a320neo",pose:{...out,heading:135}}]);

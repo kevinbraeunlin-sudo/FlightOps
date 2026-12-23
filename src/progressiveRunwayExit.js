@@ -124,7 +124,7 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       // must still pass the original size, movement and protection checks.
       // If the extension is not verified, keep the original safe exit.
       let selected=candidate;const handoffs=[];
-      if(candidate.highSpeed||(!stopped||stoppedNativeHandoffs)&&data.source==="x-plane-apt.dat"){
+      if(candidate.highSpeed||!stopped&&data.source==="x-plane-apt.dat"){
        const extended=[...chain];let extra=0;
        while(extended.length<MAX_NODES&&extra<240){
         const prev=extended.at(-2),last=extended.at(-1),prior=adj.get(prev)?.find(e=>e.to===last);
@@ -151,7 +151,7 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
       // and try each later independently verified tangent. No sharp turn
       // from rest, invented link or permission to enter another runway.
       // Preserve the established default candidate and bound this branch.
-      if(includeHandoffs&&data.source==="x-plane-apt.dat"&&(!stopped||stoppedNativeHandoffs)){
+      if(includeHandoffs&&data.source==="x-plane-apt.dat"&&!stopped){
        const extended=[...chain];let extra=0;
        for(let j=0;j<12&&extended.length<MAX_NODES&&extra<240;j++){
         const prev=extended.at(-2),last=extended.at(-1),prior=adj.get(prev)?.find(e=>e.to===last);
