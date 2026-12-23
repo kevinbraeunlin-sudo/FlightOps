@@ -127,13 +127,57 @@ export function appendLifecyclePlan(state,plan){
  }
  return drain(s,s.cursor);
 }
-export function advanceLifecycle(state,target){
- if(state?.version!==LIFECYCLE_VERSION||!time(target)||target<state.cursor)throw Error("Invalid lifecycle checkpoint");
- return drain(clone(state),target);
+// Only already detached, JSON-normalized live-batch records may be shared.
+// A completed flight can still be needed by terminal cleanup or next OUT.
+function lifecycleReferencedKeys(s){
+ const keys=new Set();
+ for(const t of s.tails){
+  keys.add(t.flightKey);keys.add(t.arrivalServiceKey);
+  keys.add(s.records[t.flightKey]?.turnaround?.previousFlightKey);
+  if(t.nextIndex>0&&t.duties?.[t.nextIndex-1])keys.add(flightKey(t.duties[t.nextIndex-1]));
+ }
+ for(const e of s.queue)keys.add(e.key);
+ return keys;
 }
-export function applyLifecycleEvent(state,event){
+function detachedHistory(r){
+ return r?.status==="complete"&&Number.isSafeInteger(r.actual?.IN)&&
+  (!r.groundPreview||r.groundPreview.stage==="On-block")&&
+  (!r.arrivalStand||r.arrivalStand.status==="Released")&&
+  (!r.arrivalService||r.arrivalService.status==="complete");
+}
+// INTERNAL live simulation only. Initial state must be the private full JSON
+// clone of the caller's checkpoint, never a caller-owned save or public state.
+// Preserve the old replacement semantics for all mutable records and tails.
+// Reuse only identities already detached at the batch boundary; new arrivals
+// stay on the normal copy path until the next batch.
+export function createOwnedLifecycleTransitions(initial){
+ const referenced=lifecycleReferencedKeys(initial),history=new Map();
+ for(const [key,r] of Object.entries(initial.records))
+  if(!referenced.has(key)&&detachedHistory(r))history.set(key,r);
+ function copy(s){
+  if(!history.size)return clone(s);
+  const keys=lifecycleReferencedKeys(s),entries=Object.entries(s.records),shared=new Map(),mutable=[];
+  for(const [key,r] of entries){
+   if(history.get(key)===r&&!keys.has(key)&&detachedHistory(r))shared.set(key,r);
+   else mutable.push([key,r]);
+  }
+  if(!shared.size)return clone(s);
+  const next=clone({...s,records:Object.fromEntries(mutable)});
+  // Preserve the original record order, even when active and history interleave.
+  next.records=Object.fromEntries(entries.map(([key])=>[key,shared.has(key)?shared.get(key):next.records[key]]));
+  return next;
+ }
+ return {advance:(s,target)=>advanceLifecycleWithCopy(s,target,copy),apply:(s,event)=>applyLifecycleEventWithCopy(s,event,copy)};
+}
+function advanceLifecycleWithCopy(state,target,copy){
+ if(state?.version!==LIFECYCLE_VERSION||!time(target)||target<state.cursor)throw Error("Invalid lifecycle checkpoint");
+ return drain(copy(state),target);
+}
+export function advanceLifecycle(state,target){return advanceLifecycleWithCopy(state,target,clone);}
+export function applyLifecycleEvent(state,event){return applyLifecycleEventWithCopy(state,event,clone);}
+function applyLifecycleEventWithCopy(state,event,copy){
  if(!time(event?.at)||event.at<state.cursor)throw Error("Invalid event time");
- const s=advanceLifecycle(state,event.at),t=s.tails.find(x=>x.id===event.tailId),r=t&&current(s,t),at=event.at;
+ const s=advanceLifecycleWithCopy(state,event.at,copy),t=s.tails.find(x=>x.id===event.tailId),r=t&&current(s,t),at=event.at;
  if(!r||event.flightKey!==t.flightKey)throw Error("Flight not active");
  const require=p=>{if(t.phase!==p)throw Error("Invalid "+event.kind+" in "+t.phase);};
  const mark=k=>{if(r.actual[k]!=null)throw Error("Milestone already recorded");r.actual[k]=at;};

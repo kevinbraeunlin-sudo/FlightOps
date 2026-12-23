@@ -5,7 +5,7 @@ import {towMotionSnapshot} from "./towMapMotion.js";
 // POE-04: independent first-outbound live state. No legacy traffic reservations,
 // POE-05: live Tower owns authorized runway movements and initial climb.
 // POE-06: Departure owns the live post-handoff initial climb.
-import {advanceLifecycle,applyLifecycleEvent,ACTUAL_TURNAROUND} from "./progressiveLifecycle.js";
+import {createOwnedLifecycleTransitions,ACTUAL_TURNAROUND} from "./progressiveLifecycle.js";
 import {initMappedProgressiveDayFromOccupancy} from "./progressiveMappedLab.js";
 import {prepareProgressiveGround,completeProgressivePushback} from "./progressiveGround.js";
 import {departurePlanRetryEligible,departurePlanWakeAt,DEPARTURE_PLAN_RETRY_MS} from "./departurePlanRetry.js";
@@ -140,6 +140,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  if(state.groundMode!=="live-outbound"||target<state.cursor)throw Error("Invalid live ground checkpoint");
  target=Math.floor(target/LIVE_STEP_MS)*LIVE_STEP_MS;
  let s=clone(state);
+ const lifecycle=createOwnedLifecycleTransitions(s);
  s.groundRecovery??={priority:0,reroutes:0,attempts:0};
  s.parkedStands??=clone(s.initialStands);
  const airports=rootCtx.mappedAirports??[rootCtx.profile.homebase],scopes=airports.map(airport=>{
@@ -581,9 +582,9 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    else g.stage=coordination?.command?.headingDeg!=null?"Departure vector":coordination?.command?.levelFt!=null?"Departure level-off":"Departure climb";
   }
  }
- function advance(at){if(s.queue[0]?.at<=at)s=advanceLifecycle(s,at);else s.cursor=at;}
+ function advance(at){if(s.queue[0]?.at<=at)s=lifecycle.advance(s,at);else s.cursor=at;}
  function event(id,kind,at,extra={}){
-  const t=tailById(id);s=applyLifecycleEvent(s,{tailId:id,flightKey:t.flightKey,kind,at,...extra});
+  const t=tailById(id);s=lifecycle.apply(s,{tailId:id,flightKey:t.flightKey,kind,at,...extra});
  }
  function build(t,g){
   const reverse=g.stage==="Pushback",points=reverse?g.reverse:g.taxi?.points;

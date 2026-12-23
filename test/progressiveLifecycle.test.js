@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {createLifecycle,advanceLifecycle,applyLifecycleEvent,restoreLifecycle,handlingTimeline} from "../src/progressiveLifecycle.js";
+import {createLifecycle,advanceLifecycle,applyLifecycleEvent,restoreLifecycle,handlingTimeline,createOwnedLifecycleTransitions} from "../src/progressiveLifecycle.js";
 import {advanceProgressiveDay,initProgressiveDay,progressiveDayReport} from "../src/progressiveLifecycleLab.js";
 import {defaultGroundProfile} from "../src/groundTiming.js";
 import {createAirportDay,DAY_START,DAY_END} from "../src/munichDayLab.js";
@@ -61,4 +61,44 @@ test("arrived stand remains occupied until next actual OUT, then historical rese
  assert.equal(incoming.arrivalStand.status,"Released");assert.equal(incoming.arrivalStand.releasedAt,second);
  assert.equal(next.departureStand.id,parked.id);assert.equal(next.departureStand.releasedAt,second);assert.equal(departed.parkedStands[1],undefined);
  assert.equal(incoming.actual.IN,at);assert.equal(next.actual.OFF,undefined);assert.deepEqual(restoreLifecycle(departed),departed);
+});
+
+test("owned live lifecycle reuses detached historical payloads without changing public snapshots or events",()=>{
+ const original=init();
+ for(let i=0;i<1000;i++)original.records["old:"+i]={status:"complete",actual:{OUT:0,OFF:0,ON:0,IN:0},groundPreview:{stage:"On-block",history:Array.from({length:20},(_,n)=>({n,pose:{lat:1,lng:2}}))}};
+ original.records["occupied"]={status:"complete",actual:{IN:0},arrivalStand:{status:"Occupied",stand:{id:"G1"}}};
+ original.records["cleanup"]={status:"complete",actual:{IN:0},arrivalService:{status:"active"}};
+ const before=JSON.stringify(original),owned=JSON.parse(before),transitions=createOwnedLifecycleTransitions(owned);
+ let actual=transitions.advance(owned,first),expected=advanceLifecycle(original,first);
+ assert.deepEqual(actual,expected);
+ assert.deepEqual(Object.keys(actual.records),Object.keys(expected.records));
+ assert.equal(actual.records["old:0"],owned.records["old:0"]);
+ assert.notEqual(expected.records["old:0"],original.records["old:0"]);
+ assert.notEqual(actual.records["occupied"],owned.records["occupied"]);
+ assert.notEqual(actual.records["cleanup"],owned.records["cleanup"]);
+ assert.notEqual(actual.tails[0],owned.tails[0]);
+ for(const [kind,at,extra] of [["OUT",first,{mode:"pushback"}],["PUSHBACK_COMPLETE",first+3*M,{}],["HOLDING_POINT",first+10*M,{}],["LINE_UP",first+11*M,{}],["OFF",first+12*M,{}],["ON",first+28*M,{airportId:2}],["RUNWAY_VACATED",first+29*M,{}],["IN",first+30*M,{airportId:2}]]){
+  actual=transitions.apply(actual,{kind,at,tailId:1,flightKey:actual.tails[0].flightKey,...extra});
+  expected=event(expected,kind,at,extra);
+  assert.deepEqual(actual,expected);
+  assert.equal(actual.records["old:0"],owned.records["old:0"]);
+ }
+ assert.equal(JSON.stringify(original),before);
+ assert.equal(JSON.stringify(owned),before);
+});
+test("owned live lifecycle preserves incoming stand release and terminal service references",()=>{
+ const at=first+30*M,s=arrive({...init(),turnaroundMode:ACTUAL_TURNAROUND},at);
+ const key="1:"+first,parked={id:"way/1",label:"G1",position:{lat:b.lat,lng:b.lng},heading:90};
+ s.parkedStands={1:parked};s.records[key].arrivalStand={status:"Occupied",stand:parked,occupiedAt:at};
+ const owned=JSON.parse(JSON.stringify(s)),transitions=createOwnedLifecycleTransitions(owned);
+ const ready=transitions.advance(owned,second),out=transitions.apply(ready,{kind:"OUT",at:second,tailId:1,flightKey:ready.tails[0].flightKey,mode:"pushback"});
+ assert.deepEqual(out,event(advanceLifecycle(s,second),"OUT",second,{mode:"pushback"}));
+ assert.equal(out.records[key].arrivalStand.status,"Released");
+ assert.equal(owned.records[key].arrivalStand.status,"Occupied");
+ const one=createLifecycle(p,{...plan,rows:plan.rows.slice(0,1)},day);one.turnaroundMode=ACTUAL_TURNAROUND;
+ const landed=arrive(one,at),privateLanded=JSON.parse(JSON.stringify(landed)),cleanup=createOwnedLifecycleTransitions(privateLanded);
+ const finished=cleanup.advance(privateLanded,at+60*M);
+ assert.deepEqual(finished,advanceLifecycle(landed,at+60*M));
+ assert.equal(finished.records[key].arrivalService.status,"complete");
+ assert.equal(privateLanded.records[key].arrivalService.status,"active");
 });
