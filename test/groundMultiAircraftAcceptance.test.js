@@ -90,3 +90,15 @@ test('checkpoint-local aircraft lookup follows state replacement, additions, reo
  assert.equal(lookup(remaining,3),remaining[0]);
  assert.deepEqual(remaining.map(t=>t.id),[3,4]);
 });
+
+test('catch-up batch preserves crossing grants and exact checkpoint replay with historical records',()=>{
+ const rows=[build(1,-500,'a320neo'),build(2,500,'787-9')];
+ const history=Object.fromEntries(Array.from({length:500},(_,i)=>['historical:'+i,{aircraftId:100+i,routeId:1,scheduled:0,originId:1,destinationId:2,actual:{OUT:0,OFF:0,ON:0,IN:0},groundPreview:{stage:'On-block'}}]));
+ const initial={version:1,cursor:1000,groundMode:'live-outbound',initialStands:{},queue:[],tails:rows.map(x=>x.tail),records:{...history,...Object.fromEntries(rows.map(x=>[x.key,x.record]))}};
+ const target=61000,start=performance.now(),batch=advanceLiveProgressiveDay(initial,target,ctx),elapsed=performance.now()-start;
+ let step=initial;for(let at=2000;at<=target;at+=1000)step=advanceLiveProgressiveDay(step,at,ctx);
+ assert.deepEqual(batch,step);
+ assert.deepEqual(Object.fromEntries(Object.keys(history).map(k=>[k,batch.records[k]])),history);
+ assert.ok(rows.every(x=>batch.records[x.key].groundPreview.crossing?.grantedAt!=null||batch.records[x.key].groundPreview.crossingHistory?.length));
+ console.log('CATCHUP_CROSSING_BATCH '+JSON.stringify({simulatedSeconds:60,historicalRecords:500,elapsedMs:Math.round(elapsed),replay:true}));
+});

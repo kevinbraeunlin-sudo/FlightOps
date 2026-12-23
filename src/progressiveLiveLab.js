@@ -670,13 +670,15 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    if(active&&r&&groundClearanceKind(g))prepareGroundClearance(r,g,origin.id,now);
    return [{id:t.id,modelId:t.modelId,pose,runwayClear:m?.kind==="exit ground",priority:Math.max(r?.scheduled??Infinity,t.readyAt??Infinity),...(active?{path:ensurePath(t,g),s:m.s,v:m.v,end:m.end,crossingYields:g.crossingYields||[]}:{})}];
   });
+  // One current runway ownership snapshot per preparation pass. Only an
+  // actual new crossing, line-up or takeoff grant changes these owners here.
+  let owners=localOwners();
   // Tower grants a complete mapped crossing before considering new line-ups.
   // Existing owners retain protection; independent transverse crossing
    // corridors may share one runway. All other runway grants remain exclusive.
   if(towerEnabled){
    const requests=local().filter(t=>{const g=record(t)?.groundPreview;return g?.stage==="Awaiting runway crossing"&&g.motion?.complete;})
     .sort((a,b)=>(record(a).groundPreview.crossingRequestedAt??now)-(record(b).groundPreview.crossingRequestedAt??now)||a.id-b.id);
-   let owners=localOwners();
    for(const t of requests){
     const g=record(t).groundPreview;contactCrossingTower(g,now);
      const path=ensurePath(t,g),plan=crossingPlan(path,g.motion,barriers,origin,g.taxiIn?null:g.taxi.runwayEnd);
@@ -701,7 +703,6 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     const r=record(t),g=r?.groundPreview;
     return t.phase==="Holding point"&&g?.motion?.complete&&!g.tower?[{id:t.id,holdingAt:t.phaseAt,scheduled:r.scheduled}]:[];
    }));
-   let owners=localOwners();
    for(const request of requests){
     const t=tailById(request.id),r=record(t),g=r.groundPreview,key=physicalRunway(g.taxi?.runwayEnd);
     r.towerContactAt??=now;
@@ -730,22 +731,21 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   // Line-up completion is NOT a takeoff clearance. Revalidate the runway
   // direction, preceding traffic, wake timer and actual braking envelopes.
   if(towerEnabled){
-   let grants=localOwners();
-   for(const own of grants.filter(o=>o.stage==="Line-up ready").sort((a,b)=>a.grantedAt-b.grantedAt||a.id-b.id)){
+   for(const own of owners.filter(o=>o.stage==="Line-up ready").sort((a,b)=>a.grantedAt-b.grantedAt||a.id-b.id)){
     const t=tailById(own.id),r=record(t),g=r.groundPreview,z=g.tower,rr=route(r);
     const runway=airportRunwayCandidates(rr.origin,bearing(rr.origin,rr.destination),"departure",ctx.environmentAt(now),ctx.profile,t.modelId).find(q=>q.ident===z.plan.ident);
     const wakeUntil=Math.max(towerWakeUntil(s,z.plan,t.modelId),arrivalWakeUntil(s,origin.id,z.plan,t.modelId));
     g.wakeUntil=wakeUntil;
     g.arrivalWindow=arrivalWindow(s,origin,z.plan,t.id,now,now+(z.plan.perf.seconds+z.plan.handoffSeconds)*1000,barriers);
-    g.towerWait=runway?towerTakeoffWait(z.plan,departureSlotOwners(grants,g.arrivalWindow,z.plan),vehicles,t.id,origin,now,wakeUntil):"Runway direction unavailable";
+    g.towerWait=runway?towerTakeoffWait(z.plan,departureSlotOwners(owners,g.arrivalWindow,z.plan),vehicles,t.id,origin,now,wakeUntil):"Runway direction unavailable";
     if(!g.arrivalWindow.allowed&&g.arrivalWindow.source==="Missed approach corridor")g.towerWait="Go-around priority";
     else if(!g.towerWait&&!g.arrivalWindow.allowed)g.towerWait="Arrival window insufficient";
     if(g.towerWait)continue;
     z.stage="Takeoff";z.rollAt=now;g.stage="Takeoff";g.reason=null;
-    grants=localOwners();
+    owners=localOwners();
    }
   }
-  const owners=localOwners(),active=vehicles.some(v=>v.path)||owners.length>0||activeGroundTows(s).some(j=>j.airportId===origin.id)||local().some(t=>departureTugWaiting(record(t)?.groundPreview));
+  const active=vehicles.some(v=>v.path)||owners.length>0||activeGroundTows(s).some(j=>j.airportId===origin.id)||local().some(t=>departureTugWaiting(record(t)?.groundPreview));
   return {owners,vehicles,active};
  }
 
@@ -809,6 +809,9 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  }
 
  function moveGround(now,{owners,vehicles,active}){
+  // The inactive branch previously created stationary vehicle projections
+  // only to return an empty proposal list. No grants or moves occur here.
+  if(!active)return [];
   const corridors=owners.map(o=>{
    if(!["Landing final","Go-around"].includes(o.stage))return o;
    const admittedIds=owners.filter(d=>d.stage==="Line-up"&&d.key===o.key&&d.ident===o.ident&&record(tailById(d.id))?.groundPreview?.tower?.arrivalSlotIds?.includes(o.id)).map(d=>d.id);
