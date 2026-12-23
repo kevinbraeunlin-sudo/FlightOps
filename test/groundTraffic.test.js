@@ -33,8 +33,11 @@ test("route info survives save validation and selected overlay distinguishes pre
 import {operatingTaxiOptions} from "../src/airportOperatingProfiles.js";
 test("three alternative collectors remain highlighted exactly, no automatic connector or runway is painted",()=>{
  const profile={airportPreferences:[{airportId:5,operatingRules:[{name:"08L departure",flow:"08",direction:"departure",runwayEnd:"08L",standIds:[],collectionWayIds:["way/11","way/12","way/13"],wayIds:["way/14"]}]}]};
- const runway={ident:"08L",operatingFlow:"08"},options=operatingTaxiOptions(profile,5,"departure",runway,"node/1");
- const info=taxiRouteInfo({edges:[{from:2,to:1,wayId:"way/99"}]},options[1],options[0]);
+ const runway={ident:"08L",operatingFlow:"08"};
+ assert.deepEqual(operatingTaxiOptions(profile,5,"departure",runway,"node/1"),[]);
+ // The saved historical path retains its recorded overlay; do not reconstruct it from disabled preferences.
+ const preferredWayIds=["way/11","way/12","way/13","way/14"],baseline={rank:60,wayIds:["way/11","way/14"],preferredWayIds};
+ const info=taxiRouteInfo({edges:[{from:2,to:1,wayId:"way/99"}]},{rank:60,wayIds:["way/12","way/14"],preferredWayIds},baseline);
  assert.deepEqual(info.preferredWayIds,["way/11","way/12","way/13","way/14"]);
  const features=[11,12,13,14,99].map(n=>({id:"way/"+n,kind:"taxiway",geometry:[{lat:48,lon:n/100},{lat:48.01,lon:n/100}]}));
  const ground={5:{features}},f={origin:{id:5},runwayPlan:{departure:runway},groundDeparture:{points,durationMs:300000,taxiRoute:info}};
@@ -45,7 +48,7 @@ test("three alternative collectors remain highlighted exactly, no automatic conn
  assert.equal(selectedTaxiRoute({phase:"Taxi-out",motionFlight:f},profile,{}).preferred.length,0);
  const old={...f,groundDeparture:{...f.groundDeparture,taxiRoute:{status:"preferred",edges:["1:2"]}}};
  const reconstructed=selectedTaxiRoute({phase:"Taxi-out",motionFlight:old},profile,ground);
- assert.equal(reconstructed.reference,"current");assert.equal(reconstructed.status,"unknown");assert.equal(reconstructed.preferred.length,4);
+ assert.equal(reconstructed.reference,"unknown");assert.equal(reconstructed.status,"unknown");assert.equal(reconstructed.preferred.length,0);
  const unknown=selectedTaxiRoute({phase:"Taxi-out",motionFlight:old},null,ground);
  assert.equal(unknown.preferred.length,0);
 });

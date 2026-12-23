@@ -36,11 +36,14 @@ test("last mapped flight remains parked at the exact on-block stand, including b
 
 test("new arrivals start runway exit at 30 kt; legacy snapshots retain original motion",()=>{const g=planGroundArrival(data,profile,2,"a319-100",stand,rw,100);assert.ok(g);const plan=buildSmoothGroundPlan(g.points,g.speedKt,g.modelId,true,null,g.version);const legacy=buildSmoothGroundPlan(g.points,g.speedKt,g.modelId,true);assert.equal(g.version,3);assert.ok(Math.abs(smoothGroundPosition(plan,0).groundSpeedKt-30)<1e-8);assert.ok(legacy.entrySpeedKt<=12);assert.ok(plan.segments.some(s=>s.p.cap>25*.514444));assert.equal(plan.segments.at(-1).v1,0);assert.ok(Math.abs(distance(g.points[0],g.points[1])*1852-220)<.01);const old={...g,version:1,entrySpeedKt:legacy.entrySpeedKt,durationMs:legacy.durationMs};const f={runwayPlan:{arrival:rw},motionProfile:{modelId:g.modelId},gates:{arrival:stand,status:"reserved"}};assert.deepEqual(validateGroundArrival(old,f),old);});
 
-test("arrival flight preference takes priority and invalid preference falls back",()=>{
+test("automatic arrival ignores stored legacy paths, including invalid and flight-specific paths",()=>{
  const common={direction:"arrival",standId:stand.id,runwayId:"way/1",runwayNodeId:1,runwayEnd:"09",modelId:null,speedKt:20,wayIds:["way/2"]},specific={...common,routeId:15,modelId:"a319-100",speedKt:25};
  const p={...profile,airportPreferences:[{airportId:2,stands:[],taxiRoutes:[common,specific]}]};
- assert.equal(planGroundArrival(data,p,2,"a319-100",stand,rw,100,15).speedKt,25);
- assert.equal(planGroundArrival(data,p,2,"a319-100",stand,rw,100,16).speedKt,20);
+ const automatic=planGroundArrival(data,profile,2,"a319-100",stand,rw,100,15);
+ assert.ok(automatic);assert.equal(automatic.speedKt,22.5);
+ assert.deepEqual(planGroundArrival(data,p,2,"a319-100",stand,rw,100,15),automatic);
+ assert.deepEqual(planGroundArrival(data,p,2,"a319-100",stand,rw,100,16),automatic);
+ assert.deepEqual(p.airportPreferences[0].taxiRoutes,[common,specific]);
  const invalid={...p,airportPreferences:[{airportId:2,stands:[],taxiRoutes:[{...specific,wayIds:["way/999"]}]}]};
  assert.equal(planGroundArrival(data,invalid,2,"a319-100",stand,rw,100,15).speedKt,22.5);
 });
@@ -49,10 +52,14 @@ test("arrival evaluates alternative collectors at the same runway exit",()=>{
  const extra=offset(exit,0,.18),extra2=offset(extra,90,.16),extra3=offset(extra2,180,.08);
  const alternate={...data,features:[...data.features,{id:"way/4",kind:"taxiway",nodeIds:[1,7,8,9,3]}],graph:{...data.graph,nodes:{...data.graph.nodes,7:coord(extra),8:coord(extra2),9:coord(extra3)},edges:[...data.graph.edges.map(e=>({...e,oneway:"yes"})),{from:1,to:7,kind:"taxiway",wayId:"way/4",lengthM:333,oneway:"yes"},{from:7,to:8,kind:"taxiway",wayId:"way/4",lengthM:296,oneway:"yes"},{from:8,to:9,kind:"taxiway",wayId:"way/4",lengthM:148,oneway:"yes"},{from:9,to:3,kind:"taxiway",wayId:"way/4",lengthM:148,oneway:"yes"}]}};
  const run=ids=>planGroundArrival(alternate,{...profile,airportPreferences:[{airportId:2,stands:[],taxiRoutes:[],operatingRules:[{flow:"09",direction:"arrival",runwayEnd:"09",standIds:[],modelIds:[],collectionWayIds:ids,wayIds:[]}]}]},2,"a319-100",stand,{...rw,operatingFlow:"09"},100);
- const short=run(["way/2"]),long=run(["way/4"]);
+ const automatic=run([]);assert.ok(automatic);
+ for(const ids of [["way/2"],["way/4"],["way/4","way/2"],["way/2","way/4"],["way/999","way/2"]])assert.deepEqual(run(ids),automatic);
+ const only=wayId=>({...alternate,graph:{...alternate.graph,edges:alternate.graph.edges.filter(e=>e.wayId===wayId)}});
+ const short=planGroundArrival(only("way/2"),profile,2,"a319-100",stand,rw,100),long=planGroundArrival(only("way/4"),profile,2,"a319-100",stand,rw,100);
  assert.ok(short);assert.ok(long);assert.ok(short.durationMs<long.durationMs);
- assert.deepEqual(run(["way/4","way/2"]).points,short.points);
- assert.deepEqual(run(["way/999","way/2"]).points,short.points);
+ assert.deepEqual(automatic.points,short.points);
+ assert.notDeepEqual(short.points,long.points);
+ assert.equal(planGroundArrival({...alternate,graph:{...alternate.graph,edges:[]}},profile,2,"a319-100",stand,rw,100),null);
 });
 
 test("missing destination infrastructure is a pre-departure wait, and retries with downloaded data",()=>{

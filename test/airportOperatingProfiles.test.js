@@ -41,12 +41,15 @@ test("several subprofiles per runway, stand and aircraft type are isolated",()=>
  const extra={...rule,name:"All other gates",standIds:["node/5"],collectionWayId:null,wayIds:[],modelIds:[]};
  const prof={...profile,airportPreferences:[{...profile.airportPreferences[0],operatingRules:[rule,arrival,extra]}]};
  const rw={ident:"07C",operatingFlow:"07"};
- assert.deepEqual(operatingTaxiOptions(prof,1,"departure",rw,"node/4","a320-200").map(x=>x.wayIds),[["way/3","way/2"],["way/3"]]);
+ assert.deepEqual(operatingTaxiOptions(prof,1,"departure",rw,"node/4","a320-200"),[]);
+ assert.deepEqual(operatingStandIds(prof,1,"departure",rw,"a320-200"),["node/4","node/5"]);
+ assert.equal(operatingStandRank(prof,1,"departure",rw,"node/4","a320-200"),2);
  assert.deepEqual(operatingTaxiOptions(prof,1,"departure",rw,"node/4","a319-100"),[]);
- assert.deepEqual(operatingTaxiOptions(prof,1,"departure",rw,"node/5","a319-100")[0].wayIds,[]);
+ assert.deepEqual(operatingTaxiOptions(prof,1,"departure",rw,"node/5","a319-100"),[]);
  assert.deepEqual(operatingStandIds(prof,1,"departure",rw,"a319-100"),["node/5"]);
  assert.equal(operatingStandRank(prof,1,"departure",rw,"node/4","a319-100"),0);
- assert.deepEqual(operatingTaxiOptions(prof,1,"arrival",{ident:"07R",operatingFlow:"07"},"node/4","a320-200")[0].wayIds,["way/2","way/3"]);
+ assert.deepEqual(operatingTaxiOptions(prof,1,"arrival",{ident:"07R",operatingFlow:"07"},"node/4","a320-200"),[]);
+ assert.deepEqual(operatingStandIds(prof,1,"arrival",{ident:"07R",operatingFlow:"07"},"a320-200"),["node/4"]);
  assert.deepEqual(operatingTaxiOptions(prof,1,"departure",{ident:"07C",operatingFlow:"25"},"node/4","a320-200"),[]);
 });
 test("profile edits persist without removing old defaults; invalid permissions rejected",()=>{
@@ -67,7 +70,10 @@ test("collection path is a connected shortest path through ordered taxiways; unr
  const req={direction:"departure",runwayId:"way/1",runwayEnd:"07C",runwayNodeId:1,standId:"node/4",modelId:"a320-200"};
  const options=mergeOperatingTaxiOptions(taxiPreferenceOptions([],req),operatingTaxiOptions(profile,1,"departure",{ident:"07C",operatingFlow:"07"},req.standId,req.modelId));
  const path=o=>computeTaxiRoute(data,{...req,routeMode:o.mode,wayIds:o.wayIds,speedKt:o.speedKt});
- assert.deepEqual(path(options[0]).nodes,[4,3,2,1]);
+ assert.equal(options.length,1);
+ assert.deepEqual(path(options[0]).nodes,[4,5,1]);
+ // Explicit historical collector geometry can still be inspected by the router.
+ assert.deepEqual(path({mode:"full",wayIds:["way/3","way/2"],speedKt:22.5}).nodes,[4,3,2,1]);
  assert.deepEqual(path(options.at(-1)).nodes,[4,5,1]);
 });
 
@@ -111,16 +117,17 @@ test("future fleet aircraft profiles save and restore with no aircraft owned",()
  assert.throws(()=>changeAirportPreference(p,{type:"saveOperatingRule",airportId:1,rule:{...future,name:"Invalid",modelIds:["fa-18e"]}}),/Invalid aircraft type/);
 });
 
-test("multiple collectors are equal ranked alternatives, not sequential waypoints; legacy saves persist",()=>{
+test("multiple legacy collectors persist independently without becoming active routing options",()=>{
  const multi={...rule,collectionWayIds:["way/3","way/5"]};
  const stored=validateOperatingRule(multi);
  assert.deepEqual(stored.collectionWayIds,["way/3","way/5"]);
  assert.deepEqual(validateOperatingRule(JSON.parse(JSON.stringify(stored))),stored);
  const prof={...profile,airportPreferences:[{...profile.airportPreferences[0],operatingRules:[stored,{...stored,direction:"arrival",runwayEnd:"07R"}]}]};
  const out=operatingTaxiOptions(prof,1,"departure",{ident:"07C",operatingFlow:"07"},"node/4","a320-200");
- assert.deepEqual(out.map(x=>x.wayIds),[["way/3","way/2"],["way/5","way/2"],["way/3"],["way/5"]]);
- assert.equal(out[0].rank,out[1].rank);
- assert.deepEqual(operatingTaxiOptions(prof,1,"arrival",{ident:"07R",operatingFlow:"07"},"node/4","a320-200").slice(0,2).map(x=>x.wayIds),[["way/2","way/3"],["way/2","way/5"]]);
+ assert.deepEqual(out,[]);
+ assert.deepEqual(operatingTaxiOptions(prof,1,"arrival",{ident:"07R",operatingFlow:"07"},"node/4","a320-200"),[]);
+ assert.deepEqual(prof.airportPreferences[0].operatingRules[0].collectionWayIds,["way/3","way/5"]);
+ assert.deepEqual(prof.airportPreferences[0].operatingRules[1].collectionWayIds,["way/3","way/5"]);
  assert.throws(()=>validateOperatingRule({...multi,collectionWayIds:["way/3","way/3"]}));
  assert.throws(()=>validateOperatingRule({...multi,wayIds:["way/5"]}));
  assert.equal(validateOperatingRule(rule).collectionWayIds,undefined);
@@ -159,15 +166,14 @@ test("opposite flow template uses paired runway records, retains cross runway an
  assert.equal(rows.find(r=>r.end==="07C").departure,false);
 });
 
-test("dedicated aircraft taxi profiles outrank generic stand-scoped profiles without leaking to other types",()=>{
+test("dedicated aircraft taxi profiles retain their scope but stay inactive during migration",()=>{
  const base={...rule,standIds:[],modelIds:[],wayIds:["way/2"]};
  const a={...base,name:"A320 departures",modelIds:["a320-200"]};
  const b={...base,name:"Widebody departures",modelIds:["a350-900"],wayIds:["way/5"]};
  const generic={...base,name:"General stand route",standIds:["node/4"]};
  const p={airportPreferences:[{airportId:1,operatingRules:[generic,a,b]}]};
  const options=id=>operatingTaxiOptions(p,1,"departure",{ident:base.runwayEnd,operatingFlow:base.flow},"node/4",id);
- assert.equal(options("a320-200")[0].preferenceName,a.name);
- assert.equal(options("a350-900")[0].preferenceName,b.name);
- assert.ok(!options("a350-900").some(o=>o.preferenceName===a.name));
- assert.equal(options("a380-800")[0].preferenceName,generic.name);
+ for(const id of ["a320-200","a350-900","a380-800"])assert.deepEqual(options(id),[]);
+ assert.deepEqual(p.airportPreferences[0].operatingRules.map(x=>[x.name,x.modelIds]),[[generic.name,[]],[a.name,["a320-200"]],[b.name,["a350-900"]]]);
+ assert.equal(operatingStandRank(p,1,"departure",{ident:base.runwayEnd,operatingFlow:base.flow},"node/4","a380-800"),2);
 });

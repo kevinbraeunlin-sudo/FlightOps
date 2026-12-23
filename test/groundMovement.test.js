@@ -24,12 +24,17 @@ test("blocked taxi departure retries within the dispatch window without duplicat
  const expired=advanceDispatch(profile,blocked,scheduled+46*60000,env);assert.equal(expired.flights[0].aircraftId,null);assert.equal(expired.gateState.occupied[0].stand.id,parked.id);
 });
 
-test("invalid saved preferred path falls back to a real connected departure path; type/flight preference wins",()=>{
+test("automatic departure ignores stored legacy paths and still rejects disconnected geometry",()=>{
  const common={direction:"departure",standId:stand.id,runwayId:"way/1",runwayNodeId:3,runwayEnd:"09",modelId:null,speedKt:20,wayIds:["way/2"]};
  const specific={...common,routeId:12,modelId:"a318-100",speedKt:25,wayIds:["way/2"]};
  const profile={airportPreferences:[{airportId:1,stands:[],taxiRoutes:[common,specific]}]};
- assert.equal(planGroundDeparture(data,profile,1,"a318-100",stand,rw,null,12).ground.speedKt,25);
- assert.equal(planGroundDeparture(data,profile,1,"a318-100",stand,rw,null,13).ground.speedKt,20);
+ const auto=planGroundDeparture(data,{},1,"a318-100",stand,rw,null,12);
+ assert.ok(auto);assert.equal(auto.ground.speedKt,22.5);
+ assert.deepEqual(planGroundDeparture(data,profile,1,"a318-100",stand,rw,null,12),auto);
+ assert.deepEqual(planGroundDeparture(data,profile,1,"a318-100",stand,rw,null,13),auto);
+ assert.equal(planGroundDeparture(data,{},1,"a318-100",stand,rw,specific).ground.speedKt,25);
+ assert.equal(planGroundDeparture(data,{},1,"a318-100",stand,rw,common).ground.speedKt,20);
+ assert.deepEqual(profile.airportPreferences[0].taxiRoutes,[common,specific]);
  const bad={airportPreferences:[{airportId:1,stands:[],taxiRoutes:[{...specific,wayIds:["way/999"]}]}]};
  const fallback=planGroundDeparture(data,bad,1,"a318-100",stand,rw,null,12);assert.ok(fallback);assert.equal(fallback.ground.speedKt,22.5);
  assert.equal(planGroundDeparture({...data,graph:{...data.graph,edges:[]}},bad,1,"a318-100",stand,rw,null,12),null);
@@ -39,11 +44,12 @@ test("multiple collectors select the shortest valid departure path regardless of
  const alternate={...data,features:[...data.features,{id:"way/4",kind:"taxiway",nodeIds:[1,5,6,3]}],graph:{...data.graph,nodes:{...data.graph.nodes,5:{lat:48.002,lon:10},6:{lat:48.002,lon:10.003}},edges:[...data.graph.edges,{from:1,to:5,kind:"taxiway",wayId:"way/4",lengthM:111},{from:5,to:6,kind:"taxiway",wayId:"way/4",lengthM:223},{from:6,to:3,kind:"taxiway",wayId:"way/4",lengthM:222}]}};
  const runway={...rw,operatingFlow:"09"};
  const run=ids=>planGroundDeparture(alternate,{airportPreferences:[{airportId:1,stands:[],taxiRoutes:[],operatingRules:[{flow:"09",direction:"departure",runwayEnd:"09",standIds:[],modelIds:[],collectionWayIds:ids,wayIds:[]}]}]},1,"a318-100",stand,runway);
- const short=run(["way/2"]),long=run(["way/4"]);
+ const auto=run([]);assert.ok(auto);
+ for(const ids of [["way/2"],["way/4"],["way/4","way/2"],["way/2","way/4"],["way/999","way/2"]])assert.deepEqual(run(ids),auto);
+ const only=wayId=>({...alternate,graph:{...alternate.graph,edges:alternate.graph.edges.filter(e=>e.kind==="runway"||e.wayId===wayId)}});
+ const short=planGroundDeparture(only("way/2"),{},1,"a318-100",stand,runway),long=planGroundDeparture(only("way/4"),{},1,"a318-100",stand,runway);
  assert.ok(short);assert.ok(long);assert.ok(short.path.distanceM<long.path.distanceM);
- assert.deepEqual(run(["way/4","way/2"]).path.nodes,short.path.nodes);
- assert.deepEqual(run(["way/2","way/4"]).path.nodes,short.path.nodes);
- assert.deepEqual(run(["way/999","way/2"]).path.nodes,short.path.nodes);
+ assert.deepEqual(auto.path.nodes,short.path.nodes);assert.notDeepEqual(short.path.nodes,long.path.nodes);
 });
 
 test("ground plan reuse survives equivalent validated profile objects and invalidates on changed inputs",()=>{

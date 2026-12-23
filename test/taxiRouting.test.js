@@ -56,12 +56,16 @@ test("branching taxiway network is a soft preference, not an ordered list",()=>{
  assert.equal(profiles[0].runwayNodeId,null);
 });
 
-test("flight and type specific taxi preferences override defaults without affecting another flight",()=>{
+test("flight and type specific saved taxi profiles remain readable but inactive for automatic routing",()=>{
  const base={...r,direction:"arrival",modelId:null,wayIds:["way/5"]},typed={...base,modelId:"a350-900",wayIds:["way/2"]},specific={...typed,routeId:44,wayIds:["way/3"]};
  const list=[base,typed,specific];
- assert.deepEqual(taxiPreferenceOptions(list,{...r,routeId:44}).map(x=>x.wayIds),[["way/3"],["way/2"],["way/5"],[]]);
- assert.deepEqual(taxiPreferenceOptions(list,{...r,routeId:45}).map(x=>x.wayIds),[["way/2"],["way/5"],[]]);
- assert.deepEqual(taxiPreferenceOptions(list,{...r,routeId:44,modelId:"a318-100"}).map(x=>x.wayIds),[["way/5"],[]]);
+ const automatic=[{mode:"network",wayIds:[],speedKt:22.5,rank:0}];
+ const network=list.map(x=>({...x,routeMode:"network"}));
+ for(const req of [{...r,routeId:44},{...r,routeId:45},{...r,routeId:44,modelId:"a318-100"}])assert.deepEqual(taxiPreferenceOptions(network,req),automatic);
+ // Explicit inspection of legacy stored network profiles still resolves scope correctly.
+ assert.deepEqual(selectTaxiwayNetwork(network,{...r,routeId:44}).wayIds,["way/3"]);
+ assert.deepEqual(selectTaxiwayNetwork(network,{...r,routeId:45}).wayIds,["way/2"]);
+ assert.deepEqual(selectTaxiwayNetwork(network,{...r,routeId:44,modelId:"a318-100"}).wayIds,["way/5"]);
  let p={fleet:[{modelId:"a350-900"}],routes:[{id:44,origin:{id:2},destination:{id:1},modelIds:["a350-900"]}]};
  for(const route of list)p=changeAirportPreference(p,{type:"saveTaxiPreference",airportId:1,route});
  const saved=validateAirportPreferences(JSON.parse(JSON.stringify(p.airportPreferences)),p.fleet);
