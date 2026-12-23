@@ -82,9 +82,13 @@ test("separated 10 NM arrival follows 2 NM Tower final without forced orbit",()=
  assert.equal(finalTrafficGap(state,2,rw,follower.pose,follower.modelId,null,true),null);
  const q=coordinateApproaches([follower],[],[{id:1,key:"2:09/27"}],0)[0];
  assert.equal(q.command.allowHandoff,true);assert.equal(q.command.hold,false);
- const close=aircraft(1,7);state.records.a.groundPreview.pose=close.pose;
+ // Current directional arrival matrix: Medium follows Medium at 3 NM,
+ // not the old 4 NM. Exercise both sides of the actual boundary.
+ const separated=aircraft(1,6.8);state.records.a.groundPreview.pose=separated.pose;
+ assert.equal(finalTrafficGap(state,2,rw,follower.pose,follower.modelId,null,true),null);
+ const close=aircraft(1,7.2);state.records.a.groundPreview.pose=close.pose;
  assert.equal(finalTrafficGap(state,2,rw,follower.pose,follower.modelId,null,true).reason,"Final wake spacing");
- assert.equal(finalWakeGapNm("a320neo","a320neo"),4);assert.equal(finalWakeGapNm("a350-900","a320neo"),5);assert.equal(finalWakeGapNm("a380-800","a320neo"),7);
+ assert.equal(finalWakeGapNm("a320neo","a320neo"),3);assert.equal(finalWakeGapNm("a350-900","a320neo"),5);assert.equal(finalWakeGapNm("a380-800","a320neo"),7);
  state.records.a.groundPreview.pose=leader.pose;state.records.a.groundPreview.landingHandoff={...leader.approach,modelId:"a380-800",at:-30000};
  assert.equal(ghostHandoffWait(state,2,rw,follower.pose,follower.modelId,0),true);
  assert.equal(ghostHandoffWait(state,2,rw,follower.pose,follower.modelId,180000),false);
@@ -141,12 +145,14 @@ test("only unrecoverable final follower spacing triggers missed approach",()=>{
 });
 
 test("early A220/A380 final coordination predicts leader deceleration and runway release",()=>{
- const a=aircraft(1,5.5,"a220-300"),b=aircraft(2,11,"a380-800");
+ const a=aircraft(1,5.5,"a220-300"),b=aircraft(2,9.5,"a380-800");
  a.pose.groundSpeedKt=casToTas(145,a.pose.altitudeFt);b.pose.groundSpeedKt=casToTas(180,b.pose.altitudeFt);
  const s={tails:[{id:1,modelId:a.modelId,flightKey:"a"},{id:2,modelId:b.modelId,flightKey:"b"}],records:{a:{destinationId:2,groundPreview:{pose:a.pose,landing:{stage:"Final",plan:a.approach.runway}}},b:{destinationId:2,groundPreview:{pose:b.pose,approach:b.approach}}}};
  const command=coordinateFinalSpeeds(s).get(2);
  assert.ok(command);assert.equal(command.leaderId,1);assert.ok(command.speedIasKt<=160);
  assert.ok(command.predictedRunwayClearInSeconds>0);
+ assert.equal(command.requiredNm,3);assert.ok(command.gapNm>command.requiredNm);
+ assert.ok(command.predictedDecisionSeconds>=command.predictedRunwayClearInSeconds+8);
  const next=stepApproach(b.approach,b.pose,1000,{...command,allowHandoff:true});
  assert.ok(next.pose.groundSpeedKt<b.pose.groundSpeedKt);
  assert.ok(b.pose.groundSpeedKt-next.pose.groundSpeedKt<=1.5+1e-8);
@@ -181,4 +187,21 @@ test("forecast separates the 3NM departure guard from the 200ft landing decision
  assert.equal(coordinateFinalSpeeds(s).has(2),false);
  s.records.r.groundPreview.landing.exit.clearMs=Math.round((f.decisionSeconds+10)*1000);
  assert.ok(coordinateFinalSpeeds(s).get(2)?.predictedDecisionSeconds>0);
+});
+
+test("outer Approach final forecast retains its own nominal IAS before earliest Tower handoff",()=>{
+ const a=aircraft(1,10,"a220-300"),row={nm:10,pose:{...a.pose,groundSpeedKt:casToTas(180,a.pose.altitudeFt)},vapp:145,fieldFt:1000};
+ const approach=forecastFinal({...row,approachOwned:true}),tower=forecastFinal({...row,approachOwned:false});
+ assert.ok(approach.samples[1].nm<tower.samples[1].nm);
+ assert.ok(approach.decisionSeconds<tower.decisionSeconds);
+ const restricted={speedIasKt:160,untilNm:3};
+ assert.deepEqual(forecastFinal({...row,approachOwned:true},restricted),forecastFinal({...row,approachOwned:false},restricted));
+ const inner={...row,nm:7};
+ assert.deepEqual(forecastFinal({...inner,approachOwned:true}),forecastFinal({...inner,approachOwned:false}));
+});
+test("well separated A380 need not slow behind an A220 solely because it is heavier",()=>{
+ const a=aircraft(1,5.5,"a220-300"),b=aircraft(2,12,"a380-800");
+ a.pose.groundSpeedKt=casToTas(145,a.pose.altitudeFt);b.pose.groundSpeedKt=casToTas(180,b.pose.altitudeFt);
+ const s={tails:[{id:1,modelId:a.modelId,flightKey:"a"},{id:2,modelId:b.modelId,flightKey:"b"}],records:{a:{destinationId:2,groundPreview:{pose:a.pose,landing:{stage:"Final",plan:a.approach.runway}}},b:{destinationId:2,groundPreview:{pose:b.pose,approach:b.approach}}}};
+ assert.equal(coordinateFinalSpeeds(s).has(2),false);
 });

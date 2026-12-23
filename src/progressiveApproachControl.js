@@ -172,7 +172,10 @@ export function forecastFinal(row,command=null){
  const field=Number.isFinite(row.fieldFt)?row.fieldFt:alt-FINAL_GLIDE_FT_PER_NM*Math.max(0,nm-TOUCHDOWN_NM),samples=[{seconds:0,nm}],gateAt=nm<=3?0:null;
  let gate=gateAt,touchdown=null,decision=alt-field<=LANDING_DECISION_AGL_FT||nm<=LANDING_DECISION_ALONG_NM?0:null;
  for(let t=0;t<FORECAST_LIMIT_S&&nm>TOUCHDOWN_NM;t+=FORECAST_STEP_S){
-  const dt=FORECAST_STEP_S,nominal=nm>4?Math.min(180,row.vapp+20):nm>2?row.vapp+8:row.vapp;
+  // Approach owns the outer final at nominal 180 IAS until the earliest
+  // geometrically permitted Tower handoff. Tower's slower envelope applies
+  // afterwards. This is a forecast, never a handoff or landing clearance.
+  const dt=FORECAST_STEP_S,nominal=row.approachOwned&&nm>APPROACH_TOWER_NM?180:nm>4?Math.min(180,row.vapp+20):nm>2?row.vapp+8:row.vapp;
   const ias=finalSpeedTarget(row.vapp,nm,{altitudeFt:alt,groundSpeedKt:v},nominal,command);
   const nextAlt=Math.min(alt,Math.max(field,field+FINAL_GLIDE_FT_PER_NM*Math.max(0,nm-TOUCHDOWN_NM),alt-1200*dt/60));
   const desired=casToTas(ias,nextAlt),nextV=v+Math.max(-FINAL_SPEED_RATE_KT_S*dt,Math.min(FINAL_SPEED_RATE_KT_S*dt,desired-v));
@@ -231,7 +234,7 @@ export function coordinateFinalSpeeds(state){
   if(!Number.isFinite(c.alongNm)||c.alongNm<0||Math.abs(c.crossNm)>.35||Math.abs((p.heading-rw.heading+540)%360-180)>15||!Number.isFinite(vapp))continue;
   const key=r.destinationId+":"+rw.ident;
   if(!groups.has(key))groups.set(key,[]);
-  groups.get(key).push({id:t.id,modelId:t.modelId,pose:p,nm:c.alongNm,vapp,fieldFt:l?.plan?.fieldFt??a?.fieldFt,at:l?.lastAt??a?.lastAt??0,command:l?.speedInstruction??a?.speedInstruction});
+  groups.get(key).push({id:t.id,modelId:t.modelId,pose:p,nm:c.alongNm,vapp,approachOwned:!l&&a?.stage==="Final",fieldFt:l?.plan?.fieldFt??a?.fieldFt,at:l?.lastAt??a?.lastAt??0,command:l?.speedInstruction??a?.speedInstruction});
  }
  for(const [key,rows] of groups){
   rows.sort((a,b)=>a.nm-b.nm||a.id-b.id);
