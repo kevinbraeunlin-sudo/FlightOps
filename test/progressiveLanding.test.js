@@ -162,3 +162,12 @@ test("withdrawn clearance below decision height still prevents touchdown",()=>{
  const l={...beginLanding({...handoff,pose:p},plan,0),clearance:{granted:false,reason:"Runway occupied"}};
  const n=stepLanding(l,p,1000);assert.equal(n.landing.stage,"Go-around");assert.equal(n.touchdown,undefined);
 });
+
+test("landing clearance is withheld during actual departure line-up, takeoff and protected initial climb; handoff releases it",()=>{
+ const s={records:{}},own={id:2,key:plan.key,ident:plan.ident,shapes:[]};
+ for(const stage of ["Line-up","Line-up ready","Takeoff","Initial climb"]){
+  const c=landingClearance(s,plan,1,pose,[{...own,stage}]);
+  assert.equal(c.granted,false,stage);assert.equal(c.reason,"Runway occupied");
+ }
+ assert.equal(landingClearance(s,plan,1,pose,[]).granted,true);
+});

@@ -29,7 +29,7 @@ test("fresh Center assignment on independent parallel runway does not block depa
  assert.equal(arrivalWindow(s,airport,plan,1,0,180000,barriers).arrivalRunway,"08L");
 });
 
-test("established same-direction Tower final allows a timed departure at 10 NM, but not inside the 3 NM decision gate",()=>{
+test("established same-direction Tower final allows a timed departure, but not inside the 3.5 NM new-start gate",()=>{
  const now=1000,plan={key:"08L/26R",ident:"08L",heading:80,shapes:[]};
  const runway={...northRunway,vappIasKt:145};
  const mk=nm=>{
@@ -109,10 +109,10 @@ test("rollout deadline uses 200 ft AGL but departure deadline remains conservati
  assert.equal(rolloutFinalDeadline(rw,{...pose,altitudeFt:1200,aglFt:200},1000,145,1000),1000);
 });
 
-test("known Approach final uses model speed bounds while keeping 3NM and 5NM gates",()=>{
+test("known Approach final uses model speed bounds while keeping 3.5NM and 5NM entry gates",()=>{
  const plan={key:"08L/26R",ident:"08L",heading:80},pose={...offset(threshold,260,8),heading:80,groundSpeedKt:165,altitudeFt:4000};
  const g={pose,approach:{stage:"Final",runway:northRunway}},s={tails:[{id:2,modelId:"a320neo",phase:"Airborne",flightKey:"a"}],records:{a:{destinationId:1,groundPreview:g}}};
- const w=arrivalWindow(s,airport,plan,1,0,80000);assert.ok(w.allowed);assert.equal(w.decisionGateNm,3);
+ const w=arrivalWindow(s,airport,plan,1,0,80000);assert.ok(w.allowed);assert.equal(w.decisionGateNm,3.5);
  delete s.tails[0].modelId;assert.ok(arrivalWindow(s,airport,plan,1,0,80000).earliest<w.earliest);
  s.tails[0].modelId="a320neo";g.pose={...pose,...offset(threshold,260,4)};
  assert.equal(arrivalWindow(s,airport,plan,1,0,1000,[],"lineup").allowed,false);
@@ -140,4 +140,27 @@ test("verified early opposite-direction pattern provides a bounded departure win
  assert.equal(patternWindowCurrent(g,now+16000),null);
  g.approach={...a,stage:"Final"};assert.equal(patternWindowCurrent(g,now),null);
  g.approach={...a,runwayUnavailable:true};assert.equal(patternWindowCurrent(g,now),null);
+});
+
+test("same-direction final uses actual clearance duration, with a 3.5 NM minimum new-start gate and separate line-up gate",()=>{
+ const now=1000,plan={key:"08L/26R",ident:"08L",shapes:[]};
+ const runway={...northRunway,vappIasKt:145};
+ const mk=(nm,gs=180)=>({tails:[{id:2,phase:"Airborne",flightKey:"a",modelId:"a320neo"}],records:{a:{destinationId:1,groundPreview:{pose:{...offset(threshold,260,nm),heading:80,groundSpeedKt:gs,altitudeFt:1000,airborne:true},landing:{stage:"Final",plan:runway}}}}});
+ const allowed=(nm,seconds,phase="takeoff",gs=180)=>arrivalWindow(mk(nm,gs),airport,plan,1,now,now+seconds*1000,[],phase);
+ assert.ok(allowed(6,80).allowed);
+ assert.equal(allowed(6,110).allowed,false);
+ assert.ok(allowed(5,55).allowed);
+ assert.ok(allowed(4,40).allowed);
+ assert.equal(allowed(4,60).allowed,false);
+ assert.ok(allowed(3.6,35).allowed);
+ assert.equal(allowed(3.5,1).allowed,false);
+ assert.equal(allowed(3.4,1).allowed,false);
+ assert.equal(allowed(4.5,20,"lineup").allowed,false);
+ assert.ok(allowed(6,60,"lineup").allowed);
+ assert.equal(allowed(6,80,"takeoff",240).allowed,false);
+ assert.equal(allowed(6,80).takeoffGateNm,3.5);
+ assert.deepEqual(allowed(4,40).finalSlots,[2]);
+ assert.deepEqual(allowed(4,60).finalSlots,[]);
+ const opposite=arrivalWindow(mk(6),airport,{...plan,ident:"26R"},1,now,now+1000);
+ assert.equal(opposite.allowed,false);assert.deepEqual(opposite.finalSlots,[]);
 });

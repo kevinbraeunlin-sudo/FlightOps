@@ -7,7 +7,9 @@ import {approachActive,finalCoordinates,stepMissedApproach,stepApproach} from ".
 import {wakeCategory,wakeSeconds,towerClimbPose} from "./progressiveTower.js";
 import {LANDING_DECISION_AGL_FT,LANDING_DECISION_ALONG_NM} from "./finalDecision.js";
 export const ARRIVAL_WINDOW_BUFFER_S=30,ARRIVAL_WINDOW_BOUNDARY_NM=3;
-export const LINE_UP_FINAL_GATE_NM=5;
+// Game-only minimum distance for a NEW start; actual time to clear may
+// require substantially more distance. A new line-up keeps its own gate.
+export const LINE_UP_FINAL_GATE_NM=5,TAKEOFF_FINAL_GATE_NM=3.5;
 const UNKNOWN_ARRIVAL_BOUNDARY_NM=10;
 
 // A bounded read-only projection of the simulator's actual terminal legs,
@@ -73,18 +75,21 @@ export function arrivalBoundaryDistance(approach,pose,boundary=ARRIVAL_WINDOW_BO
 // Established, same-direction final: estimate the earliest arrival at the
 // game decision gate using actual and modeled final speeds. Unknown or
 // conflicting runway/heading retains the earlier conservative boundary.
-export function finalSlotDeadline(runway,pose,now,vappIasKt=null,approachFinal=false){
+export function finalSlotDeadline(runway,pose,now,vappIasKt=null,approachFinal=false,phase="takeoff"){
  if(!runway?.threshold||![runway.heading,pose?.lat,pose?.lng,pose?.heading,pose?.groundSpeedKt].every(Number.isFinite))return null;
  const c=finalCoordinates(runway,pose);
  if(!Number.isFinite(c.alongNm)||Math.abs(c.crossNm)>.35||headingError(pose.heading,runway.heading)>15)return null;
  const tas=Number.isFinite(vappIasKt)&&Number.isFinite(pose.altitudeFt)?casToTas(Math.min(180,vappIasKt+20),pose.altitudeFt):220;
  const speed=Math.max(pose.groundSpeedKt,Number.isFinite(tas)?tas:220,180);
  const bound=approachFinal&&Number.isFinite(vappIasKt)&&Number.isFinite(pose.altitudeFt)?Math.max(speed,casToTas(180,pose.altitudeFt)):speed;
- const gateAt=now+Math.max(0,c.alongNm-ARRIVAL_WINDOW_BOUNDARY_NM)/bound*3600000;
+ // Minimum entry gate is checked at the instant a NEW clearance is
+ // requested. It is not a second distance that must still remain after
+ // the departure has physically cleared. Time budget includes actual
+ // line-up (when applicable), roll, protected initial climb and wake.
+ const gate=phase==="lineup"?LINE_UP_FINAL_GATE_NM:TAKEOFF_FINAL_GATE_NM;
+ if(phase!=="committed"&&c.alongNm<=gate+1e-6)return now;
  const thresholdAt=now+Math.max(0,c.alongNm)/bound*3600000;
- // The departure must clear before 3 NM AND at least 30s before
- // the threshold. Do not count the same margin twice.
- return Math.min(gateAt,thresholdAt-ARRIVAL_WINDOW_BUFFER_S*1000);
+ return Math.max(now,thresholdAt-ARRIVAL_WINDOW_BUFFER_S*1000);
 }
 // A landing already on the pavement can use the time until the next
 // final's actual decision height. This is NOT a new takeoff slot.
@@ -159,7 +164,7 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
   // Known Approach finals have a nominal 180 IAS bound, not an
   // unidentified fallback. Retain all departure guard distances.
   const finalVapp=l?.plan?.vappIasKt??(!l&&a?.stage==="Final"?performanceProfile(t.modelId,pinnedPerformanceVersion(a))?.approachIAS:null);
-  const finalDeadline=sameDirection&&(l?.stage==="Final"||!l&&a?.stage==="Final")?(phase==="rollout"?rolloutFinalDeadline(rw,p,now,finalVapp,l?.plan?.fieldFt??a?.fieldFt,!l):finalSlotDeadline(rw,p,now,finalVapp,!l)):null;
+  const finalDeadline=sameDirection&&(l?.stage==="Final"||!l&&a?.stage==="Final")?(phase==="rollout"?rolloutFinalDeadline(rw,p,now,finalVapp,l?.plan?.fieldFt??a?.fieldFt,!l):finalSlotDeadline(rw,p,now,finalVapp,!l,phase)):null;
   const boundary=knownPattern?ARRIVAL_WINDOW_BOUNDARY_NM:UNKNOWN_ARRIVAL_BOUNDARY_NM;
   const routed=!l&&a?arrivalBoundaryDistance(a,p,boundary):null;
   const nm=routed??Math.max(0,distance(p,rw?.threshold??airport)-boundary);
@@ -172,14 +177,14 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
   // threshold reserve, not another 30s on top of that gate.
   const pattern=phase!=="rollout"&&!sameDirection&&plan.ident&&physicalRunway(rw?.ident)===plan.key?patternWindowCurrent(g,now):null;
   let eta=pattern?Math.max(now,pattern.deadline):finalDeadline??Math.max(now,now+gateMs-(knownPattern?Math.max(0,ARRIVAL_WINDOW_BUFFER_S*1000-boundary/gs*3600000):ARRIVAL_WINDOW_BUFFER_S*1000));
-  // New line-ups stop at 5 NM on a verified final. Already lined-up
-  // aircraft retain the separately revalidated 3 NM / 30s start window.
-  if(phase==="lineup"&&finalDeadline!=null&&finalCoordinates(rw,p).alongNm<=LINE_UP_FINAL_GATE_NM+1e-6)eta=now;
+  // Same-direction final requests use a dynamic time budget plus the
+  // minimum entry gates in finalSlotDeadline; opposite/unknown/missed
+  // traffic retains its more conservative policy.
   if(l?.stage==="Final"&&fitsArrivalSlot(clearAt,eta)&&finalDeadline!=null)finalSlots.push(t.id);
   if(earliest===null||eta<earliest){earliest=eta;otherId=t.id;source=pattern?"Approach pattern forecast":l?"Tower landing":a?"Approach "+a.stage:assigned?"Center assigned runway":"Unassigned inbound";arrivalRunway=rw?.ident??null;}
  }
  const allowed=earliest===null||fitsArrivalSlot(clearAt,earliest);
- return {allowed,earliest,otherId,clearAt,source,arrivalRunway,finalSlots:allowed?finalSlots:[],deferredArrivals,bufferSeconds:ARRIVAL_WINDOW_BUFFER_S,decisionGateNm:phase==="rollout"?LANDING_DECISION_ALONG_NM:ARRIVAL_WINDOW_BOUNDARY_NM,lineUpGateNm:LINE_UP_FINAL_GATE_NM,slackSeconds:earliest===null?null:(earliest-clearAt)/1000};
+ return {allowed,earliest,otherId,clearAt,source,arrivalRunway,finalSlots:allowed?finalSlots:[],deferredArrivals,bufferSeconds:ARRIVAL_WINDOW_BUFFER_S,decisionGateNm:phase==="rollout"?LANDING_DECISION_ALONG_NM:TAKEOFF_FINAL_GATE_NM,lineUpGateNm:LINE_UP_FINAL_GATE_NM,takeoffGateNm:TAKEOFF_FINAL_GATE_NM,slackSeconds:earliest===null?null:(earliest-clearAt)/1000};
 }
 export function arrivalWakeUntil(state,airportId,plan,modelId){
  let at=0;

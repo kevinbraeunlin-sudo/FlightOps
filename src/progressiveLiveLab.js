@@ -483,7 +483,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
       // A departure already rolling/climbing may finish before the
       // incoming final reaches its decision gate. Never assume a waiting
       // aircraft will start. The final gate rechecks actual clearance.
-      const deadline=finalSlotDeadline(plan,g.pose,now,plan?.vappIasKt);
+      const deadline=finalSlotDeadline(plan,g.pose,now,plan?.vappIasKt,false,"committed");
       const sharing=owners.filter(o=>{
        if(!plan||o.key!==plan.key||o.ident!==plan.ident||!["Takeoff","Initial climb"].includes(o.stage))return false;
        const dep=tailById(o.id),z=dep&&record(dep)?.groundPreview?.tower;
@@ -516,7 +516,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    else if(arrivalPlanMissing&&next.approach.stage==="Unresolved")next.approach={...next.approach,reason:"Arrival plan unavailable; "+next.approach.reason};
    const appliedSpeed=Number.isFinite(command?.speedIasKt)&&(next.approach.stage==="Final"||next.approach.stage==="Complete")?{...speedCommand,speedIasKt:command.speedIasKt,untilNm:command.untilNm??finalSpeedGate(command.speedIasKt)}:null;
    g.approach={...next.approach,sequence,speedInstruction:appliedSpeed};g.pose=next.pose;
-   if(g.approach.stage==="Complete"){granted.add(key);g.landingHandoff=makeLandingHandoff(g.approach,g.pose,at);g.stage="Awaiting Tower landing";if(landingEnabled&&plan){g.landing=beginLanding(g.landingHandoff,plan,at);g.stage="Tower final";}}
+   if(g.approach.stage==="Complete"){granted.add(key);g.landingHandoff=makeLandingHandoff(g.approach,g.pose,at);g.stage="Awaiting Tower landing";if(landingEnabled&&plan){g.landing={...beginLanding(g.landingHandoff,plan,at),clearance:{granted:false,reason:"Awaiting actual runway clearance check",at}};g.stage="Tower final";}}
    else g.stage=g.approach.stage==="Go-around"?"Go-around":"Approach "+g.approach.stage.toLowerCase();
   }
  }

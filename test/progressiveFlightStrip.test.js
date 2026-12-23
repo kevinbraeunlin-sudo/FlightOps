@@ -32,3 +32,12 @@ test('line-up and takeoff separate, airborne controllers and arrival handoff der
  // No synthetic Delivery grant for earlier checkpoints.
  assert.ok(!s.clearances.some(x=>x.controller==='Delivery'));
 });
+
+test("ordinary taxi and runway holding contact are separate from Tower runway grants",()=>{
+ const r=record();r.actual.OUT=2000;r.groundPreview={stage:"Taxi-out",motion:{complete:false}};assert.equal(stripController(r),"Ground");
+ r.groundPreview.stage="Holding point";r.groundPreview.motion.complete=true;r.towerContactAt=3000;
+ const t={phase:"Holding point"},strip=flightStrip(r,t,3000);
+ assert.equal(strip.controller,"Tower");
+ assert.ok(strip.clearances.some(x=>x.action==="Ground → Tower"&&x.at===3000));
+ assert.ok(!strip.clearances.some(x=>x.action==="Line-up"||x.action==="Takeoff"));
+});

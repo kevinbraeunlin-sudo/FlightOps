@@ -39,6 +39,8 @@ try{
   const held=g?.stage==="Holding point",exitHeld=typeof g?.blocker==="string"&&(g.blocker==="arrival-exit:2"||g.blocker.startsWith("opposing-taxi:2:1:"))&&g.motion?.v<=.01,waiting=dep.airportId===airport.id&&d.actual.OUT==null&&["Ready for departure","Final checks","Boarding","Ground handling"].includes(dep.phase);
   const pose=a?.pose,rw=l?.plan??a?.approach?.runway,along=final&&pose&&rw?finalCoordinates(rw,pose).alongNm:null;
   if(mode==="final"&&g?.stage==="Taxi-out"&&Number.isFinite(g.departureWindowForecast?.clearAt)&&!result.earlyTaxi){result.earlyTaxi={at,forecast:g.departureWindowForecast,arrivalStage:a?.approach?.stage};save();}
+  if(held){assert.ok(Number.isFinite(d.towerContactAt)&&d.towerContactAt<=at,"Actual runway holding point must be on Tower frequency");result.towerContactAt??=d.towerContactAt;}
+  if(same&&l?.stage==="Final"&&owners.some(o=>o.id===1&&o.key===l.plan.key&&["Line-up","Line-up ready","Takeoff","Initial climb"].includes(o.stage))){assert.equal(l.clearance?.granted,false,"Landing clearance granted while actual departure owns runway");result.withheldDuringDeparture??={at,reason:l.clearance?.reason};}
   if(same&&(final||rolling)&&waiting){result.gateOverlap??={at,phase:dep.phase,arrivalStage:l?.stage??a?.approach?.stage,alongNm:along};if(dep.phase==="Ready for departure")result.readyGateOverlap??={at,phase:dep.phase,arrivalStage:l?.stage??a?.approach?.stage,alongNm:along};}
   if(same&&final&&held){
    result.holdingFinal??={at,wait:g.towerWait,alongNm:along,window:g.arrivalWindow};
@@ -79,6 +81,7 @@ try{
  result.terminalGround={report:liveLabReport(state,scenario),aircraft:[d,r].map(rec=>{const q=rec.groundPreview;return {id:rec.aircraftId,stage:q?.stage,pose:q?.pose,motion:q?.motion,blocker:q?.blocker,reason:q?.reason,towerWait:q?.towerWait,crossingYields:q?.crossingYields,lastRecovery:q?.lastRecovery,route:q?.taxiIn?.route??q?.taxi?.route};})};
  // Departure return leg may finish later than the conflict observation window.
  assert.ok(Number.isFinite(d.actual.OFF)&&Number.isFinite(r.actual.IN),"Actual departure and inbound on-block must complete");
+ assert.ok(Number.isFinite(d.towerContactAt)&&d.towerContactAt<=g.tower.grantedAt,"Tower contact must precede runway entry");
  if(mode==="gate"){
   assert.ok(result.opposingHold&&result.opposingRelease,"Actual opposing taxi hold and release must be observed for late arrival");
   assert.ok(Number.isFinite(result.opposingRelease.arrivalVacatedAt)&&result.opposingRelease.at>=result.opposingRelease.arrivalVacatedAt&&result.opposingRelease.at<r.actual.IN,"Departure must resume after arrival vacates and before arrival on-block");
