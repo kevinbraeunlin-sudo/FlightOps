@@ -1,8 +1,9 @@
 import {runSimulationJob,groundDelta,rememberGround} from "./simulationJobs.js";
 import {createSimulationQueue} from "./simulationQueue.js";
+import {decodeCheckpointResponse} from "./simulationRecordDelta.js";
 const queue=createSimulationQueue(5),sentGround=new Map();
-let worker=null,active=null,serial=0,mode="idle",completed=0,lastMs=null,lastError=null;
-export function simulationDiagnostics(){return {mode,completed,lastMs,lastError,queued:queue.size(),active:active?.job.type||null};}
+let worker=null,active=null,serial=0,mode="idle",completed=0,lastMs=null,lastError=null,lastRecordDelta=null;
+export function simulationDiagnostics(){return {mode,completed,lastMs,lastError,lastRecordDelta,queued:queue.size(),active:active?.job.type||null};}
 function finish(error,value,ms){
  const task=active;if(!task)return;active=null;clearTimeout(task.timer);
  if(error){lastError=String(error);task.reject(error);}else{completed++;lastMs=ms;lastError=null;task.resolve(value);}
@@ -13,7 +14,17 @@ function createWorker(){
  if(mode==="local")return false;
  try{
   worker=new Worker(new URL("./simulationWorker.js",import.meta.url),{type:"module"});const instance=worker;mode="worker";
-  worker.onmessage=({data:m})=>{if(!active||m.id!==active.id)return;m.ok?finish(null,m.value,m.ms):finish(Error(m.error));};
+  worker.onmessage=({data:m})=>{
+   if(worker!==instance||!active||m.id!==active.id)return;
+   if(!m.ok){finish(Error(m.error));return;}
+   let value;
+   try{
+    if(m.recordDelta!=null&&!active.recordDelta)throw Error("Unexpected simulation record delta");
+    value=decodeCheckpointResponse(active.job.state,m);
+    if(active.recordDelta)lastRecordDelta=m.recordDelta?{total:m.recordDelta.keys.length,reused:m.recordDelta.reused.length,sent:m.recordDelta.keys.length-m.recordDelta.reused.length}:null;
+   }catch(e){resetWorker();finish(e);return;}
+   finish(null,value,m.ms);
+  };
   worker.onerror=e=>{if(worker!==instance)return;const error=Error(e.message||"Simulation worker failed");resetWorker();if(!completed)mode="local";finish(error);};
   worker.onmessageerror=()=>{if(worker!==instance)return;resetWorker();finish(Error("Simulation response could not be decoded"));};
   return true;
@@ -30,12 +41,12 @@ function pump(){
   let environment=null,delta=null;
   if(env){const {ground,...rest}=env;environment=rest;delta=groundDelta(sentGround,ground);}
   task.timer=setTimeout(()=>{resetWorker();finish(Error("Simulation calculation timed out; retry from last saved checkpoint"));},90000);
-  worker.postMessage({id:task.id,job:task.job,environment,delta});
+  worker.postMessage({id:task.id,job:task.job,environment,delta,recordDelta:task.recordDelta});
   if(env)rememberGround(sentGround,env.ground);
  }catch(e){resetWorker();finish(e);}
 }
 export function requestSimulation(job,environment=null,{key=job.type,priority=0,interruptForecast=false}={}){
- return new Promise((resolve,reject)=>{queue.add({id:++serial,key,priority,job,environment,resolve,reject,timer:null});
+ return new Promise((resolve,reject)=>{queue.add({id:++serial,key,priority,job,environment,resolve,reject,timer:null,recordDelta:key==="automatic-sync"&&job.type==="action"&&job.action?.type==="syncDispatcher"&&!!job.state?.poeOperations});
   // Only an overdue authoritative replay can interrupt a read-only forecast.
   // Never terminate an active action or a local compatibility calculation.
   if(interruptForecast&&worker&&active?.job.type==="forecast"&&active.priority<priority){resetWorker();finish(Error("Simulation request superseded by catch-up"));}else pump();});
