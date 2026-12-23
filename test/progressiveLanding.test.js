@@ -171,3 +171,15 @@ test("landing clearance is withheld during actual departure line-up, takeoff and
  }
  assert.equal(landingClearance(s,plan,1,pose,[]).granted,true);
 });
+
+test("long A380 final is not aborted by the old eight-minute timeout",()=>{
+ const r={...runway,opposite:offset(threshold,90,4500/1852),lengthFt:14764};
+ const p={...pose,...offset(threshold,270,24),altitudeFt:1000+318*24.22,aglFt:318*24.22,groundSpeedKt:casToTas(170,1000+318*24.22)};
+ const h={...handoff,modelId:"a380-800",runway:r,pose:p},plan=landingPlan(h,h.modelId);
+ assert.ok(plan);
+ const l=beginLanding(h,plan,0),end=run(l,p,900000);
+ assert.equal(end.touches,1);assert.ok(end.landing.touchdownAt>480000);
+ assert.equal(end.landing.stage,"Awaiting runway exit");
+ const mid=run(l,p,480000);assert.equal(mid.landing.stage,"Final");
+ assert.deepEqual(run(mid.landing,mid.pose,900000),end);
+});
