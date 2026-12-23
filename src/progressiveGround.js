@@ -1,7 +1,8 @@
 // POE-03: mapped pushback and release-pose route planning, simulation only.
 // The initial forward route is a feasibility probe, never a clearance or a
 // committed taxi trajectory. AFC/Tower will grant movement in subsequent stages.
-import {planGroundDeparture,planGroundDepartureFromRelease} from "./groundMovement.js";
+import {planGroundDeparture,planGroundDepartureFromRelease,planGroundDepartureVerified} from "./groundMovement.js";
+import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from "./liveAircraftGround.js";
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 import {airportRunwaySelection,bearing,distance} from "./runwayPlanning.js";
 import {requiredDepartureTow} from "./airportSurfacePolicy.js";
@@ -92,14 +93,32 @@ export function prepareProgressiveGround(ctx,route,modelId,stand,at,load=null){
  const retry=prepareGroundAtStand(ctx,route,modelId,refreshed,at,load);
  return retry.stage==="Blocked"?first:retry;
 }
+// Exact legacy Gate 67 only. No cross-source stand equivalence or new
+// geometry; retain the normal attempt and all existing graph constraints.
+export function legacyGate67RecoveryEligible(data,route,modelId,stand){
+ return data?.source!=="x-plane-apt.dat"&&String(route?.origin?.icao||route?.origin?.ident).toUpperCase()==="MMMX"&&modelId==="787-9"&&stand?.id==="way/514065005"&&stand.label==="67"&&data?.features?.some(f=>f.id===stand.id&&f.kind==="parking_position"&&f.ref==="67")&&!!stand.position;
+}
+export function verifiedDepartureHandoff(data,origin,modelId,stand,runway,probe,barriers){
+ const g=probe?.ground;if(g?.version!==4||!g.departure||!barriers.length)return false;
+ try{
+  const taxi=liveGroundPath(g.points,modelId,g.speedKt),first=livePose(taxi,0);
+  const limit=liveRunwayLimit(taxi,barriers,origin,runway.ident);
+  if(!["holding point","runway crossing required"].includes(limit.kind)||limit.distance<.1)return false;
+  if(g.departure.mode==="rollout")return metres(first,stand.position)<=.1&&turn(first.heading,stand.heading)<=5;
+  if(g.departure.mode!=="pushback")return false;
+  const reverse=g.departure.reverse,push=liveGroundPath(reverse,modelId,g.speedKt,true),start=livePose(push,0),end=livePose(push,push.length);
+  const pushLimit=liveRunwayLimit(push,barriers,origin,null,0,true);
+  return pushLimit.kind==="pushback complete"&&pushLimit.distance===push.length&&metres(start,stand.position)<=.1&&turn(start.heading,stand.heading)<=5&&metres(end,first)<=.1&&turn(end.heading,first.heading)<=2&&!!releaseAnchor(data,reverse,end);
+ }catch{return false;}
+}
 function prepareGroundAtStand(ctx,route,modelId,stand,at,load=null){
  const data=ctx.data;
  if(requiredDepartureTow(route.origin,stand,modelId))return {stage:"Blocked",stand,reason:"Published special towing procedure required before self-taxi; verified release point not configured"};
  if(data?.source==="x-plane-apt.dat")return prepareXpPoeGround(ctx,route,modelId,stand,at,runwayChoices(ctx,route,modelId,at));
  if(!stand?.position||stand.parkingVersion!==2||!stand.accessPath?.length)return {stage:"Blocked",reason:"No verified mapped stand"};
- const options=[];
- for(const [rank,runway] of runwayChoices(ctx,route,modelId,at).entries()){
-  const best=planGroundDeparture(data,ctx.profile,route.origin.id,modelId,stand,runway,null,route.id,[],at,1,false);
+ const options=[],runways=runwayChoices(ctx,route,modelId,at);
+ const collect=(best,rank,runway)=>{
+
   for(const probe of variants(best)){
   const g=probe?.ground;if(g?.version!==4||!g.departure)continue;
   const taxiM=routeMetres(g.points),effectiveTaxiM=probe.path.smartRouting?Math.max(taxiM,probe.path.routingCost):taxiM;
@@ -111,6 +130,14 @@ function prepareGroundAtStand(ctx,route,modelId,stand,at,load=null){
   const start=smoothGroundPosition(plan,0),end=smoothGroundPosition(plan,plan.durationMs+1),release=releaseAnchor(data,reverse,end);
   if(!release||metres(start,stand.position)>.1||turn(start.heading,stand.heading)>5)continue;
   options.push({rank,runway,node:probe.runwayNodeId,taxiM,effectiveTaxiM,pushbackM:routeMetres(reverse),result:{stage:"Pushback",mode:"pushback",stand,runwayEnd:runway.ident,startedAt:at,endsAt:at+plan.durationMs,reverse,speedKt:g.speedKt,modelId}});
+  }
+ }
+ for(const [rank,runway] of runways.entries())collect(planGroundDeparture(data,ctx.profile,route.origin.id,modelId,stand,runway,null,route.id,[],at,1,false),rank,runway);
+ if(!options.length&&legacyGate67RecoveryEligible(data,route,modelId,stand)){
+  const barriers=runwayBarriers(data,route.origin);
+  for(const [rank,runway] of runways.entries()){
+   const accept=probe=>verifiedDepartureHandoff(data,route.origin,modelId,stand,runway,probe,barriers);
+   collect(planGroundDepartureVerified(data,ctx.profile,route.origin.id,modelId,stand,runway,route.id,accept),rank,runway);
   }
  }
  return pickDeparture(options,route,load)??{stage:"Blocked",stand,reason:"No valid mapped pushback or forward exit"};

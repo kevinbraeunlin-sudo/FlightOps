@@ -75,14 +75,21 @@ export function planGroundDepartureFromRelease(data,profile,airportId,modelId,st
  if(!release?.prefix?.length||!data?.graph?.nodes?.[release.nodeId])return null;
  return solveGroundDeparture(data,profile,airportId,modelId,stand,runway,null,routeId,trafficBlocks,1,release);
 }
-function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,trafficBlocks=[],dynamicsVersion=0,release=null){
- const attempt=s=>solveGroundDepartureSingle(data,profile,airportId,modelId,s,runway,requestOverride,routeId,trafficBlocks,dynamicsVersion,release);
+// Reuse the same bounded directed solver, but reject unusable physical
+// handoffs before they can hide later branches at the same runway entry.
+// Deliberately uncached: the caller's acceptance function is not a cache key.
+export function planGroundDepartureVerified(data,profile,airportId,modelId,stand,runway,routeId,accept){
+ if(!data||!stand||!runway||typeof accept!=="function")return null;
+ return solveGroundDeparture(data,profile,airportId,modelId,munichD3Access(data,stand),runway,null,routeId,[],1,null,accept);
+}
+function solveGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,trafficBlocks=[],dynamicsVersion=0,release=null,accept=null){
+ const attempt=s=>solveGroundDepartureSingle(data,profile,airportId,modelId,s,runway,requestOverride,routeId,trafficBlocks,dynamicsVersion,release,accept);
  let best=attempt(stand);if(release)return best;
  // Rank every verified mapped branch by the same preference/corridor score.
  for(const alternate of mexicoAlternateStands(data,stand)){const result=attempt(alternate);if(result&&(!best||result.fixedRank>best.fixedRank||result.fixedRank===best.fixedRank&&(result.corridorRank>best.corridorRank||result.corridorRank===best.corridorRank&&result.score<best.score)))best=result;}
  return best;
 }
-function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,trafficBlocks=[],dynamicsVersion=0,release=null){
+function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,trafficBlocks=[],dynamicsVersion=0,release=null,accept=null){
  if(!data||!stand||!runway||!surfaceRunwayAllowed(data,runway.ident,modelId))return null;
  // New EDDF V departures require a resolved forward exit. Do not silently
  // push back an old parked V snapshot; the owner may reposition it explicitly.
@@ -176,6 +183,7 @@ function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,
    const fixedRank=option.rank,corridorRank=path.corridorPreserved===false?-1:0;
    const alignedHeading=bearing(lineUp,runway.opposite),components=windComponents(alignedHeading,runway.wind);
    const candidate={score,corridorRank,fixed:option.mode==="full",fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,...(dynamicsVersion?{dynamicsVersion}:{}),standId:stand.id,points,speedKt,durationMs:plan.durationMs,taxiRoute:taxiRouteInfo(path,option,options[0],data),...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:alignedHeading,headwindKt:components?.headwindKt??null,crosswindKt:components?.crosswindKt??null,lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
+   if(accept&&!accept(candidate))continue;
    const prior=alternatives.get(c.node);if(!prior||fixedRank>prior.fixedRank||fixedRank===prior.fixedRank&&(corridorRank>prior.corridorRank||corridorRank===prior.corridorRank&&score<prior.score))alternatives.set(c.node,candidate);
    if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(corridorRank>best.corridorRank||corridorRank===best.corridorRank&&score<best.score))best=candidate;
    solved=true;if(!compact)break;

@@ -34,3 +34,35 @@ import {refreshParkedDepartureStand} from "../src/progressiveGround.js";
 import {departurePlanRetryEligible,departurePlanWakeAt,DEPARTURE_PLAN_RETRY_MS} from "../src/departurePlanRetry.js";
 test("saved blocked preflight retries only before OUT and at identical stopped stand",()=>{const t={phase:"Ready for departure"},g={stage:"Blocked",stand,reason:"No valid mapped pushback or forward exit"},r={scheduled:at,actual:{},groundPreview:g};assert.ok(departurePlanRetryEligible(t,r,stand));assert.equal(departurePlanWakeAt(t,r,stand,at,1000),at+1000);assert.equal(departurePlanWakeAt(t,{...r,groundPreview:{...g,departureRetryAt:at+DEPARTURE_PLAN_RETRY_MS}},stand,at,1000),at+DEPARTURE_PLAN_RETRY_MS);assert.ok(!departurePlanRetryEligible(t,{...r,actual:{OUT:at}},stand));assert.ok(!departurePlanRetryEligible(t,{...r,groundPreview:{...g,reverse:[park,j]}},stand));assert.ok(!departurePlanRetryEligible(t,{...r,groundPreview:{...g,pose:{...park,heading:stand.heading,groundSpeedKt:3}}},stand));assert.ok(!departurePlanRetryEligible(t,r,{...stand,position:right}));assert.ok(!departurePlanRetryEligible({...t,phase:"Taxi-out"},r,stand));});
 test("stale parked access can refresh only from exact current mapped stop and heading",()=>{const stale={...stand,nodeId:99,accessPath:[park,left]};assert.deepEqual(refreshParkedDepartureStand(stale,stand,data),stand);assert.equal(refreshParkedDepartureStand(stale,{...stand,heading:stand.heading+180},data),null);assert.equal(refreshParkedDepartureStand(stale,{...stand,id:"way/999"},data),null);assert.equal(refreshParkedDepartureStand(stale,{...stand,nodeId:2},data),null);});
+
+import {legacyGate67RecoveryEligible,verifiedDepartureHandoff} from "../src/progressiveGround.js";
+import {planGroundDepartureVerified} from "../src/groundMovement.js";
+import {liveGroundPath,livePose,liveShape} from "../src/liveAircraftGround.js";
+import {blockedDepartureReport} from "../src/blockedDepartureReport.js";
+test("legacy Gate67 recovery is exact-source scoped, never a native admission or a different stand",()=>{
+ const d={source:"OSM",features:[{id:"way/514065005",kind:"parking_position",ref:"67"}]},r={origin:{icao:"MMMX"}},s={id:"way/514065005",label:"67",position:park};
+ assert.equal(legacyGate67RecoveryEligible(d,r,"787-9",s),true);
+ assert.equal(legacyGate67RecoveryEligible({...d,source:"x-plane-apt.dat"},r,"787-9",s),false);
+ assert.equal(legacyGate67RecoveryEligible(d,r,"777-300er",s),false);
+ assert.equal(legacyGate67RecoveryEligible(d,r,"787-9",{...s,id:"xp-stand/57"}),false);
+ assert.equal(legacyGate67RecoveryEligible(d,{origin:{icao:"MMMY"}},"787-9",s),false);
+});
+test("verified departure search rejects candidates before selection without inventing a route",()=>{
+ const runway={ident:"09",threshold:entry,opposite,lengthFt:9700,heading:bearing(entry,opposite),wind:null};
+ const base=planGroundDepartureVerified(data,ctx.profile,1,"a320neo",stand,runway,1,()=>true);
+ assert.ok(base);
+ let examined=0;
+ const rejected=planGroundDepartureVerified(data,ctx.profile,1,"a320neo",stand,runway,1,()=>{examined++;return false;});
+ assert.ok(examined>0);assert.equal(rejected,null);
+ const barriers=[{key:"09/27",shape:liveShape({...entry,heading:90},"a380-800",origin)}];
+ assert.equal(verifiedDepartureHandoff(data,origin,"a320neo",stand,runway,base,[]),false);
+ assert.equal(verifiedDepartureHandoff(data,origin,"a320neo",{...stand,position:right},runway,base,barriers),false);
+});
+test("blocked departure diagnostic retains exact stand and pack, excludes moved tails, no mutation",()=>{
+ const g={stage:"Blocked",stand,reason:"No valid mapped pushback or forward exit",departureRetryAt:at+900000};
+ const record={routeId:1,originId:1,scheduled:at,actual:{},groundPreview:g};
+ const p={fleet:[{id:1,registration:"XA-MAC"},{id:2,registration:"XA-OTHER"}],routes:[route],airportPreferences:[{airportId:1}]};
+ const state={revision:3,poeOperations:{scenario:{profile:p},lifecycle:{cursor:at,tails:[{id:1,modelId:"787-9",phase:"Ready for departure",flightKey:"one"},{id:2,phase:"Ready for departure",flightKey:"two"}],records:{one:record,two:{...record,actual:{OUT:at}}},parkedStands:{1:stand}},environmentSignature:[[1,123,456]],weather:{winds:{}}}};
+ const before=JSON.stringify(state),report=blockedDepartureReport(state,{ground:{1:data},runways:{1:[]},stands:{1:[stand]}},at);
+ assert.equal(report.blocked.length,1);assert.equal(report.blocked[0].tail.registration,"XA-MAC");assert.equal(report.blocked[0].parkedStand,stand);assert.equal(report.airports[0].ground,data);assert.equal(JSON.stringify(state),before);
+});
