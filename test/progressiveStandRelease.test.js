@@ -139,21 +139,48 @@ test("MMMX exact Gate 67 conditional release diagnostic preserves actual owner a
  assert.ok(evidence.every(e=>e.release||e.diagnostics.length),"Every rejected forecast must expose a diagnostic reason");
  assert.ok(accepted,"Expected a verified conditional Gate 67 reservation before departure");
  assert.equal(accepted.r.arrivalStand.releaseForecast.releaseStage,"Onward taxi to first hold");
- const assignedAt=accepted.r.arrivalStand.assignedAt,ownerKey=state.tails[0].flightKey;
+ const assignedAt=accepted.r.arrivalStand.assignedAt,initialForecast=accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt,ownerKey=state.tails[0].flightKey;
+ const continuity=[];let lastStage=null,lastCheck=-Infinity,negativeChecked=false;
  let obstructed=false,clearAt=null,vs=[];
  for(let at=f.start+300*MIN;at<=f.start+315*MIN;at+=1000){
   state=advanceLiveProgressiveDay(state,at,f.ctx);
   const t=state.tails[0],g=state.records[ownerKey].groundPreview,pose=t.airportId===airport.id?g?.pose:null;
   if(state.records[ownerKey].actual.OUT==null)continue;
-  vs=pose?[{id:1,modelId:t.modelId,pose}]:[];
+  const m=g?.motion,active=m&&!m.complete&&["Pushback","Taxi route ready","Taxi-out"].includes(g.stage)&&g.tugService?.stage!=="Coupling tug";
+  vs=pose?[{id:1,modelId:t.modelId,pose,...(active?{path:liveGroundPreviewPath(t,g),s:m.s,v:m.v,end:m.end}:{})}]:[];
   const snapshot={...state,tails:[...state.tails,inbound],records:{...state.records,"probe-inbound":accepted.r}};
   if(pose&&liveShapesConflict([liveShape({...stand.position,heading:stand.heading},inbound.modelId,airport)],[liveShape(pose,t.modelId,airport)])){
-   assert.equal(arrivalStandPool(ctx,snapshot,inbound,accepted.r,at,b,vs).pick([stand]),null);obstructed=true;continue;
+   assert.equal(arrivalStandPool(ctx,snapshot,inbound,accepted.r,at,b,vs).pick([stand]),null);obstructed=true;
+   const stage=g.stage+":"+(g.tugService?.stage??"");
+   if(at-lastCheck>=30000||stage!==lastStage){
+    const before=JSON.stringify(snapshot);
+    const next=reserveArrivalStand(ctx,snapshot,inbound,accepted.r,at,b,vs,"Approach",null,accepted.probe);
+    assert.equal(next.status,"Reserved",JSON.stringify({stage,at,reason:next.reason,owner:g.reason,blocker:g.blocker,motion:g.motion,tug:g.tugService}));
+    assert.equal(next.assignedAt,assignedAt);assert.equal(next.releaseForecast?.aircraftId,1);assert.equal(next.releaseForecast?.moving,true);assert.equal(next.releaseForecast?.checkedAt,at);
+    assert.equal(JSON.stringify(snapshot),before,"Forecast must be read only");
+    if(!negativeChecked){
+     const delayed=structuredClone(snapshot);delayed.records[ownerKey].groundPreview.blocker=999;
+     assert.equal(reserveArrivalStand(ctx,delayed,inbound,accepted.r,at,b,vs,"Approach",null,accepted.probe).status,"Pending");
+     const missing=reserveArrivalStand(ctx,snapshot,inbound,accepted.r,at,b,[],"Approach",null,accepted.probe);
+     assert.equal(missing.status,"Pending","Missing owner pose cannot confirm vacancy");
+     const late={...accepted.r,estimatedArrival:at+60000};
+     assert.equal(reserveArrivalStand(ctx,snapshot,inbound,late,at,b,vs,"Approach",null,accepted.probe).status,"Pending");
+     const restored=structuredClone(snapshot);
+     assert.deepEqual(reserveArrivalStand(ctx,restored,inbound,restored.records["probe-inbound"],at,b,vs,"Approach",null,accepted.probe),next);
+     negativeChecked=true;
+    }
+    continuity.push({at,stage,predictedAt:next.releaseForecast.estimatedReleaseAt,s:g.motion.s,v:g.motion.v});
+    accepted.r.arrivalStand=next;lastStage=stage;lastCheck=at;
+   }
+   continue;
   }
   if(obstructed&&arrivalStandPool(ctx,snapshot,inbound,accepted.r,at,b,vs).pick([stand])){clearAt=at;break;}
  }
  assert.ok(obstructed&&clearAt!==null,"Actual departure must physically clear Gate 67");
- assert.ok(clearAt<=accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt,"Actual vacancy later than conservative forecast");
+ assert.ok(clearAt<=initialForecast,"Actual vacancy later than initial conservative forecast");
+ assert.ok(continuity.some(x=>x.stage.startsWith("Pushback"))&&continuity.some(x=>x.stage.startsWith("Taxi-out")),"Must retain claim through actual pushback and taxi-out");
+ assert.ok(continuity.some(x=>x.stage.includes("Disconnecting tug")),"Must exercise tug disconnect");
+ console.log("GATE67_CONTINUITY "+JSON.stringify(continuity));
  const snapshot={...state,tails:[...state.tails,inbound],records:{...state.records,"probe-inbound":accepted.r}};
  const confirmed=reserveArrivalStand(ctx,snapshot,inbound,accepted.r,clearAt,b,vs,"Approach",null,accepted.probe);
  assert.equal(confirmed.status,"Reserved");assert.equal(confirmed.assignedAt,assignedAt);assert.equal(confirmed.releaseForecast,undefined);
