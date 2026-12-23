@@ -55,7 +55,8 @@ export function verifyGateRelease(f,gate){
  }
  console.log("GATE"+gate+"_FORECAST "+JSON.stringify(evidence));
  assert.ok(accepted,"Expected a verified conditional Gate "+gate+" reservation before departure");
- const ownerKey=state.tails.find(x=>x.id===ownerId).flightKey;
+ const ownerKey=state.tails.find(x=>x.id===ownerId).flightKey,initialForecast=accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt;
+ const continuity=[];let lastCheck=-Infinity,lastStage=null;
  let obstructed=false,clearAt=null,vs=[];
  for(let at=f.start+departureMinute*MIN;at<=f.start+(departureMinute+20)*MIN;at+=1000){
   state=advanceLiveProgressiveDay(state,at,f.ctx);
@@ -63,15 +64,26 @@ export function verifyGateRelease(f,gate){
   vs=vehicles(state);
   const owner=vs.find(v=>v.id===ownerId),s=snapshot(state,accepted.r);
   if(owner&&liveShapesConflict([liveShape({...stand.position,heading:stand.heading},modelId,airport)],[liveShape(owner.pose,modelId,airport)])){
-   assert.equal(arrivalStandPool(ctx,s,inbound,accepted.r,at,barriers,vs).pick([stand]),null);obstructed=true;continue;
+   assert.equal(arrivalStandPool(ctx,s,inbound,accepted.r,at,barriers,vs).pick([stand]),null);obstructed=true;
+   const g=state.records[ownerKey].groundPreview,stage=g.stage+":"+(g.tugService?.stage??"");
+   if(at-lastCheck>=30000||stage!==lastStage){
+    const next=reserveArrivalStand(ctx,s,inbound,accepted.r,at,barriers,vs,"Approach",null,accepted.probe);
+    assert.equal(next.status,"Reserved",JSON.stringify({gate,at,stage,reason:next.reason,ownerReason:g.reason,blocker:g.blocker,motion:g.motion}));
+    assert.equal(next.assignedAt,accepted.at);assert.equal(next.releaseForecast?.aircraftId,ownerId);assert.equal(next.releaseForecast?.moving,true);
+    accepted.r.arrivalStand=next;const shared=snapshot(state,accepted.r);
+    assert.equal(reserveArrivalStand(ctx,shared,competitor,shared.records["probe-competitor"],at,barriers,vs,"Approach",null,accepted.probe).status,"Pending");
+    continuity.push({at,stage,predictedAt:next.releaseForecast.estimatedReleaseAt,s:g.motion.s,v:g.motion.v});lastCheck=at;lastStage=stage;
+   }
+   continue;
   }
   if(obstructed&&arrivalStandPool(ctx,s,inbound,accepted.r,at,barriers,vs).pick([stand])){clearAt=at;break;}
  }
  assert.ok(obstructed&&clearAt!==null,"Actual owner departure must physically clear Gate "+gate);
- assert.ok(clearAt<=accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt,"Actual vacancy later than conservative forecast");
+ assert.ok(clearAt<=initialForecast,"Actual vacancy later than initial conservative forecast");
+ assert.ok(continuity.length>0,"Moving-owner revalidation must be exercised");
  const confirmed=reserveArrivalStand(ctx,snapshot(state,accepted.r),inbound,accepted.r,clearAt,barriers,vs,"Approach",null,accepted.probe);
  assert.equal(confirmed.status,"Reserved");assert.equal(confirmed.assignedAt,accepted.at);assert.equal(confirmed.releaseForecast,undefined);assert.equal(accepted.r.actual.ON,undefined);assert.equal(accepted.r.actual.IN,undefined);
- const result={airport:airport.icao,gate:stand.label,standId,modelId,assignedAt:accepted.at,predictedAt:accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt,actualClearAt:clearAt,out:state.records[ownerKey].actual.OUT,stage:state.records[ownerKey].groundPreview?.stage,releaseStage:accepted.r.arrivalStand.releaseForecast.releaseStage,motionSeconds:accepted.r.arrivalStand.releaseForecast.motionSeconds,arrivalPlan:accepted.r.arrivalStand.arrivalPlan,evidence};
+ const result={airport:airport.icao,gate:stand.label,standId,modelId,assignedAt:accepted.at,predictedAt:initialForecast,lastPrediction:accepted.r.arrivalStand.releaseForecast.estimatedReleaseAt,continuity,actualClearAt:clearAt,out:state.records[ownerKey].actual.OUT,stage:state.records[ownerKey].groundPreview?.stage,releaseStage:accepted.r.arrivalStand.releaseForecast.releaseStage,motionSeconds:accepted.r.arrivalStand.releaseForecast.motionSeconds,arrivalPlan:accepted.r.arrivalStand.arrivalPlan,evidence};
  console.log("GATE"+gate+"_ACTUAL_RELEASE "+JSON.stringify(result));
  return result;
 }
