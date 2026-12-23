@@ -364,3 +364,6 @@ test("provisional wake matrix distinguishes super heavy and medium leaders",()=>
 });
 
  test("McDonnell Douglas variants use Heavy wake",()=>{for(const id of ["dc-10","dc-10f","md-11","md-11f"])assert.equal(wakeCategory(id),"heavy");});
+
+import {arrivalWakeGapNm,finalWakeGapNm} from "../src/wakeSeparation.js";
+test("Shared arrival wake matrix is directional and independent of departure timers",()=>{const cats=["super","heavy","medium","light"],expected=[[3,5,7,8],[3,4,5,6],[3,3,3,5],[3,3,3,3]];for(let i=0;i<4;i++)for(let j=0;j<4;j++)assert.equal(arrivalWakeGapNm(cats[i],cats[j]),expected[i][j]);assert.equal(finalWakeGapNm("a380-800","md-11"),5);assert.equal(finalWakeGapNm("md-11","a320neo"),5);assert.equal(wakeSeconds("super","heavy"),120);assert.throws(()=>arrivalWakeGapNm("unknown","medium"));});

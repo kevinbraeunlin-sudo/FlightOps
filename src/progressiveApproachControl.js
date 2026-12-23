@@ -3,15 +3,11 @@ import {distance,offset} from "./runwayPlanning.js";
 import {performanceProfile,pinnedPerformanceVersion,casToTas,tasToCas} from "./flightPerformance.js";
 import {finalSpeedTarget,selectFinalSpeedInstruction,FINAL_SPEED_RELEASE_NM,FINAL_SPEED_RATE_KT_S} from "./finalSpeed.js";
 import {physicalRunway} from "./runwayIdentity.js";
-import {wakeCategory,wakeSeconds} from "./progressiveTower.js";
+import {wakeCategory,wakeSeconds,finalWakeGapNm} from "./wakeSeparation.js";
+export {finalWakeGapNm} from "./wakeSeparation.js";
 import {approachActive,finalCoordinates,APPROACH_TOWER_NM} from "./progressiveApproach.js";
 import {LANDING_DECISION_AGL_FT,LANDING_DECISION_ALONG_NM,FINAL_GLIDE_FT_PER_NM,MODELED_TOUCHDOWN_M} from "./finalDecision.js";
 export const APPROACH_GAP_NM=3,APPROACH_VERTICAL_FT=1000,APPROACH_HOLD_GATE_NM=10;
-// Provisional simulator wake spacing (NM), not operational ATC minima.
-export function finalWakeGapNm(leader,follower){
- const a=wakeCategory(leader),b=wakeCategory(follower);
- return a==="super"?(b==="medium"?7:b==="heavy"?6:5):a==="heavy"&&b==="medium"?5:4;
-}
 // Actual runway-aligned inbound traffic includes Tower finals after handoff.
 // Only a leader can delay an established follower; an injection must also
 // preserve the gap for a pre-existing aircraft behind the proposed entry.

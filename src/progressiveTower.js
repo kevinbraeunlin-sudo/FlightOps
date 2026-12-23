@@ -1,5 +1,7 @@
 // POE-05 first outbound Tower slice. Provisional game calibration only.
 // Separate line-up and takeoff reservations; same-direction line-ups may coexist only behind the protected leading corridor.
+import {wakeCategory,wakeSeconds} from "./wakeSeparation.js";
+export {wakeCategory,wakeSeconds} from "./wakeSeparation.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {lineUpBehindExit} from "./progressiveRunwayExit.js";
 import {bearing,distance,offset,airportRunwayCandidates} from "./runwayPlanning.js";
@@ -80,16 +82,6 @@ export function towerClimbPose(plan,elapsed){
 // Provisional gameplay wake categories, not certified ATC separation.
 // A380 is treated separately. Other heavy types use known family identity
 // (including 767 variants), not merely wingspan.
-export function wakeCategory(modelId){
- if(modelId==="a380-800")return "super";
- if(/^(a30|a31[0]|a33|a34|a35|747|767|777|787|707-320|dc-10|md-11)/.test(modelId))return "heavy";
- return "medium";
-}
-export function wakeSeconds(leader,follower){
- if(leader==="super")return follower==="super"?90:follower==="heavy"?120:180;
- if(leader==="heavy")return follower==="medium"?120:90;
- return 60;
-}
 export function towerWakeUntil(state,plan,modelId){
  let until=0;
  for(const r of [...Object.values(state.records),...(state.ghostArchive??[])]){
