@@ -214,7 +214,7 @@ test("live Ground reaches a conflict-free runway holding point even with an immi
 
 import {landingOwners} from "../src/progressiveLanding.js";
 import {liveRunwayIntrusion,liveShape,liveShapesConflict} from "../src/liveAircraftGround.js";
-test("three queued departures and two simultaneous finals use actual runway windows, releases and wake spacing",()=>{
+function runMixedTowerQueue(secondFinalNm,expectBetween){
  const threshold=o,opposite=p(90,3600),origin=o,remote={...p(90,50000),id:2,elevationFt:1200};
  const entry=p(90,20),line=p(90,100),south=offset(entry,180,650/1852);
  const e1=p(90,2200),e2=p(90,2800),out1=offset(e1,135,350/1852),out2=offset(e2,45,350/1852);
@@ -229,7 +229,7 @@ test("three queued departures and two simultaneous finals use actual runway wind
   state.tails.push({id,modelId:"a320neo",airportId:1,phase,phaseAt:start,readyAt:0,flightKey:key});
   state.records[key]={aircraftId:id,routeId:1,scheduled:id,originId:1,destinationId:2,actual:{OUT:0},groundPreview:{stage:phase,live:true,pose:livePose(path,s),motion:{s,v:0,complete:id===1,end:limit.distance,kind:limit.kind},taxi:{points,speedKt:22.5,runwayEnd:"09"}}};
  }
- for(const [id,nm] of [[4,8.5],[5,15.5]]){
+ for(const [id,nm] of [[4,8.5],[5,secondFinalNm]]){
   const key="a:"+id,runway={ident:"09",threshold,opposite,heading:90,lengthFt:11811};
   const pose={...offset(threshold,270,nm),heading:90,groundSpeedKt:180,altitudeFt:o.elevationFt+318*(nm+.22),aglFt:318*(nm+.22),airborne:true};
   const h={status:"Awaiting Tower landing",at:start,flightKey:key,routeId:2,modelId:"a320neo",actualOff:-1000,pose,destinationId:1,runway,fieldFt:o.elevationFt};
@@ -278,5 +278,14 @@ test("three queued departures and two simultaneous finals use actual runway wind
  assert.ok(a[1].actual.ON>a[0].groundPreview.landing.vacatedAt);
  assert.ok(held&&withheld&&following&&checkpoint,JSON.stringify(evidence()));
  assert.deepEqual(advanceLiveProgressiveDay(checkpoint,s.cursor,ctx),s);
- console.log("TOWER_QUEUE_MIXED "+JSON.stringify({timeline:evidence(),held,withheld,following,replay:true}));
-});
+ const firstClear=a[0].groundPreview.landing.vacatedAt,secondOn=a[1].actual.ON,secondClear=a[1].groundPreview.landing.vacatedAt;
+ if(expectBetween){
+  assert.ok(d[1].groundPreview.tower.rollAt>=firstClear&&d[1].groundPreview.tower.handoffAt<secondOn,"usable gap between arrivals was missed "+JSON.stringify(evidence()));
+  assert.ok(d[2].groundPreview.tower.rollAt>=secondClear,"third departure must not consume the same arrival window "+JSON.stringify(evidence()));
+ }else{
+  assert.ok(d.slice(1).every(r=>r.groundPreview.tower.rollAt>=secondClear),"no safe inter-arrival gap "+JSON.stringify(evidence()));
+ }
+ console.log("TOWER_QUEUE_MIXED "+JSON.stringify({secondFinalNm,expectBetween,timeline:evidence(),held,withheld,following,replay:true}));
+}
+test("three queued departures and two simultaneous finals use actual runway windows, releases and wake spacing",()=>runMixedTowerQueue(15.5,false));
+test("wider spacing between two finals is used for one additional departure, not blocked until both land",()=>runMixedTowerQueue(19.5,true));
