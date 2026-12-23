@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createAirportCatalogService} from "../src/airportCatalogService.js";
 import {createAirportAdmission,assertAirportPlayerAction} from "../src/airportAdmission.js";
-import {searchKey} from "../src/airportClient.js";
+import {searchKey,preloadAirports} from "../src/airportClient.js";
 const fixture={schema:1,generatedAt:"2026-12-21",airports:[
  [1,"MMMX","MMMX","MEX","","","Mexico City","","MX","large_airport",19.436,-99.072,7316,1,"",""],
  [2,"MMMY","MMMY","MTY","","","Monterrey","","MX","large_airport",25.778,-100.107,1280,1,"",""],
@@ -37,4 +37,25 @@ test("actual catalogue worker service returns world markers even when operationa
  assert.throws(()=>assertAirportPlayerAction({},{type:"openRoute",origin:{id:1,icao:"MMMX"},destination:{id:2,icao:"MMMY"}},empty),/admission pending/);
  assert.notEqual(searchKey("MEX",{browse:true}),searchKey("MEX",{}));
  assert.notEqual(searchKey("MEX",{browse:true}),searchKey("MEX",{diagnostic:true}));
+});
+
+test("catalogue service retries a failed index build without retaining partial indexes",()=>{
+ const phases=[];let fail=true;const admission={isAdmitted:a=>{if(fail)throw Error("injected admission failure");return false;}};
+ const handle=createAirportCatalogService(fixture,{count:0},admission,p=>phases.push(p));
+ assert.throws(()=>handle({type:"init"}),/injected admission failure/);
+ assert.throws(()=>handle({type:"markers",view}),/not initialized/);
+ fail=false;assert.equal(handle({type:"init"}).count,6);assert.deepEqual(ids(handle({type:"markers",view})),[1,2]);
+ assert.deepEqual(phases,["building airport search index","building admission index","building airport search index","building admission index","building map marker index","preparing initial airport results"]);
+});
+test("failed airport worker is replaced and late events cannot kill retry",async()=>{
+ const original=globalThis.Worker,workers=[];
+ class FakeWorker{constructor(){workers.push(this);}postMessage(m){this.message=m;}terminate(){this.terminated=true;}}
+ globalThis.Worker=FakeWorker;
+ try{
+  const first=preloadAirports(),w=workers[0];w.onmessage({data:{phase:"loading airport details"}});w.onmessage({data:{id:w.message.id,ok:false,error:"loading airport details: injected"}});
+  await assert.rejects(first,/loading airport details/);assert.equal(w.terminated,true);
+  const retry=preloadAirports(),next=workers[1];assert.ok(next);w.onerror({message:"late error"});assert.notEqual(next.terminated,true);
+  next.onmessage({data:{id:next.message.id,ok:true,value:{count:6,initial:{total:0},browseInitial:{total:6}}}});assert.equal((await retry).count,6);
+  next.onerror({message:"cleanup"});
+ }finally{if(original===undefined)delete globalThis.Worker;else globalThis.Worker=original;}
 });
