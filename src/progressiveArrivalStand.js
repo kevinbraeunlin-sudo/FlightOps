@@ -1,6 +1,6 @@
 import {xpArrivalStandAdmitted} from "./xplanePoeArrival.js";
 import {towReservations} from "./poeGroundTow.js";
-import {forecastStandRelease,standReleaseArrivalETA} from "./progressiveStandRelease.js";
+import {forecastStandRelease,forecastMovingStandRelease,standReleaseArrivalETA} from "./progressiveStandRelease.js";
 // POE-06 Early Gate Assignment. One canonical reservation per dated flight.
 // Stand management owns allocation; Center/Approach request it, Ground consumes it.
 import {getAircraft} from "./aircraft.js";
@@ -57,6 +57,25 @@ export function arrivalStandPool(ctx,state,tail,record,at,barriers,vehicles=[],r
    if(Number.isFinite(futureETA)&&occupied.length===1){
     const forecast=forecastStandRelease(ctx,state,occupied[0],tail,s,at,futureETA,barriers,vehicles);
     if(forecast&&!otherShapes.some(v=>v.id!==forecast.aircraftId&&liveShapesConflict(shape,v.shapes))){releaseForecasts.set(s.id,forecast);return true;}
+   }
+   // A previous conditional reservation may survive OUT only through
+   // the exact owner's current verified movement. Never create a new
+   // conditional claim from an unassociated taxiing aircraft.
+   const old=record.arrivalStand,prior=old?.status==="Reserved"&&old.stand?.id===s.id&&old.airportId===airportId&&old.tailId===tail.id&&old.flightKey===tail.flightKey?old.releaseForecast:null;
+   if(prior){
+    const owner=state.tails.find(t=>t.id===prior.aircraftId),r=state.records[owner?.flightKey];
+    if(owner?.airportId===airportId&&owner.flightKey===prior.flightKey&&r?.actual?.OUT!=null&&r.actual.OFF==null){
+     // Missing actual owner geometry is not evidence of physical vacancy.
+     const current=otherShapes.find(v=>v.id===owner.id);
+     if(!current)return false;
+     if(liveShapesConflict(shape,current.shapes)){
+      if(Number.isFinite(futureETA)&&!otherShapes.some(v=>v.id!==owner.id&&liveShapesConflict(shape,v.shapes))){
+       const forecast=forecastMovingStandRelease(ctx,state,prior,tail,s,at,futureETA,barriers,vehicles);
+       if(forecast){releaseForecasts.set(s.id,forecast);return true;}
+      }
+      return false;
+     }
+    }
    }
    return !otherShapes.some(v=>liveShapesConflict(shape,v.shapes));
   }catch{return false;}
