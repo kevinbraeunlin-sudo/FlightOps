@@ -89,7 +89,7 @@ export function opposingArrivalTaxiCorridors(state,origin,data,vehicles,now,depa
  const allowed=graphEdges(data),result=[];
  const arrivals=state.tails.map(t=>inboundPlan(data,origin,t,state.records[t.flightKey],byId.get(t.id),now)).filter(Boolean).sort((a,b)=>(a.eta??Infinity)-(b.eta??Infinity)||a.id-b.id);
  for(const a of arrivals)for(const d of departing){
-  if(a.id===d.v.id||a.airborne&&departBefore.has(d.v.id))continue;
+  if(a.id===d.v.id||a.airborne&&departBefore.has(a.id+":"+d.v.id))continue;
   for(const block of sharedBlocks(a.edges,d.edges,allowed)){
    const begin=data.graph.nodes[block.from],finish=data.graph.nodes[block.to];
    const aa=nodeSpan(a.path,begin,origin),ab=nodeSpan(a.path,finish,origin);

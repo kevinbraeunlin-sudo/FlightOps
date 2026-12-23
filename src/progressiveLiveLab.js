@@ -71,7 +71,7 @@ export function arrivalExitGroundCorridors(state,origin,data,vehicles,owners,now
   if(!c.key||result.some(o=>o.key===c.key||liveShapesConflict(o.shapes,c.shapes)))continue;
   // Actual occupants or previously granted movements cannot be displaced
   // by a forecast. Recheck next tick; a blocked forecast is not clearance.
-  const exempt=c.airborne?[...departBefore]:[];
+  const exempt=c.airborne?vehicles.filter(v=>departBefore.has(c.tailId+":"+v.id)).map(v=>v.id):[];
   if(envelopes.some(v=>v.id!==c.tailId&&!exempt.includes(v.id)&&liveShapesConflict(c.shapes,v.shapes))||
      owners.some(o=>o.id!==c.tailId&&!["Landing final","Go-around"].includes(o.stage)&&liveShapesConflict(c.shapes,o.shapes??[])))continue;
   result.push({id:"arrival-exit:"+c.tailId,stage:"Ground arrival exit",key:c.key,shapes:c.shapes,admittedIds:[c.tailId,...exempt.filter(id=>id!==c.tailId)]});
@@ -757,17 +757,19 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   if(ctx.data?.source!=="x-plane-apt.dat"||!towerEnabled)return allowed;
   const patterns=s.tails.flatMap(t=>{
    const r=record(t),g=r?.groundPreview,f=patternWindowCurrent(g,now);
-   return t.phase==="Airborne"&&r?.destinationId===origin.id&&f?[f]:[];
+   return t.phase==="Airborne"&&r?.destinationId===origin.id&&f?[{...f,id:t.id}]:[];
   });
   if(!patterns.length)return allowed;
   // Do not open a speculative window while there is another actual
   // Tower owner at this airport. Actual independent movements stay live.
   if(owners.length)return allowed;
-  for(const v of vehicles){
+  const usedRunways=new Set();
+  for(const v of [...vehicles].sort((a,b)=>(a.priority??Infinity)-(b.priority??Infinity)||a.id-b.id)){
    const t=tailById(v.id),r=t&&record(t),g=r?.groundPreview;
    if(!v.path||v.path.reverse||v.towAttached||!["Taxi route ready","Taxi-out"].includes(g?.stage)||g.motion?.kind!=="holding point"||g.crossing||g.crossingContact?.controller==="Tower")continue;
    const ident=g.taxi?.runwayEnd,key=physicalRunway(ident);
-   if(!patterns.some(p=>p.runway!==ident&&physicalRunway(p.runway)===key))continue;
+   const relevant=patterns.filter(p=>p.runway!==ident&&physicalRunway(p.runway)===key);
+   if(!key||usedRunways.has(key)||!relevant.length)continue;
    // The opportunity may not assume another physical aircraft will move.
    const remaining=liveSweep(v.path,v.s,v.end,origin,true);
    if(vehicles.some(o=>o.id!==v.id&&liveShapesConflict(remaining,liveStoppingShapes(o,origin))))continue;
@@ -788,7 +790,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
        const wake=Math.max(towerWakeUntil(s,plan,t.modelId),arrivalWakeUntil(s,origin.id,plan,t.modelId));
        const readyAt=Math.max(now+(seconds+lineUpSeconds(t,hold,v.path,plan)+20)*1000,wake);
        forecast.clearAt=readyAt+(plan.perf.seconds+plan.handoffSeconds+5)*1000;
-       forecast.taxiSeconds=seconds;
+       forecast.taxiSeconds=seconds;forecast.runwayShapes=plan.shapes;
       }
      }
     }catch{}
@@ -797,7 +799,11 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    // Add elapsed time since the snapshot as a conservative allowance for
    // movement delays; then re-evaluate all actual inbound windows.
    const clearAt=Number.isFinite(forecast.clearAt)?forecast.clearAt+Math.max(0,now-forecast.checkedAt):null;
-   if(clearAt!=null&&arrivalWindow(s,origin,{ident,key,shapes:remaining},t.id,now,clearAt,barriers,"lineup").allowed)allowed.add(t.id);
+   if(clearAt!=null&&Array.isArray(forecast.runwayShapes)&&arrivalWindow(s,origin,{ident,key,shapes:forecast.runwayShapes},t.id,now,clearAt,barriers,"lineup").allowed){
+    // One prospective departure per physical runway and only its actual
+    // conflicting arrival pairs; do not exempt unrelated inbound routes.
+    usedRunways.add(key);for(const p of relevant)allowed.add(p.id+":"+t.id);
+   }
   }
   return allowed;
  }
