@@ -75,9 +75,9 @@ function inboundPlan(data,origin,t,r,v,now){
  const runway=l?.plan?.ident??g.approach?.runway?.ident??g.arrivalIntent?.runway?.ident??p.runwayEnd;
  if(runway!==p.runwayEnd)return null;
  const path=forecastPath(data,p);if(!path)return null;
- return {id:t.id,modelId:t.modelId,path,edges:p.directedEdges,s:0,actual:false,eta:r.actual?.ON??standReleaseArrivalETA(r,now,origin)};
+ return {id:t.id,modelId:t.modelId,path,edges:p.directedEdges,s:0,actual:false,airborne:r.actual?.ON==null,eta:r.actual?.ON??standReleaseArrivalETA(r,now,origin)};
 }
-export function opposingArrivalTaxiCorridors(state,origin,data,vehicles,now){
+export function opposingArrivalTaxiCorridors(state,origin,data,vehicles,now,departBefore=new Set()){
  if(data?.source!=="x-plane-apt.dat"||data.airportId!==origin.id||!data.graph?.nodes)return [];
  const byId=new Map(vehicles.map(v=>[v.id,v])),tails=new Map(state.tails.map(t=>[t.id,t]));
  const departing=vehicles.flatMap(v=>{
@@ -89,7 +89,7 @@ export function opposingArrivalTaxiCorridors(state,origin,data,vehicles,now){
  const allowed=graphEdges(data),result=[];
  const arrivals=state.tails.map(t=>inboundPlan(data,origin,t,state.records[t.flightKey],byId.get(t.id),now)).filter(Boolean).sort((a,b)=>(a.eta??Infinity)-(b.eta??Infinity)||a.id-b.id);
  for(const a of arrivals)for(const d of departing){
-  if(a.id===d.v.id)continue;
+  if(a.id===d.v.id||a.airborne&&departBefore.has(d.v.id))continue;
   for(const block of sharedBlocks(a.edges,d.edges,allowed)){
    const begin=data.graph.nodes[block.from],finish=data.graph.nodes[block.to];
    const aa=nodeSpan(a.path,begin,origin),ab=nodeSpan(a.path,finish,origin);

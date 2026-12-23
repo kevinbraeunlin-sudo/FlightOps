@@ -119,3 +119,25 @@ test("known Approach final uses model speed bounds while keeping 3NM and 5NM gat
  g.pose={...pose,...offset(threshold,260,3)};
  assert.equal(arrivalWindow(s,airport,plan,1,0,1000).allowed,false);
 });
+
+import {predictPatternWindow,refreshPatternWindows,patternWindowCurrent,PATTERN_WINDOW_MARGIN_MS} from "../src/progressiveArrivalWindow.js";
+import {beginApproach,stepApproach,approachActive} from "../src/progressiveApproach.js";
+test("verified early opposite-direction pattern provides a bounded departure window, not a final slot",()=>{
+ const now=1000,dest={...airport,icao:"TEST",elevationFt:1000},opposite=offset(threshold,80,2);
+ const env={wall:now,runways:{1:[{le:"08L",he:"26R",lePoint:threshold,hePoint:opposite,lengthFt:12152,surface:"ASP"}]},winds:{1:{direction:80,speedKt:10,observedAt:now}}};
+ const pose={...offset(threshold,0,15),heading:180,groundSpeedKt:250,altitudeFt:6000,aglFt:5000,airborne:true};
+ const a=beginApproach({status:"Awaiting Approach",at:now,modelId:"a320neo",flightKey:"a",routeId:1,actualOff:0,pose,destination:dest},dest,"a320neo",now,env,null,"08L");
+ assert.equal(a.stage,"Entry");
+ const g={pose,approach:a},s={tails:[{id:2,phase:"Airborne",flightKey:"a",modelId:"a320neo"}],records:{a:{destinationId:1,groundPreview:g}}};
+ const original=JSON.stringify(g),forecast=predictPatternWindow(a,pose,now);
+ assert.ok(forecast&&forecast.deadline>now+120000);assert.equal(JSON.stringify(g),original);
+ refreshPatternWindows(s,dest,now);assert.deepEqual(patternWindowCurrent(g,now),forecast);
+ assert.equal(forecast.handoffAt-forecast.deadline,PATTERN_WINDOW_MARGIN_MS);
+ const plan={key:"08L/26R",ident:"26R",shapes:[]};
+ const w=arrivalWindow(s,dest,plan,1,now,forecast.deadline-1,[],"lineup");
+ assert.ok(w.allowed);assert.equal(w.source,"Approach pattern forecast");assert.deepEqual(w.finalSlots,[]);
+ assert.equal(arrivalWindow(s,dest,plan,1,now,forecast.deadline,[],"lineup").allowed,false);
+ assert.equal(patternWindowCurrent(g,now+16000),null);
+ g.approach={...a,stage:"Final"};assert.equal(patternWindowCurrent(g,now),null);
+ g.approach={...a,runwayUnavailable:true};assert.equal(patternWindowCurrent(g,now),null);
+});

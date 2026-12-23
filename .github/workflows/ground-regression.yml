@@ -9,6 +9,8 @@ on:
       - 'test/groundMultiAircraftAcceptance.test.js'
       - 'src/progressiveLiveLab.js'
       - 'src/progressiveOpposingTaxi.js'
+      - 'src/progressiveArrivalWindow.js'
+      - 'test/poeArrivalWindow.test.js'
       - 'src/liveAircraftGround.js'
       - 'test/liveAircraftGround.test.js'
       - 'scripts/test-xplane-b77w.mjs'

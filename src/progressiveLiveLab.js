@@ -9,7 +9,7 @@ import {advanceLifecycle,applyLifecycleEvent,ACTUAL_TURNAROUND} from "./progress
 import {initMappedProgressiveDayFromOccupancy} from "./progressiveMappedLab.js";
 import {prepareProgressiveGround,completeProgressivePushback} from "./progressiveGround.js";
 import {departurePlanRetryEligible,departurePlanWakeAt,DEPARTURE_PLAN_RETRY_MS} from "./departurePlanRetry.js";
-import {liveShapesConflict,liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,liveRunwayIntrusion,stepLiveGround,liveStoppingShapes,liveGroundCanContinue,LIVE_STEP_MS} from "./liveAircraftGround.js";
+import {liveShapesConflict,liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,liveRunwayIntrusion,stepLiveGround,liveStoppingShapes,liveGroundCanContinue,liveSweep,LIVE_STEP_MS} from "./liveAircraftGround.js";
 import {getAircraft} from "./aircraft.js";
 import {stoppedWaitCycles,recoverySignature} from "./groundDeadlock.js";
 import {groundStepCycles} from "./liveAircraftGround.js";
@@ -35,7 +35,7 @@ import {progressiveExitCandidates,exitPose,exitRemainingShapes,lineUpBehindExit,
 import {rolloutTraffic,rolloutUrgent,chooseRollout} from "./progressiveRolloutControl.js";
 import {progressiveBrakeAt} from "./progressiveLandingBrake.js";
 import {liveGroundPreviewPath} from "./liveGroundPreviewPath.js";
-import {arrivalWindow,arrivalWakeUntil,finalSlotDeadline,fitsArrivalSlot} from "./progressiveArrivalWindow.js";
+import {arrivalWindow,arrivalWakeUntil,finalSlotDeadline,fitsArrivalSlot,refreshPatternWindows,patternWindowCurrent,PATTERN_WINDOW_RECHECK_MS} from "./progressiveArrivalWindow.js";
 import {prepareProgressiveTaxiIn,prepareRollingTaxiIn,taxiInLimit,TAXI_IN_RETRY_MS,predictedArrivalTaxiDistance} from "./progressiveTaxiIn.js";
 import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand,arrivalStandPool,arrivalReservationDue} from "./progressiveArrivalStand.js";
 import {distance} from "./runwayPlanning.js";
@@ -50,7 +50,7 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 // constraint, not as runway ownership, a taxiway lock or a clearance.
 // A forecast must NEVER be inserted over an actual stopping envelope.
 export const ARRIVAL_EXIT_PROTECTION_LEAD_MS=15*60000;
-export function arrivalExitGroundCorridors(state,origin,data,vehicles,owners,now){
+export function arrivalExitGroundCorridors(state,origin,data,vehicles,owners,now,departBefore=new Set()){
  if(data?.source!=="x-plane-apt.dat")return [];
  const candidates=[];
  for(const t of state.tails){
@@ -63,7 +63,7 @@ export function arrivalExitGroundCorridors(state,origin,data,vehicles,owners,now
   if(!Number.isFinite(eta)||eta>now+ARRIVAL_EXIT_PROTECTION_LEAD_MS)continue;
   const shapes=p.exitGroundShapes;
   if(!Array.isArray(shapes)||!shapes.length||shapes.some(x=>![x.x,x.y,x.halfLength,x.halfWidth,x.u?.x,x.u?.y,x.v?.x,x.v?.y].every(Number.isFinite)||x.halfLength<=0||x.halfWidth<=0))continue;
-  candidates.push({tailId:t.id,eta,key:physicalRunway(p.runwayEnd),shapes});
+  candidates.push({tailId:t.id,eta,key:physicalRunway(p.runwayEnd),shapes,airborne:r.actual?.ON==null});
  }
  if(!candidates.length)return [];
  const envelopes=vehicles.map(v=>({id:v.id,shapes:liveStoppingShapes(v,origin)})),result=[];
@@ -71,9 +71,10 @@ export function arrivalExitGroundCorridors(state,origin,data,vehicles,owners,now
   if(!c.key||result.some(o=>o.key===c.key||liveShapesConflict(o.shapes,c.shapes)))continue;
   // Actual occupants or previously granted movements cannot be displaced
   // by a forecast. Recheck next tick; a blocked forecast is not clearance.
-  if(envelopes.some(v=>v.id!==c.tailId&&liveShapesConflict(c.shapes,v.shapes))||
+  const exempt=c.airborne?[...departBefore]:[];
+  if(envelopes.some(v=>v.id!==c.tailId&&!exempt.includes(v.id)&&liveShapesConflict(c.shapes,v.shapes))||
      owners.some(o=>o.id!==c.tailId&&!["Landing final","Go-around"].includes(o.stage)&&liveShapesConflict(c.shapes,o.shapes??[])))continue;
-  result.push({id:"arrival-exit:"+c.tailId,stage:"Ground arrival exit",key:c.key,shapes:c.shapes,admittedIds:[c.tailId]});
+  result.push({id:"arrival-exit:"+c.tailId,stage:"Ground arrival exit",key:c.key,shapes:c.shapes,admittedIds:[c.tailId,...exempt.filter(id=>id!==c.tailId)]});
  }
  return result;
 }
@@ -690,6 +691,9 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     owners=localOwners();
    }
   }
+  // Only native airports with an actual local outbound need this read-only
+  // approach forecast. It is refreshed deterministically in checkpoint state.
+  if(ctx.data?.source==="x-plane-apt.dat"&&local().some(t=>["Taxi route ready","Taxi-out","Holding point","Line-up","Line-up ready"].includes(record(t)?.groundPreview?.stage)))refreshPatternWindows(s,origin,now);
   // Tower accepts actual stopped holding requests. A same-direction
   // follower may line up behind existing owners only on a verified clear path.
   if(towerEnabled){
@@ -744,15 +748,70 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const owners=localOwners(),active=vehicles.some(v=>v.path)||owners.length>0||activeGroundTows(s).some(j=>j.airportId===origin.id)||local().some(t=>departureTugWaiting(record(t)?.groundPreview));
   return {owners,vehicles,active};
  }
+
+ // Ground may use a genuinely open departure window, but never issue a
+ // runway clearance. Estimate the complete actual mapped taxi, line-up,
+ // roll and initial-climb duration using the existing movement functions.
+ function departureTrafficWindows(vehicles,owners,now){
+  const allowed=new Set();
+  if(ctx.data?.source!=="x-plane-apt.dat"||!towerEnabled)return allowed;
+  const patterns=s.tails.flatMap(t=>{
+   const r=record(t),g=r?.groundPreview,f=patternWindowCurrent(g,now);
+   return t.phase==="Airborne"&&r?.destinationId===origin.id&&f?[f]:[];
+  });
+  if(!patterns.length)return allowed;
+  // Do not open a speculative window while there is another actual
+  // Tower owner at this airport. Actual independent movements stay live.
+  if(owners.length)return allowed;
+  for(const v of vehicles){
+   const t=tailById(v.id),r=t&&record(t),g=r?.groundPreview;
+   if(!v.path||v.path.reverse||v.towAttached||!["Taxi route ready","Taxi-out"].includes(g?.stage)||g.motion?.kind!=="holding point"||g.crossing||g.crossingContact?.controller==="Tower")continue;
+   const ident=g.taxi?.runwayEnd,key=physicalRunway(ident);
+   if(!patterns.some(p=>p.runway!==ident&&physicalRunway(p.runway)===key))continue;
+   // The opportunity may not assume another physical aircraft will move.
+   const remaining=liveSweep(v.path,v.s,v.end,origin,true);
+   if(vehicles.some(o=>o.id!==v.id&&liveShapesConflict(remaining,liveStoppingShapes(o,origin))))continue;
+   const cached=g.departureWindowForecast,routeAt=g.routeComputedAt??null,recoveryAt=g.lastRecovery?.at??null;
+   let forecast=cached;
+   if(!cached||cached.ident!==ident||cached.end!==v.end||cached.routeAt!==routeAt||cached.recoveryAt!==recoveryAt||v.s+1e-6<cached.progress||now-cached.checkedAt>=PATTERN_WINDOW_RECHECK_MS){
+    forecast={checkedAt:now,ident,end:v.end,progress:v.s,routeAt,recoveryAt,clearAt:null};
+    try{
+     const hold={...g,motion:{...g.motion,s:v.end,v:0,complete:true,kind:"holding point"}};
+     const plan=towerPlan(ctx,route(r),t,hold,v.path,barriers,now);
+     if(plan&&towerCanLineUp(plan,owners,vehicles,t.id,origin)){
+      let mover={...v,crossingYields:[]},seconds=0;
+      for(;seconds<600&&!mover.complete;seconds++){
+       mover=stepLiveGround([mover],origin)[0];
+       if(mover.v<1e-6&&mover.movedM<1e-6&&!mover.complete)break;
+      }
+      if(mover.complete){
+       const wake=Math.max(towerWakeUntil(s,plan,t.modelId),arrivalWakeUntil(s,origin.id,plan,t.modelId));
+       const readyAt=Math.max(now+(seconds+lineUpSeconds(t,hold,v.path,plan)+20)*1000,wake);
+       forecast.clearAt=readyAt+(plan.perf.seconds+plan.handoffSeconds+5)*1000;
+       forecast.taxiSeconds=seconds;
+      }
+     }
+    }catch{}
+    g.departureWindowForecast=forecast;
+   }
+   // Add elapsed time since the snapshot as a conservative allowance for
+   // movement delays; then re-evaluate all actual inbound windows.
+   const clearAt=Number.isFinite(forecast.clearAt)?forecast.clearAt+Math.max(0,now-forecast.checkedAt):null;
+   if(clearAt!=null&&arrivalWindow(s,origin,{ident,key,shapes:remaining},t.id,now,clearAt,barriers,"lineup").allowed)allowed.add(t.id);
+  }
+  return allowed;
+ }
+
  function moveGround(now,{owners,vehicles,active}){
   const corridors=owners.map(o=>["Landing final","Go-around"].includes(o.stage)?{...o,admittedIds:owners.filter(d=>d.stage==="Line-up"&&d.key===o.key&&d.ident===o.ident&&record(tailById(d.id))?.groundPreview?.tower?.arrivalSlotIds?.includes(o.id)).map(d=>d.id)}:o);
   // Forecast restrictions affect only ordinary Ground movement; the
   // existing actual Tower owner list and runway grants are unchanged.
-  const exitProtection=active?arrivalExitGroundCorridors(s,origin,ctx.data,vehicles,owners,now):[];
+  const departBefore=active?departureTrafficWindows(vehicles,owners,now):new Set();
+  const exitProtection=active?arrivalExitGroundCorridors(s,origin,ctx.data,vehicles,owners,now,departBefore):[];
   // Named junction holds are Ground-only; never add a new stop command
   // inside an already-authorized Tower crossing or line-up.
   const groundVehicles=vehicles.map(v=>{const g=record(tailById(v.id))?.groundPreview;return {...v,junctionHoldEligible:!!g&&["Taxi route ready","Taxi-out","Taxi-in"].includes(g.stage)&&g.crossingContact?.controller!=="Tower"&&!g.crossing};});
-  const opposingProtection=active?opposingArrivalTaxiCorridors(s,origin,ctx.data,groundVehicles,now):[];
+  const opposingProtection=active?opposingArrivalTaxiCorridors(s,origin,ctx.data,groundVehicles,now,departBefore):[];
   const choices=active?stepLiveGround(groundVehicles,origin,[...corridors,...exitProtection,...opposingProtection],ctx.data):[],end=now+LIVE_STEP_MS;
   for(const x of choices)if(x.deadlockRecovery==="priority")s.groundRecovery.priority++;
   for(const x of choices){

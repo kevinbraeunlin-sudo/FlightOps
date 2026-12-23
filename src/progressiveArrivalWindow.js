@@ -3,12 +3,49 @@ import {distance} from "./runwayPlanning.js";
 import {casToTas,performanceProfile,pinnedPerformanceVersion} from "./flightPerformance.js";
 import {physicalRunway} from "./runwayIdentity.js";
 import {liveShapesConflict} from "./liveAircraftGround.js";
-import {approachActive,finalCoordinates,stepMissedApproach} from "./progressiveApproach.js";
+import {approachActive,finalCoordinates,stepMissedApproach,stepApproach} from "./progressiveApproach.js";
 import {wakeCategory,wakeSeconds,towerClimbPose} from "./progressiveTower.js";
 import {LANDING_DECISION_AGL_FT,LANDING_DECISION_ALONG_NM} from "./finalDecision.js";
 export const ARRIVAL_WINDOW_BUFFER_S=30,ARRIVAL_WINDOW_BOUNDARY_NM=3;
 export const LINE_UP_FINAL_GATE_NM=5;
 const UNKNOWN_ARRIVAL_BOUNDARY_NM=10;
+
+// A bounded read-only projection of the simulator's actual terminal legs,
+// not a radial ETA or a clearance. Known pre-final patterns only. Retain
+// a full 60s uncertainty margin before the predicted Tower handoff.
+export const PATTERN_WINDOW_RECHECK_MS=15000,PATTERN_WINDOW_MARGIN_MS=60000;
+const preFinalPattern=a=>!!a&&!a.runwayUnavailable&&["Entry","Downwind","Base"].includes(a.stage)&&a.points&&a.runway?.ident;
+export function predictPatternWindow(a,pose,now){
+ if(!preFinalPattern(a)||a.lastAt!==now||!pose?.airborne)return null;
+ try{
+  let next={approach:a,pose};
+  for(let i=1;i<=900;i++){
+   next=stepApproach(next.approach,next.pose,now+i*1000);
+   if(next.approach.stage==="Complete"){
+    const handoffAt=now+i*1000;
+    return {checkedAt:now,stage:a.stage,runway:a.runway.ident,selectedAt:a.runwaySelectedAt,legStartedAt:a.legStartedAt,handoffAt,deadline:handoffAt-PATTERN_WINDOW_MARGIN_MS};
+   }
+   if(!approachActive(next.approach)||["Hold","Go-around"].includes(next.approach.stage))break;
+  }
+ }catch{}
+ return null;
+}
+export function patternWindowCurrent(g,now){
+ const a=g?.approach,f=g?.trafficWindowForecast;
+ return !g?.landing&&preFinalPattern(a)&&f&&f.stage===a.stage&&f.runway===a.runway.ident&&f.selectedAt===a.runwaySelectedAt&&f.legStartedAt===a.legStartedAt&&Number.isFinite(f.checkedAt)&&now>=f.checkedAt&&now-f.checkedAt<=PATTERN_WINDOW_RECHECK_MS&&Number.isFinite(f.deadline)&&f.deadline===f.handoffAt-PATTERN_WINDOW_MARGIN_MS?f:null;
+}
+export function refreshPatternWindows(state,airport,now){
+ for(const t of state.tails){
+  if(t.phase!=="Airborne")continue;
+  const r=state.records[t.flightKey],g=r?.groundPreview;
+  if(r?.destinationId!==airport.id||g?.landing||!preFinalPattern(g?.approach))continue;
+  if(patternWindowCurrent(g,now)&&now-g.trafficWindowForecast.checkedAt<PATTERN_WINDOW_RECHECK_MS)continue;
+  const a=g.approach,f=g.trafficWindowForecast;
+  if(f&&f.stage===a.stage&&f.runway===a.runway.ident&&f.selectedAt===a.runwaySelectedAt&&f.legStartedAt===a.legStartedAt&&now-f.checkedAt<PATTERN_WINDOW_RECHECK_MS)continue;
+  g.trafficWindowForecast=predictPatternWindow(a,g.pose,now)??{checkedAt:now,stage:a.stage,runway:a.runway.ident,selectedAt:a.runwaySelectedAt,legStartedAt:a.legStartedAt,deadline:null};
+ }
+}
+
 const headingError=(a,b)=>Math.abs((a-b+540)%360-180);
 // Conservative time-to-final-boundary proxy for the actual synthetic legs.
 // A direct radial distance incorrectly treats an aircraft flying AWAY on
@@ -133,12 +170,13 @@ export function arrivalWindow(state,airport,plan,departureId,now,clearAt,barrier
   // Unassigned or misaligned traffic retains the old 10NM guard plus
   // its time buffer. Known synthetic legs use the 3NM gate and 30s
   // threshold reserve, not another 30s on top of that gate.
-  let eta=finalDeadline??Math.max(now,now+gateMs-(knownPattern?Math.max(0,ARRIVAL_WINDOW_BUFFER_S*1000-boundary/gs*3600000):ARRIVAL_WINDOW_BUFFER_S*1000));
+  const pattern=phase!=="rollout"&&!sameDirection&&plan.ident&&physicalRunway(rw?.ident)===plan.key?patternWindowCurrent(g,now):null;
+  let eta=pattern?Math.max(now,pattern.deadline):finalDeadline??Math.max(now,now+gateMs-(knownPattern?Math.max(0,ARRIVAL_WINDOW_BUFFER_S*1000-boundary/gs*3600000):ARRIVAL_WINDOW_BUFFER_S*1000));
   // New line-ups stop at 5 NM on a verified final. Already lined-up
   // aircraft retain the separately revalidated 3 NM / 30s start window.
   if(phase==="lineup"&&finalDeadline!=null&&finalCoordinates(rw,p).alongNm<=LINE_UP_FINAL_GATE_NM+1e-6)eta=now;
   if(l?.stage==="Final"&&fitsArrivalSlot(clearAt,eta)&&finalDeadline!=null)finalSlots.push(t.id);
-  if(earliest===null||eta<earliest){earliest=eta;otherId=t.id;source=l?"Tower landing":a?"Approach "+a.stage:assigned?"Center assigned runway":"Unassigned inbound";arrivalRunway=rw?.ident??null;}
+  if(earliest===null||eta<earliest){earliest=eta;otherId=t.id;source=pattern?"Approach pattern forecast":l?"Tower landing":a?"Approach "+a.stage:assigned?"Center assigned runway":"Unassigned inbound";arrivalRunway=rw?.ident??null;}
  }
  const allowed=earliest===null||fitsArrivalSlot(clearAt,earliest);
  return {allowed,earliest,otherId,clearAt,source,arrivalRunway,finalSlots:allowed?finalSlots:[],deferredArrivals,bufferSeconds:ARRIVAL_WINDOW_BUFFER_S,decisionGateNm:phase==="rollout"?LANDING_DECISION_ALONG_NM:ARRIVAL_WINDOW_BOUNDARY_NM,lineUpGateNm:LINE_UP_FINAL_GATE_NM,slackSeconds:earliest===null?null:(earliest-clearAt)/1000};

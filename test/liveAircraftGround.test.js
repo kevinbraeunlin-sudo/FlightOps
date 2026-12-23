@@ -329,3 +329,12 @@ test("opposing arrival passes a stopped departure at the divergence; both then c
  }
  assert.ok(release);assert.ok(fleet.every(x=>x.complete));
 });
+
+test("an explicitly verified early departure window suppresses only forecast opposing hold, not actual traffic",()=>{
+ const {origin,data,state,now,dep,arr,parallel,arrivalRoute}=opposingTaxiFixture(),v=[dep,parallel];
+ assert.equal(opposingArrivalTaxiCorridors(state,origin,data,v,now).length,1);
+ assert.deepEqual(opposingArrivalTaxiCorridors(state,origin,data,v,now,new Set([1])),[]);
+ assert.equal(opposingArrivalTaxiCorridors(state,origin,data,v,now,new Set([3])).length,1);
+ const r=state.records.in;r.actual.ON=now;r.groundPreview={pose:arr.pose,landing:{stage:"Vacated"},taxiIn:{route:arrivalRoute},motion:{s:0}};
+ assert.equal(opposingArrivalTaxiCorridors(state,origin,data,[...v,arr],now,new Set([1])).length,1);
+});

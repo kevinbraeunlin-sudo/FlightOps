@@ -38,6 +38,7 @@ try{
   const same=!!arrRunway&&physicalRunway(depRunway)===physicalRunway(arrRunway),final=l?.stage==="Final"||a?.approach?.stage==="Final"&&!l,rolling=!!l&&["Landing roll","Runway exit","Awaiting runway exit"].includes(l.stage);
   const held=g?.stage==="Holding point",exitHeld=typeof g?.blocker==="string"&&(g.blocker==="arrival-exit:2"||g.blocker.startsWith("opposing-taxi:2:1:"))&&g.motion?.v<=.01,waiting=dep.airportId===airport.id&&d.actual.OUT==null&&["Ready for departure","Final checks","Boarding","Ground handling"].includes(dep.phase);
   const pose=a?.pose,rw=l?.plan??a?.approach?.runway,along=final&&pose&&rw?finalCoordinates(rw,pose).alongNm:null;
+  if(mode==="final"&&g?.stage==="Taxi-out"&&Number.isFinite(g.departureWindowForecast?.clearAt)&&!result.earlyTaxi){result.earlyTaxi={at,forecast:g.departureWindowForecast,arrivalStage:a?.approach?.stage};save();}
   if(same&&(final||rolling)&&waiting){result.gateOverlap??={at,phase:dep.phase,arrivalStage:l?.stage??a?.approach?.stage,alongNm:along};if(dep.phase==="Ready for departure")result.readyGateOverlap??={at,phase:dep.phase,arrivalStage:l?.stage??a?.approach?.stage,alongNm:along};}
   if(same&&final&&held){
    result.holdingFinal??={at,wait:g.towerWait,alongNm:along,window:g.arrivalWindow};
@@ -67,22 +68,24 @@ try{
   }
   const sig=JSON.stringify([dep.phase,g?.stage,g?.towerWait,arr.phase,a?.stage,l?.stage,arrRunway,depRunway,g?.tower?.stage]);
   if(sig!==signature){result.evidence.push({at,depPhase:dep.phase,depStage:g?.stage,depWait:g?.towerWait,depRunway,arrivalPhase:arr.phase,arrivalStage:a?.stage,landingStage:l?.stage,arrRunway,alongNm:along,depOut:d.actual.OUT,depOff:d.actual.OFF,arrivalOn:r.actual.ON,arrivalIn:r.actual.IN,vacatedAt:l?.vacatedAt,runwayOwners:[...owners,...arrOwners].map(o=>({id:o.id,stage:o.stage,key:o.key,ident:o.ident}))});signature=sig;save();}
-  if(!checkpoint&&same&&final&&(held||exitHeld))checkpoint={at,state:structuredClone(state)};
+  if(!checkpoint&&(mode==="final"&&result.earlyTaxi||same&&final&&(held||exitHeld)))checkpoint={at,state:structuredClone(state)};
   if(checkpoint&&!result.replay&&at===checkpoint.at+30000){let replay=checkpoint.state;for(let t=checkpoint.at+1000;t<=at;t+=1000)replay=advanceLiveProgressiveDay(replay,t,ctx);assert.deepEqual(replay,state,"Conflict checkpoint replay diverged");result.replay=true;}
   result.checks++;
   if(d.actual.IN!=null&&r.actual.IN!=null)break;
  }
  const d=state.records[depKey],r=state.records[arrKey],g=d.groundPreview,l=r.groundPreview?.landing;
- result.departure={actual:d.actual,runway:g?.tower?.plan?.ident,grantedAt:g?.tower?.grantedAt,rollAt:g?.tower?.rollAt,offAt:g?.tower?.offAt,stage:g?.stage};
- result.arrival={actual:r.actual,runway:l?.plan?.ident,vacatedAt:l?.vacatedAt,exit:l?.exit?.exitRef,stage:r.groundPreview?.stage,goArounds:r.groundPreview?.approach?.goAroundCount??0,stand:r.arrivalStand?.stand?.id};
+ result.departure={actual:d.actual,runway:g?.tower?.plan?.ident,grantedAt:g?.tower?.grantedAt,rollAt:g?.tower?.rollAt,offAt:g?.tower?.offAt,handoffAt:g?.tower?.handoffAt,stage:g?.stage};
+ result.arrival={actual:r.actual,runway:l?.plan?.ident,vacatedAt:l?.vacatedAt,grantedAt:l?.grantedAt,exit:l?.exit?.exitRef,stage:r.groundPreview?.stage,goArounds:r.groundPreview?.approach?.goAroundCount??0,stand:r.arrivalStand?.stand?.id};
  result.terminalGround={report:liveLabReport(state,scenario),aircraft:[d,r].map(rec=>{const q=rec.groundPreview;return {id:rec.aircraftId,stage:q?.stage,pose:q?.pose,motion:q?.motion,blocker:q?.blocker,reason:q?.reason,towerWait:q?.towerWait,crossingYields:q?.crossingYields,lastRecovery:q?.lastRecovery,route:q?.taxiIn?.route??q?.taxi?.route};})};
  // Departure return leg may finish later than the conflict observation window.
  assert.ok(Number.isFinite(d.actual.OFF)&&Number.isFinite(r.actual.IN),"Actual departure and inbound on-block must complete");
- assert.ok(result.opposingHold&&result.opposingRelease,"Actual opposing taxi hold and release must be observed");
- assert.ok(Number.isFinite(result.opposingRelease.arrivalVacatedAt)&&result.opposingRelease.at>=result.opposingRelease.arrivalVacatedAt&&result.opposingRelease.at<r.actual.IN,"Departure must resume after arrival vacates and before arrival on-block");
+ if(mode==="gate"){
+  assert.ok(result.opposingHold&&result.opposingRelease,"Actual opposing taxi hold and release must be observed for late arrival");
+  assert.ok(Number.isFinite(result.opposingRelease.arrivalVacatedAt)&&result.opposingRelease.at>=result.opposingRelease.arrivalVacatedAt&&result.opposingRelease.at<r.actual.IN,"Departure must resume after arrival vacates and before arrival on-block");
+ }
  assert.equal(physicalRunway(result.departure.runway),physicalRunway(result.arrival.runway),"Conflict must use same physical runway");
- assert.ok(Number.isFinite(l?.vacatedAt)&&g.tower.rollAt>=l.vacatedAt,"Takeoff roll before physical landing runway release");
- if(mode==="final"){assert.ok(result.groundHoldFinal||result.holdingFinal&&result.windowDenied,"No actual final-driven safe Ground hold or Tower denial observed");assert.ok(result.replay,"No replay of actual contested final");}
+ assert.ok(Number.isFinite(l?.vacatedAt)&&(g.tower.rollAt>=l.vacatedAt||Number.isFinite(g.tower.handoffAt)&&g.tower.handoffAt<r.actual.ON),"Takeoff overlaps actual landing runway occupancy");
+ if(mode==="final"){assert.ok(result.earlyTaxi&&!result.opposingHold,"Early clear departure must not be held for distant arrival");assert.ok(Number.isFinite(g.tower.handoffAt)&&g.tower.handoffAt<r.actual.ON,"Early departure must fully clear before inbound touchdown");assert.equal(result.arrival.goArounds,0,"Do not make the inbound go around to create a departure window");assert.ok(result.replay,"No replay of actual early departure window");}
  if(mode==="gate")assert.ok(result.readyGateOverlap||result.concurrentTaxi,"No ready gate/early taxi overlap with landing traffic");
  assert.deepEqual(Object.fromEntries(Object.entries(ctx.groundByAirport).map(([id,p])=>[id,sha(JSON.stringify(p))])),result.packHashes);
  result.status="passed";save();console.log("MONTERREY_CONFLICT "+JSON.stringify(result));
