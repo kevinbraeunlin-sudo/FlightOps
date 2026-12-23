@@ -177,7 +177,7 @@ function exitProtectionFixture(){
 test("imminent native arrival exit holds only conflicting Ground traffic and releases without timer",()=>{
  const {state,shapes,fleet:initial}=exitProtectionFixture();
  let fleet=initial,held=false;
- for(let i=0;i<150;i++){
+ for(let i=0;i<240;i++){
   const corridors=arrivalExitGroundCorridors(state,exitTestOrigin,exitTestData,fleet,[],exitTestNow+i*1000);
   assert.equal(corridors.length,1);
   assert.deepEqual(corridors[0].admittedIds,[2]);
