@@ -251,3 +251,31 @@ test("different aircraft noses target the same hold line; no conflict means no h
  assert.ok(Math.abs(assigned[0].holdLine.lineAt-assigned[1].holdLine.lineAt)<.01);
  assert.ok(assigned[1].holdAt<assigned[0].holdAt);
 });
+
+test("nose-referenced hold comes to a physical stop and resumes after passing traffic clears",()=>{
+ const {origin,data,points}=namedJunctionFixture();
+ const p0=liveGroundPath([points[3],points[4]],"a320neo",22.5);
+ const passingPath={...p0,kin:{...p0.kin,straightKt:2}};
+ let passing={id:1,modelId:"a320neo",path:passingPath,s:115,v:0,end:passingPath.length,pose:livePose(passingPath,115),priority:1};
+ const modelId="a380-800",path=liveGroundPath([points[1],points[2]],modelId,22.5);
+ let waiting={id:2,modelId,path,s:115,v:0,end:path.length,pose:livePose(path,115),priority:2};
+ let stopped=false,released=false,hold=null;
+ for(let i=0;i<500;i++){
+  const fleet=[passing.complete?{id:passing.id,modelId:passing.modelId,pose:passing.pose,priority:1}:passing,waiting];
+  const next=stepLiveGround(fleet,origin,[],data);
+  if(!passing.complete)passing=next.find(x=>x.id===1);
+  waiting=next.find(x=>x.id===2);
+  assert.ok(!liveShapesConflict(liveStoppingShapes(waiting,origin),liveStoppingShapes(passing,origin)));
+  const h=waiting.crossingYields.find(x=>x.holdLine);
+  if(h){hold=h;assert.ok(waiting.s<=h.holdAt+1e-5);if(waiting.v<.02&&Math.abs(waiting.s-h.holdAt)<.2){stopped=true;assert.ok(Math.abs(h.holdLine.lineAt-waiting.s-getAircraft(modelId).lengthM/2-JUNCTION_NOSE_GAP_M)<.25);}}
+  else if(stopped&&hold&&waiting.s>hold.holdAt+5){assert.ok(passing.s>=hold.releaseAt-1e-5);released=true;break;}
+ }
+ assert.ok(stopped);assert.ok(released);
+});
+test("Tower-controlled movement retains original dynamic safety limits, not named Ground holds",()=>{
+ const {origin,data,points}=namedJunctionFixture();
+ const mk=(id,modelId,ends)=>{const path=liveGroundPath(ends,modelId,22.5);return {id,modelId,path,s:115,v:0,end:path.length,pose:livePose(path,115),priority:id};};
+ const a=mk(1,"a320neo",[points[3],points[4]]),b={...mk(2,"a380-800",[points[1],points[2]]),junctionHoldEligible:false};
+ const next=stepLiveGround([a,b],origin,[],data).find(x=>x.id===2);
+ assert.ok(next.crossingYields.length>0);assert.ok(next.crossingYields.every(x=>!x.holdLine));
+});

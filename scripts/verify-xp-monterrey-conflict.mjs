@@ -73,6 +73,7 @@ try{
  const d=state.records[depKey],r=state.records[arrKey],g=d.groundPreview,l=r.groundPreview?.landing;
  result.departure={actual:d.actual,runway:g?.tower?.plan?.ident,grantedAt:g?.tower?.grantedAt,rollAt:g?.tower?.rollAt,offAt:g?.tower?.offAt,stage:g?.stage};
  result.arrival={actual:r.actual,runway:l?.plan?.ident,vacatedAt:l?.vacatedAt,exit:l?.exit?.exitRef,stage:r.groundPreview?.stage,goArounds:r.groundPreview?.approach?.goAroundCount??0,stand:r.arrivalStand?.stand?.id};
+ result.terminalGround={report:liveLabReport(state,scenario),aircraft:[d,r].map(rec=>{const q=rec.groundPreview;return {id:rec.aircraftId,stage:q?.stage,pose:q?.pose,motion:q?.motion,blocker:q?.blocker,reason:q?.reason,towerWait:q?.towerWait,crossingYields:q?.crossingYields,lastRecovery:q?.lastRecovery,route:q?.taxiIn?.route??q?.taxi?.route};})};
  // Departure return leg may finish later than the conflict observation window.
  assert.ok(Number.isFinite(d.actual.OFF)&&Number.isFinite(r.actual.IN),"Actual departure and inbound on-block must complete");
  assert.equal(physicalRunway(result.departure.runway),physicalRunway(result.arrival.runway),"Conflict must use same physical runway");

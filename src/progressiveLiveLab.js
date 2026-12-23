@@ -748,7 +748,10 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   // Forecast restrictions affect only ordinary Ground movement; the
   // existing actual Tower owner list and runway grants are unchanged.
   const exitProtection=active?arrivalExitGroundCorridors(s,origin,ctx.data,vehicles,owners,now):[];
-  const choices=active?stepLiveGround(vehicles,origin,[...corridors,...exitProtection],ctx.data):[],end=now+LIVE_STEP_MS;
+  // Named junction holds are Ground-only; never add a new stop command
+  // inside an already-authorized Tower crossing or line-up.
+  const groundVehicles=vehicles.map(v=>{const g=record(tailById(v.id))?.groundPreview;return {...v,junctionHoldEligible:!!g&&["Taxi route ready","Taxi-out","Taxi-in"].includes(g.stage)&&g.crossingContact?.controller!=="Tower"&&!g.crossing};});
+  const choices=active?stepLiveGround(groundVehicles,origin,[...corridors,...exitProtection],ctx.data):[],end=now+LIVE_STEP_MS;
   for(const x of choices)if(x.deadlockRecovery==="priority")s.groundRecovery.priority++;
   for(const x of choices){
    if(applyTowGroundChoice(s,x,origin,barriers,end))continue;

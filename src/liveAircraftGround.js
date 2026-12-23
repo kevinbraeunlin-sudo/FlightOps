@@ -202,7 +202,7 @@ function junctionHoldIndex(data,origin){
  const add=(map,id,value)=>{if(!map.has(id))map.set(id,[]);map.get(id).push(value);};
  for(const f of data.features??[]){
   if(f.kind==="runway"){for(const n of f.nodeIds??[])runwayNodes.add(n);continue;}
-  if(f.kind!=="taxiway"||f.area||f.nodeIds?.length!==f.geometry?.length)continue;
+  if(f.kind!=="taxiway"||f.area||!Array.isArray(f.nodeIds)||!Array.isArray(f.geometry)||f.nodeIds.length!==f.geometry.length)continue;
   const dir=String(f.oneway??"").toLowerCase();
   for(let i=1;i<f.nodeIds.length;i++){
    const a=f.nodeIds[i-1],b=f.nodeIds[i],p=f.geometry[i-1],q=f.geometry[i];
@@ -225,21 +225,21 @@ function junctionHoldIndex(data,origin){
    const q=positions.get(approach.from),d=delta2(p,q),len=Math.hypot(d.x,d.y),u={x:d.x/len,y:d.y/len};
    // Follow only unambiguous collinear inbound taxiway links. Do not
    // extend the line across a previous junction, runway or missing edge.
-   let from=approach.from,to=id,covered=len,valid=true;
+   let from=approach.from,to=id,covered=len;
    const seen=new Set([id,from]);
-   while(covered<JUNCTION_HOLD_SETBACK_M){
-    if(degree(from)!==2||runwayNodes.has(from)){valid=false;break;}
+   while(covered<180){
+    if(degree(from)!==2||runwayNodes.has(from))break;
     const preceding=(incoming.get(from)??[]).filter(e=>e.from!==to);
     const unique=[...new Map(preceding.map(e=>[e.from,e])).values()];
-    if(unique.length!==1||seen.has(unique[0].from)){valid=false;break;}
+    if(unique.length!==1||seen.has(unique[0].from))break;
     const prev=unique[0].from,r=positions.get(prev),v=delta2(qFor(from),r),m=Math.hypot(v.x,v.y);
-    if(m<.05||dot2(v,u)/m<.9999||Math.abs(cross(u,delta2(p,r)))>.5){valid=false;break;}
+    if(m<.05||dot2(v,u)/m<.9999||Math.abs(cross(u,delta2(p,r)))>.5)break;
     covered+=m;seen.add(prev);to=from;from=prev;
    }
    function qFor(n){return positions.get(n);}
-   if(!valid)continue;
+   if(covered<JUNCTION_HOLD_SETBACK_M)continue;
    const refs=[...new Set((neighbours.get(id)??[]).filter(e=>e.node!==approach.from&&e.name&&e.name!==approach.name).map(e=>e.name))].sort();
-   rows.push({id:String(data.airportId)+":"+String(data.fetchedAt??"")+":"+id+":"+approach.from+":"+approach.wayId,nodeId:id,approachWayId:approach.wayId,approachRef:approach.name,crossingRefs:refs,junction:p,line:{x:p.x-u.x*JUNCTION_HOLD_SETBACK_M,y:p.y-u.y*JUNCTION_HOLD_SETBACK_M},u});
+   rows.push({id:String(data.airportId)+":"+String(data.fetchedAt??"")+":"+id+":"+approach.from+":"+approach.wayId,nodeId:id,approachWayId:approach.wayId,approachRef:approach.name,crossingRefs:refs,approachClearM:covered,junction:p,line:{x:p.x-u.x*JUNCTION_HOLD_SETBACK_M,y:p.y-u.y*JUNCTION_HOLD_SETBACK_M},u});
   }
  }
  rows.sort((a,b)=>a.id.localeCompare(b.id));
@@ -251,20 +251,23 @@ function junctionHoldIndex(data,origin){
  junctionLineCache.set(data,value);return value;
 }
 export function taxiJunctionHoldLines(data,origin){return junctionHoldIndex(data,origin)?.rows??[];}
-function mappedNoseHold(index,vehicle,run,along,zone){
- if(!index||vehicle.path.reverse||vehicle.towAttached||String(vehicle.modelId).startsWith("gse:"))return null;
+function mappedNoseHold(index,vehicle,run,along,zone,passing,passingZone,origin){
+ if(!index||vehicle.junctionHoldEligible===false||vehicle.path.reverse||vehicle.towAttached||String(vehicle.modelId).startsWith("gse:"))return null;
  const length=getAircraft(vehicle.modelId)?.lengthM;
  if(!Number.isFinite(length)||length<=0)return null;
  const point={x:run.a.x+run.u.x*along,y:run.a.y+run.u.y*along},scale=(run.end-run.start)/run.length;
  for(const h of index.near(point)){
-  if(Math.hypot(h.junction.x-point.x,h.junction.y-point.y)>.75||dot2(h.u,run.u)<.9999)continue;
+  if(Math.hypot(h.junction.x-point.x,h.junction.y-point.y)>.75||dot2(h.u,run.u)<.9999||h.approachClearM<JUNCTION_HOLD_SETBACK_M+length+JUNCTION_NOSE_GAP_M+5)continue;
   const delta=delta2(h.line,run.a),lineAlong=dot2(delta,run.u);
   if(Math.abs(cross(delta,run.u))>.5)continue;
   const lineAt=run.start+lineAlong*scale,holdAt=lineAt-(length/2+JUNCTION_NOSE_GAP_M)*scale;
   // Never weaken the existing dynamic protected crossing interval.
   // Require the entire aircraft to fit on this straight approach and
   // enough actual stopping distance to obey the newly assigned line.
-  if(holdAt<run.start+(length/2+5)*scale||holdAt>zone.enter+EPS||holdAt>vehicle.end||vehicle.s+stopping(vehicle.v,vehicle.path.kin.deceleration)>holdAt+EPS)continue;
+  if(holdAt<run.start+(length/2+5)*scale||lineAt>run.end+EPS||holdAt>zone.enter+EPS||holdAt>vehicle.end||vehicle.s+stopping(vehicle.v,vehicle.path.kin.deceleration)>holdAt+EPS)continue;
+  const waiting=liveShape(livePose(vehicle.path,holdAt),vehicle.modelId,origin),other=liveShape(livePose(passing.path,Math.min(passing.path.length,passingZone.exit)),passing.modelId,origin,passing.towAttached===true);
+  const extra=2*(radius(waiting)+radius(other));
+  if(hit([waiting],paddedSweep(passing.path,Math.max(0,passingZone.enter),Math.min(passing.path.length,passingZone.exit+extra),origin,passing.towAttached===true)))continue;
   return {holdAt,holdLine:{id:h.id,nodeId:h.nodeId,lineAt,approachRef:h.approachRef,crossingRefs:h.crossingRefs,noseGapM:JUNCTION_NOSE_GAP_M}};
  }
  return null;
@@ -373,7 +376,26 @@ function turnZones(path,row,other,origin,attached=false,otherAttached=false){
  }
  entries.set(key,zones);return zones;
 }
-function curvedCandidates(A,B,origin){
+
+function mappedCurveNoseHold(index,vehicle,junction,zone,passing,passingZone,origin){
+ if(!index)return null;
+ const point=project(junction,origin);
+ // A rounded route need not pass through the graph node. Accept a line
+ // only if the matching straight run actually leads to this node (or
+ // directly into the rounded primitive controlled by that node).
+ for(const run of straightRuns(vehicle.path,origin)){
+  const delta=delta2(point,run.a),along=dot2(delta,run.u);
+  if(along<0||Math.abs(cross(delta,run.u))>.5)continue;
+  const control=vehicle.path.parts.find(q=>Math.abs(q.start-run.end)<EPS&&q.p.control)?.p.control;
+  const reaches=along<=run.length+.5||control&&Math.hypot(...Object.values(delta2(project(control,origin),point)))<=.75;
+  if(!reaches)continue;
+  const h=mappedNoseHold(index,vehicle,run,along,zone,passing,passingZone,origin);
+  if(h)return h;
+ }
+ return null;
+}
+
+function curvedCandidates(A,B,origin,junctions=null){
  const out=[],a=A.a,b=B.a;
  const add=(first,second,swap)=>{
   for(const row of first.a.path.parts){
@@ -386,6 +408,7 @@ function curvedCandidates(A,B,origin){
        ca.enter-a.s>A.horizon||cb.enter-b.s>B.horizon)continue;
     out.push({ca,cb,key:pairId(a.id,b.id)+":turn:"+first.a.id+":"+z.key,
       kind:"curve/merge",clearA:swap?z.clearB:z.clearA,clearB:swap?z.clearA:z.clearB,
+      aLine:mappedCurveNoseHold(junctions,a,row.p.control,ca,b,cb,origin),bLine:mappedCurveNoseHold(junctions,b,row.p.control,cb,a,ca,origin),
       score:Math.max(0,ca.enter-a.s)+Math.max(0,cb.enter-b.s)});
    }
   }
@@ -442,11 +465,11 @@ function crossingLimits(vehicles, origin, recovery=null,groundData=null) {
           ca.exit>a.end||cb.exit>b.end||a.s>ca.exit||b.s>cb.exit||
           ca.enter-a.s>A.horizon||cb.enter-b.s>B.horizon) continue;
       const key=pairId(a.id,b.id)+":"+x.start+":"+y.start;
-      candidates.push({ca,cb,key,aLine:mappedNoseHold(junctions,a,x,alongA,ca),bLine:mappedNoseHold(junctions,b,y,alongB,cb),score:Math.max(0,ca.enter-a.s)+Math.max(0,cb.enter-b.s)});
+      candidates.push({ca,cb,key,aLine:mappedNoseHold(junctions,a,x,alongA,ca,b,cb,origin),bLine:mappedNoseHold(junctions,b,y,alongB,cb,a,ca,origin),score:Math.max(0,ca.enter-a.s)+Math.max(0,cb.enter-b.s)});
     }
     // Prefer a stable existing grant when the same local conflict persists.
     // Exact straight corridors and swept turn corridors share one arbiter.
-    candidates.push(...curvedCandidates(A,B,origin));
+    candidates.push(...curvedCandidates(A,B,origin,junctions));
     const prior=c=>Number(!!a.crossingYields?.some(h=>h.key===c.key)||!!b.crossingYields?.some(h=>h.key===c.key));
     candidates.sort((x,y)=>prior(y)-prior(x)||x.score-y.score||x.key.localeCompare(y.key));
     const c=candidates[0];
