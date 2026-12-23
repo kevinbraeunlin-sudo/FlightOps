@@ -339,3 +339,23 @@ test("an explicitly verified early departure window suppresses only forecast opp
  const r=state.records.in;r.actual.ON=now;r.groundPreview={pose:arr.pose,landing:{stage:"Vacated"},taxiIn:{route:arrivalRoute},motion:{s:0}};
  assert.equal(opposingArrivalTaxiCorridors(state,origin,data,[...v,arr],now,new Set(["2:1"])).length,1);
 });
+
+test("per-tick stable curve cache exactly matches uncached motion for mixed models and tow modes",()=>{
+ const models=["a320neo","787-9","a380-800"];
+ for(const modelId of models)for(const towAttached of [false,true])for(const reverse of [false,true]){
+  const road=liveGroundPath([p(270,250),o,p(0,250)],modelId,22.5,reverse,towAttached),curve=road.parts.find(row=>row.p.control);
+  assert.ok(curve);
+  let a={id:1,modelId,path:road,s:Math.max(0,curve.start-20),v:0,end:road.length,pose:livePose(road,Math.max(0,curve.start-20)),priority:1,towAttached};
+  const b={id:2,modelId:"a320neo",pose:livePose(road,curve.end+100),parked:true};
+  let moved=0;
+  for(let i=0;i<80;i++){
+   const input=[a,b],before=JSON.stringify(input),cached=stepLiveGround(input,o),uncached=stepLiveGround(input,o,[],null,false);
+   assert.deepEqual(cached,uncached);
+   assert.equal(JSON.stringify(input),before);
+   const next=cached.find(x=>x.id===1);
+   moved+=next.movedM;a=next;
+   assert.ok(!footprintsOverlap(liveShape(a.pose,modelId,o,towAttached),liveShape(b.pose,b.modelId,o)));
+  }
+  assert.ok(moved>0);
+ }
+});
