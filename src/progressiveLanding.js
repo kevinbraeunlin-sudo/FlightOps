@@ -11,6 +11,7 @@ import {exitRemainingShapes} from "./progressiveRunwayExit.js";
 import {landingBrakeProfile,stoppingBrakePlan,normalStoppingBrakePlan,stoppingDistanceM,progressiveBrakeAt} from "./progressiveLandingBrake.js";
 import {LANDING_DECISION_AGL_FT,FINAL_GLIDE_FT_PER_NM,MODELED_TOUCHDOWN_M} from "./finalDecision.js";
 const KT=.514444,clamp=(v,l,h)=>Math.max(l,Math.min(h,v)),norm=h=>((h%360)+360)%360;
+export const LANDING_IAS_LOW_MARGIN_KT=10,LANDING_IAS_HIGH_MARGIN_KT=15;
 export const LANDING_TOUCHDOWN_M=MODELED_TOUCHDOWN_M,LANDING_BRAKE_M_S2=2.5;
 export const landingActive=l=>!!l&&["Final","Landing roll","Runway exit","Runway clear","Go-around"].includes(l.stage);
 export const landingOwnsRunway=l=>!!l&&["Final","Landing roll","Runway exit","Awaiting runway exit","Go-around","Rollout unresolved"].includes(l.stage);
@@ -19,8 +20,8 @@ export function landingPlan(h,modelId,origin=null,barriers=[],condition=null){
  const performanceVersion=pinnedPerformanceVersion(h),r=h?.runway,p=performanceProfile(modelId,performanceVersion),model=getAircraft(modelId),key=physicalRunway(r?.ident);
  if(!p||!model||!key||!r?.threshold||!r.opposite||!Number.isFinite(h.fieldFt)||!Number.isFinite(r.heading)||!Number.isFinite(r.lengthFt)||h.destinationId==null)return null;
  const lengthM=Math.min(r.lengthFt*.3048,distance(r.threshold,r.opposite)*1852);
- // Reserve room for a touchdown no later than 700 m plus conservative braking from VAPP+10 kt.
- const braking=landingBrakeProfile(modelId,condition),stoppingM=stoppingDistanceM(casToTas(p.approachIAS+10,h.fieldFt),braking);
+ // Reserve room for a touchdown no later than 700 m plus conservative braking from VAPP+15 kt.
+ const braking=landingBrakeProfile(modelId,condition),stoppingM=stoppingDistanceM(casToTas(p.approachIAS+LANDING_IAS_HIGH_MARGIN_KT,h.fieldFt),braking);
  if(!Number.isFinite(lengthM)||lengthM<700+stoppingM+model.lengthM/2+30)return null;
  let shapes=[];
  if(origin&&origin.id===h.destinationId){
@@ -113,7 +114,7 @@ export function stepLanding(l,pose,at,command=null){
  const nextPose={...point,heading,groundSpeedKt:speed,iasKt:ias,altitudeFt:p.fieldFt+agl,aglFt:agl,airborne:true};
  const positionM=-c.alongNm*1852,remaining=p.lengthM-positionM;
  const needed=stoppingDistanceM(speed,p.braking??landingBrakeProfile(l.modelId))+getAircraft(l.modelId).lengthM/2+10;
- const stable=Math.abs(c.crossNm)*1852<=12&&Math.abs(departureHeadingError(heading,p.heading))<=5&&ias>=p.vappIasKt-10&&ias<=p.vappIasKt+10;
+ const stable=Math.abs(c.crossNm)*1852<=12&&Math.abs(departureHeadingError(heading,p.heading))<=5&&ias>=p.vappIasKt-LANDING_IAS_LOW_MARGIN_KT&&ias<=p.vappIasKt+LANDING_IAS_HIGH_MARGIN_KT;
  const decisionEvidence=()=>({at,aglFt:agl,positionM,crossTrackM:c.crossNm*1852,headingErrorDeg:departureHeadingError(heading,p.heading),iasKt:ias,vappIasKt:p.vappIasKt,groundSpeedKt:speed,remainingRunwayM:remaining,requiredStoppingM:needed,stable,clearance:l.clearance??null});
  // Runway clearance is rechecked by live Tower every second. If it
  // is still withheld when crossing the 200ft AGL gate, do not descend
