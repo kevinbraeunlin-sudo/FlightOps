@@ -13,7 +13,7 @@ import {bearing,distance} from "../src/runwayPlanning.js";
 import {computeTaxiRouteFromArrivalRelease} from "../src/taxiRouting.js";
 import {standRoutingSource} from "../src/standLeadIn.js";
 import {arrivalHandoffBlockedEdges} from "../src/xplanePoeArrival.js";
-const gate=process.argv.includes("--gate22")?22:process.argv.includes("--gate18")?18:null;
+const gate=process.argv.includes("--gate224X")?"224X":process.argv.includes("--gate250")?250:process.argv.includes("--gate22")?22:process.argv.includes("--gate18")?18:null;
 const five=gate!==null||process.argv.includes("--five");
 const models=five?["777-300er","787-9","a320-200","787-8","a350-900ulr"]:process.argv.includes("--three")?["777-300er","787-9","a320-200"]:["777-300er","787-9"];
 const additionalDestStands=process.argv.includes("--alternatives")?3:0;
