@@ -73,23 +73,28 @@ export function createXpEnduranceScenario(mexRaw,destRaw,{modelId="777-300er",pu
 // Diagnostic-only shared POE state. Start with two released widebody models;
 // the production dispatcher, airport admission registry and player saves are
 // not changed. The fixture fixes duties to make regressions reproducible.
-export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-300er","787-9"] ,additionalDestStands=0,munichRaw=null,a320HomeStandId=null,conditionalTransfer=false}={}){
+export const TEN_TAIL_MODELS=Object.freeze(["777-300er","787-9","a320-200","787-8","a350-900ulr","a319neo","a321lr","737-900er","e170","e195-e2"]);
+export function xpSevenDayLegPlan(long){
+ return long?[{departure:"06:00",days:[0,2,4],reverse:false,blockMinutes:840},{departure:"06:00",days:[1,3,5],reverse:true,blockMinutes:840}]:xpEnduranceLegPlan().map(l=>({...l,days:[0,1,2,3,4,5,6]}));
+}
+export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-300er","787-9"] ,additionalDestStands=0,munichRaw=null,a320HomeStandId=null,conditionalTransfer=false,sevenDay=false}={}){
+ if(sevenDay&&(JSON.stringify(modelIds)!==JSON.stringify(TEN_TAIL_MODELS)||munichRaw===null||conditionalTransfer||a320HomeStandId!==null))throw Error("Seven-day fixture requires the exact ten-model shared native scope");
  if(conditionalTransfer&&(JSON.stringify(modelIds)!==JSON.stringify(["777-300er","787-9"])||munichRaw!==null||additionalDestStands!==0||a320HomeStandId!==null))throw Error("Conditional transfer requires the original exact two-tail native fixture");
  if(a320HomeStandId!==null&&(!["xp-stand/10","xp-stand/11","xp-stand/12","xp-stand/13"].includes(a320HomeStandId)||!modelIds.includes("a320-200")))throw Error("Unsupported exact A320 gate diagnostic");
  if(!Number.isSafeInteger(additionalDestStands)||additionalDestStands<0||additionalDestStands>3)throw Error("Invalid alternative stand count");
- if(!Array.isArray(modelIds)||modelIds.length<2||modelIds.length>(munichRaw?5:3)||new Set(modelIds).size!==modelIds.length||!modelIds.every(xpStagedAircraftSupported))throw Error("Distinct supported native models required");
+ if(!Array.isArray(modelIds)||modelIds.length<2||modelIds.length>(sevenDay?10:munichRaw?5:3)||new Set(modelIds).size!==modelIds.length||!modelIds.every(xpStagedAircraftSupported))throw Error("Distinct supported native models required");
  const target=DESTINATIONS.MMMY,mex=load(mexRaw,{id:42,icao:"MMMX",iata:"MEX",name:"Mexico City",lat:19.436,lng:-99.072}),mty=load(destRaw,target.airport);
  const extended=munichRaw!==null;
- if(extended&&modelIds.length!==5)throw Error("Three-airport fixture requires five distinct native models");
+ if(extended&&modelIds.length!==(sevenDay?10:5))throw Error("Three-airport fixture requires five distinct native models");
  const muc=extended?load(munichRaw,{...DESTINATIONS.EDDM.airport,id:44}):null;
- const finish=extended?start+3*DAY:end;
+ const finish=sevenDay?start+7*DAY:extended?start+3*DAY:end;
  const home=mex.airport,ground={42:mex.pack,43:mty.pack,...(muc?{44:muc.pack}:{})},runways={42:xpDepartureRunways(mex.source),43:xpDepartureRunways(mty.source),...(muc?{44:xpDepartureRunways(muc.source)}:{})};
  const homePairs=[],mtyPairs=[],mucPairs=[],fleet=[],routes=[],assignments={},carriers={},cases=[],occupied=[],preflight=[];
  if(mex.source.stands[57]?.name!=="T2 Gate 67")throw Error("Exact Gate 67 source identity changed");
  let expectedLegs=0;
  for(const [i,modelId] of modelIds.entries()){
-  const long=extended&&i>=3,station=long?muc:mty,dest=station.airport,destPairs=long?mucPairs:mtyPairs,stationTarget=long?DESTINATIONS.EDDM:target;
-  const legPlan=conditionalTransfer?xpEnduranceLegPlan().slice(0,i===0?3:2).map((l,j)=>({...l,days:[0],departure:i===1&&j===1?"12:10":l.departure})):long?[{departure:"06:00",days:[0],reverse:false,blockMinutes:840},{departure:"06:00",days:[1],reverse:true,blockMinutes:840}]:xpEnduranceLegPlan().map(l=>({...l,days:extended?[0,1,2]:l.days}));
+  const long=extended&&(i===3||i===4),station=long?muc:mty,dest=station.airport,destPairs=long?mucPairs:mtyPairs,stationTarget=long?DESTINATIONS.EDDM:target;
+  const legPlan=sevenDay?xpSevenDayLegPlan(long):conditionalTransfer?xpEnduranceLegPlan().slice(0,i===0?3:2).map((l,j)=>({...l,days:[0],departure:i===1&&j===1?"12:10":l.departure})):long?[{departure:"06:00",days:[0],reverse:false,blockMinutes:840},{departure:"06:00",days:[1],reverse:true,blockMinutes:840}]:xpEnduranceLegPlan().map(l=>({...l,days:extended?[0,1,2]:l.days}));
   expectedLegs+=legPlan.reduce((n,r)=>n+r.days.length,0);
   const id=i+1;
   const exact=i===0?"xp-stand/57":modelId==="a320-200"?a320HomeStandId:null;
@@ -109,7 +114,7 @@ export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-30
    }catch(e){if(!e.preflight)throw e;preflight.push({modelId,icao:mty.airport.icao,alternative:true,unavailable:true,reason:e.message});break;}
   }
   for(const [x,p] of [[mex,a],[station,b]])preflight.push({modelId,icao:x.airport.icao,stand:p.stand.label,standId:p.stand.id,runwayEnd:p.dep.runwayEnd,attempts:p.attempts});
-  fleet.push({id,modelId,location:home,acquiredAt:start,registration:["XA-TST","XA-TSB","XA-TSC","XA-TSD","XA-TSE"][i],options:{},maxTaxiSpeedKt:22,testFunded:true});
+  fleet.push({id,modelId,location:home,acquiredAt:start,registration:["XA-TST","XA-TSB","XA-TSC","XA-TSD","XA-TSE","XA-TSF","XA-TSG","XA-TSH","XA-TSI","XA-TSJ"][i],options:{},maxTaxiSpeedKt:22,testFunded:true});
   carriers[id]="TST";occupied.push({aircraftId:id,airportId:42,stand:a.dep.stand});
   const trial=(origin,destination)=>({originId:origin,destinationId:destination,destinationFetchedAt:ground[destination].fetchedAt,modelId,landingAndExit:true,arrivalTaxi:true,operational:false,productionReady:false});
   const arrivalPool={...b.arrival,stands:[b.stand,...extras.map(p=>p.stand)]};
