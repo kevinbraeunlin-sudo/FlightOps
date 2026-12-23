@@ -306,14 +306,15 @@ test("opposing taxi forecast protects only the reversed shared section and its d
 });
 test("opposing arrival passes a stopped departure at the divergence; both then complete",()=>{
  const {origin,data,state,now,dep,arr,parallel,arrivalRoute}=opposingTaxiFixture();
- let fleet=[dep,parallel],held=false,release=false;
+ let fleet=[dep,parallel],held=false,release=false,parallelReference=parallel;
  for(let i=0;i<130;i++){
   const c=opposingArrivalTaxiCorridors(state,origin,data,fleet,now+i*1000);
   fleet=stepLiveGround(fleet,origin,c);
+  parallelReference=stepLiveGround([parallelReference],origin)[0];
   const a=fleet.find(x=>x.id===1);
   held||=a.v<.02&&String(a.blocker).startsWith("opposing-taxi:");
  }
- assert.ok(held);assert.ok(fleet.find(x=>x.id===3).s>800);
+ assert.ok(held);assert.deepEqual(fleet.find(x=>x.id===3),parallelReference);
  const heldAt=fleet.find(x=>x.id===1).s;assert.ok(heldAt>100&&heldAt<400);
  const r=state.records.in;r.actual.ON=now+130000;r.groundPreview={pose:arr.pose,landing:{stage:"Vacated"},taxiIn:{route:arrivalRoute},motion:{s:0}};
  fleet=[fleet.find(x=>x.id===1),arr];
