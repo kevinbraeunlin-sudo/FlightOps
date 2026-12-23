@@ -73,7 +73,8 @@ export function createXpEnduranceScenario(mexRaw,destRaw,{modelId="777-300er",pu
 // Diagnostic-only shared POE state. Start with two released widebody models;
 // the production dispatcher, airport admission registry and player saves are
 // not changed. The fixture fixes duties to make regressions reproducible.
-export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-300er","787-9"] ,additionalDestStands=0,munichRaw=null,a320HomeStandId=null}={}){
+export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-300er","787-9"] ,additionalDestStands=0,munichRaw=null,a320HomeStandId=null,conditionalTransfer=false}={}){
+ if(conditionalTransfer&&(JSON.stringify(modelIds)!==JSON.stringify(["777-300er","787-9"])||munichRaw!==null||additionalDestStands!==0||a320HomeStandId!==null))throw Error("Conditional transfer requires the original exact two-tail native fixture");
  if(a320HomeStandId!==null&&(!["xp-stand/10","xp-stand/11","xp-stand/12","xp-stand/13"].includes(a320HomeStandId)||!modelIds.includes("a320-200")))throw Error("Unsupported exact A320 gate diagnostic");
  if(!Number.isSafeInteger(additionalDestStands)||additionalDestStands<0||additionalDestStands>3)throw Error("Invalid alternative stand count");
  if(!Array.isArray(modelIds)||modelIds.length<2||modelIds.length>(munichRaw?5:3)||new Set(modelIds).size!==modelIds.length||!modelIds.every(xpStagedAircraftSupported))throw Error("Distinct supported native models required");
@@ -88,7 +89,7 @@ export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-30
  let expectedLegs=0;
  for(const [i,modelId] of modelIds.entries()){
   const long=extended&&i>=3,station=long?muc:mty,dest=station.airport,destPairs=long?mucPairs:mtyPairs,stationTarget=long?DESTINATIONS.EDDM:target;
-  const legPlan=long?[{departure:"06:00",days:[0],reverse:false,blockMinutes:840},{departure:"06:00",days:[1],reverse:true,blockMinutes:840}]:xpEnduranceLegPlan().map(l=>({...l,days:extended?[0,1,2]:l.days}));
+  const legPlan=conditionalTransfer?xpEnduranceLegPlan().slice(0,i===0?3:2).map((l,j)=>({...l,days:[0],departure:i===1&&j===1?"12:10":l.departure})):long?[{departure:"06:00",days:[0],reverse:false,blockMinutes:840},{departure:"06:00",days:[1],reverse:true,blockMinutes:840}]:xpEnduranceLegPlan().map(l=>({...l,days:extended?[0,1,2]:l.days}));
   expectedLegs+=legPlan.reduce((n,r)=>n+r.days.length,0);
   const id=i+1;
   const exact=i===0?"xp-stand/57":modelId==="a320-200"?a320HomeStandId:null;
@@ -112,7 +113,12 @@ export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-30
   carriers[id]="TST";occupied.push({aircraftId:id,airportId:42,stand:a.dep.stand});
   const trial=(origin,destination)=>({originId:origin,destinationId:destination,destinationFetchedAt:ground[destination].fetchedAt,modelId,landingAndExit:true,arrivalTaxi:true,operational:false,productionReady:false});
   const arrivalPool={...b.arrival,stands:[b.stand,...extras.map(p=>p.stand)]};
-  cases.push({departure:a.dep,arrival:arrivalPool,air:trial(42,dest.id)},{departure:b.dep,arrival:a.arrival,air:trial(dest.id,42)});
+  // In this isolated handover scenario the B789 returns to the B77W\x27s
+  // exact Gate67 after the B77W\x27s third scheduled departure. Independently
+  // stage that model/stand; do not assume interchangeability or alter parking.
+  const transfer=conditionalTransfer&&i===1?pair(mex,()=>false,["05R","23L","05L","23R"],modelId,0,"xp-stand/57"):null;
+  if(transfer)preflight.push({modelId,icao:home.icao,stand:transfer.stand.label,standId:transfer.stand.id,runwayEnd:transfer.dep.runwayEnd,conditionalTransfer:true,attempts:transfer.attempts});
+  cases.push({departure:a.dep,arrival:arrivalPool,air:trial(42,dest.id)},{departure:b.dep,arrival:transfer?.arrival??a.arrival,air:trial(dest.id,42)});
   for(const p of extras)cases.push({departure:p.dep,arrival:a.arrival,air:trial(dest.id,42),arrivalScope:false});
   for(const [j,l] of legPlan.entries()){
    const routeId=routes.length+1,[h,m]=l.departure.split(":").map(Number),minute=h*60+m+i*5;
