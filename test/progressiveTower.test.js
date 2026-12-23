@@ -289,7 +289,6 @@ function runMixedTowerQueue(secondFinalNm,expectBetween){
 }
 test("three queued departures and two simultaneous finals use actual runway windows, releases and wake spacing",()=>runMixedTowerQueue(15.5,false));
 test("wider spacing between two finals is used for one additional departure, not blocked until both land",()=>runMixedTowerQueue(19.5,true));
-import {wakeCategory,wakeSeconds} from "../src/progressiveTower.js";
 import {performanceProfile,casToTas,PERFORMANCE_VERSION} from "../src/flightPerformance.js";
 function runFleetTowerQueue(secondFinalNm){
  const threshold=o,opposite=p(90,4500),origin=o,remote={...p(90,50000),id:2,elevationFt:1200};
