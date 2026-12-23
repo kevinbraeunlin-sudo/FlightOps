@@ -313,7 +313,7 @@ function runFleetTowerQueue(secondFinalNm){
   state.records[key]={aircraftId:id,routeId:2,originId:2,destinationId:1,actual:{OUT:-2000,OFF:-1000},groundPreview:{live:true,stage:"Tower final",pose,approach:{stage:"Complete"},landingHandoff:h,landing:{...beginLanding(h,plan,start),clearance:{granted:false,reason:"Awaiting actual runway clearance check",at:start}}}};
  }
  let s=state,checkpoint=null,held=false,withheld=false,following=false,arrivalsReleased=false;
- const evidence=()=>Object.fromEntries(Object.entries(s.records).map(([k,r])=>{const g=r.groundPreview;return [k,{stage:g.stage,off:r.actual.OFF,on:r.actual.ON,hold:r.towerContactAt,roll:g.tower?.rollAt,handoff:g.tower?.handoffAt,clear:g.landing?.vacatedAt,reason:g.towerWait??g.reason,exitReason:g.landing?.exitReason,blocker:g.blocker}]}));
+ const evidence=()=>Object.fromEntries(Object.entries(s.records).map(([k,r])=>{const g=r.groundPreview;return [k,{stage:g.stage,off:r.actual.OFF,on:r.actual.ON,hold:r.towerContactAt,roll:g.tower?.rollAt,handoff:g.tower?.handoffAt,clear:g.landing?.vacatedAt,reason:g.towerWait??g.reason,exitReason:g.landing?.exitReason,landingReason:g.landing?.reason,decision:g.landing?.decisionEvidence,vapp:g.landing?.plan?.vappIasKt,pose:g.pose,blocker:g.blocker}]}));
  for(let i=0;i<1800;i++){
   s=advanceLiveProgressiveDay(s,s.cursor+1000,ctx);
   const owners=towerOwners(s,1),land=landingOwners(s,1,o);
