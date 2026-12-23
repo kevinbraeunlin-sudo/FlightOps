@@ -30,6 +30,9 @@ on:
       - 'src/xpDepartureCrossingPreflight.js'
       - 'src/xplaneBaselineMovement.js'
       - 'src/xplanePoeGround.js'
+      - 'src/groundRecoveryRouting.js'
+      - 'src/progressiveGround.js'
+      - 'test/groundRecoveryRouting.test.js'
       - 'test/xpDepartureCrossingPreflight.test.js'
 permissions:
   contents: read

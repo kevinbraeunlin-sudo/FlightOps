@@ -31,3 +31,31 @@ test("no connected alternative means no automatic escape, never a runway shortcu
  assert.equal(tryGroundRecoveryRoute(ctx,route,a,g,a,[a,b],[1,2],barriers,at),null);
  assert.equal(tryGroundRecoveryRoute(context(),route,a,{...g,stage:"Pushback"},a,[a,b],[1,2],barriers,at),null);
 });
+
+test("native staged forward recovery uses same-runway mapped detour and rejects missing source, wrong capacity or unverified pavement",()=>{
+ const original=context(),nativeStand={...stand,id:"xp-stand/0"},rename=id=>id==="way/30"?"xp-runway/0":id===stand.id?nativeStand.id:id;
+ const pack={...original.data,source:"x-plane-apt.dat",code:"MMMY",airportId:1,eligibleForProduction:false,fetchedAt:1,lat:origin.lat,lng:origin.lng,
+  features:original.data.features.map(f=>({...f,id:rename(f.id),xpMaxCode:"C"})),
+  graph:{...original.data.graph,edges:original.data.graph.edges.map(e=>({...e,wayId:rename(e.wayId)})),positions:[{featureId:nativeStand.id,connectedNodeIds:[1]}]}};
+ const source={ident:"MMMY",runways:[{ends:[{ident:"09",coordinates:[points[4].lng,points[4].lat]},{ident:"27",coordinates:[points[5].lng,points[5].lat]}]}]};
+ const ring=[p(-200,-500),p(3800,-500),p(3800,400),p(-200,400),p(-200,-500)].map(q=>[q.lng,q.lat]);
+ const preview={airportId:1,pavement:[{geometry:{coordinates:[ring]}}],runways:[]};
+ const staged={...g,xpStaging:true,stand:nativeStand,taxi:{...g.taxi,runwayNodeId:4,crossingPreflight:[],routingMode:"direct-without-crossing",maxTaxiSpeedKt:21}};
+ const trial={status:"ready",towerTrial:true,operational:false,productionReady:false,airportId:1,code:"MMMY",fetchedAt:1,modelId,stand:nativeStand,runwayEnd:"09",taxi:staged.taxi};
+ const ctx={...original,data:pack,towerEnabled:true,departureEnabled:false,landingEnabled:false,xpStagingDeparture:trial,xpRecoverySources:{1:{pack,source,preview}}};
+ const run=(c,record=staged)=>tryGroundRecoveryRoute(c,route,a,record,a,[a,b],[1,2],runwayBarriers(c.data,origin),at);
+ const before=JSON.stringify(staged),result=run(ctx);
+ assert.ok(result,"source-pinned native detour should be available");
+ assert.equal(result.taxi.runwayEnd,"09");assert.equal(result.taxi.routingMode,"verified-forward-recovery");
+ assert.equal(result.taxi.maxTaxiSpeedKt,21);assert.equal(result.motion.kind,"holding point");assert.equal(result.motion.s,0);assert.equal(result.motion.v,0);
+ assert.ok(result.taxi.route.directedEdges.includes("2:6"));assert.ok(!result.taxi.route.directedEdges.includes("2:3"));
+ assert.ok(distance(livePose(result.path,0),a.pose)*1852<=.001);
+ assert.equal(JSON.stringify(staged),before);assert.deepEqual(run(ctx),result);
+ assert.equal(run({...ctx,xpRecoverySources:{}}),null);
+ assert.equal(run({...ctx,data:{...pack}}),null);
+ assert.equal(run({...ctx,xpStagingDeparture:{...trial,taxi:{...trial.taxi,waypointNodeIds:[2,3]}}}),null);
+ assert.equal(run(ctx,{...staged,crossingContact:{controller:"Tower"}}),null);
+ const small={...pack,features:pack.features.map(f=>f.id==="way/21"?{...f,xpMaxCode:"B"}:f)};
+ assert.equal(run({...ctx,data:small,xpRecoverySources:{1:{pack:small,source,preview}}}),null);
+ assert.equal(run({...ctx,xpRecoverySources:{1:{pack,source,preview:{...preview,pavement:[]}}}}),null);
+});

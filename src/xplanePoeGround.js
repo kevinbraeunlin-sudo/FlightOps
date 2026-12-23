@@ -5,7 +5,9 @@ import {xpContourSurface} from "./xplaneFleetContourAudit.js";
 import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from "./liveAircraftGround.js";
 import {distance,bearing,interpolate} from "./runwayPlanning.js";
 import {towerPlan} from "./progressiveTower.js";
-import {verifyXpDepartureCrossings} from "./xpDepartureCrossingPreflight.js";
+import {verifyXpDepartureCrossings,xpDepartureBlockedRunwayNodes} from "./xpDepartureCrossingPreflight.js";
+import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
+import {surfaceEdgeAllowed,surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
 import {taxiRouteInfo} from "./groundTraffic.js";
 import {xpDepartureCase} from "./xpStagingCases.js";
 
@@ -137,4 +139,76 @@ export function completeXpPoePushback(ctx,route,modelId,g,at,pose,runways){
  // Use the stopped aircraft's actual pose; the existing live Ground solver
  // performs taxi movement and stops at runway protection. No Tower clearance.
  return {...base,stage:"Taxi route ready",taxi:JSON.parse(JSON.stringify(p.taxi))};
+}
+
+// Native forward deadlock recovery is opt-in for source-pinned staged cases.
+// Do not use legacy OSM routes or reconstruct an absent source preview.
+// Same runway, no new crossing, no manual waypoint substitution.
+export function planXpPoeRecovery(ctx,route,modelId,g,at,anchor,blockedEdges,runways){
+ const data=ctx.data,origin=ctx.profile.homebase,old=g?.taxi,scope=ctx.xpRecoverySources?.[origin.id];
+ if(!scope||scope.pack!==data||!scope.source||scope.preview?.airportId!==data.airportId||!isStaging(data)||
+    g.xpStaging!==true||ctx.towerEnabled!==true||g.crossing||g.crossingContact?.controller==="Tower"||
+    !["Taxi-out","Taxi route ready"].includes(g.stage)||!Number.isFinite(g.pose?.groundSpeedKt)||g.pose.groundSpeedKt>.001||
+    !old||!anchor||!blockedEdges?.length||!old.route?.directedEdges?.length)return null;
+ const p=admission(ctx,route,modelId,g.stand,runways);
+ if(!p||!p.towerTrial||p.runwayEnd!==old.runwayEnd||p.taxi?.waypointNodeIds!=null||old.waypointNodeIds!=null||
+    p.taxi?.crossingPreflight?.length||old.crossingPreflight?.length||
+    !surfaceRunwayAllowed(data,old.runwayEnd,modelId))return null;
+ const {source,preview}=scope;
+ if(data.code!==(source.metadata?.icao_id||source.metadata?.icao_code||source.ident))return null;
+ const runway=data.features.find(f=>f.id.startsWith("xp-runway/")&&f.kind==="runway"&&!f.area&&f.ref.split("/").includes(old.runwayEnd));
+ const nodes=data.graph.nodes,atNode=nodes[anchor.nodeId],prefix=anchor.prefix;
+ if(!runway||!atNode||!Array.isArray(prefix)||prefix.length<1||prefix.length>2||
+    metres(prefix[0],g.pose)>.001||metres(prefix.at(-1),coord(atNode))>.001||
+    data.features.some(f=>f.kind==="runway"&&f.nodeIds?.includes(anchor.nodeId)))return null;
+ const blocked=new Set(blockedEdges),allowed=new Set(old.route.directedEdges);
+ const directed=[];
+ for(const e of data.graph.edges){
+  if(!["taxiway","taxilane"].includes(e.kind)||!nodes[e.from]||!nodes[e.to])continue;
+  const dir=String(e.oneway||"").toLowerCase();
+  if(!["","no","0","false","yes","1","true","-1"].includes(dir))continue;
+  if(dir!=="-1")directed.push(e);
+  if(!["yes","1","true"].includes(dir))directed.push({...e,from:e.to,to:e.from});
+ }
+ // A partial prefix is part of the old directed edge, not a free connector.
+ // Retain that edge in route metadata for subsequent recovery and forecasts.
+ let prefixEdge=null;
+ if(prefix.length===2){
+  const matches=directed.filter(e=>{
+   const a=coord(nodes[e.from]),b=coord(nodes[e.to]),key=e.from+":"+e.to;
+   const length=metres(a,b),da=metres(a,g.pose),db=metres(g.pose,b);
+   return e.to===anchor.nodeId&&allowed.has(key)&&!blocked.has(key)&&surfaceEdgeAllowed(data,e,modelId)&&
+    da>0&&db>=1&&da<length&&db<length&&Math.abs(da+db-length)<.002&&
+    da*Math.abs(Math.sin(turn(bearing(a,g.pose),bearing(a,b))*Math.PI/180))<=.02&&turn(g.pose.heading,bearing(g.pose,b))<=2;
+  });
+  if(matches.length!==1)return null;
+  prefixEdge=matches[0];
+ }
+ const heading=prefix.length===2?bearing(prefix[0],prefix[1]):g.pose.heading;
+ for(const e of directed)if(e.from===anchor.nodeId&&turn(heading,bearing(coord(atNode),coord(nodes[e.to])))>(prefixEdge?90:.1))blocked.add(e.from+":"+e.to);
+ // The stand ID is unchanged. This temporary routing view only sets the
+ // current graph start, as in native departure preflight; the source graph,
+ // original stand and occupancy are never edited.
+ const positions=data.graph.positions;
+ if(!positions?.some(s=>s.featureId===g.stand.id))return null;
+ const routing={...data,graph:{...data.graph,positions:positions.map(s=>s.featureId===g.stand.id?{...s,connectedNodeIds:[anchor.nodeId]}:s)}};
+ const surface=xpContourSurface(preview,origin),barriers=runwayBarriers(data,origin),speed=old.speedKt;
+ const candidates=[];
+ for(const entry of runwayConnections(data,runway.id).sort((a,b)=>Number(b===old.runwayNodeId)-Number(a===old.runwayNodeId)||a-b).slice(0,24)){
+  try{
+   const network=computeTaxiRoute(routing,{direction:"departure",standId:g.stand.id,modelId,runwayId:runway.id,runwayEnd:old.runwayEnd,runwayNodeId:entry,routeMode:"network",wayIds:[],speedKt:speed,blockedEdges:[...blocked],blockedNodeIds:xpDepartureBlockedRunwayNodes(data,runway,entry,false)});
+   if(network.nodes[0]!==anchor.nodeId||network.nodes.at(-1)!==entry||network.nodes.length<2||prefixEdge&&network.nodes.includes(prefixEdge.from))continue;
+   const points=mappedLineUp(data,{runwayId:runway.id},{runwayNodeId:entry},[...prefix,...network.nodes.slice(1).map(n=>coord(nodes[n]))],source,old.runwayEnd);
+   if(!points||JSON.stringify(points)===JSON.stringify(old.points))continue;
+   const path=liveGroundPath(points,modelId,speed,false,false,old.maxTaxiSpeedKt??null),start=livePose(path,0);
+   if(metres(start,g.pose)>.001||turn(start.heading,g.pose.heading)>.1)continue;
+   const limit=liveRunwayLimit(path,barriers,origin,old.runwayEnd);
+   if(limit.kind!=="holding point"||limit.distance<10||!pavementClear(path,limit.distance,surface)||!pavementClear(path,path.length,surface,true))continue;
+   const preflight=towerPlan(ctx,route,{modelId},{taxi:{runwayEnd:old.runwayEnd},motion:{kind:"holding point",complete:true,v:0,s:limit.distance}},path,barriers,at);
+   if(!preflight)continue;
+   const meta=prefixEdge?{...network,nodes:[prefixEdge.from,...network.nodes],edges:[prefixEdge,...network.edges]}:network;
+   candidates.push({points,speedKt:speed,runwayEnd:old.runwayEnd,runwayNodeId:entry,distanceM:path.length,mappedNodes:meta.nodes,crossingPreflight:[],routingMode:"verified-forward-recovery",...(old.maxTaxiSpeedKt!=null?{maxTaxiSpeedKt:old.maxTaxiSpeedKt}:{}),route:{...taxiRouteInfo(meta,{rank:0,wayIds:[]},undefined,data),status:"traffic-alternative"}});
+  }catch{}
+ }
+ return candidates.sort((a,b)=>a.distanceM-b.distanceM||a.runwayNodeId-b.runwayNodeId)[0]??null;
 }

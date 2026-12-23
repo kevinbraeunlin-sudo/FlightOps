@@ -137,7 +137,7 @@ export function createXpMixedEnduranceScenario(mexRaw,destRaw,{modelIds=["777-30
  const mappedAirports=[home,mty.airport,...(muc?[muc.airport]:[])];
  const profile={airlineIcao:"TST",homebase:home,fleet,routes,airportPreferences:[],groundProfiles:[],blockHistory:[],unlimitedTestFunds:true};
  const scenario={profile,assignments,carriers,mappedAirports};
- const ctx={profile,data:mex.pack,groundByAirport:ground,mappedAirports,environmentAt:at=>({wall:at,runways,winds:{},stands,runwayConditions:{42:"Dry",43:"Dry",...(muc?{44:"Dry"}:{})}}),towerEnabled:true,departureEnabled:true,centerEnabled:true,approachEnabled:true,landingEnabled:true,runwayExitEnabled:true,taxiInEnabled:true,earlyStandEnabled:true,xpStagingCases:cases};
+ const ctx={profile,data:mex.pack,groundByAirport:ground,mappedAirports,environmentAt:at=>({wall:at,runways,winds:{},stands,runwayConditions:{42:"Dry",43:"Dry",...(muc?{44:"Dry"}:{})}}),towerEnabled:true,departureEnabled:true,centerEnabled:true,approachEnabled:true,landingEnabled:true,runwayExitEnabled:true,taxiInEnabled:true,earlyStandEnabled:true,xpStagingCases:cases,xpRecoverySources:{42:mex,43:mty,...(muc?{44:muc}:{})}};
  const initial=initLiveProgressiveDayFromOccupancy(scenario,occupied,start,finish);
  return {start,end:finish,scenario,ctx,initial,preflight,expectedLegs};
 }

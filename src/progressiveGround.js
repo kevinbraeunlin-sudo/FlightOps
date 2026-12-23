@@ -7,7 +7,7 @@ import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.j
 import {airportRunwaySelection,bearing,distance} from "./runwayPlanning.js";
 import {requiredDepartureTow} from "./airportSurfacePolicy.js";
 import {standTypeCompatibility} from "./gatePlanning.js";
-import {prepareXpPoeGround,completeXpPoePushback} from "./xplanePoeGround.js";
+import {prepareXpPoeGround,completeXpPoePushback,planXpPoeRecovery} from "./xplanePoeGround.js";
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((a-b+540)%360-180);
 const point=n=>({lat:n.lat,lng:n.lon});
 const coord=p=>({lat:p.lat,lng:p.lng});
@@ -198,8 +198,10 @@ export function forwardRecoveryAnchor(data,edgeIds,pose){
  const {distance:prefixDistanceM,...anchor}=unique[0];return {...anchor,prefixDistanceM};
 }
 export function planProgressiveRecovery(ctx,route,modelId,g,at,anchor,blockedEdges){
- if(ctx.data?.source==="x-plane-apt.dat"||!anchor||!blockedEdges.length||!g.taxi?.runwayEnd)return null;
- const runway=runwayChoices(ctx,route,modelId,at).find(r=>r.ident===g.taxi.runwayEnd);
+ if(!anchor||!blockedEdges.length||!g.taxi?.runwayEnd)return null;
+ const choices=runwayChoices(ctx,route,modelId,at);
+ if(ctx.data?.source==="x-plane-apt.dat")return planXpPoeRecovery(ctx,route,modelId,g,at,anchor,blockedEdges,choices);
+ const runway=choices.find(r=>r.ident===g.taxi.runwayEnd);
  if(!runway)return null;
  const next=planGroundDepartureFromRelease(ctx.data,ctx.profile,route.origin.id,modelId,g.stand,runway,route.id,anchor,blockedEdges);
  if(!next)return null;

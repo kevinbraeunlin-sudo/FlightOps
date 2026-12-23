@@ -19,7 +19,7 @@ export function recoveryBlockedEdges(data,edgeIds,vehicle,peers,origin){
  return [...new Set(out)].sort();
 }
 export function tryGroundRecoveryRoute(ctx,route,t,g,vehicle,vehicles,cycle,barriers,at){
- if(g.stage!=="Taxi-out"&&g.stage!=="Taxi route ready"||g.motion?.v>EPS||vehicle.path?.reverse||!g.taxi?.route?.directedEdges?.length)return null;
+ if(g.stage!=="Taxi-out"&&g.stage!=="Taxi route ready"||g.motion?.v>EPS||vehicle.path?.reverse||vehicle.towAttached||g.crossing||g.crossingContact?.controller==="Tower"||!g.taxi?.route?.directedEdges?.length)return null;
  const origin=ctx.profile.homebase,peers=vehicles.filter(v=>v.id!==t.id&&cycle.includes(v.id));
  if(!peers.length||peers.some(v=>v.v>EPS))return null;
  const anchor=forwardRecoveryAnchor(ctx.data,g.taxi.route.directedEdges,g.pose);
