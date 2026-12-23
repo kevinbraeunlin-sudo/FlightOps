@@ -163,7 +163,7 @@ function App(){
  const draftMapProfile=useMemo(()=>{const d=s?.airlineDraft;if(d?.step!=="homebase")return null;const capital=getDifficulty(d.difficulty)?.capital??null;return {...d,homebase:null,createdAt:0,startingCapital:capital,balance:capital,fleet:[],routes:[],airportPreferences:s?.airportLibrary||[]} as Profile;},[s?.airlineDraft,s?.airportLibrary]);
  const mapProfile=s?.airlineProfile||draftMapProfile;
  const networkBase=s?.airlineProfile?.homebase||null;
- useEffect(()=>{if(!airportInfo||!s||archivedLegacySave(s))return;syncNetworkInfrastructure(networkBase,s.airlineProfile?.routes||[],s.airlineProfile?.openedRoutes||[]);},[airportInfo,s?.airlineProfile?.homebase?.id,networkBase?.lat,networkBase?.lng,s?.airlineProfile?.createdAt,s?.airlineProfile?.routes,s?.airlineProfile?.openedRoutes]);
+ useEffect(()=>{if(!s||archivedLegacySave(s)){syncNetworkInfrastructure(null);return;}if(!airportInfo)return;syncNetworkInfrastructure(networkBase,s.airlineProfile?.routes||[],s.airlineProfile?.openedRoutes||[]);},[airportInfo,s?.poeMode,s?.airlineProfile?.homebase?.id,networkBase?.lat,networkBase?.lng,s?.airlineProfile?.createdAt,s?.airlineProfile?.routes,s?.airlineProfile?.openedRoutes]);
  useEffect(()=>{const resume=()=>resumeNetworkInfrastructure();window.addEventListener("online",resume);document.addEventListener("visibilitychange",resume);return()=>{window.removeEventListener("online",resume);document.removeEventListener("visibilitychange",resume);};},[]);
  const starting=!s||!airportInfo||(mapOpen&&!mapReady);
  const steps=[{label:"Local save",done:!!s},{label:"Airport database",done:!!airportInfo},{label:"Map",done:!!s&&(!founded||mapReady)}];
