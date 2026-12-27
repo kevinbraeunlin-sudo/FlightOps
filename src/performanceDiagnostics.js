@@ -18,3 +18,21 @@ export function performanceDiagnostics(){
  }));
 }
 export function automaticCheckpointDue(lastStarted,wall){return wall-lastStarted>=1000;}
+
+// Synchronous, job-scoped timings. Separate from the existing test recorder;
+// nested captures and failures cannot leak measurements into another job.
+let jobCapture=null;
+export function capturePerformance(fn){
+ const previous=jobCapture, own=new Map();jobCapture=own;
+ try{return {value:fn(),timings:Object.fromEntries(own)};}
+ finally{jobCapture=previous;}
+}
+export function measurePerformance(name,fn){
+ if(!jobCapture)return fn();
+ const at=performance.now();
+ try{return fn();}
+ finally{jobCapture.set(name,(jobCapture.get(name)??0)+performance.now()-at);}
+}
+export function recordJobPerformance(timings){
+ for(const [name,ms] of Object.entries(timings??{}))recordPerformance(name,ms);
+}
