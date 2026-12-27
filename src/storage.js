@@ -38,24 +38,24 @@ export function readExport(b,now,revision){
  restored.logs=[{at:now,gameAt:gameTime(restored,now),type:"restore",detail:"Local backup"},...s.logs].slice(0,MAX_LOG);
  return validateState(restored);
 }
-async function transaction(fn,needsHistory=true){
+async function transaction(fn,needsHistory=true,expectedRevision){
  const tx=await connection.start(STORE,"readwrite");
- return runSaveTransaction(tx,STORE,fn,()=>({schema:SCHEMA,state:createState(Date.now()),history:[]}),{needsHistory,schema:SCHEMA});
+ return runSaveTransaction(tx,STORE,fn,()=>({schema:SCHEMA,state:createState(Date.now()),history:[]}),{needsHistory,schema:SCHEMA,expectedRevision});
 }
 function replace(current,next){return {schema:SCHEMA,state:validateState(next),history:[current.state,...current.history].slice(0,MAX_HISTORY)};}
 function checkRevision(current,revision){if(current.state.revision!==revision)throw Error("Save changed in another tab. Reload and retry.");}
 export const loadState=()=>transaction(current=>{const state=validateState(current.state);return Object.prototype.hasOwnProperty.call(current.state,"airportLibrary")&&Object.prototype.hasOwnProperty.call(current.state,"airlineDraft")&&Object.prototype.hasOwnProperty.call(current.state,"airlineProfile")&&(!current.state.airlineProfile||(Array.isArray(current.state.airlineProfile.fleet)&&Array.isArray(current.state.airlineProfile.routes)&&Array.isArray(current.state.airlineProfile.blockHistory)&&Array.isArray(current.state.airlineProfile.groundProfiles)&&Array.isArray(current.state.airlineProfile.airportPreferences)&&typeof current.state.airlineProfile.operationsMode==="string"&&current.state.airlineProfile.routes.every(r=>Object.prototype.hasOwnProperty.call(r,"operationsMode")&&Object.prototype.hasOwnProperty.call(r,"predecessorId"))&&current.state.airlineProfile.fleet.every(a=>a.cabinVersion===2)))?current:{...current,state};},false);
-export const applyAction=(action,revision)=>transaction(current=>{checkRevision(current,revision);const next=transition(validateState(current.state),action,Date.now());return ["syncDispatcher","syncAirlineTrial"].includes(action.type)?{...current,state:validateState(next)}:replace(current,next);},!["syncDispatcher","syncAirlineTrial"].includes(action.type));
+export const applyAction=(action,revision)=>transaction(current=>{checkRevision(current,revision);const next=transition(validateState(current.state),action,Date.now());return ["syncDispatcher","syncAirlineTrial"].includes(action.type)?{...current,state:validateState(next)}:replace(current,next);},!["syncDispatcher","syncAirlineTrial"].includes(action.type),revision);
 // Worker-computed transitions are committed exactly once, under the same revision lease.
 export function preparedSaveRecord(current,next,revision,actionType){
  checkRevision(current,revision);if(next?.revision!==revision+1)throw Error("Invalid prepared save revision");
  const state=validateState(next);
  return ["syncDispatcher","syncAirlineTrial"].includes(actionType)?{...current,state}:{schema:SCHEMA,state,history:[current.state,...current.history].slice(0,MAX_HISTORY)};
 }
-export const commitPreparedAction=(next,revision,actionType)=>transaction(current=>preparedSaveRecord(current,next,revision,actionType),!["syncDispatcher","syncAirlineTrial"].includes(actionType));
+export const commitPreparedAction=(next,revision,actionType)=>transaction(current=>preparedSaveRecord(current,next,revision,actionType),!["syncDispatcher","syncAirlineTrial"].includes(actionType),revision);
 export const exportSave=async()=>makeExport(await loadState(),Date.now());
-export const restoreSave=(b,revision)=>transaction(current=>{checkRevision(current,revision);const local=validateState(current.state),incoming=readExport(b,Date.now(),revision);return replace(current,{...incoming,airportLibrary:mergeAirportLibraries(local.airportLibrary,incoming.airportLibrary)});});
-export const recoverPrevious=revision=>transaction(current=>{checkRevision(current,revision);if(!current.history.length)throw Error("No earlier snapshot available.");const local=validateState(current.state),incoming=readExport(makeExport(current.history[0],Date.now()),Date.now(),revision);return replace(current,{...incoming,airportLibrary:local.airportLibrary});});
+export const restoreSave=(b,revision)=>transaction(current=>{checkRevision(current,revision);const local=validateState(current.state),incoming=readExport(b,Date.now(),revision);return replace(current,{...incoming,airportLibrary:mergeAirportLibraries(local.airportLibrary,incoming.airportLibrary)});},true,revision);
+export const recoverPrevious=revision=>transaction(current=>{checkRevision(current,revision);if(!current.history.length)throw Error("No earlier snapshot available.");const local=validateState(current.state),incoming=readExport(makeExport(current.history[0],Date.now()),Date.now(),revision);return replace(current,{...incoming,airportLibrary:local.airportLibrary});},true,revision);
 
 // Read-only emergency export: no domain validation, migration, reset or write.
 // If the physical archive is damaged, preserve both raw keys and undo data
