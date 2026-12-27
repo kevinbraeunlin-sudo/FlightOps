@@ -28,6 +28,8 @@ test("pending duties, queued cleanup and live predecessor keys cannot leave move
 });
 test("full handoff history and tie order are preserved without scanning archived payloads",()=>{
  const s=fixture();s.records[key(2)].groundPreview.landingHandoff=null;
+ // Interleave archived and live rows; equal timestamps preserve source order.
+ s.records[key(4)].arrivalStand.status="Occupied";
  s.records[key(3)].groundPreview.lastMissedHandoff={at:1000};delete s.records[key(3)].groundPreview.landingHandoff;
  const a=createFlightHistoryArchive(s),live=Object.entries(a.liveState.records).flatMap(([k,r])=>{const h=r.groundPreview.landingHandoff??r.groundPreview.lastMissedHandoff;return h?[[k,h]]:[];});
  const expected=Object.values(s.records).flatMap(r=>{const h=r.groundPreview.landingHandoff??r.groundPreview.lastMissedHandoff;return h?[h]:[];});
