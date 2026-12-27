@@ -44,6 +44,13 @@ try{
   summary.version2Upgrade=await legacyPage.evaluate(b=>globalThis.flightopsNativeBrowserTest.verifyVersion2Upgrade(b),full);
   assert.ok(summary.version2Upgrade.fullCheckpointPreserved&&summary.version2Upgrade.archivedCount>0&&summary.version2Upgrade.missingArchiveRejected&&summary.version2Upgrade.rawRecoveryVerified);
  }finally{await legacyContext.close();}
+ const v3Context=await browser.newContext();
+ try{
+  const v3Page=await v3Context.newPage();v3Page.on("pageerror",e=>errors.push(String(e)));
+  await v3Page.goto(url);await v3Page.waitForFunction(()=>!!globalThis.flightopsNativeBrowserTest);
+  summary.version3Upgrade=await v3Page.evaluate(b=>globalThis.flightopsNativeBrowserTest.verifyVersion2Upgrade(b,3),full);
+  assert.ok(summary.version3Upgrade.fullCheckpointPreserved&&summary.version3Upgrade.archivedCount>0&&summary.version3Upgrade.missingArchiveRejected&&summary.version3Upgrade.rawRecoveryVerified);
+ }finally{await v3Context.close();}
  assert.deepEqual(errors,[]);
  summary.status="completed";summary.final=end;summary.packageRequestsAfterReload=packageRequests;save();
  console.log("NATIVE BROWSER RESULT",JSON.stringify({status:summary.status,completed:end.completed,worker:end.worker,storage:end.storage,exactRestart:true,archiveParity:end.archiveParity,packageRequestsAfterReload:packageRequests}));
