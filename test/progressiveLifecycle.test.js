@@ -102,3 +102,25 @@ test("owned live lifecycle preserves incoming stand release and terminal service
  assert.equal(finished.records[key].arrivalService.status,"complete");
  assert.equal(privateLanded.records[key].arrivalService.status,"active");
 });
+
+test("owned transitions detach upcoming duties and retain exact replay across six linked rotations",()=>{
+ const rows=Array.from({length:6},(_,i)=>({routeId:i+1,number:String(101+i),aircraftId:1,originId:i%2?2:1,destinationId:i%2?1:2,scheduled:first+i*180*M,estimatedArrival:first+i*180*M+60*M}));
+ const original=createLifecycle(p,{...plan,rows,to:day+2*86400000},day);original.turnaroundMode=ACTUAL_TURNAROUND;
+ const snapshot=JSON.stringify(original),owned=JSON.parse(snapshot),transitions=createOwnedLifecycleTransitions(owned);
+ let actual=owned,expected=original;
+ const fourth="4:"+rows[3].scheduled;
+ actual=transitions.advance(actual,first);expected=advanceLifecycle(expected,first);
+ assert.equal(actual.records[fourth],owned.records[fourth]);assert.deepEqual(actual,expected);
+ for(const [i,row] of rows.entries()){
+  const at=row.scheduled;
+  for(const [kind,time,extra] of [["OUT",at,{mode:"pushback"}],["PUSHBACK_COMPLETE",at+3*M,{}],["HOLDING_POINT",at+10*M,{}],["LINE_UP",at+11*M,{}],["OFF",at+12*M,{}],["ON",at+58*M,{airportId:row.destinationId}],["RUNWAY_VACATED",at+59*M,{}],["IN",at+60*M,{airportId:row.destinationId}]]){
+   actual=transitions.apply(actual,{kind,at:time,tailId:1,flightKey:actual.tails[0].flightKey,...extra});
+   expected=event(expected,kind,time,extra);
+   assert.deepEqual(actual,expected);
+   assert.equal(JSON.stringify(owned),snapshot);
+  }
+  if(i===1)assert.notEqual(actual.records[fourth],owned.records[fourth]);
+ }
+ assert.equal(Object.values(actual.records).filter(r=>r.actual.IN!=null).length,6);
+ assert.deepEqual(restoreLifecycle(actual),actual);
+});
