@@ -5,11 +5,11 @@ import {createSimulationQueue} from "./simulationQueue.js";
 import {decodeCheckpointResponse} from "./simulationRecordDelta.js";
 const queue=createSimulationQueue(5),sentGround=new Map();
 let sentNative=new Map(),lastNativeDelta=null,nativeSent=0,nativeReused=0;
-let worker=null,active=null,serial=0,mode="idle",completed=0,lastMs=null,lastError=null,lastRecordDelta=null,lastJobCounts={};
-export function simulationDiagnostics(){return {mode,completed,lastMs,lastError,lastRecordDelta,lastJobCounts,lastNativeDelta,nativeSent,nativeReused,queued:queue.size(),active:active?.job.type||null};}
+let worker=null,active=null,serial=0,mode="idle",completed=0,lastMs=null,lastError=null,lastRecordDelta=null,lastJobCounts={},lastCheckpointCounts={};
+export function simulationDiagnostics(){return {mode,completed,lastMs,lastError,lastRecordDelta,lastJobCounts,lastCheckpointCounts,lastNativeDelta,nativeSent,nativeReused,queued:queue.size(),active:active?.job.type||null};}
 function finish(error,value,ms,counts){
  const task=active;if(!task)return;active=null;clearTimeout(task.timer);
- if(error){lastError=String(error);lastJobCounts={};task.reject(error);}else{completed++;lastMs=ms;lastError=null;lastJobCounts=counts??{};lastNativeDelta=task.nativeStats??null;if(lastNativeDelta){nativeSent+=lastNativeDelta.sent;nativeReused+=lastNativeDelta.reused;}task.resolve(value);}
+ if(error){lastError=String(error);lastJobCounts={};task.reject(error);}else{completed++;lastMs=ms;lastError=null;lastJobCounts=counts??{};if(task.recordDelta)lastCheckpointCounts=lastJobCounts;lastNativeDelta=task.nativeStats??null;if(lastNativeDelta){nativeSent+=lastNativeDelta.sent;nativeReused+=lastNativeDelta.reused;}task.resolve(value);}
  pump();
 }
 function resetWorker(){if(worker)worker.terminate();worker=null;sentGround.clear();sentNative.clear();}
