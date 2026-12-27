@@ -1,3 +1,4 @@
+import {createFlightHistoryArchive} from "./flightHistoryArchive.js";
 import {measurePerformance} from "./performanceDiagnostics.js";
 import {towVehicle,updateTowService,applyTowGroundChoice,revalidateTowRoutes,activeGroundTows} from "./poeGroundTow.js";
 import {towTugHeading,towEngagement} from "./towTugPose.js";
@@ -142,8 +143,12 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  if(state.groundMode!=="live-outbound"||target<state.cursor)throw Error("Invalid live ground checkpoint");
  target=Math.floor(target/LIVE_STEP_MS)*LIVE_STEP_MS;
  let s=measurePerformance("poe-lifecycle-copy",()=>clone(state));
- const lifecycle=createOwnedLifecycleTransitions(s);
+ // Build the complete runway/wake index before partitioning the private
+ // working state. Preserve full handoff history and rejoin before return.
  const runwayIndex=createRunwayRecordIndex(s);
+ const archive=measurePerformance("poe-history-archive-split",()=>createFlightHistoryArchive(s,{enabled:rootCtx.dynamicActivation===true&&rootCtx.archiveCompletedHistory!==false}));
+ s=archive.liveState;
+ const lifecycle=createOwnedLifecycleTransitions(s);
  s.groundRecovery??={priority:0,reroutes:0,attempts:0};
  s.parkedStands??=clone(s.initialStands);
  const airports=rootCtx.mappedAirports??[rootCtx.profile.homebase],scopes=airports.map(airport=>{
@@ -456,7 +461,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   if(!traffic.length)return;
   // Actual outbound owners only exist at the mapped home airport in this preview.
   // Pending handoffs are history for spacing, NOT completed landings or runway occupancy.
-  const history=untrackedHandoffHistory(s);
+  const history=untrackedHandoffHistory(s,archive.handoffs);
   const occupied=[...runwayIndex.tower(s).map(o=>({id:o.id,key:String(o.airportId??origin.id)+":"+o.key})),...runwayIndex.landing(s).map(o=>({id:o.id,key:String(o.airportId)+":"+o.key}))];
   const commands=new Map(ctx.approachControlEnabled===false?[]:coordinateApproaches(traffic,history,occupied,at-LIVE_STEP_MS).map(x=>[x.id,x]));
   const granted=new Set(),speedCommands=ctx.approachControlEnabled===false?new Map():coordinateFinalSpeeds(s);
@@ -987,6 +992,6 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  }
 
  for(const q of scopes)updateTowService(s,q.origin.id,s.cursor);
- return s;
+ return measurePerformance("poe-history-archive-join",()=>archive.restore(s));
 }
 const EPS=1e-6;
