@@ -107,3 +107,14 @@ test("unversioned historic cost inputs recover only a fully matching ledger, nev
  const saved={...init,lifecycle:{cursor:r.actual.IN,records:{[key]:rec}}};assert.deepEqual(restoreEconomy(saved,saved),saved);
  const bad=JSON.parse(JSON.stringify(saved));bad.lifecycle.records[key].settlement.costs.airport+=10000;bad.lifecycle.records[key].settlement.net-=10000;assert.throws(()=>restoreEconomy(bad,bad),/legacy cost inputs/);
 });
+
+test("reconcile economy preserves mixed historical and pending record totals in key order",()=>{
+ const init=reconcileEconomy(runtime),old=init.lifecycle.records[key],secondKey="1:"+(at+2*H);
+ const pending={...old,scheduled:at+2*H,actual:{},booking:{booked:classes,transported:null}};
+ const finished={...init,lifecycle:{cursor:r.actual.IN,records:{[key]:{...old,...r},[secondKey]:pending}}};
+ const done=reconcileEconomy(finished,init);
+ assert.equal(operatingNet(done),done.lifecycle.records[key].settlement.net);
+ assert.equal(done.lifecycle.records[secondKey].settlement,undefined);
+ assert.deepEqual(reconcileEconomy(done,done),done);
+ assert.deepEqual(restoreEconomy(done,done),done);
+});
