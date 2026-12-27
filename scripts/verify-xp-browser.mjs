@@ -29,6 +29,16 @@ try{
  assert.ok(end.archiveParity.toCursor>end.archiveParity.fromCursor);
  for(const row of end.rows)assert.deepEqual([row.stand,row.runway],row.destinationId===4731?["xp-stand/57","23L"]:["xp-stand/69","29"]);
  for(const row of first.rows.filter(r=>r.actual.IN!=null))assert.deepEqual(end.rows.find(r=>r.routeId===row.routeId&&r.scheduled===row.scheduled).actual,row.actual);
+ summary.durableArchive=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.verifyDurableArchive());
+ assert.ok(summary.durableArchive.archivedCount>0&&summary.durableArchive.unchangedGeneration&&summary.durableArchive.abortVerified&&summary.durableArchive.staleRejected&&summary.durableArchive.backupAndUndo);
+ const full=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.backup());
+ const legacyContext=await browser.newContext();
+ try{
+  const legacyPage=await legacyContext.newPage();legacyPage.on("pageerror",e=>errors.push(String(e)));
+  await legacyPage.goto(url);await legacyPage.waitForFunction(()=>!!globalThis.flightopsNativeBrowserTest);
+  summary.version2Upgrade=await legacyPage.evaluate(b=>globalThis.flightopsNativeBrowserTest.verifyVersion2Upgrade(b),full);
+  assert.ok(summary.version2Upgrade.fullCheckpointPreserved&&summary.version2Upgrade.archivedCount>0&&summary.version2Upgrade.missingArchiveRejected&&summary.version2Upgrade.rawRecoveryVerified);
+ }finally{await legacyContext.close();}
  assert.deepEqual(errors,[]);
  summary.status="completed";summary.final=end;summary.packageRequestsAfterReload=packageRequests;save();
  console.log("NATIVE BROWSER RESULT",JSON.stringify({status:summary.status,completed:end.completed,worker:end.worker,storage:end.storage,exactRestart:true,archiveParity:end.archiveParity,packageRequestsAfterReload:packageRequests}));
