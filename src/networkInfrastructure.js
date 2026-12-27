@@ -1,5 +1,7 @@
 // Route opening requests infrastructure independently of flight scheduling.
 import {requestXpSource} from "./xpSourceAcquisition.js";
+import {airportAdmission} from "./airportAdmission.js";
+import {readNativePackage} from "./nativePackageStore.js";
 import {airportDetailsAsync} from "./airportClient.js";
 import {protectNetworkAirports} from "./infrastructureClient.js";
 export function networkAirportIds(homebase,routes=[],openedRoutes=[]){
@@ -44,6 +46,11 @@ async function pump(){
   if(token!==generation||!desired.includes(id))return;
   if(!details){attempted.add(id);update(id,"error","Airport not found in current catalog");return;}
   const a=details.airport;
+  if(airportAdmission.isAdmitted(a)){
+   try{update(id,"downloading","Loading admitted X-Plane package");await readNativePackage(a,{download:true});if(token!==generation||!desired.includes(id))return;waiting.delete(id);attempted.add(id);update(id,"ready","Verified native X-Plane package ready");}
+   catch(e){if(token!==generation||!desired.includes(id))return;attempted.add(id);waiting.set(id,a);lastIndexCheck=Date.now();update(id,"error",String(e?.message||e));}
+   return;
+  }
   // Owner migration decision: acquire and validate X-Plane for every
   // committed network airport, even when a legacy operational cache exists.
   // Source acquisition does NOT replace that cache or activate a new pack.

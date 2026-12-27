@@ -1,6 +1,7 @@
 // Browser-side airport data and real-world METAR cache. No API credentials, no server.
 import {airportDetailsAsync} from "./airportClient.js";
 import {readInfrastructure} from "./infrastructureClient.js";
+import {readNativePackage,cachedNativePackage,admittedNativeStands,usesAdmittedNative,NATIVE_OPERATIONAL_KIND} from "./nativePackageStore.js";
 import {inspectActivationPack} from "./airportActivation.js";
 import {prepareAirportForRoute} from "./routeAirportPreflight.js";
 import {applyStandCodeOverrides} from "./standCodes.js";
@@ -11,7 +12,13 @@ const runways={},winds={},stands={},ground={},standChecked=new Map(),requested=n
 let revision=0,dataRevision=0;
 // Weather refreshes do not invalidate a replay using an immutable weather snapshot.
 // A changed local airport package/catalogue still invalidates the result.
-export function flightEnvironment(wall=Date.now(),profile=null){return {speedBasedDefault:true,requireMappedArrival:true,persistAssignments:true,followingTraffic:true,taxiDynamicsVersion:1,dynamicTaxiRouting:true,runwayOccupancy:true,runwayHolding:true,junctionReservations:true,corridorReservations:true,rotationStandFeasibility:true,stableRunwayFlow:true,runways:{...runways},winds:{...winds},stands:Object.fromEntries(Object.entries(stands).map(([id,list])=>[id,applyStandCodeOverrides(list,profile,Number(id))])),ground:{...ground},wall};}
+export function flightEnvironment(wall=Date.now(),profile=null,runtime=null){const base={speedBasedDefault:true,requireMappedArrival:true,persistAssignments:true,followingTraffic:true,taxiDynamicsVersion:1,dynamicTaxiRouting:true,runwayOccupancy:true,runwayHolding:true,junctionReservations:true,corridorReservations:true,rotationStandFeasibility:true,stableRunwayFlow:true,runways:{...runways},winds:{...winds},stands:Object.fromEntries(Object.entries(stands).map(([id,list])=>[id,applyStandCodeOverrides(list,profile,Number(id))])),ground:{...ground},wall};
+ if(!usesAdmittedNative(profile,runtime))return base;
+ base.ground={};base.stands={};base.runways={};
+ const airports=dispatchAirports({...profile,runtimeAirports:runtime?.scenario?.mappedAirports}),packages=[];
+ for(const a of airports){const item=cachedNativePackage(a);if(!item)continue;packages.push(item);base.ground[a.id]=item.candidate.pack;base.stands[a.id]=admittedNativeStands(item);base.runways[a.id]=item.candidate.runways;}
+ return {...base,nativeValidation:{kind:NATIVE_OPERATIONAL_KIND,packages}};
+}
 export function environmentRevision(){return revision;}
 export function dispatchDataRevision(){return dataRevision;}
 const local=createLocalDispatchLoader({
@@ -34,8 +41,9 @@ const local=createLocalDispatchLoader({
  }
 });
 export function localFlightEnvironmentReady(profile){return local.ready(dispatchAirports(profile));}
-export async function ensureLocalFlightEnvironment(profile,onChange=()=>{}){
- try{await local.ensure(dispatchAirports(profile));}finally{onChange(revision);}
+export async function ensureLocalFlightEnvironment(profile,onChange=()=>{},runtime=null){
+ try{if(usesAdmittedNative(profile,runtime)){for(const a of dispatchAirports(profile))await readNativePackage(a);}
+ else await local.ensure(dispatchAirports(profile));}finally{onChange(revision);}
 }
 export async function refreshFlightEnvironment(airports,onChange=()=>{}){
  const unique=[...new Map(airports.filter(Boolean).map(a=>[a.id,a])).values()];
@@ -52,7 +60,8 @@ export async function refreshFlightEnvironment(airports,onChange=()=>{}){
  }}));
 }
 
-export async function loadDeliveryInfrastructure(airport){
+export async function loadDeliveryInfrastructure(airport,native=false){
+ if(native)return (await readNativePackage(airport)).candidate.pack;
  const cached=await readInfrastructure(airport);
  if(!cached.data)throw Error("Download homebase infrastructure before selecting a delivery stand.");
  const list=standCatalog(cached.data,airport.icao||airport.ident);ground[airport.id]=cached.data;stands[airport.id]=list;standChecked.set(airport.id,Date.now());revision++;dataRevision++;
@@ -62,7 +71,8 @@ export async function loadDeliveryInfrastructure(airport){
 // Schedule preflight reads verified local geometry only. Opening a route
 // commits the network first; the network queue exclusively owns automatic
 // X-Plane acquisition. Never download an unrelated airport during editing.
-export async function prepareRouteAirport(airport,onProgress=()=>{}){
+export async function prepareRouteAirport(airport,onProgress=()=>{},native=false){
+ if(native){const item=await readNativePackage(airport);return admittedNativeStands(item);}
  try{return await prepareAirportForRoute(airport,{
   hydrate:async()=>{await local.one(airport,true);},
   ground:()=>ground[airport.id],runways:()=>runways[airport.id],
