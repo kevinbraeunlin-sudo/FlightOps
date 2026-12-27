@@ -12,7 +12,7 @@ try{
  await page.goto(url);await page.waitForFunction(()=>!!globalThis.flightopsNativeBrowserTest);
  summary.setup=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.setup());save();
  const first=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.advanceTo(1440));
- assert.equal(first.completed,4);summary.first=first;
+ assert.equal(first.completed,4);assert.ok(first.quietCenterParity?.exact&&first.quietCenterParity.skipped>0,"Real-source quiet Center path was not exercised");summary.first=first;
  const backup=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.backup());
  fs.writeFileSync(dir+"/browser-checkpoint.json",JSON.stringify(backup));save();
  // Require restart to load both actual airport packages from local Cache
@@ -27,6 +27,7 @@ try{
  assert.equal(end.completed,8);assert.equal(end.rows.length,8);assert.equal(end.tailAirport,4731);assert.equal(packageRequests,0);
  assert.ok(end.archiveParity?.archivedCount>0&&end.archiveParity.exact,"Real source archive was not exercised with reference parity");
  assert.ok(end.archiveParity.toCursor>end.archiveParity.fromCursor);
+ assert.ok(end.quietCenterParity?.exact&&end.quietCenterParity.skipped>0,"Quiet Center parity not exercised after restart");
  for(const row of end.rows)assert.deepEqual([row.stand,row.runway],row.destinationId===4731?["xp-stand/57","23L"]:["xp-stand/69","29"]);
  for(const row of first.rows.filter(r=>r.actual.IN!=null))assert.deepEqual(end.rows.find(r=>r.routeId===row.routeId&&r.scheduled===row.scheduled).actual,row.actual);
  summary.durableArchive=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.verifyDurableArchive());
@@ -53,5 +54,5 @@ try{
  }finally{await v3Context.close();}
  assert.deepEqual(errors,[]);
  summary.status="completed";summary.final=end;summary.packageRequestsAfterReload=packageRequests;save();
- console.log("NATIVE BROWSER RESULT",JSON.stringify({status:summary.status,completed:end.completed,worker:end.worker,storage:end.storage,exactRestart:true,archiveParity:end.archiveParity,packageRequestsAfterReload:packageRequests}));
+ console.log("NATIVE BROWSER RESULT",JSON.stringify({status:summary.status,completed:end.completed,worker:end.worker,storage:end.storage,exactRestart:true,archiveParity:end.archiveParity,quietCenterParity:end.quietCenterParity,packageRequestsAfterReload:packageRequests}));
 }catch(e){summary.status="failed";summary.error=String(e?.stack||e);save();console.error(summary.error);process.exitCode=1;}finally{await browser?.close();}
