@@ -99,3 +99,14 @@ test("fare scenario uses the same class allocation and booking logic",()=>{
  const expected=Array.from({length:3},(_,i)=>{const pool=classPoolAt(dailyClasses,i,3);return flightBooking({scheduled:0,actual:{},aircraftId:1,demand:{scenarioRequests:sumClasses(pool),scenarioByClass:pool,seatsByClass},pricing:{version:1,reference:result.fares},fares:result.fares},0,-1);});
  assert.equal(result.booked,expected.reduce((n,b)=>n+sumClasses(b.booked),0));
 });
+
+test("fully locked historical market dates are retained, mixed dates still share residual demand",()=>{
+ const past=attachPassengerDemand(runtime([first,second,back],at+DAY));
+ const tomorrow=row(r1,first.scheduled+DAY,1),later=row(r2,second.scheduled+DAY,null);
+ const changed={...profile,reputation:20,routes:[...profile.routes]};
+ const next=attachPassengerDemand(runtime([first,second,back,tomorrow,later],at+DAY,changed),past);
+ for(const r of [first,second,back])assert.deepEqual(next.lifecycle.records[key(r)].demand,past.lifecycle.records[key(r)].demand);
+ const daily=routeDailyDemand(changed,a,b,at+DAY);
+ assert.equal(next.lifecycle.records[key(tomorrow)].demand.scenarioRequests+next.lifecycle.records[key(later)].demand.scenarioRequests,daily.scenario);
+ assert.deepEqual(attachPassengerDemand(next,next),next);
+});
