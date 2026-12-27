@@ -22,3 +22,6 @@
 
 ## Canonical native activation preparation — 2026-12-27
 Proposed candidate scope: B77W 207-208 (xp-stand/69), B789 F03 (xp-stand/13), A320 F11 (xp-stand/10). Rebuild with app catalogue IDs and independently validate each arrival/departure; source and package checksum recorded. Not admitted; actual canonical build and gameplay replay pending.
+
+## Limited native player rollout — 2026-12-27
+Registry admits B77W only at 207-208 (xp-stand/69), departure 11 and arrival 29. Real canonical worker run 52120998854/job/161165601422 passed 8/8 legs across both airports and deterministic restore. First native player rollout is one aircraft only, fixed fleet/schedules after start; source-bound package digest and browser acceptance required. Existing OSM checkpoints are not migrated automatically. B789/A320 procedures staged, not admitted.

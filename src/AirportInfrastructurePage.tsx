@@ -1,3 +1,5 @@
+import NativeAirportInfrastructure from "./NativeAirportInfrastructure";
+import {usesAdmittedNative} from "./nativePackageStore.js";
 import XpAirportTestPanel from "./XpAirportTestPanel";
 import AircraftGateProfiles from "./AircraftGateProfiles";
 import AirportReviewPanel from "./AirportReviewPanel";
@@ -163,7 +165,12 @@ function GateProfileEditor({profile,airportId,stands,busy,act,active,mapPick,onM
  <button className="primary" disabled={busy||!name.trim()||!ids.length||ids.length>2000} onClick={()=>act({type:"saveGateProfile",airportId,group:{name:name.trim(),standIds:ids}})}>Save gate profile</button><small>Assign groups in the flight editor.</small></div>;
 }
 
-export default function AirportInfrastructurePage({airport,onBack,profile,busy,act,initialDirection,initialRouteId,initialWorkspace,backLabel="Airport information",locked=false,embedded=false}:{embedded?:boolean;locked?:boolean;initialWorkspace?:"gates";initialRouteId?:number;initialDirection?:"arrival"|"departure";backLabel?:string;airport:Airport;onBack:()=>void;profile:Profile|null;busy:boolean;act:SaveAction}){
+type InfrastructureProps={nativeMode?:boolean;embedded?:boolean;locked?:boolean;initialWorkspace?:"gates";initialRouteId?:number;initialDirection?:"arrival"|"departure";backLabel?:string;airport:Airport;onBack:()=>void;profile:Profile|null;busy:boolean;act:SaveAction};
+export default function AirportInfrastructurePage(props:InfrastructureProps){
+ const native=props.nativeMode??(!props.locked&&usesAdmittedNative(props.profile));
+ return native?<NativeAirportInfrastructure airport={props.airport} onBack={props.onBack} embedded={props.embedded}/>:<LegacyAirportInfrastructurePage {...props}/>;
+}
+function LegacyAirportInfrastructurePage({airport,onBack,profile,busy,act,initialDirection,initialRouteId,initialWorkspace,backLabel="Airport information",locked=false,embedded=false}:InfrastructureProps){
  const [data,setData]=useState<Infra|null>(null),[persistent,setPersistent]=useState(true),[loading,setLoading]=useState(true),[error,setError]=useState("");
  const gse=useMemo(()=>gseCoverage(data),[data]);
  const parking=useMemo(()=>data?standCatalog(data,airport.icao||airport.ident,profile):[],[data,airport.id,profile?.airportPreferences]);

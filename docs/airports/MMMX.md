@@ -45,3 +45,6 @@ Published Geofabrik OSM package (generated 2026-12-02T11:31:29.379225+00:00) con
 
 ## Canonical native activation preparation — 2026-12-27
 Proposed candidate scope: B77W T2 Gate 67 (xp-stand/57), B789 T2 Gate 57A (xp-stand/46), A320 T1 Gate 10 (xp-stand/10). Rebuild with app catalogue IDs and independently validate each arrival/departure; source and package checksum recorded. Not admitted; actual canonical build and gameplay replay pending.
+
+## Limited native player rollout — 2026-12-27
+Registry admits B77W only at T2 Gate67 (xp-stand/57), departure 05R and arrival 23L. Real canonical worker run 52120998854/job/161165601422 passed 8/8 legs across both airports and deterministic restore. First native player rollout is one aircraft only, fixed fleet/schedules after start; source-bound package digest and browser acceptance required. Existing OSM checkpoints are not migrated automatically. B789/A320 procedures staged, not admitted.

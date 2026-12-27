@@ -1,0 +1,33 @@
+import {chromium} from "playwright";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+const dir="xp-activation-candidates",summary={status:"running",scope:"real native packages, built Chromium Web Workers, Cache Storage and IndexedDB"};
+const save=()=>fs.writeFileSync(dir+"/browser-summary.json",JSON.stringify(summary,null,2));save();
+let browser;
+try{
+ browser=await chromium.launch({headless:true});
+ const context=await browser.newContext(),page=await context.newPage(),errors=[];
+ page.on("pageerror",e=>errors.push(String(e)));
+ const url="http://127.0.0.1:4173/xp-browser-harness.html";
+ await page.goto(url);await page.waitForFunction(()=>!!globalThis.flightopsNativeBrowserTest);
+ summary.setup=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.setup());save();
+ const first=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.advanceTo(1440));
+ assert.equal(first.completed,4);summary.first=first;
+ const backup=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.backup());
+ fs.writeFileSync(dir+"/browser-checkpoint.json",JSON.stringify(backup));save();
+ // Require restart to load both actual airport packages from local Cache
+ // Storage and not make any package HTTP requests.
+ let packageRequests=0;
+ await page.route("**/xplane-preview/activation/**",route=>{packageRequests++;return route.abort();});
+ await page.reload();await page.waitForFunction(()=>!!globalThis.flightopsNativeBrowserTest);
+ const restored=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.resume());
+ assert.equal(restored.digest,first.digest);assert.equal(restored.revision,first.revision);assert.equal(restored.cursor,first.cursor);
+ summary.restored=restored;
+ const end=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.advanceTo(2880));
+ assert.equal(end.completed,8);assert.equal(end.rows.length,8);assert.equal(end.tailAirport,4731);assert.equal(packageRequests,0);
+ for(const row of end.rows)assert.deepEqual([row.stand,row.runway],row.destinationId===4731?["xp-stand/57","23L"]:["xp-stand/69","29"]);
+ for(const row of first.rows.filter(r=>r.actual.IN!=null))assert.deepEqual(end.rows.find(r=>r.routeId===row.routeId&&r.scheduled===row.scheduled).actual,row.actual);
+ assert.deepEqual(errors,[]);
+ summary.status="completed";summary.final=end;summary.packageRequestsAfterReload=packageRequests;save();
+ console.log("NATIVE BROWSER RESULT",JSON.stringify({status:summary.status,completed:end.completed,worker:end.worker,storage:end.storage,exactRestart:true,packageRequestsAfterReload:packageRequests}));
+}catch(e){summary.status="failed";summary.error=String(e?.stack||e);save();console.error(summary.error);process.exitCode=1;}finally{await browser?.close();}

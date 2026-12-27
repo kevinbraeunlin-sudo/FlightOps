@@ -1,0 +1,57 @@
+name: FlightOps native browser acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/nativePackageStore.js'
+      - 'src/nativeDispatcherValidation.js'
+      - 'src/airportAdmissionRegistry.js'
+      - 'src/flightEnvironment.js'
+      - 'src/networkInfrastructure.js'
+      - 'src/simulation*.js'
+      - 'src/checkpointStorage*.js'
+      - 'src/storage.js'
+      - 'src/airlinePilot.js'
+      - 'src/clockCore.js'
+      - 'src/playerOperations.js'
+      - 'scripts/xp-browser-*'
+      - 'scripts/verify-xp-browser.mjs'
+      - 'xp-browser-harness.html'
+      - '.github/workflows/xp-native-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: npm run data:airports
+      - run: npm run data:xp-activation
+      - run: node scripts/publish-native-activation.mjs
+      - run: npx vite build --config scripts/xp-browser-vite.config.mjs
+      - name: Run real browser save and restart verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort > xp-activation-candidates/browser-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4173/xp-browser-harness.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/verify-xp-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-browser-evidence
+          path: xp-activation-candidates/
+          if-no-files-found: warn
