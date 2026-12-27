@@ -1,5 +1,6 @@
 import {createFlightHistoryArchive} from "./flightHistoryArchive.js";
-import {measurePerformance} from "./performanceDiagnostics.js";
+import {measurePerformance,countPerformance} from "./performanceDiagnostics.js";
+import {quietCenterGroundWindow,canReuseQuietCenterGround} from "./quietCenterGround.js";
 import {towVehicle,updateTowService,applyTowGroundChoice,revalidateTowRoutes,activeGroundTows} from "./poeGroundTow.js";
 import {towTugHeading,towEngagement} from "./towTugPose.js";
 import {beginDepartureTug,finishDepartureTugPush,departureTugWaiting,departureTugMarker} from "./departureTugService.js";
@@ -955,9 +956,24 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   }
   return rerouted;
  }
+ let quietGround=null;
  while(s.cursor<target){
   const now=s.cursor,end=now+LIVE_STEP_MS;
-  const batches=scopes.map(scope=>withScope(scope,()=>({scope,...prepareGround(now)})));
+  let batches;
+  // Only reuse a previously observed inactive preparation. The entire
+  // original per-second movement/ATC pipeline below remains authoritative.
+  if(canReuseQuietCenterGround(s,target,LIVE_STEP_MS,quietGround)){
+   batches=scopes.map(scope=>({scope,owners:[],vehicles:[],active:false}));
+   countPerformance("poe-ground-preparation-skipped",scopes.length);
+  }else{
+   quietGround=null;
+   batches=scopes.map(scope=>withScope(scope,()=>({scope,...prepareGround(now)})));
+   countPerformance("poe-ground-preparation-passes",scopes.length);
+   if(rootCtx.dynamicActivation===true&&rootCtx.quietCenterGround!==false&&batches.every(b=>!b.active&&!b.owners.length)){
+    const window=quietCenterGroundWindow(s,target,LIVE_STEP_MS);
+    if(window&&window.until>=now+2*LIVE_STEP_MS)quietGround=window;
+   }
+  }
   // Single-airport compatibility: preserve idle fast-forward and old ordering.
   if(scopes.length===1){
    const {owners,vehicles,active}=batches[0];
