@@ -2,11 +2,12 @@ import {canSelectPoe,restorePoeOperations} from "./poeOperations.js";
 import {restoreSavedAirlineTrial} from "./savedAirlineTrial.js";
 import {validateAirportPreferences,sharedAirportPreferences,attachSharedAirportPreferences,mergeAirportLibraries} from "./airportPreferences.js";
 import {createDatabaseConnection} from "./databaseConnection.js";
-import {runSaveTransaction,PRIMARY_SAVE_KEY} from "./saveTransaction.js";
+import {runSaveTransaction,PRIMARY_SAVE_KEY,UNDO_SAVE_KEY} from "./saveTransaction.js";
+import {FLIGHT_ARCHIVE_KEY,hydrateStoredFlightArchive} from "./durableFlightArchive.js";
 import {validateDraft,validateProfile,getAirline} from "./airlines.js";
 import {validateZone} from "./timezone.js";
 import {VERSION,createState,transition,gameTime,validTime,validRate,MAX_LOG} from "./clock.js";
-const DB_NAME="flightops-local",STORE="saves",KEY=PRIMARY_SAVE_KEY,SCHEMA=1,DB_VERSION=2,MAX_HISTORY=5;
+const DB_NAME="flightops-local",STORE="saves",KEY=PRIMARY_SAVE_KEY,SCHEMA=1,DB_VERSION=3,MAX_HISTORY=5;
 const connection=createDatabaseConnection({name:DB_NAME,version:DB_VERSION,upgrade:db=>{if(!db.objectStoreNames.contains(STORE))db.createObjectStore(STORE);}});
 export function validateState(s){
  if(!s||s.version!==VERSION||!Number.isSafeInteger(s.revision)||s.revision<0||!["real","developer"].includes(s.mode)||typeof s.paused!=="boolean"||(s.mode==="real"&&s.paused)||!validTime(s.anchorReal)||!validTime(s.anchorGame))throw Error("Invalid or unsupported save.");
@@ -56,14 +57,33 @@ export const exportSave=async()=>makeExport(await loadState(),Date.now());
 export const restoreSave=(b,revision)=>transaction(current=>{checkRevision(current,revision);const local=validateState(current.state),incoming=readExport(b,Date.now(),revision);return replace(current,{...incoming,airportLibrary:mergeAirportLibraries(local.airportLibrary,incoming.airportLibrary)});});
 export const recoverPrevious=revision=>transaction(current=>{checkRevision(current,revision);if(!current.history.length)throw Error("No earlier snapshot available.");const local=validateState(current.state),incoming=readExport(makeExport(current.history[0],Date.now()),Date.now(),revision);return replace(current,{...incoming,airportLibrary:local.airportLibrary});});
 
-// Read-only emergency export: no validation, migration, reset or write. The
-// failed startup must not prevent the owner from preserving their raw save.
+// Read-only emergency export: no domain validation, migration, reset or write.
+// If the physical archive is damaged, preserve both raw keys and undo data
+// in a distinctly labelled recovery bundle, never a partial importable save.
 export async function exportRecoverySave(){
  const tx=await connection.start(STORE,"readonly");
  return new Promise((resolve,reject)=>{
-  const req=tx.objectStore(STORE).get(KEY);
-  req.onsuccess=()=>{if(!req.result?.state){reject(Error("No local save found"));return;}resolve({format:"flightops-save",schema:req.result.schema,exportedAt:Date.now(),state:req.result.state});};
-  req.onerror=()=>reject(req.error||Error("Local backup read failed"));
-  tx.onabort=()=>reject(tx.error||Error("Local backup read failed"));
+  const store=tx.objectStore(STORE),req=store.get(KEY),exportedAt=Date.now();
+  let result,failure;
+  const fail=e=>{failure=e;try{tx.abort();}catch{reject(e);}};
+  req.onsuccess=()=>{
+   try{
+    const raw=req.result;
+    if(!raw?.state)return fail(Error("No local save found"));
+    const complete=archive=>({format:"flightops-save",schema:raw.schema,exportedAt,state:hydrateStoredFlightArchive(raw,archive)});
+    if(!Object.hasOwn(raw,"flightArchive")){result=complete(null);return;}
+    const archived=store.get(FLIGHT_ARCHIVE_KEY);
+    archived.onsuccess=()=>{
+     try{result=complete(archived.result??null);}
+     catch(e){
+      const undo=store.get(UNDO_SAVE_KEY);
+      undo.onsuccess=()=>{result={format:"flightops-storage-recovery",schema:raw.schema,exportedAt,error:String(e.message||e),primary:raw,archive:archived.result??null,undo:undo.result??null};};
+     }
+    };
+   }catch(e){fail(e);}
+  };
+  tx.oncomplete=()=>resolve(result);
+  tx.onabort=()=>reject(failure||tx.error||Error("Local backup read failed"));
+  tx.onerror=()=>{};
  });
 }
