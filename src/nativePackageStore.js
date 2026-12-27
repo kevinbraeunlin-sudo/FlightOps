@@ -1,3 +1,4 @@
+import {sealVerifiedNativePackage} from "./nativeWorkerTransport.js";
 // Separate native store; never overwrite existing legacy infrastructure.
 import {airportAdmission} from "./airportAdmission.js";
 import {matchNativeActivation,nativeActivationCandidate} from "./nativeAirportActivation.js";
@@ -11,7 +12,7 @@ export async function decodeNativePackage(airport,bytes,subtle=globalThis.crypto
  if(!e||digest!==e.packageSha)throw Error("Native package checksum mismatch");
  const candidate=JSON.parse(new TextDecoder().decode(bytes)),checked=nativeActivationCandidate(airport,candidate.sourceSha,candidate.pack,candidate.procedures);
  if(checked.status!=="candidate-ready"||JSON.stringify(checked.combinations)!==JSON.stringify(candidate.combinations)||!matchNativeActivation(candidate,digest,airport,airportAdmission))throw Error("Native procedure scope mismatch");
- return {candidate,packageSha:digest};
+ return sealVerifiedNativePackage({candidate,packageSha:digest});
 }
 export function admittedNativeStands(item){
  const c=item.candidate,e=airportAdmission.entryFor({id:c.airportId,icao:c.icao});
