@@ -118,3 +118,16 @@ test("reconcile economy preserves mixed historical and pending record totals in 
  assert.deepEqual(reconcileEconomy(done,done),done);
  assert.deepEqual(restoreEconomy(done,done),done);
 });
+
+test("warm reconciliation never trusts a changed pinned settlement or pays twice",()=>{
+ const init=reconcileEconomy(runtime),old=init.lifecycle.records[key],done=reconcileEconomy({...init,lifecycle:{cursor:r.actual.IN,records:{[key]:{...old,...r}}}},init);
+ assert.deepEqual(reconcileEconomy(done,done),done);
+ assert.deepEqual(reconcileEconomy(structuredClone(done),structuredClone(done)),done);
+ const applied=applyEconomyProfile(profile,done);
+ assert.deepEqual(applyEconomyProfile(applied.profile,applied.runtime),applied);
+ for(const mutate of [r=>{r.settlement.costs.fuel++;r.settlement.net--;},r=>r.settlementBasis.mtowKg+=10000,r=>r.booking.transported.economy++,r=>r.actual.IN+=H]){
+  const bad=structuredClone(done);mutate(bad.lifecycle.records[key]);
+  assert.throws(()=>reconcileEconomy(bad,bad),/Invalid flight settlement/);
+  assert.throws(()=>restoreEconomy(bad,bad),/Invalid flight settlement/);
+ }
+});
