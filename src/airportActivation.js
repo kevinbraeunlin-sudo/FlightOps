@@ -36,6 +36,7 @@ export function activationDemands(state,scenario){
  return [...out.values()].sort((a,b)=>a.urgency-b.urgency||a.due-b.due||a.airport.id-b.airport.id);
 }
 export function inspectActivationPack(airport,ground,runways){
+ if(ground?.source==="x-plane-apt.dat")throw Error("Native airport requires verified procedure binding");
  if(!ground||ground.airportId!==airport.id||!Number.isFinite(airport.elevationFt)||!Array.isArray(runways)||!runways.some(r=>!r.closed))throw Error("Missing verified airport identity, elevation or runway catalogue");
  const stands=standCatalog(ground,code(airport)).filter(s=>s.position&&s.parkingVersion===2&&s.accessPath?.length);
  if(!ground.features.some(f=>f.kind==="runway"&&!f.area&&runwayConnections(ground,f.id).length))throw Error("No mapped runway-to-taxiway connection");

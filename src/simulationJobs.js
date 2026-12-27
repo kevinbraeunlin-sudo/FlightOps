@@ -41,3 +41,27 @@ export function applyGroundDelta(cache,delta){
  return Object.fromEntries([...cache].filter(([id])=>ids.has(id)));
 }
 export function rememberGround(previous,ground){previous.clear();for(const [id,data] of Object.entries(ground||{}))previous.set(id,data);}
+
+// Native procedure metadata shares the exact ground package transported
+// through the existing worker delta. Rebind only at this transport boundary.
+// Reject a mismatched caller before stripping the source object.
+export function splitNativeWorkerEnvironment(environment){
+ if(environment?.nativeValidation==null)return environment;
+ const v=environment.nativeValidation;
+ if(!Array.isArray(v.packages))throw Error("Invalid native worker packages");
+ return {...environment,nativeValidation:{...v,packages:v.packages.map(item=>{
+  const c=item.candidate;
+  if(!c||!c.pack||environment.ground?.[c.airportId]!==c.pack)throw Error("Native worker ground identity mismatch");
+  const {pack,...metadata}=c;return {...item,candidate:metadata};
+ })}};
+}
+export function bindNativeWorkerEnvironment(environment){
+ if(environment?.nativeValidation==null)return environment;
+ const v=environment.nativeValidation;
+ if(!Array.isArray(v.packages))throw Error("Invalid native worker packages");
+ return {...environment,nativeValidation:{...v,packages:v.packages.map(item=>{
+  const c=item.candidate,pack=environment.ground?.[c?.airportId];
+  if(!pack||pack.source!=="x-plane-apt.dat"||pack.airportId!==c.airportId||pack.code!==c.icao||Object.hasOwn(c,"pack"))throw Error("Native worker ground unavailable or mismatched");
+  return {...item,candidate:{...c,pack}};
+ })}};
+}

@@ -1,4 +1,4 @@
-import {runSimulationJob,groundDelta,rememberGround} from "./simulationJobs.js";
+import {runSimulationJob,groundDelta,rememberGround,splitNativeWorkerEnvironment} from "./simulationJobs.js";
 import {createSimulationQueue} from "./simulationQueue.js";
 import {decodeCheckpointResponse} from "./simulationRecordDelta.js";
 const queue=createSimulationQueue(5),sentGround=new Map();
@@ -39,7 +39,7 @@ function pump(){
  }
  try{
   let environment=null,delta=null;
-  if(env){const {ground,...rest}=env;environment=rest;delta=groundDelta(sentGround,ground);}
+  if(env){const {ground,...rest}=splitNativeWorkerEnvironment(env);environment=rest;delta=groundDelta(sentGround,ground);}
   task.timer=setTimeout(()=>{resetWorker();finish(Error("Simulation calculation timed out; retry from last saved checkpoint"));},90000);
   worker.postMessage({id:task.id,job:task.job,environment,delta,recordDelta:task.recordDelta});
   if(env)rememberGround(sentGround,env.ground);

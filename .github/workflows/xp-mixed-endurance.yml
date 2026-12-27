@@ -6,6 +6,12 @@ on:
     paths:
       - '.github/workflows/xp-mixed-endurance.yml'
       - 'scripts/verify-xp-mixed-endurance.mjs'
+      - 'scripts/verify-xp-gameplay.mjs'
+      - 'scripts/xp-gameplay-worker.mjs'
+      - 'src/simulationJobs.js'
+      - 'src/simulationClient.js'
+      - 'src/simulationWorker.js'
+      - 'src/nativeDispatcherValidation.js'
       - 'scripts/verify-xp-gate-release.mjs'
       - 'src/xpStagingCases.js'
       - 'src/xpEnduranceScenario.js'

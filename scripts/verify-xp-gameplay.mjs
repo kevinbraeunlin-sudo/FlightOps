@@ -9,7 +9,8 @@ import {nativeCatalogueAirport} from "../src/nativeAirportActivation.js";
 import {createState,transition} from "../src/clockCore.js";
 import {makeExport,readExport,preparedSaveRecord} from "../src/storage.js";
 import {liveLabReport} from "../src/progressiveLiveLab.js";
-import {runSimulationJob} from "../src/simulationJobs.js";
+import {Worker} from "node:worker_threads";
+import {groundDelta,rememberGround,splitNativeWorkerEnvironment} from "../src/simulationJobs.js";
 const dir="xp-activation-candidates",summary=JSON.parse(fs.readFileSync(dir+"/summary.json","utf8")),catalogue=JSON.parse(fs.readFileSync("src/generated/airports.json","utf8")).airports.map(unpackAirport);
 const files={MMMX:"public/xplane-preview/MMMX.dat",MMMY:"public/xplane-preview/MMMY/MMMY.dat"};
 const packages=[],ground={},stands={},runways={},airports={};
@@ -40,13 +41,25 @@ try{
  // subsequent automatic sync uses the production player-action boundary.
  act({type:"startPoeOperations",confirmed:true});
  assert.equal(state.poeOperations.scenario.assignments,undefined);
- const sync=(s,wall)=>{
-  const next=runSimulationJob({type:"action",state:s,action:{type:"syncDispatcher"},wall,player:true},env);
+ const worker=new Worker(new URL("./xp-gameplay-worker.mjs",import.meta.url)),sent=new Map();let serial=0;
+ const sync=async(s,wall)=>{
+  const {ground,...environment}=splitNativeWorkerEnvironment(env),delta=groundDelta(sent,ground);
+  if(serial>0)assert.equal(Object.keys(delta.patch).length,0,"Repeated checkpoint must reuse cached native geometry");
+  const id=++serial;
+  const next=await new Promise((resolve,reject)=>{
+   const error=e=>{worker.off("message",receive);reject(e);};
+   const receive=m=>{worker.off("error",error);if(m.id!==id||!m.ok)reject(Error(m.error??"Unexpected worker reply"));else resolve(m.value);};
+   worker.once("error",error);worker.once("message",receive);
+   worker.postMessage({id,job:{type:"action",state:s,action:{type:"syncDispatcher"},wall,player:true},environment,delta});
+   rememberGround(sent,ground);
+  });
   return preparedSaveRecord({schema:1,state:s,history:[]},next,s.revision,"syncDispatcher").state;
  };
+ // Terminate on every outcome so the verification job cannot remain alive.
+ try {
  let restored=null;const before=new Map();
  for(let m=60;m<=2880;m+=60){
-  const at=start+m*MIN;state=sync(state,at);
+  const at=start+m*MIN;state=await sync(state,at);
   const p=state.poeOperations,l=p.lifecycle,report=liveLabReport(l,p.scenario);
   assert.equal(l.cursor,at);assert.equal(report.runwayIntrusions,0);
   const rows=Object.values(l.records).filter(r=>r.scheduled<start+2*DAY);
@@ -64,7 +77,7 @@ try{
    restored=readExport(backup,at,state.revision);
    assert.deepEqual(restored.poeOperations,state.poeOperations);
   }else if(m===1500){
-   restored=sync(restored,at);assert.deepEqual(restored.poeOperations,state.poeOperations);result.replayVerified=true;
+   restored=await sync(restored,at);assert.deepEqual(restored.poeOperations,state.poeOperations);result.replayVerified=true;
   }
   save();console.log("CANONICAL GAMEPLAY",JSON.stringify({minute:m,completed:result.completed,blocked:report.blocked,cycles:report.cycles,replayVerified:result.replayVerified}));
  }
@@ -74,5 +87,6 @@ try{
   const c=packages.find(p=>p.candidate.airportId===state.airlineProfile.routes.find(r=>r.id===leg.routeId).destination.id).candidate;
   assert.ok(c.combinations.some(x=>x.direction==="arrival"&&x.modelId===modelId&&x.standId===leg.stand&&x.runwayEnd===leg.arrivalRunway),"Actual arrival outside selected native scope");
  }
- result.status="completed";save();console.log("CANONICAL GAMEPLAY RESULT",JSON.stringify(result));
+ result.workerCheckpoints=serial;result.status="completed";save();console.log("CANONICAL GAMEPLAY RESULT",JSON.stringify(result));
+ }finally{await worker.terminate();}
 }catch(e){result.status="failed";result.error=String(e?.stack??e);save();console.error("CANONICAL GAMEPLAY FAILURE",JSON.stringify(result));process.exitCode=1;}
