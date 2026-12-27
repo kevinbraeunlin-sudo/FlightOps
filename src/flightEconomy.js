@@ -99,6 +99,8 @@ export function reconcileEconomy(runtime,previous=null){
  const {scenario,lifecycle}=runtime,p=scenario.profile,old=previous?.lifecycle?.records??{},records={...lifecycle.records};
  const routes=new Map(p.routes.map(r=>[r.id,r])),airports=new Map(scenario.mappedAirports.map(a=>[a.id,a])),fleet=new Map(p.fleet.map(a=>[a.id,a]));
  const since=previous?.economySince??runtime.economySince??lifecycle.cursor;
+ // Accumulate in the existing key order; avoid a second full record traversal.
+ let net=0;
  for(const [key,r] of Object.entries(records)){
   const a=airports.get(r.originId),b=airports.get(r.destinationId),route=r.historicalRoute??routes.get(r.routeId);
   // A dated flight with reservations keeps its published fare; changes
@@ -116,8 +118,8 @@ export function reconcileEconomy(runtime,previous=null){
    validateFlightSettlement(next,model,a,b,since);
   }else if(r.actual.OUT!=null&&r.actual.OUT>=since&&r.actual.IN!=null&&r.booking?.transported){next.settlementBasis=makeSettlementBasis(model,a,b);next.settlement=flightSettlement(next,model,a,b,next.settlementBasis);}
   records[key]=next;
+  net+=next.settlement?.net??0;
  }
- const net=Object.values(records).reduce((n,r)=>n+(r.settlement?.net??0),0);
  if(!valid(net))throw Error("Operating ledger limit reached");
  return {...runtime,economyVersion:ECONOMY_VERSION,economySince:since,lifecycle:{...lifecycle,records}};
 }
