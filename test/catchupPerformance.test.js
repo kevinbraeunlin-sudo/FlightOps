@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {capturePerformance,measurePerformance,recordJobPerformance,performanceDiagnostics,setTestPerformanceCapture,takeTestPerformance} from "../src/performanceDiagnostics.js";
+import {capturePerformance,measurePerformance,countPerformance,recordJobPerformance,performanceDiagnostics,setTestPerformanceCapture,takeTestPerformance} from "../src/performanceDiagnostics.js";
 test("job measurements aggregate repeated phases and preserve the returned value",()=>{
  const expected={revision:7};
  const result=capturePerformance(()=>{measurePerformance("phase",()=>1);return measurePerformance("phase",()=>expected);});
@@ -29,4 +29,18 @@ test("worker phase totals enter the existing bounded UI and recorder channels",(
   assert.equal(takeTestPerformance()["test-worker-phase"].sum,12);
   assert.equal(performanceDiagnostics().invalid,undefined);
  }finally{setTestPerformanceCapture(false);}
+});
+
+test("work counts are separate from milliseconds, aggregate, and do not leak across captures",()=>{
+ countPerformance("outside");
+ const result=capturePerformance(()=>{
+  countPerformance("prepared",2);countPerformance("prepared",2);countPerformance("skipped",8);
+  countPerformance("invalid",-1);countPerformance("invalid",.5);
+  const inner=capturePerformance(()=>countPerformance("inner",5));
+  assert.deepEqual(inner.counts,{inner:5});
+  assert.throws(()=>capturePerformance(()=>{countPerformance("failed");throw Error("failed");}),/failed/);
+  countPerformance("prepared",1);return 7;
+ });
+ assert.deepEqual(result,{value:7,timings:{},counts:{prepared:5,skipped:8}});
+ assert.deepEqual(capturePerformance(()=>null),{value:null,timings:{}});
 });
