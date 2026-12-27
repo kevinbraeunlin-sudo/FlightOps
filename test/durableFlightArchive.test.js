@@ -89,3 +89,9 @@ test("missing or stale chunk stops transaction; no incomplete checkpoint publish
   await assert.rejects(run(broken,sync),/Invalid local flight archive/);assert.deepEqual(broken.writes,[]);
  }
 });
+
+test("stale prepared revision is rejected before any archive reads",async()=>{
+ const db=dbFor(fixture());await run(db,sync);db.reset();
+ await assert.rejects(runSaveTransaction(db.begin(),"saves",()=>{throw Error("callback must not run");},()=>({schema:1,state:fixture(),history:[]}),{needsHistory:false,expectedRevision:7}),/Save changed/);
+ assert.deepEqual(db.reads,[PRIMARY_SAVE_KEY]);assert.deepEqual(db.writes,[]);
+});
