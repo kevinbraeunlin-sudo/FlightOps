@@ -15,7 +15,7 @@ import {cachedNativePackage} from "../src/nativePackageStore.js";
 import {liveLabReport} from "../src/progressiveLiveLab.js";
 import {gameTime} from "../src/clockCore.js";
 const START=Date.UTC(2026,11,7),MIN=60000,DAY=86400000;
-let state=null,archiveParity=null;
+let state=null,archiveParity=null,quietCenterParity=null;
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 async function act(action,automatic=false){
@@ -33,6 +33,19 @@ async function act(action,automatic=false){
   check(same(reference.poeOperations,next.poeOperations),"Archive changed POE checkpoint, bookings or settlement history");
   check(same(reference.airlineProfile,next.airlineProfile),"Archive changed airline finances or fleet");
   archiveParity={archivedCount:eligible,fromCursor:rt.lifecycle.cursor,toCursor:next.poeOperations.lifecycle.cursor,exact:true};
+ }
+ // Compare the same complete authoritative checkpoint, without changing
+ // the clock, source, archived history policy or one-second reference.
+ if(automatic&&!quietCenterParity){
+  const optimized=simulationDiagnostics(),skipped=optimized.lastJobCounts["poe-ground-preparation-skipped"]??0;
+  if(skipped>0){
+   const seconds=await requestSimulation(job,{...environment,quietCenterGround:false},{key:"quiet-center-reference",priority:100}),baseline=simulationDiagnostics();
+   check(same(seconds,next),"Quiet Center changed complete reference checkpoint");
+   check((baseline.lastJobCounts["poe-ground-preparation-skipped"]??0)===0,"Reference skipped Ground preparation");
+   const before=baseline.lastJobCounts["poe-ground-preparation-passes"],after=optimized.lastJobCounts["poe-ground-preparation-passes"];
+   check(before===after+skipped,"Ground preparation count parity failed");
+   quietCenterParity={exact:true,fromCursor:rt.lifecycle.cursor,toCursor:next.poeOperations.lifecycle.cursor,referencePasses:before,optimizedPasses:after,skipped,referenceComputeMs:baseline.lastMs,optimizedComputeMs:optimized.lastMs};
+  }
  }
  state=automatic?await commitAutomaticCheckpoint(next,state.revision):await commitPreparedAction(next,state.revision,action.type);
  return state;
@@ -73,7 +86,7 @@ async function snapshot(){
  const rt=state.poeOperations,raw=JSON.stringify(rt),digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),x=>x.toString(16).padStart(2,"0")).join("");
  const records=Object.values(rt.lifecycle.records).filter(r=>r.scheduled<START+2*DAY);
  const rows=records.map(r=>({routeId:r.routeId,scheduled:r.scheduled,actual:r.actual,stand:r.arrivalStand?.stand?.id,runway:r.groundPreview?.landing?.plan?.ident,destinationId:r.destinationId}));
- return {revision:state.revision,digest,sourceMode:rt.scenario.nativeSourceMode,cursor:rt.lifecycle.cursor,completed:rows.filter(r=>r.actual.IN!=null).length,rows,worker:simulationDiagnostics().mode,archiveParity,nativeTransport:{sent:simulationDiagnostics().nativeSent,reused:simulationDiagnostics().nativeReused,last:simulationDiagnostics().lastNativeDelta},storage:checkpointStorageMode(),tailAirport:rt.lifecycle.tails[0].airportId};
+ return {revision:state.revision,digest,sourceMode:rt.scenario.nativeSourceMode,cursor:rt.lifecycle.cursor,completed:rows.filter(r=>r.actual.IN!=null).length,rows,worker:simulationDiagnostics().mode,archiveParity,quietCenterParity,nativeTransport:{sent:simulationDiagnostics().nativeSent,reused:simulationDiagnostics().nativeReused,last:simulationDiagnostics().lastNativeDelta},storage:checkpointStorageMode(),tailAirport:rt.lifecycle.tails[0].airportId};
 }
 async function advanceTo(minute){
  const target=START+minute*MIN,prior=new Map();
