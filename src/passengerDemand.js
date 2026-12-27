@@ -52,6 +52,13 @@ export function attachPassengerDemand(runtime,previous=null){
  const next={...records},eventsByDay=new Map();
  for(const group of groups.values()){
   const first=group[0].r,day=demandDay(first.scheduled),a=airports.get(first.originId),b=airports.get(first.destinationId);
+  // A fully locked market-date has no rows to redistribute. Copy exactly
+  // the existing locked demand before any market or timetable calculations.
+  // Mixed groups still deduct locked demand from the remaining daily pool.
+  if(previous&&a&&b&&a.id!==b.id&&Number.isFinite(day)&&group.every(({key,r})=>old[key]?.demand&&(r.actual.OUT!=null||old[key].scheduled<=previous.lifecycle.cursor))){
+   for(const {key,r} of group)next[key]={...r,demand:old[key].demand};
+   continue;
+  }
   // Keep each already published market-date on its original model.
   const prior=group.map(({key})=>old[key]?.demand).find(Boolean);
   const daily=routeDailyDemand(p,a,b,day,{legacy:!!prior&&(prior.marketModel??1)===1,classModel:prior?(prior.classModel??0):ROUTE_CLASS_MODEL});
