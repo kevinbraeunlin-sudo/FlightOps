@@ -1,4 +1,5 @@
 import {validateTowLifecycle} from "./poeGroundTow.js";
+import {nativeVerificationSignature} from "./nativeDispatcherValidation.js";
 import {validDepartureTug} from "./departureTugService.js";
 import {validateSchedule} from "./schedule.js";
 // Saved, explicitly isolated airline trial. Never substitutes for production dispatch.
@@ -17,7 +18,9 @@ export function trialEnvironmentSignature(scenario,environment){
  return scenario.mappedAirports.map(a=>{
   const g=environment?.ground?.[a.id],r=environment?.runways?.[a.id];
   if(!g||!Array.isArray(r)||!r.length)throw Error("Missing mapped infrastructure for "+(a.icao||a.ident));
-  const raw=JSON.stringify([g.features,g.nodes,g.edges,g.graph,r]);
+  const signature=[g.features,g.nodes,g.edges,g.graph,r],native=nativeVerificationSignature(a.id,environment);
+  if(native)signature.push(native);
+  const raw=JSON.stringify(signature);
   let h=2166136261;
   for(let i=0;i<raw.length;i++){h^=raw.charCodeAt(i);h=Math.imul(h,16777619);}
   return [a.id,raw.length,h>>>0];

@@ -149,12 +149,12 @@ export function selectStand(profile,airportId,aircraftId,eta,stands,occupied,res
 export function initialStandOrientation(profile,airportId,stand){if(!stand?.requiresPushback&&stand?.accessPath?.length&&standDeparturePreference(profile,airportId,stand.id).mode==="rollout")return {...stand,heading:bearing(stand.accessPath[0],stand.accessPath[1])};return stand;}
 // Shared initial parking allocation. No flight prediction or movement authority.
 // Preserve existing preference, lottery, orientation and adjacency checks.
-export function allocateInitialStand(profile,aircraft,at,standsByAirport,occupied,reservations=[],standEligible=null){
+export function allocateInitialStand(profile,aircraft,at,standsByAirport,occupied,reservations=[],standEligible=null,{allowXpArrival=false}={}){
  if(aircraft.acquiredAt>at||occupied.some(o=>o.aircraftId===aircraft.id))return null;
  const airportId=aircraft.location.id;
  const oriented=(standsByAirport[airportId]||[]).map(s=>initialStandOrientation(profile,airportId,s));
  const stand=selectStand(profile,airportId,aircraft.id,at,standEligible?oriented.filter(s=>standEligible(airportId,s,aircraft.modelId,aircraft.id)):oriented,occupied,reservations,[],null,at);
- return stand?{aircraftId:aircraft.id,airportId,stand:validateStand(initialStandOrientation(profile,airportId,stand))}:null;
+ return stand?{aircraftId:aircraft.id,airportId,stand:validateStand(initialStandOrientation(profile,airportId,stand),{allowXpArrival:allowXpArrival&&typeof standEligible==="function"})}:null;
 }
 export function initialStandOccupancy(profile,at,standsByAirport){
  const occupied=[];

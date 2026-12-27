@@ -4,6 +4,7 @@
 import {departuresBetween} from "./scheduledFlights.js";
 import {getAircraft} from "./aircraft.js";
 import {inspectActivationPack} from "./airportActivation.js";
+import {nativeDispatcherValidation} from "./nativeDispatcherValidation.js";
 import {initialPoeStandOccupancy} from "./poeAirportLab.js";
 import {initLiveProgressiveDayFromOccupancy,advanceLiveProgressiveDay,liveLabReport,liveLabMarkers} from "./progressiveLiveLab.js";
 import {LIVE_STEP_MS} from "./liveAircraftGround.js";
@@ -29,13 +30,14 @@ export function airlinePilotScenario(profile,from,to,{rolling=false}={}){
 }
 export function initAirlinePilot(profile,environment,from,to,options={}){
  const scenario=airlinePilotScenario(profile,from,to,options),stands={};
+ const native=nativeDispatcherValidation(scenario.profile,scenario.mappedAirports,environment);
  for(const a of scenario.mappedAirports){
-  const verified=inspectActivationPack(a,environment?.ground?.[a.id],environment?.runways?.[a.id]);
+  const verified=native?native.stands[a.id]:inspectActivationPack(a,environment?.ground?.[a.id],environment?.runways?.[a.id]);
   // Use only verified positions offered by the supplied environment.
   const offered=environment.stands?.[a.id];
   stands[a.id]=offered?verified.filter(s=>offered.some(o=>o.id===s.id)):verified;
  }
- const occupied=initialPoeStandOccupancy(scenario.profile,from,stands,options.initialOccupied??[]);
+ const occupied=initialPoeStandOccupancy(scenario.profile,from,stands,options.initialOccupied??[],native?.eligible??null);
  const lifecycle=initLiveProgressiveDayFromOccupancy(scenario,occupied,from,to);
  // No fake movement if the initial parking allocator cannot locate a tail.
  return {version:AIRLINE_PILOT_VERSION,scenario,lifecycle};
@@ -45,7 +47,8 @@ export function advanceAirlinePilot(pilot,environment,requested){
  const {scenario,lifecycle}=pilot;
  const target=Math.floor(Math.min(requested,scenario.to,lifecycle.cursor+60*MIN)/LIVE_STEP_MS)*LIVE_STEP_MS;
  if(target<=lifecycle.cursor)return pilot;
- const next=advanceLiveProgressiveDay(lifecycle,target,{profile:scenario.profile,data:environment.ground[scenario.profile.homebase.id],mappedAirports:scenario.mappedAirports,groundByAirport:environment.ground,dynamicActivation:true,environmentAt:at=>({...environment,wall:at,...(environment.frozenTrialWeather?{winds:Object.fromEntries(Object.entries(environment.winds||{}).map(([id,w])=>[id,{...w,observedAt:at,raw:"FROZEN SIMULATION WIND"}]))}: {})})});
+ const native=nativeDispatcherValidation(scenario.profile,scenario.mappedAirports,environment);
+ const next=advanceLiveProgressiveDay(lifecycle,target,{...native?.context,profile:scenario.profile,data:environment.ground[scenario.profile.homebase.id],mappedAirports:scenario.mappedAirports,groundByAirport:environment.ground,dynamicActivation:true,environmentAt:at=>({...environment,wall:at,...(environment.frozenTrialWeather?{winds:Object.fromEntries(Object.entries(environment.winds||{}).map(([id,w])=>[id,{...w,observedAt:at,raw:"FROZEN SIMULATION WIND"}]))}: {})})});
  return {...pilot,lifecycle:next};
 }
 export function airlinePilotView(pilot){

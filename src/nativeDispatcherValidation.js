@@ -1,0 +1,48 @@
+// Explicit real-source integration verification. Not player admission.
+// Only the verification runner supplies this environment; normal browser
+// acquisition does not create it. All movement remains in the normal POE.
+import {nativeActivationCandidate,NATIVE_ACTIVATION_SCOPE} from "./nativeAirportActivation.js";
+const hash=/^[a-f0-9]{64}$/;
+export function nativeDispatcherValidation(profile,mappedAirports,environment){
+ const v=environment?.nativeValidation;
+ const native=mappedAirports.filter(a=>environment?.ground?.[a.id]?.source==="x-plane-apt.dat");
+ if(v==null){if(native.length)throw Error("Native POE activation requires verified procedure binding");return null;}
+ if(v.kind!=="canonical-native-verification"||native.length!==mappedAirports.length||native.length!==2||!Array.isArray(v.packages)||v.packages.length!==native.length||!native.every(a=>Object.hasOwn(NATIVE_ACTIVATION_SCOPE,a.icao)))throw Error("Invalid native verification scope");
+ const packages=new Map(),stands={},models=new Map(),cases=[];
+ for(const a of native){
+  const entries=v.packages.filter(x=>x.candidate?.airportId===a.id),item=entries[0],c=item?.candidate;
+  if(entries.length!==1||!hash.test(item.packageSha)||c.icao!==a.icao||c.pack!==environment.ground[a.id]||JSON.stringify(c.runways)!==JSON.stringify(environment.runways[a.id]))throw Error("Native verification package identity changed");
+  const checked=nativeActivationCandidate(a,c.sourceSha,c.pack,c.procedures);
+  if(checked.status!=="candidate-ready"||c.status!==checked.status||JSON.stringify(c.combinations)!==JSON.stringify(checked.combinations)||c.operational!==false||c.productionReady!==false)throw Error("Native verification package incomplete");
+  packages.set(a.id,c);
+  const list=c.procedures.filter(p=>profile.fleet.some(t=>t.modelId===p.modelId));
+  stands[a.id]=[];
+  for(const p of list){
+   const s=p.arrival.stands.find(s=>s.id===p.standId);
+   if(!s||stands[a.id].some(x=>x.id===s.id))throw Error("Ambiguous native verification stand");
+   stands[a.id].push(s);models.set(a.id+":"+s.id,p.modelId);
+  }
+ }
+ for(const r of profile.routes.filter(r=>r.enabled)){
+  const from=packages.get(r.origin.id),to=packages.get(r.destination.id);
+  if(!from||!to||from===to)throw Error("Unsupported native verification route");
+  for(const modelId of r.modelIds){
+   const departures=from.procedures.filter(p=>p.modelId===modelId),arrivals=to.procedures.filter(p=>p.modelId===modelId);
+   if(departures.length!==1||arrivals.length!==1)throw Error("Native verification model outside candidate scope");
+   const key=from.airportId+":"+to.airportId+":"+modelId;
+   if(cases.some(x=>x.key===key))continue;
+   cases.push({key,departure:departures[0].departure,arrival:arrivals[0].arrival,air:{originId:from.airportId,destinationId:to.airportId,destinationFetchedAt:to.pack.fetchedAt,modelId,landingAndExit:true,arrivalTaxi:true,operational:false,productionReady:false}});
+  }
+ }
+ const eligible=(airportId,s,modelId)=>models.get(airportId+":"+s.id)===modelId&&stands[airportId]?.some(x=>JSON.stringify(x)===JSON.stringify(s));
+ return {stands,eligible,context:{towerEnabled:true,departureEnabled:true,centerEnabled:true,approachEnabled:true,landingEnabled:true,runwayExitEnabled:true,taxiInEnabled:true,earlyStandEnabled:true,xpStagingCases:cases.map(({key,...c})=>c)}};
+}
+// Include actual prepared procedures, not only a claimed digest, in saved
+// environment signatures. Existing legacy signatures remain unchanged.
+export function nativeVerificationSignature(airportId,environment){
+ if(environment?.nativeValidation==null)return null;
+ const matches=environment.nativeValidation.packages?.filter(x=>x.candidate?.airportId===airportId);
+ if(matches?.length!==1)throw Error("Missing native verification package");
+ const {packageSha,candidate}=matches[0];
+ return [environment.nativeValidation.kind,packageSha,candidate.sourceSha,candidate.combinations,candidate.procedures];
+}
