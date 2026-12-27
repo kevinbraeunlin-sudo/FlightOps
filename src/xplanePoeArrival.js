@@ -25,15 +25,17 @@ export function arrivalHandoffBlockedEdges(data,anchor,heading){
  }
  return [...result];
 }
-export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200"}={}){
+export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200",standIds=null}={}){
  if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false||pack.code!==(source.metadata?.icao_id||source.metadata?.icao_code||source.ident)||preview.airportId!==pack.airportId)throw Error("Matched staging source required");
  const model=getAircraft(modelId),code=aircraftCode(model?.wingspanM);
  if(!xpStagedAircraftSupported(modelId)||!code)throw Error("Unsupported staged arrival model");
  const airport={id:pack.airportId,icao:pack.code,lat:pack.lat,lng:pack.lng},surface=xpContourSurface(preview,airport),index=xpSourceNodeIndex(pack),barriers=runwayBarriers(pack,airport);
  const stands=source.stands.map((s,i)=>({s,i})).filter(({s,i})=>s.kind==="gate"&&Object.hasOwn(CODE_LIMITS,s.maxCode)&&CODE_LIMITS[s.maxCode]>=CODE_LIMITS[code]&&(modelId==="a320-200"||xpDiagnosticStandCompatibility(pack,source,model,i).eligible));
- const result=[],excluded=[];
+ if(standIds!==null&&(!Array.isArray(standIds)||!standIds.length||new Set(standIds).size!==standIds.length||standIds.some(id=>!/^xp-stand\/\d+$/.test(id))))throw Error("Invalid exact arrival stand scope");
+ const requested=standIds===null?stands:stands.filter(({i})=>standIds.includes("xp-stand/"+i));
+ const result=[],excluded=(standIds??[]).filter(id=>!requested.some(({i})=>id==="xp-stand/"+i)).map(standId=>({standId,reason:"Stand not compatible with native arrival scope"}));
  const runwayFeatures=pack.features.filter(f=>f.id.startsWith("xp-runway/")),allRunwayNodes=[...new Set(runwayFeatures.flatMap(f=>f.nodeIds))];
- for(const {s,i} of stands){
+ for(const {s,i} of requested){
   const standId="xp-stand/"+i,first=recoverXpStandAccessCandidates(source,surface,code,"arrival",[i])[0];
   const failures=[],seen=new Set();let selected=null;
   function verify(local){
@@ -82,14 +84,14 @@ export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200"}={}
 // A read-only adapter for the explicit isolated native arrival exercise.
 // Keep the original arrival direction, represented by the native schema's
 // stand-to-network access storage order. This is NOT a departure lead-in.
-export function stageXpArrivalStands(pack,source,preview,modelId){
- const audit=stageXpArrivalAccess(pack,source,preview,{modelId}),stands=[],excluded=[...audit.excluded];
+export function stageXpArrivalStands(pack,source,preview,modelId,options={}){
+ const audit=stageXpArrivalAccess(pack,source,preview,{...options,modelId}),stands=[],excluded=[...audit.excluded];
  for(const c of audit.candidates){
   try{
    stands.push(validateStand({id:c.standId,label:c.label,remote:false,maxWingspanM:CODE_LIMITS[c.standCode],standCode:c.standCode,capacitySource:"published-pack",parkingVersion:2,terminalNear:true,position:c.position,heading:c.heading,nodeId:c.arrivalNodeId,accessPath:[...c.arrivalPoints].reverse(),xpArrivalOnly:true},{allowXpArrival:true}));
   }catch(e){excluded.push({standId:c.standId,reason:String(e?.message||e)});}
  }
- return {airportId:pack.airportId,icao:pack.code,fetchedAt:pack.fetchedAt,modelId,stands,excluded,status:stands.length?"ready":"blocked",operational:false,productionReady:false};
+ return {airportId:pack.airportId,icao:pack.code,fetchedAt:pack.fetchedAt,modelId,stands,excluded,...(options.standIds?{connections:audit.candidates.filter(c=>stands.some(s=>s.id===c.standId)).map(c=>({standId:c.standId,connections:c.connections}))}:{}),status:stands.length?"ready":"blocked",operational:false,productionReady:false};
 }
 // Admission belongs to the exact staged destination and model. Never use
 // source-only stand IDs for a normal OSM or production airport.

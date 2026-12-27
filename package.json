@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "data:airports": "node scripts/prepare-airports.mjs",
     "prebuild": "npm run data:airports",
-    "predev": "npm run data:airports"
+    "predev": "npm run data:airports",
+    "data:xp-activation": "node scripts/prepare-xp-activation.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",

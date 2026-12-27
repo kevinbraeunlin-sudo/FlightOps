@@ -42,3 +42,6 @@ v225 search 110 attempts: 55 reverse-geometry and 55 contour rejects, many later
 
 ## Owner legacy AM12 follow-up — 2026-12-23
 Published Geofabrik OSM package (generated 2026-12-02T11:31:29.379225+00:00) contains Gate 67 way/514065005 with exact shared node 5008291471 on Taxiway A4 way/131468715. This is separate from staged X-Plane xp-stand/57. B789 same-stand candidate fallback and read-only blocked-departure export added; no verified owner replay or production admission. See DEVELOPMENT_BACKLOG.md.
+
+## Canonical native activation preparation — 2026-12-27
+Proposed candidate scope: B77W T2 Gate 67 (xp-stand/57), B789 T2 Gate 57A (xp-stand/46), A320 T1 Gate 10 (xp-stand/10). Rebuild with app catalogue IDs and independently validate each arrival/departure; source and package checksum recorded. Not admitted; actual canonical build and gameplay replay pending.
