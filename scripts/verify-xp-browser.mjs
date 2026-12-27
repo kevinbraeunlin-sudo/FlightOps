@@ -32,6 +32,11 @@ try{
  summary.durableArchive=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.verifyDurableArchive());
  assert.ok(summary.durableArchive.archivedCount>0&&summary.durableArchive.unchangedGeneration&&summary.durableArchive.abortVerified&&summary.durableArchive.staleRejected&&summary.durableArchive.backupAndUndo);
  const full=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.backup());
+ await page.reload();await page.waitForFunction(()=>!!globalThis.flightopsNativeBrowserTest);
+ summary.durableRestart=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.resume());
+ assert.equal(summary.durableRestart.digest,end.digest);
+ assert.equal(summary.durableRestart.revision,full.state.revision);
+ assert.equal(packageRequests,0);
  const legacyContext=await browser.newContext();
  try{
   const legacyPage=await legacyContext.newPage();legacyPage.on("pageerror",e=>errors.push(String(e)));
