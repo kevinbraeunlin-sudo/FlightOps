@@ -1,3 +1,4 @@
+import {createSettlementValidationMemo} from "./settlementValidationMemo.js";
 import {PRICE_MODEL,validatePricing} from "./priceResponse.js";
 // Cash recognition at actual IN only: reservations are unpaid until
 // completion, so canceled reservations release commitments, not cash refunds.
@@ -95,6 +96,7 @@ function validateFlightSettlement(r,model,origin,destination,since){
  if(legacyMatches(r,model,origin,destination,saved))return saved;
  fail("legacy cost inputs do not reconcile");
 }
+const validatePinnedSettlement=createSettlementValidationMemo();
 export function reconcileEconomy(runtime,previous=null){
  const {scenario,lifecycle}=runtime,p=scenario.profile,old=previous?.lifecycle?.records??{},records={...lifecycle.records};
  const routes=new Map(p.routes.map(r=>[r.id,r])),airports=new Map(scenario.mappedAirports.map(a=>[a.id,a])),fleet=new Map(p.fleet.map(a=>[a.id,a]));
@@ -115,7 +117,7 @@ export function reconcileEconomy(runtime,previous=null){
    next.settlement=prior.settlement??r.settlement;
    if(prior.settlementBasis!=null&&r.settlementBasis!=null&&!sameBasis(prior.settlementBasis,r.settlementBasis))throw Error("Invalid flight settlement · changed cost basis");
    if(prior.settlementBasis!=null)next.settlementBasis=prior.settlementBasis;
-   validateFlightSettlement(next,model,a,b,since);
+   validatePinnedSettlement(next,model,since,()=>validateFlightSettlement(next,model,a,b,since));
   }else if(r.actual.OUT!=null&&r.actual.OUT>=since&&r.actual.IN!=null&&r.booking?.transported){next.settlementBasis=makeSettlementBasis(model,a,b);next.settlement=flightSettlement(next,model,a,b,next.settlementBasis);}
   records[key]=next;
   net+=next.settlement?.net??0;
