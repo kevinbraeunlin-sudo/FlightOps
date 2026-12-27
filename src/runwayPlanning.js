@@ -1,3 +1,4 @@
+import {airportAdmission} from "./airportAdmission.js";
 // Simplified FlightOps simulation geometry only — not operational navigation.
 import {flowAt} from "./runwayFlowPlan.js";
 import {surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
@@ -58,7 +59,9 @@ export function rankedRunways(runways,wind,preferredHeading=0,{airport,operation
 export function chooseRunway(runways,wind,preferredHeading=0,options={}){return rankedRunways(runways,wind,preferredHeading,options)[0]||null;}
 export function airportRunwaySelection(airport,heading,operation,env,profile=null,modelId=null){
  const w=env?.winds?.[airport.id],wind=w&&env.wall-w.observedAt<=120*MIN&&env.wall>=w.observedAt-5*MIN?w:null;
- const runways=env?.runways?.[airport.id],ranked=rankedRunways(runways,wind,heading,{airport,operation,modelId});
+ const runways=env?.runways?.[airport.id];
+ let ranked=rankedRunways(runways,wind,heading,{airport,operation,modelId});
+ if(env?.nativeValidation?.kind==="admitted-native-v1")ranked=ranked.filter(r=>airportAdmission.entryFor(airport)?.combinations.some(c=>c.modelId===modelId&&c.direction===operation&&c.runwayEnd===r.ident)&&(r.headwindKt==null||r.headwindKt>=-10)&&(r.crosswindKt==null||Math.abs(r.crosswindKt)<=25));
  if(!profile?.airportPreferences?.some(p=>p.airportId===airport.id&&(p.operatingRules?.length||p.operatingConfigurations?.length)))return {flow:null,restricted:false,runways:ranked};
  const all=rankedRunways(runways,wind,0,{airport}),reference=all[0]?.heading??0;
  const flowPlan=env?.flowPlans?.find(p=>p.airportId===airport.id),at=env?.flowTimes?.[operation],forced=Number.isFinite(at)?flowAt(flowPlan,at):null;

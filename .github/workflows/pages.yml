@@ -27,6 +27,8 @@ jobs:
         run: node --test test/guidedRoutePlanning.test.js test/xpSourceAcquisition.test.js test/xpAirportValidation.test.js test/networkInfrastructure.test.js test/routeAirportPreflight.test.js test/xpStandPushbackAudit.test.js test/xpNativePushbackCheck.test.js
       - name: Prepare airport catalogue
         run: npm run data:airports
+      - name: Prepare source-pinned native admission candidates
+        run: npm run data:xp-activation || echo "Native package preparation incomplete; no unverified package will be published"
       - name: Restore pinned GPL airport archive
         uses: actions/cache@v4
         with:
@@ -47,6 +49,8 @@ jobs:
         run: |
           node --test test/xpAirportTestPreview.test.js test/xpSourceAcquisition.test.js test/xpAirportValidation.test.js test/networkInfrastructure.test.js test/routeAirportPreflight.test.js
           node scripts/check-xp-source-catalog.mjs
+      - name: Publish only admitted native package digests
+        run: node scripts/publish-native-activation.mjs
       - run: npx vite build
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'

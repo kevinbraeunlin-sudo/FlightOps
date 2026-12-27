@@ -7,6 +7,8 @@ import {createHash} from "node:crypto";
 import {unpackAirport} from "../src/airportData.js";
 import {nativeCatalogueAirport} from "../src/nativeAirportActivation.js";
 import {createState,transition} from "../src/clockCore.js";
+import {playerAction} from "../src/playerOperations.js";
+import {decodeNativePackage,admittedNativeStands} from "../src/nativePackageStore.js";
 import {makeExport,readExport,preparedSaveRecord} from "../src/storage.js";
 import {liveLabReport} from "../src/progressiveLiveLab.js";
 import {Worker} from "node:worker_threads";
@@ -23,24 +25,24 @@ try{
   const packageSha=createHash("sha256").update(raw).digest("hex"),source=fs.readFileSync(files[code]),sourceSha=createHash("sha1").update("blob "+source.length+"\0").update(source).digest("hex");
   const airport={...nativeCatalogueAirport(catalogue,code),zone:candidate.zone};
   assert.equal(candidate.airportId,airport.id);assert.equal(entry.packageSha,packageSha);assert.equal(candidate.sourceSha,sourceSha);assert.equal(candidate.status,"candidate-ready");
-  packages.push({candidate,packageSha});ground[airport.id]=candidate.pack;runways[airport.id]=candidate.runways;stands[airport.id]=candidate.procedures.flatMap(p=>p.arrival.stands);airports[code]=airport;
+  const item=await decodeNativePackage(airport,raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
+  packages.push(item);ground[airport.id]=item.candidate.pack;runways[airport.id]=item.candidate.runways;stands[airport.id]=admittedNativeStands(item);airports[code]=airport;
   result.packages.push({icao:code,airportId:airport.id,sourceSha,packageSha});
  }
  const home=airports.MMMX,dest=airports.MMMY,modelId="777-300er",start=Date.UTC(2026,11,7),DAY=86400000,MIN=60000;
- const env={ground,runways,stands,winds:{},runwayConditions:{},nativeValidation:{kind:"canonical-native-verification",packages}};
+ const env={ground,runways,stands,winds:{},runwayConditions:{},nativeValidation:{kind:"admitted-native-v1",packages}};
  let state=createState(start);
- const act=action=>{state=transition(state,action,start,env);};
+ const act=action=>{state=transition(state,playerAction(state,action),start,env);};
  act({type:"selectAirline",airlineIcao:"AMX"});act({type:"selectDifficulty",difficulty:"sandbox"});
  act({type:"configureGame",settings:state.airlineDraft.settings,reputation:state.airlineDraft.reputation});
  act({type:"selectDraftHomebase",homebase:home});act({type:"foundPoeAirline"});
- act({type:"purchaseAircraft",modelId,registration:"XA-TST",liveryId:null});
+ act({type:"purchaseAircraft",modelId,registration:"XA-TST",liveryId:null,deliveryStandIds:["xp-stand/57"]});
  const leg=(origin,destination,departure,flightNumber)=>({origin,destination,departure,flightNumber,days:[0,1,2,3,4,5,6],timeBasis:"utc",modelIds:[modelId],blockMinutes:95,enabled:true,motionMode:"performance"});
  act({type:"saveSchedule",route:leg(home,dest,"05:00","101"),returnRoute:leg(dest,home,"09:00","102")});
  act({type:"saveSchedule",route:leg(home,dest,"13:00","103"),returnRoute:leg(dest,home,"17:00","104")});
- // Internal setup intentionally does not publish an admission entry. The
- // subsequent automatic sync uses the production player-action boundary.
+ // Setup and sync both exercise the actual player-action admission boundary.
  act({type:"startPoeOperations",confirmed:true});
- assert.equal(state.poeOperations.scenario.assignments,undefined);
+ assert.equal(state.poeOperations.scenario.assignments,undefined);assert.equal(state.poeOperations.scenario.nativeSourceMode,"admitted-native-v1");
  const worker=new Worker(new URL("./xp-gameplay-worker.mjs",import.meta.url)),sent=new Map();let serial=0;
  const sync=async(s,wall)=>{
   const {ground,...environment}=splitNativeWorkerEnvironment(env),delta=groundDelta(sent,ground);
