@@ -4,7 +4,7 @@
 import {assertArchivedHistoryRetained} from "./durableFlightArchive.js";
 import {readArchiveLayout,hydrateArchiveLayout,planArchiveLayout} from "./chunkedFlightArchive.js";
 export const PRIMARY_SAVE_KEY="primary",UNDO_SAVE_KEY="undo-history";
-export function runSaveTransaction(tx,storeName,fn,initial,{needsHistory=true,schema=1}={}){
+export function runSaveTransaction(tx,storeName,fn,initial,{needsHistory=true,schema=1,expectedRevision}={}){
  return new Promise((resolve,reject)=>{
   const store=tx.objectStore(storeName),req=store.get(PRIMARY_SAVE_KEY);
   let result,failure;
@@ -44,6 +44,8 @@ export function runSaveTransaction(tx,storeName,fn,initial,{needsHistory=true,sc
    try{
     const exists=req.result!=null,raw=req.result??initial();
     if(raw.schema!==schema)throw Error("Unsupported save schema.");
+    // Reject a stale writer before requesting large archive blocks.
+    if(expectedRevision!==undefined&&raw.state?.revision!==expectedRevision)throw Error("Save changed in another tab. Reload and retry.");
     readArchiveLayout(store,raw,layout=>readUndo(raw,layout,exists));
    }catch(e){abort(e);}
   };
