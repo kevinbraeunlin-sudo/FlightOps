@@ -1,3 +1,4 @@
+import {runwayHistoryRecordClosed} from "./flightHistoryArchive.js";
 // Private live-batch index. Historical records remain in the full save.
 // Only unreferenced, completed and demonstrably runway-clear records can be
 // summarized; unexpected or legacy shapes use the original dynamic scan.
@@ -7,21 +8,6 @@ import {towerWakeUntil, towerOwners} from "./progressiveTower.js";
 import {arrivalWakeUntil} from "./progressiveArrivalWindow.js";
 import {landingOwners,landingClearance} from "./progressiveLanding.js";
 
-function closedRecord(r){
- const g=r?.groundPreview,z=g?.tower,l=g?.landing,c=g?.crossing;
- if(r?.status!=="complete"||!Number.isSafeInteger(r.actual?.IN)||g&&g.stage!=="On-block"||
-    z&&z.stage!=="Handoff"||l&&l.stage!=="Vacated"||c&&c.clearedAt==null||
-    !l&&g?.approach?.stage==="Go-around")return false;
- // Explicit model and well-formed timestamps/keys are required to summarize.
- // A legacy departure may depend on the *current* tail's model fallback.
- if(z&&Number.isFinite(z.offAt)&&
-    (typeof z.plan?.key!=="string"||typeof z.plan.modelId!=="string"||
-     !Number.isSafeInteger(z.plan.airportId??r.originId)))return false;
- if(l&&r.actual?.ON!=null&&
-    (typeof l.plan?.key!=="string"||!Number.isSafeInteger(l.plan.airportId)||
-     !Number.isFinite(r.actual.ON)||typeof l.modelId!=="string"))return false;
- return true;
-}
 function add(table,airport,key,category,at){
  let runways=table.get(airport);if(!runways)table.set(airport,runways=new Map());
  let categories=runways.get(key);if(!categories)runways.set(key,categories=new Map());
@@ -41,7 +27,7 @@ export function createRunwayRecordIndex(initial){
  }
  for(const e of initial.queue??[])protectedKeys.add(e.key);
  for(const [key,r] of Object.entries(initial.records)){
-  if(protectedKeys.has(key)||!closedRecord(r)){dynamicKeys.push(key);continue;}
+  if(protectedKeys.has(key)||!runwayHistoryRecordClosed(r)){dynamicKeys.push(key);continue;}
   const z=r.groundPreview?.tower,l=r.groundPreview?.landing;
   if(z&&Number.isFinite(z.offAt)){
    const category=wakeCategory(z.plan.modelId);
