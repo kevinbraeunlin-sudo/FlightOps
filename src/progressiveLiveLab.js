@@ -1,3 +1,4 @@
+import {measurePerformance} from "./performanceDiagnostics.js";
 import {towVehicle,updateTowService,applyTowGroundChoice,revalidateTowRoutes,activeGroundTows} from "./poeGroundTow.js";
 import {towTugHeading,towEngagement} from "./towTugPose.js";
 import {beginDepartureTug,finishDepartureTugPush,departureTugWaiting,departureTugMarker} from "./departureTugService.js";
@@ -140,7 +141,7 @@ export function liveLabReport(s,scenario){
 export function advanceLiveProgressiveDay(state,target,rootCtx){
  if(state.groundMode!=="live-outbound"||target<state.cursor)throw Error("Invalid live ground checkpoint");
  target=Math.floor(target/LIVE_STEP_MS)*LIVE_STEP_MS;
- let s=clone(state);
+ let s=measurePerformance("poe-lifecycle-copy",()=>clone(state));
  const lifecycle=createOwnedLifecycleTransitions(s);
  const runwayIndex=createRunwayRecordIndex(s);
  s.groundRecovery??={priority:0,reroutes:0,attempts:0};
