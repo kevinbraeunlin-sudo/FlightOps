@@ -21,11 +21,15 @@ export function automaticCheckpointDue(lastStarted,wall){return wall-lastStarted
 
 // Synchronous, job-scoped timings. Separate from the existing test recorder;
 // nested captures and failures cannot leak measurements into another job.
-let jobCapture=null;
+let jobCapture=null,jobCounts=null;
 export function capturePerformance(fn){
- const previous=jobCapture, own=new Map();jobCapture=own;
- try{return {value:fn(),timings:Object.fromEntries(own)};}
- finally{jobCapture=previous;}
+ const previous=jobCapture,previousCounts=jobCounts,own=new Map(),counts=new Map();jobCapture=own;jobCounts=counts;
+ try{const value=fn();return {value,timings:Object.fromEntries(own),...(counts.size?{counts:Object.fromEntries(counts)}:{})};}
+ finally{jobCapture=previous;jobCounts=previousCounts;}
+}
+// Counts are not timings; only successful jobs publish the aggregate.
+export function countPerformance(name,amount=1){
+ if(jobCounts&&Number.isSafeInteger(amount)&&amount>0)jobCounts.set(name,(jobCounts.get(name)??0)+amount);
 }
 export function measurePerformance(name,fn){
  if(!jobCapture)return fn();
