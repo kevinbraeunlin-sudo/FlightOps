@@ -1,3 +1,4 @@
+import {measurePerformance} from "./performanceDiagnostics.js";
 import {towAvailable,towReservations,activeGroundTows} from "./poeGroundTow.js";
 import {preparePublishedFares,reconcileEconomy,restoreEconomy,operatingNet} from "./flightEconomy.js";
 import {reconcilePassengerBookings,restorePassengerBookings,BOOKING_VERSION,bookingTotals} from "./passengerBookings.js";
@@ -45,8 +46,10 @@ export function advancePoeOperations(runtime,environment,at){
   runtime={...runtime,rotationPlanningVersion:2};
  }
  const next=advanceSavedAirlineTrial(runtime,environment,at,{planningLeadMs:POE_PLANNING_LEAD});
- const demand=next.scenario.to!==runtime.scenario.to?attachPassengerDemand(next,runtime):next;
- return reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(demand,runtime),runtime),runtime);
+ const demand=measurePerformance("poe-demand",()=>next.scenario.to!==runtime.scenario.to?attachPassengerDemand(next,runtime):next);
+ const fares=measurePerformance("poe-fares",()=>preparePublishedFares(demand,runtime));
+ const booked=measurePerformance("poe-bookings",()=>reconcilePassengerBookings(fares,runtime));
+ return measurePerformance("poe-economy",()=>reconcileEconomy(booked,runtime));
 }
 export function restorePoeOperations(raw,profile,validateProfile){
  const r=restoreSavedAirlineTrial(raw,validateProfile),p=r.scenario.profile;
