@@ -1,3 +1,4 @@
+import {measurePerformance} from "./performanceDiagnostics.js";
 // Production-shaped POE pilot. Isolated from the persisted legacy dispatcher.
 // Fresh airline snapshots only; no movement or timestamps are synthesized.
 // This is an integration boundary, NOT an automatic save migration.
@@ -49,8 +50,8 @@ export function advanceAirlinePilot(pilot,environment,requested){
  const target=Math.floor(Math.min(requested,scenario.to,lifecycle.cursor+60*MIN)/LIVE_STEP_MS)*LIVE_STEP_MS;
  if(target<=lifecycle.cursor)return pilot;
  if((scenario.nativeSourceMode==="admitted-native-v1")!==(environment?.nativeValidation?.kind==="admitted-native-v1"))throw Error("Native checkpoint source mode changed");
- const native=nativeDispatcherValidation(scenario.profile,scenario.mappedAirports,environment);
- const next=advanceLiveProgressiveDay(lifecycle,target,{...native?.context,profile:scenario.profile,data:environment.ground[scenario.profile.homebase.id],mappedAirports:scenario.mappedAirports,groundByAirport:environment.ground,dynamicActivation:true,environmentAt:at=>({...environment,wall:at,...(environment.frozenTrialWeather?{winds:Object.fromEntries(Object.entries(environment.winds||{}).map(([id,w])=>[id,{...w,observedAt:at,raw:"FROZEN SIMULATION WIND"}]))}: {})})});
+ const native=measurePerformance("poe-native-validation",()=>nativeDispatcherValidation(scenario.profile,scenario.mappedAirports,environment));
+ const next=measurePerformance("poe-movement",()=>advanceLiveProgressiveDay(lifecycle,target,{...native?.context,profile:scenario.profile,data:environment.ground[scenario.profile.homebase.id],mappedAirports:scenario.mappedAirports,groundByAirport:environment.ground,dynamicActivation:true,environmentAt:at=>({...environment,wall:at,...(environment.frozenTrialWeather?{winds:Object.fromEntries(Object.entries(environment.winds||{}).map(([id,w])=>[id,{...w,observedAt:at,raw:"FROZEN SIMULATION WIND"}]))}: {})})}));
  return {...pilot,lifecycle:next};
 }
 export function airlinePilotView(pilot){
