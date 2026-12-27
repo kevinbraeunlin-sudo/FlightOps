@@ -1,4 +1,4 @@
-import {createSettlementValidationMemo} from "./settlementValidationMemo.js";
+import {createLegacySettlementWeightMemo} from "./settlementValidationMemo.js";
 import {PRICE_MODEL,validatePricing} from "./priceResponse.js";
 // Cash recognition at actual IN only: reservations are unpaid until
 // completion, so canceled reservations release commitments, not cash refunds.
@@ -60,6 +60,7 @@ function sameBasis(a,b){return a==null&&b==null||!!a&&!!b&&["version","modelId",
 // bounds the search to at most 227 kg; the other independent formulas,
 // actual milestones, fares and manifest must all agree. Never invent a
 // missing entry or alter cash. The ledger-total guard remains in POE restore.
+const findLegacySettlementWeight=createLegacySettlementWeightMemo();
 function legacyMatches(r,model,origin,destination,saved){
  if(!model||!saved?.costs||!Number.isSafeInteger(saved.costs.handling)||saved.version!==1||!r.booking?.transported)return false;
  const pax=sum(r.booking.transported),lo=(saved.costs.handling-.5-400-5*pax)/350,hi=(saved.costs.handling+.5-400-5*pax)/350;
@@ -70,10 +71,8 @@ function legacyMatches(r,model,origin,destination,saved){
  if(r.historicalRoute?.origin?.id===r.originId&&r.historicalRoute?.destination?.id===r.destinationId)pairs.push([r.historicalRoute.origin,r.historicalRoute.destination]);
  for(const [a,b] of pairs){
   if(![a?.lat,a?.lng,b?.lat,b?.lng].every(Number.isFinite))continue;
-  for(let weight=start;weight<=end;weight++){
-   const expected=flightSettlement(r,{...model,mtowKg:weight},a,b);
-   if(sameSettlement(saved,expected))return true;
-  }
+  const nm=distanceNm(a,b),key=JSON.stringify([model.id,r.routeId,r.scheduled,a.lat,a.lng,b.lat,b.lng]);
+  if(findLegacySettlementWeight(key,start,end,weight=>sameSettlement(saved,flightSettlement(r,model,a,b,{mtowKg:weight,distanceNm:nm}))))return true;
  }
  return false;
 }
@@ -96,7 +95,6 @@ function validateFlightSettlement(r,model,origin,destination,since){
  if(legacyMatches(r,model,origin,destination,saved))return saved;
  fail("legacy cost inputs do not reconcile");
 }
-const validatePinnedSettlement=createSettlementValidationMemo();
 export function reconcileEconomy(runtime,previous=null){
  const {scenario,lifecycle}=runtime,p=scenario.profile,old=previous?.lifecycle?.records??{},records={...lifecycle.records};
  const routes=new Map(p.routes.map(r=>[r.id,r])),airports=new Map(scenario.mappedAirports.map(a=>[a.id,a])),fleet=new Map(p.fleet.map(a=>[a.id,a]));
@@ -117,7 +115,7 @@ export function reconcileEconomy(runtime,previous=null){
    next.settlement=prior.settlement??r.settlement;
    if(prior.settlementBasis!=null&&r.settlementBasis!=null&&!sameBasis(prior.settlementBasis,r.settlementBasis))throw Error("Invalid flight settlement · changed cost basis");
    if(prior.settlementBasis!=null)next.settlementBasis=prior.settlementBasis;
-   validatePinnedSettlement(next,model,since,()=>validateFlightSettlement(next,model,a,b,since));
+   validateFlightSettlement(next,model,a,b,since);
   }else if(r.actual.OUT!=null&&r.actual.OUT>=since&&r.actual.IN!=null&&r.booking?.transported){next.settlementBasis=makeSettlementBasis(model,a,b);next.settlement=flightSettlement(next,model,a,b,next.settlementBasis);}
   records[key]=next;
   net+=next.settlement?.net??0;
