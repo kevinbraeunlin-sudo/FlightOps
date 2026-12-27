@@ -1,3 +1,4 @@
+import {capturePerformance,recordJobPerformance,recordPerformance} from "./performanceDiagnostics.js";
 import {runSimulationJob,groundDelta,rememberGround,splitNativeWorkerEnvironment} from "./simulationJobs.js";
 import {createSimulationQueue} from "./simulationQueue.js";
 import {decodeCheckpointResponse} from "./simulationRecordDelta.js";
@@ -20,7 +21,9 @@ function createWorker(){
    let value;
    try{
     if(m.recordDelta!=null&&!active.recordDelta)throw Error("Unexpected simulation record delta");
+    const decodeStarted=performance.now();
     value=decodeCheckpointResponse(active.job.state,m);
+    if(active.recordDelta){recordPerformance("simulation-response-decode",performance.now()-decodeStarted);recordJobPerformance(m.timings);}
     if(active.recordDelta)lastRecordDelta=m.recordDelta?{total:m.recordDelta.keys.length,reused:m.recordDelta.reused.length,sent:m.recordDelta.keys.length-m.recordDelta.reused.length}:null;
    }catch(e){resetWorker();finish(e);return;}
    finish(null,value,m.ms);
@@ -35,13 +38,15 @@ function pump(){
  const env=task.environment;
  if(!worker&&!createWorker()){
   // Compatibility only: no promise of smooth rendering without worker support.
-  setTimeout(()=>{if(active!==task)return;try{const start=performance.now(),value=runSimulationJob(task.job,env);finish(null,value,performance.now()-start);}catch(e){finish(e);}},0);return;
+  setTimeout(()=>{if(active!==task)return;try{const start=performance.now(),result=capturePerformance(()=>runSimulationJob(task.job,env)),ms=performance.now()-start;if(task.recordDelta)recordJobPerformance(result.timings);finish(null,result.value,ms);}catch(e){finish(e);}},0);return;
  }
  try{
   let environment=null,delta=null;
   if(env){const {ground,...rest}=splitNativeWorkerEnvironment(env);environment=rest;delta=groundDelta(sentGround,ground);}
   task.timer=setTimeout(()=>{resetWorker();finish(Error("Simulation calculation timed out; retry from last saved checkpoint"));},90000);
+  const postStarted=performance.now();
   worker.postMessage({id:task.id,job:task.job,environment,delta,recordDelta:task.recordDelta});
+  if(task.recordDelta)recordPerformance("simulation-request-post",performance.now()-postStarted);
   if(env)rememberGround(sentGround,env.ground);
  }catch(e){resetWorker();finish(e);}
 }
