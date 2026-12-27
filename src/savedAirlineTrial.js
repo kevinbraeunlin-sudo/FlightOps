@@ -1,3 +1,4 @@
+import {measurePerformance} from "./performanceDiagnostics.js";
 import {validateTowLifecycle} from "./poeGroundTow.js";
 import {nativeVerificationSignature} from "./nativeDispatcherValidation.js";
 import {validDepartureTug} from "./departureTugService.js";
@@ -69,7 +70,7 @@ export function ensureTrialPlanningLead(trial,planningLeadMs=ROLLING_LEAD_MS){
 export function advanceSavedAirlineTrial(trial,environment,target,{planningLeadMs=ROLLING_LEAD_MS}={}){
  if(!trial?.trial)throw Error("Start an airline trial first");
  if(!Number.isSafeInteger(planningLeadMs)||planningLeadMs<ROLLING_LEAD_MS||planningLeadMs>3*DAY)throw Error("Invalid planning lead");
- if(JSON.stringify(trialEnvironmentSignature(trial.scenario,environment))!==JSON.stringify(trial.environmentSignature))throw Error("Airport geometry changed; keep the checkpoint or explicitly restart the trial");
+ if(JSON.stringify(measurePerformance("poe-environment-signature",()=>trialEnvironmentSignature(trial.scenario,environment)))!==JSON.stringify(trial.environmentSignature))throw Error("Airport geometry changed; keep the checkpoint or explicitly restart the trial");
  if(!Number.isSafeInteger(target)||target<trial.lifecycle.cursor)throw Error("Invalid airline trial checkpoint");
  const end=Math.floor(Math.min(target,trial.lifecycle.cursor+60*MIN)/LIVE_STEP_MS)*LIVE_STEP_MS;
  const env={...environment,...trial.weather,frozenTrialWeather:true};
@@ -77,7 +78,7 @@ export function advanceSavedAirlineTrial(trial,environment,target,{planningLeadM
  // Split at fixed simulation-time planning boundaries. A long request
  // and several short requests therefore see the same extension state.
  while(true){
-  next=ensureTrialPlanningLead(next,planningLeadMs);
+  next=measurePerformance("poe-planning-lead",()=>ensureTrialPlanningLead(next,planningLeadMs));
   if(next.lifecycle.cursor>=end)return next;
   const boundary=next.scenario.to-planningLeadMs;
   const before=next.lifecycle.cursor;
