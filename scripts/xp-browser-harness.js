@@ -1,3 +1,4 @@
+import {createFlightHistoryArchive} from "../src/flightHistoryArchive.js";
 // This test entry is not included in the normal production build.
 // Exercise the same built browser modules, real source packages and
 // persistent storage as the app, without generating geometry or milestones.
@@ -11,12 +12,25 @@ import {cachedNativePackage} from "../src/nativePackageStore.js";
 import {liveLabReport} from "../src/progressiveLiveLab.js";
 import {gameTime} from "../src/clockCore.js";
 const START=Date.UTC(2026,11,7),MIN=60000,DAY=86400000;
-let state=null;
+let state=null,archiveParity=null;
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 async function act(action,automatic=false){
  const p=state.airlineProfile,rt=state.poeOperations,wall=Date.now();
- const environment=flightEnvironment(wall,p,rt),next=await requestSimulation({type:"action",state,action,wall,player:true},environment,{key:automatic?"automatic-sync":"manual-action",priority:100});
+ const environment=flightEnvironment(wall,p,rt),job={type:"action",state,action,wall,player:true};
+ // Compare the same real-source checkpoint with archive separation disabled.
+ // Only the optimized result is committed; both use the same actual inputs.
+ let reference=null,eligible=0;
+ if(automatic&&!archiveParity){
+  eligible=createFlightHistoryArchive(rt.lifecycle).archivedCount;
+  if(eligible)reference=await requestSimulation(job,{...environment,archiveCompletedHistory:false},{key:"archive-reference",priority:100});
+ }
+ const next=await requestSimulation(job,environment,{key:automatic?"automatic-sync":"manual-action",priority:100});
+ if(reference){
+  check(same(reference.poeOperations,next.poeOperations),"Archive changed POE checkpoint, bookings or settlement history");
+  check(same(reference.airlineProfile,next.airlineProfile),"Archive changed airline finances or fleet");
+  archiveParity={archivedCount:eligible,fromCursor:rt.lifecycle.cursor,toCursor:next.poeOperations.lifecycle.cursor,exact:true};
+ }
  state=automatic?await commitAutomaticCheckpoint(next,state.revision):await commitPreparedAction(next,state.revision,action.type);
  return state;
 }
@@ -56,7 +70,7 @@ async function snapshot(){
  const rt=state.poeOperations,raw=JSON.stringify(rt),digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),x=>x.toString(16).padStart(2,"0")).join("");
  const records=Object.values(rt.lifecycle.records).filter(r=>r.scheduled<START+2*DAY);
  const rows=records.map(r=>({routeId:r.routeId,scheduled:r.scheduled,actual:r.actual,stand:r.arrivalStand?.stand?.id,runway:r.groundPreview?.landing?.plan?.ident,destinationId:r.destinationId}));
- return {revision:state.revision,digest,sourceMode:rt.scenario.nativeSourceMode,cursor:rt.lifecycle.cursor,completed:rows.filter(r=>r.actual.IN!=null).length,rows,worker:simulationDiagnostics().mode,nativeTransport:{sent:simulationDiagnostics().nativeSent,reused:simulationDiagnostics().nativeReused,last:simulationDiagnostics().lastNativeDelta},storage:checkpointStorageMode(),tailAirport:rt.lifecycle.tails[0].airportId};
+ return {revision:state.revision,digest,sourceMode:rt.scenario.nativeSourceMode,cursor:rt.lifecycle.cursor,completed:rows.filter(r=>r.actual.IN!=null).length,rows,worker:simulationDiagnostics().mode,archiveParity,nativeTransport:{sent:simulationDiagnostics().nativeSent,reused:simulationDiagnostics().nativeReused,last:simulationDiagnostics().lastNativeDelta},storage:checkpointStorageMode(),tailAirport:rt.lifecycle.tails[0].airportId};
 }
 async function advanceTo(minute){
  const target=START+minute*MIN,prior=new Map();
