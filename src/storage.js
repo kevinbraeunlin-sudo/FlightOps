@@ -3,11 +3,11 @@ import {restoreSavedAirlineTrial} from "./savedAirlineTrial.js";
 import {validateAirportPreferences,sharedAirportPreferences,attachSharedAirportPreferences,mergeAirportLibraries} from "./airportPreferences.js";
 import {createDatabaseConnection} from "./databaseConnection.js";
 import {runSaveTransaction,PRIMARY_SAVE_KEY,UNDO_SAVE_KEY} from "./saveTransaction.js";
-import {FLIGHT_ARCHIVE_KEY,hydrateStoredFlightArchive} from "./durableFlightArchive.js";
+import {readArchiveLayout,hydrateArchiveLayout,readRawArchiveEntries} from "./chunkedFlightArchive.js";
 import {validateDraft,validateProfile,getAirline} from "./airlines.js";
 import {validateZone} from "./timezone.js";
 import {VERSION,createState,transition,gameTime,validTime,validRate,MAX_LOG} from "./clock.js";
-const DB_NAME="flightops-local",STORE="saves",KEY=PRIMARY_SAVE_KEY,SCHEMA=1,DB_VERSION=3,MAX_HISTORY=5;
+const DB_NAME="flightops-local",STORE="saves",KEY=PRIMARY_SAVE_KEY,SCHEMA=1,DB_VERSION=4,MAX_HISTORY=5;
 const connection=createDatabaseConnection({name:DB_NAME,version:DB_VERSION,upgrade:db=>{if(!db.objectStoreNames.contains(STORE))db.createObjectStore(STORE);}});
 export function validateState(s){
  if(!s||s.version!==VERSION||!Number.isSafeInteger(s.revision)||s.revision<0||!["real","developer"].includes(s.mode)||typeof s.paused!=="boolean"||(s.mode==="real"&&s.paused)||!validTime(s.anchorReal)||!validTime(s.anchorGame))throw Error("Invalid or unsupported save.");
@@ -70,16 +70,15 @@ export async function exportRecoverySave(){
    try{
     const raw=req.result;
     if(!raw?.state)return fail(Error("No local save found"));
-    const complete=archive=>({format:"flightops-save",schema:raw.schema,exportedAt,state:hydrateStoredFlightArchive(raw,archive)});
-    if(!Object.hasOwn(raw,"flightArchive")){result=complete(null);return;}
-    const archived=store.get(FLIGHT_ARCHIVE_KEY);
-    archived.onsuccess=()=>{
-     try{result=complete(archived.result??null);}
+    readArchiveLayout(store,raw,layout=>{
+     try{result={format:"flightops-save",schema:raw.schema,exportedAt,state:hydrateArchiveLayout(raw,layout)};}
      catch(e){
-      const undo=store.get(UNDO_SAVE_KEY);
-      undo.onsuccess=()=>{result={format:"flightops-storage-recovery",schema:raw.schema,exportedAt,error:String(e.message||e),primary:raw,archive:archived.result??null,undo:undo.result??null};};
+      readRawArchiveEntries(store,archiveEntries=>{
+       const undo=store.get(UNDO_SAVE_KEY);
+       undo.onsuccess=()=>{result={format:"flightops-storage-recovery",schema:raw.schema,exportedAt,error:String(e.message||e),primary:raw,archiveEntries,undo:undo.result??null};};
+      });
      }
-    };
+    });
    }catch(e){fail(e);}
   };
   tx.oncomplete=()=>resolve(result);
