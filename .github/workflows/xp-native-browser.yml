@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'src/nativePackageStore.js'
+      - 'src/nativeWorkerTransport.js'
+      - 'src/immutableAirportData.js'
+      - 'test/nativeWorkerTransport.test.js'
       - 'src/nativeDispatcherValidation.js'
       - 'src/airportAdmissionRegistry.js'
       - 'src/flightEnvironment.js'
@@ -43,7 +46,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run data:airports
       - name: Verify performance and settlement regressions
-        run: node --test test/airportGeometrySignature.test.js test/catchupPerformance.test.js test/flightEconomy.test.js
+        run: node --test test/airportGeometrySignature.test.js test/nativeWorkerTransport.test.js test/catchupPerformance.test.js test/flightEconomy.test.js
       - name: Isolated signature benchmark (not a flight test)
         run: node scripts/benchmark-geometry-signature.mjs 5000 100
       - run: npm run data:xp-activation
