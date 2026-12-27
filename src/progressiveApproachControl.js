@@ -1,3 +1,4 @@
+import {mergeArchivedHandoffs} from "./flightHistoryArchive.js";
 // POE-06 Approach II: per-airport physical-runway sequencing, game-only parameters.
 import {distance,offset} from "./runwayPlanning.js";
 import {performanceProfile,pinnedPerformanceVersion,casToTas,tasToCas} from "./flightPerformance.js";
@@ -43,12 +44,13 @@ function trackedFinalHandoff(record,h){
  const q=finalCoordinates(rw,p);
  return Number.isFinite(q.alongNm)&&q.alongNm>=0&&Math.abs(q.crossNm)<=.35&&Math.abs((p.heading-rw.heading+540)%360-180)<=15;
 }
-export function untrackedHandoffHistory(state){
+export function untrackedHandoffHistory(state,archive=null){
  const active=new Set((state.tails??[]).map(t=>t.flightKey));
- return Object.entries(state.records).flatMap(([key,r])=>{
+ const entries=Object.entries(state.records).flatMap(([key,r])=>{
   const h=r.groundPreview?.landingHandoff??r.groundPreview?.lastMissedHandoff;
-  return h&&(!active.has(key)||!trackedFinalHandoff(r,h))?[h]:[];
+  return h&&(!active.has(key)||!trackedFinalHandoff(r,h))?[[key,h]]:[];
  });
+ return mergeArchivedHandoffs(entries,archive);
 }
 export function ghostHandoffWait(state,airportId,runway,pose,modelId,at){
  const eta=at+Math.max(0,finalCoordinates(runway,pose).alongNm-APPROACH_TOWER_NM)*3600000/Math.max(150,pose.groundSpeedKt);
