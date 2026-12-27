@@ -31,3 +31,12 @@ test("tow, cleanup, ghost, incomplete checkpoints and newly due readiness invali
 test("a second fully valid cruise aircraft still disables this first increment",()=>{
  const s=fixture();s.tails[1].airportId=null;s.tails[1].phase="Airborne";s.records["2:240000"]=structuredClone(s.records["1:0"]);assert.equal(window(s),null);
 });
+test("one synthetic quiet hour retains all 3600 second ticks with 60 preparation rounds",()=>{
+ const s=fixture(),end=now+3600000;let w=null,prepared=0,skipped=0,ticks=0;
+ while(s.cursor<end){
+  if(canReuseQuietCenterGround(s,end,step,w))skipped+=2;
+  else{prepared+=2;w=quietCenterGroundWindow(s,end,step);if(w&&w.until<s.cursor+2*step)w=null;}
+  s.cursor+=step;s.records["1:0"].groundPreview.center.lastAt=s.cursor;ticks++;
+ }
+ assert.deepEqual({prepared,skipped,ticks},{prepared:120,skipped:7080,ticks:3600});
+});
