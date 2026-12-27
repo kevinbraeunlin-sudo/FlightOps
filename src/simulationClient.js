@@ -5,11 +5,11 @@ import {createSimulationQueue} from "./simulationQueue.js";
 import {decodeCheckpointResponse} from "./simulationRecordDelta.js";
 const queue=createSimulationQueue(5),sentGround=new Map();
 let sentNative=new Map(),lastNativeDelta=null,nativeSent=0,nativeReused=0;
-let worker=null,active=null,serial=0,mode="idle",completed=0,lastMs=null,lastError=null,lastRecordDelta=null;
-export function simulationDiagnostics(){return {mode,completed,lastMs,lastError,lastRecordDelta,lastNativeDelta,nativeSent,nativeReused,queued:queue.size(),active:active?.job.type||null};}
-function finish(error,value,ms){
+let worker=null,active=null,serial=0,mode="idle",completed=0,lastMs=null,lastError=null,lastRecordDelta=null,lastJobCounts={};
+export function simulationDiagnostics(){return {mode,completed,lastMs,lastError,lastRecordDelta,lastJobCounts,lastNativeDelta,nativeSent,nativeReused,queued:queue.size(),active:active?.job.type||null};}
+function finish(error,value,ms,counts){
  const task=active;if(!task)return;active=null;clearTimeout(task.timer);
- if(error){lastError=String(error);task.reject(error);}else{completed++;lastMs=ms;lastError=null;lastNativeDelta=task.nativeStats??null;if(lastNativeDelta){nativeSent+=lastNativeDelta.sent;nativeReused+=lastNativeDelta.reused;}task.resolve(value);}
+ if(error){lastError=String(error);lastJobCounts={};task.reject(error);}else{completed++;lastMs=ms;lastError=null;lastJobCounts=counts??{};lastNativeDelta=task.nativeStats??null;if(lastNativeDelta){nativeSent+=lastNativeDelta.sent;nativeReused+=lastNativeDelta.reused;}task.resolve(value);}
  pump();
 }
 function resetWorker(){if(worker)worker.terminate();worker=null;sentGround.clear();sentNative.clear();}
@@ -28,7 +28,7 @@ function createWorker(){
     if(active.recordDelta){recordPerformance("simulation-response-decode",performance.now()-decodeStarted);recordJobPerformance(m.timings);}
     if(active.recordDelta)lastRecordDelta=m.recordDelta?{total:m.recordDelta.keys.length,reused:m.recordDelta.reused.length,sent:m.recordDelta.keys.length-m.recordDelta.reused.length}:null;
    }catch(e){resetWorker();finish(e);return;}
-   finish(null,value,m.ms);
+   finish(null,value,m.ms,m.counts);
   };
   worker.onerror=e=>{if(worker!==instance)return;const error=Error(e.message||"Simulation worker failed");resetWorker();if(!completed)mode="local";finish(error);};
   worker.onmessageerror=()=>{if(worker!==instance)return;resetWorker();finish(Error("Simulation response could not be decoded"));};
@@ -40,7 +40,7 @@ function pump(){
  const env=task.environment;
  if(!worker&&!createWorker()){
   // Compatibility only: no promise of smooth rendering without worker support.
-  setTimeout(()=>{if(active!==task)return;try{const start=performance.now(),result=capturePerformance(()=>runSimulationJob(task.job,env)),ms=performance.now()-start;if(task.recordDelta)recordJobPerformance(result.timings);finish(null,result.value,ms);}catch(e){finish(e);}},0);return;
+  setTimeout(()=>{if(active!==task)return;try{const start=performance.now(),result=capturePerformance(()=>runSimulationJob(task.job,env)),ms=performance.now()-start;if(task.recordDelta)recordJobPerformance(result.timings);finish(null,result.value,ms,result.counts);}catch(e){finish(e);}},0);return;
  }
  try{
   let environment=null,delta=null,nativeDelta=null,nextNative=new Map();
