@@ -37,6 +37,7 @@ on:
       - 'src/durableFlightArchive.js'
       - 'src/chunkedFlightArchive.js'
       - 'test/chunkedFlightArchive.test.js'
+      - 'scripts/benchmark-chunked-archive.mjs'
       - 'src/passengerDemand.js'
       - 'test/passengerDemand.test.js'
       - 'src/settlementValidationMemo.js'
@@ -77,6 +78,8 @@ jobs:
         run: node scripts/benchmark-flight-archive.mjs 5000 100
       - name: Durable archive write-size proxy (not storage latency)
         run: node scripts/benchmark-durable-archive.mjs
+      - name: Chunked archive write-size proxy (not storage latency)
+        run: node scripts/benchmark-chunked-archive.mjs
       - run: npm run data:xp-activation
       - run: node scripts/publish-native-activation.mjs
       - run: npx vite build --config scripts/xp-browser-vite.config.mjs
