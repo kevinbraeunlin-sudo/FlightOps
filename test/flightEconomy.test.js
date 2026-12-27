@@ -105,6 +105,7 @@ test("new settlements pin the exact cost basis and accept reordered ledger field
 test("unversioned historic cost inputs recover only a fully matching ledger, never a missing entry",()=>{
  const init=reconcileEconomy(runtime),old=init.lifecycle.records[key],rec={...old,...r};rec.settlement=flightSettlement(rec,{...model,mtowKg:82317},a,b);
  const saved={...init,lifecycle:{cursor:r.actual.IN,records:{[key]:rec}}};assert.deepEqual(restoreEconomy(saved,saved),saved);
+ assert.deepEqual(reconcileEconomy(saved,saved),saved);assert.deepEqual(reconcileEconomy(saved,saved),saved);
  const bad=JSON.parse(JSON.stringify(saved));bad.lifecycle.records[key].settlement.costs.airport+=10000;bad.lifecycle.records[key].settlement.net-=10000;assert.throws(()=>restoreEconomy(bad,bad),/legacy cost inputs/);
 });
 
@@ -119,7 +120,7 @@ test("reconcile economy preserves mixed historical and pending record totals in 
  assert.deepEqual(restoreEconomy(done,done),done);
 });
 
-test("warm reconciliation never trusts a changed pinned settlement or pays twice",()=>{
+test("repeated reconciliation never trusts a changed pinned settlement or pays twice",()=>{
  const init=reconcileEconomy(runtime),old=init.lifecycle.records[key],done=reconcileEconomy({...init,lifecycle:{cursor:r.actual.IN,records:{[key]:{...old,...r}}}},init);
  assert.deepEqual(reconcileEconomy(done,done),done);
  assert.deepEqual(reconcileEconomy(structuredClone(done),structuredClone(done)),done);
