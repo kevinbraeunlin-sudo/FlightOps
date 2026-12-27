@@ -38,6 +38,7 @@ on:
       - 'src/settlementValidationMemo.js'
       - 'test/storage.test.js'
       - 'test/durableFlightArchive.test.js'
+      - 'scripts/benchmark-durable-archive.mjs'
       - 'test/settlementValidationMemo.test.js'
       - 'src/airlinePilot.js'
       - 'src/clockCore.js'
@@ -70,6 +71,8 @@ jobs:
         run: node scripts/benchmark-lifecycle-copy.mjs 500 100
       - name: Isolated flight archive benchmark (not a flight test)
         run: node scripts/benchmark-flight-archive.mjs 5000 100
+      - name: Durable archive write-size proxy (not storage latency)
+        run: node scripts/benchmark-durable-archive.mjs
       - run: npm run data:xp-activation
       - run: node scripts/publish-native-activation.mjs
       - run: npx vite build --config scripts/xp-browser-vite.config.mjs
