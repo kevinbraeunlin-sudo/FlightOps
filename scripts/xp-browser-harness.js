@@ -3,7 +3,8 @@ import {createFlightHistoryArchive} from "../src/flightHistoryArchive.js";
 // Exercise the same built browser modules, real source packages and
 // persistent storage as the app, without generating geometry or milestones.
 import {loadState,commitPreparedAction,exportSave,exportRecoverySave,restoreSave,recoverPrevious} from "../src/storage.js";
-import {FLIGHT_ARCHIVE_KEY,hydrateStoredFlightArchive} from "../src/durableFlightArchive.js";
+import {FLIGHT_ARCHIVE_KEY,splitStoredFlightArchive} from "../src/durableFlightArchive.js";
+import {archiveChunkKey,readArchiveLayout,hydrateArchiveLayout} from "../src/chunkedFlightArchive.js";
 import {PRIMARY_SAVE_KEY,UNDO_SAVE_KEY} from "../src/saveTransaction.js";
 import {commitAutomaticCheckpoint,checkpointStorageMode} from "../src/checkpointStorageClient.js";
 import {requestSimulation,simulationDiagnostics} from "../src/simulationClient.js";
@@ -117,30 +118,32 @@ function openSaveDB(version,create=false){
  });
 }
 async function rawStorage(){
- const db=await openSaveDB(3);
+ const db=await openSaveDB(4);
  try{return await new Promise((resolve,reject)=>{
-  const tx=db.transaction("saves","readonly"),store=tx.objectStore("saves"),primary=store.get(PRIMARY_SAVE_KEY),archive=store.get(FLIGHT_ARCHIVE_KEY),undo=store.get(UNDO_SAVE_KEY);
-  tx.oncomplete=()=>resolve({primary:primary.result,archive:archive.result,undo:undo.result});
+  const tx=db.transaction("saves","readonly"),store=tx.objectStore("saves"),primary=store.get(PRIMARY_SAVE_KEY),undo=store.get(UNDO_SAVE_KEY);
+  let layout;
+  primary.onsuccess=()=>readArchiveLayout(store,primary.result,value=>{layout=value;});
+  tx.oncomplete=()=>{if(layout.error){reject(layout.error);return;}resolve({primary:primary.result,archive:layout.archive,chunks:Object.fromEntries(layout.chunks),undo:undo.result});};
   tx.onabort=()=>reject(tx.error||Error("Test raw read aborted"));
  });}finally{db.close();}
 }
 async function verifyDurableArchive(){
  const initial=await rawStorage(),p=initial.primary,m=p.flightArchive;
- check(m?.archivedKeys.length>0&&initial.archive?.generation===m.generation,"Expected nonempty durable archive");
- check(same(hydrateStoredFlightArchive(p,initial.archive),state),"Raw storage rejoin differs from acknowledged checkpoint");
+ check(m?.version===2&&m.archivedKeys.length>0&&initial.archive?.generation===m.generation&&Object.keys(initial.chunks).length>0,"Expected nonempty chunked archive");
+ check(same(hydrateArchiveLayout(p,initial),state),"Raw storage rejoin differs from acknowledged checkpoint");
  const backup=await exportSave(),emergency=await exportRecoverySave();
  check(same(backup.state,state)&&same(emergency.state,state),"Full backup lost archive rows");
  const before=state;
  // Same valid runtime, next revision: unchanged archive must not be rewritten.
  state=await commitAutomaticCheckpoint({...state,revision:state.revision+1},state.revision);
  const unchanged=await rawStorage();
- check(unchanged.primary.flightArchive.generation===m.generation&&same(unchanged.archive,initial.archive),"Unchanged archive was rewritten");
+ check(unchanged.primary.flightArchive.generation===m.generation&&same(unchanged.archive,initial.archive)&&same(unchanged.chunks,initial.chunks),"Unchanged archive was rewritten");
  let staleRejected=false;
  try{await commitPreparedAction({...before,revision:before.revision+1},before.revision,"syncDispatcher");}catch(e){staleRejected=String(e).includes("Save changed in another tab");}
  check(staleRejected,"Stale checkpoint was accepted");
- const db=await openSaveDB(3);
+ const db=await openSaveDB(4);
  try{await new Promise((resolve,reject)=>{
-  const tx=db.transaction("saves","readwrite"),req=tx.objectStore("saves").put({...unchanged.archive,generation:unchanged.archive.generation+1},FLIGHT_ARCHIVE_KEY);
+  const id=m.chunks[0].id,chunk=unchanged.chunks[id],tx=db.transaction("saves","readwrite"),req=tx.objectStore("saves").put({...chunk,generation:chunk.generation+1},archiveChunkKey(id));
   req.onsuccess=()=>tx.abort();tx.onabort=()=>resolve();tx.oncomplete=()=>reject(Error("Aborted archive write was committed"));
  });}finally{db.close();}
  check(same(await rawStorage(),unchanged),"Aborted archive write changed stored checkpoint");
@@ -149,31 +152,37 @@ async function verifyDurableArchive(){
  state=await recoverPrevious(state.revision);
  check(same(state.poeOperations,before.poeOperations)&&same(state.airlineProfile,before.airlineProfile),"Undo lost history or cash");
  const last=await rawStorage();
- check(same(hydrateStoredFlightArchive(last.primary,last.archive),state),"Undo stored an incomplete checkpoint");
+ check(same(hydrateArchiveLayout(last.primary,last),state),"Undo stored an incomplete checkpoint");
  return {archivedCount:m.archivedKeys.length,liveCount:Object.keys(p.state.poeOperations.lifecycle.records).length,unchangedGeneration:true,abortVerified:true,staleRejected,backupAndUndo:true};
 }
 // Seed an actual full, source-bound checkpoint from the separate completed
 // browser run into a fresh v2 database. This context is discarded afterwards.
-async function verifyVersion2Upgrade(backup){
- const db=await openSaveDB(2,true);
+async function verifyVersion2Upgrade(backup,version=2){
+ const db=await openSaveDB(version,true);
  try{await new Promise((resolve,reject)=>{
   const tx=db.transaction("saves","readwrite"),store=tx.objectStore("saves");
-  store.put({schema:backup.schema,state:backup.state,historySeparated:true},PRIMARY_SAVE_KEY);
+  if(version===3){
+   const split=splitStoredFlightArchive(backup.state);
+   check(split.manifest?.archivedKeys.length>0,"v3 migration fixture lacks archive");
+   store.put({schema:backup.schema,state:split.state,historySeparated:true,flightArchive:split.manifest},PRIMARY_SAVE_KEY);
+   store.put(split.archive,FLIGHT_ARCHIVE_KEY);
+  }else store.put({schema:backup.schema,state:backup.state,historySeparated:true},PRIMARY_SAVE_KEY);
   store.put([],UNDO_SAVE_KEY);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
  });}finally{db.close();}
  const loaded=await loadState();
  check(same(loaded,backup.state),"v2 upgrade altered full checkpoint");
- const before=await rawStorage();check(!before.primary.flightArchive&&!before.archive,"Read unexpectedly rewrote old save");
+ const before=await rawStorage();check(version===3?before.primary.flightArchive?.version===1&&Object.keys(before.chunks).length===0:!before.primary.flightArchive&&!before.archive,"Read unexpectedly rewrote old save");
  state=await commitPreparedAction({...loaded,revision:loaded.revision+1},loaded.revision,"syncDispatcher");
  const stored=await rawStorage();
- check(stored.primary.flightArchive?.archivedKeys.length>0&&same(hydrateStoredFlightArchive(stored.primary,stored.archive),state),"v2 checkpoint failed atomic archive write");
- const broken=await openSaveDB(3);
+ check(stored.primary.flightArchive?.archivedKeys.length>0&&same(hydrateArchiveLayout(stored.primary,stored),state),"v2 checkpoint failed atomic archive write");
+ const broken=await openSaveDB(4);
  try{await new Promise((resolve,reject)=>{
-  const tx=broken.transaction("saves","readwrite");tx.objectStore("saves").delete(FLIGHT_ARCHIVE_KEY);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+  const tx=broken.transaction("saves","readwrite");tx.objectStore("saves").delete(archiveChunkKey(stored.primary.flightArchive.chunks[0].id));tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
  });}finally{broken.close();}
  let rejected=false;try{await loadState();}catch(e){rejected=String(e).includes("Invalid local flight archive");}
  const recovery=await exportRecoverySave();
- check(rejected&&recovery.format==="flightops-storage-recovery"&&same(recovery.primary,stored.primary)&&recovery.archive===null&&same(recovery.undo,stored.undo),"Damaged archive was silently accepted or raw recovery incomplete");
+ const missing=stored.primary.flightArchive.chunks[0].id,remaining=Object.fromEntries(Object.entries(stored.chunks).filter(([id])=>id!==missing).map(([id,c])=>[archiveChunkKey(id),c]));
+ check(rejected&&recovery.format==="flightops-storage-recovery"&&same(recovery.primary,stored.primary)&&Object.keys(recovery.archiveEntries).length===Object.keys(remaining).length&&Object.entries(remaining).every(([key,c])=>same(recovery.archiveEntries[key],c))&&same(recovery.undo,stored.undo),"Damaged archive was silently accepted or raw recovery incomplete");
  return {fullCheckpointPreserved:true,archivedCount:stored.primary.flightArchive.archivedKeys.length,missingArchiveRejected:true,rawRecoveryVerified:true};
 }
 globalThis.flightopsNativeBrowserTest={setup,advanceTo,resume,backup:exportSave,verifyDurableArchive,verifyVersion2Upgrade};
