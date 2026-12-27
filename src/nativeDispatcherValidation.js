@@ -14,7 +14,7 @@ export function nativeDispatcherValidation(profile,mappedAirports,environment){
  const packages=new Map(),stands={},models=new Map(),cases=[];
  for(const a of native){
   const entries=v.packages.filter(x=>x.candidate?.airportId===a.id),item=entries[0],c=item?.candidate;
-  if(entries.length!==1||!hash.test(item.packageSha)||c.icao!==a.icao||c.pack!==environment.ground[a.id]||JSON.stringify(c.runways)!==JSON.stringify(environment.runways[a.id]))throw Error("Native verification package identity changed");
+  if(entries.length!==1||!hash.test(item.packageSha)||c.icao!==a.icao||c.pack!==environment.ground[a.id]||(c.runways!==environment.runways[a.id]&&JSON.stringify(c.runways)!==JSON.stringify(environment.runways[a.id])))throw Error("Native verification package identity changed");
   const checked=nativeActivationCandidate(a,c.sourceSha,c.pack,c.procedures);
   if(checked.status!=="candidate-ready"||c.status!==checked.status||JSON.stringify(c.combinations)!==JSON.stringify(checked.combinations)||c.operational!==false||c.productionReady!==false)throw Error("Native verification package incomplete");
   const match=operational?matchNativeActivation(c,item.packageSha,a,airportAdmission):null;
