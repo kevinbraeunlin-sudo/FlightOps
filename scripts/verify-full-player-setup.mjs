@@ -115,12 +115,12 @@ async function verifyFullPlayerSetup(browser,url,dir){
   await button("Aircraft market",page.getByRole("navigation",{name:"Fleet workspace"})).click();
   await page.getByRole("searchbox",{name:"Search aircraft"}).fill("777-300ER");
   await page.locator("button[data-model-id='777-300er']").click();
-  await page.getByLabel("Livery",{exact:true}).selectOption("");
+  await page.getByRole("combobox",{name:"Livery",exact:true}).selectOption("");
   await page.getByRole("button",{name:"Edit registrations manually",exact:true}).click();
   await page.getByLabel("Registrations (one per line)").fill("XA-TST");
   await page.locator("summary").filter({hasText:/^Delivery ·/}).click();
   await button("Choose on map").click({timeout:90000});
-  await page.getByLabel("Available stands",{exact:true}).selectOption("xp-stand/57",{timeout:90000});
+  await page.getByRole("combobox",{name:"Available stands",exact:true}).selectOption("xp-stand/57",{timeout:90000});
   await page.getByRole("button",{name:/^Add 1 to cart ·/}).click({timeout:90000});
   await confirmClick(page,page.getByRole("button",{name:/^Purchase all ·/}),/^Purchase all 1 aircraft/);
   const purchased=await waitState(page,s=>s?.airlineProfile?.fleet?.length===1,"purchased aircraft");
