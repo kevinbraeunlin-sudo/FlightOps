@@ -1,5 +1,6 @@
 import {createFlightHistoryArchive} from "./flightHistoryArchive.js";
 import {measurePerformance,countPerformance} from "./performanceDiagnostics.js";
+import {createFailedDepartureMemo} from "./failedDepartureMemo.js";
 import {quietCenterGroundWindow,canReuseQuietCenterGround} from "./quietCenterGround.js";
 import {towVehicle,updateTowService,applyTowGroundChoice,revalidateTowRoutes,activeGroundTows} from "./poeGroundTow.js";
 import {towTugHeading,towEngagement} from "./towTugPose.js";
@@ -155,7 +156,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  const airports=rootCtx.mappedAirports??[rootCtx.profile.homebase],scopes=airports.map(airport=>{
   const data=rootCtx.groundByAirport?.[airport.id]??(airport.id===rootCtx.profile.homebase.id?rootCtx.data:null);
   if(!data)throw Error("Missing mapped airport "+airport.id);
-  return {origin:airport,ctx:{...rootCtx,data,profile:{...rootCtx.profile,homebase:airport}},barriers:runwayBarriers(data,airport),paths:new Map()};
+  return {origin:airport,ctx:{...rootCtx,data,failedDepartureMemo:rootCtx.dynamicActivation===true&&rootCtx.failedDepartureMemo!==false?createFailedDepartureMemo():null,profile:{...rootCtx.profile,homebase:airport}},barriers:runwayBarriers(data,airport),paths:new Map()};
  });
  if(!scopes.length||new Set(scopes.map(q=>q.origin.id)).size!==scopes.length)throw Error("Invalid mapped airport scope");
  if(activeGroundTows(s).length)revalidateTowRoutes(s,scopes);
@@ -660,7 +661,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    r.flightPlan??=selectFlightPlan(route(r),t.flightKey,t.modelId,now);
    recordDeliveryDecision(r,now);
    if(r.flightPlan.status==="Blocked"){r.groundPreview={stage:"Blocked",live:true,reason:r.flightPlan.reason};continue;}
-   const g=prepareProgressiveGround(ctx,route(r),t.modelId,parked,now,departureLoad(t.id));
+   countPerformance("poe-departure-plan-attempts");
+   const g=measurePerformance("poe-detail-departure-plan",()=>prepareProgressiveGround(ctx,route(r),t.modelId,parked,now,departureLoad(t.id)));
    r.groundPreview=g;
    if(g.stage==="Blocked"){
     g.departureSource=ctx.data?.source??"legacy-mapped";
