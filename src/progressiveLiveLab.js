@@ -189,7 +189,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   return {runways,entries};
  }
  const towerEnabled=ctx.towerEnabled!==false,departureEnabled=ctx.departureEnabled!==false,centerEnabled=ctx.centerEnabled!==false,approachEnabled=ctx.approachEnabled!==false,landingEnabled=ctx.landingEnabled!==false&&towerEnabled;
- const localOwners=()=>[...runwayIndex.tower(s,origin.id),...runwayIndex.landing(s,origin.id,origin)];
+ const localOwners=()=>measurePerformance("poe-detail-runway-owners",()=>[...runwayIndex.tower(s,origin.id),...runwayIndex.landing(s,origin.id,origin)]);
  // The arrival remains the logical owner for other arrivals and crossings.
  // Only its explicitly timed departure can use the future runway slot.
  const departureSlotOwners=(owners,window,plan)=>owners.filter(o=>!(o.stage==="Landing final"&&o.key===plan.key&&o.ident===plan.ident&&window.finalSlots?.includes(o.id)));
@@ -350,7 +350,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   g.crossingYields=[];g.blocker=null;g.reason=null;paths.set(t.id,{stage:g.stage,path});
   return true;
  }
- function advanceLandings(at){
+ function advanceLandings(...args){return measurePerformance("poe-phase-landing",()=>advanceLandingsImpl(...args));}
+ function advanceLandingsImpl(at){
   const speedCommands=ctx.approachControlEnabled===false?new Map():coordinateFinalSpeeds(s);
   // Release actual ground occupancy before evaluating following finals
   // on the same simulated tick. No airborne pose is advanced twice.
@@ -447,7 +448,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   }
   useScope(scopes[0]);
  }
- function advanceApproaches(at){
+ function advanceApproaches(...args){return measurePerformance("poe-phase-approach",()=>advanceApproachesImpl(...args));}
+ function advanceApproachesImpl(at){
   const now=at-LIVE_STEP_MS;
   let arrivalEnvironment=null;
   const traffic=s.tails.flatMap(t=>{
@@ -530,7 +532,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    else g.stage=g.approach.stage==="Go-around"?"Go-around":"Approach "+g.approach.stage.toLowerCase();
   }
  }
- function centerSnapshot(at){
+ function centerSnapshot(...args){return measurePerformance("poe-phase-center-control",()=>centerSnapshotImpl(...args));}
+ function centerSnapshotImpl(at){
   if(ctx.centerControlEnabled===false)return null;
   const active=s.tails.flatMap(t=>{
    const r=record(t),g=r?.groundPreview,c=g?.center,d=g?.departure,z=g?.tower;
@@ -545,7 +548,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   if(!centers.length||at%CENTER_CONTROL_INTERVAL_MS!==0&&centers.every(a=>a.center.coordination))return null;
   return new Map(coordinateCenters(active,at).map(x=>[x.id,x]));
  }
- function advanceCenters(at,commands){
+ function advanceCenters(...args){return measurePerformance("poe-phase-center",()=>advanceCentersImpl(...args));}
+ function advanceCentersImpl(at,commands){
   for(const t of s.tails){const r=record(t),g=r?.groundPreview,c=g?.center;if(!c||c.stage==="Complete"||c.lastAt===at)continue;
    if(t.phase!=="Airborne"||t.airportId!=null||g.departure?.stage!=="Complete")throw Error("Center ownership mismatch");
    const coordination=commands?.get(t.id)??c.coordination??null;
@@ -560,7 +564,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   g.stage="Awaiting Center";
   if(centerEnabled){g.center=beginCenter(g.centerHandoff,route(r).destination,t.modelId,at);if(g.center.stage==="Complete")finishCenter(g,at,r,t);else g.stage="Center "+g.center.stage.toLowerCase();}
  }
- function advanceDepartures(at){
+ function advanceDepartures(...args){return measurePerformance("poe-phase-departure",()=>advanceDeparturesImpl(...args));}
+ function advanceDeparturesImpl(at){
   // Snapshot before any aircraft moves this tick; fixed Tower climbers
   // and missed aircraft retain their own movement authority.
   const traffic=s.tails.flatMap(t=>{
@@ -591,8 +596,10 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    else g.stage=coordination?.command?.headingDeg!=null?"Departure vector":coordination?.command?.levelFt!=null?"Departure level-off":"Departure climb";
   }
  }
- function advance(at){if(s.queue[0]?.at<=at)s=lifecycle.advance(s,at);else s.cursor=at;}
- function event(id,kind,at,extra={}){
+ function advance(...args){return measurePerformance("poe-phase-lifecycle-advance",()=>advanceImpl(...args));}
+ function advanceImpl(at){if(s.queue[0]?.at<=at)s=lifecycle.advance(s,at);else s.cursor=at;}
+ function event(...args){return measurePerformance("poe-phase-lifecycle-event",()=>eventImpl(...args));}
+ function eventImpl(id,kind,at,extra={}){
   const t=tailById(id);s=lifecycle.apply(s,{tailId:id,flightKey:t.flightKey,kind,at,...extra});
  }
  function build(t,g){
@@ -620,7 +627,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   g.stage="Taxi-in";g.motion={...motionStart,end:limit.distance,kind:limit.kind,complete:false};g.blocker=null;g.crossingYields=[];g.reason=null;g.towerWait=null;delete g.rollingTaxiInRetryAt;delete g.taxiInRetryAt;
   paths.set(t.id,{stage:g.stage,path});return true;
  }
- function prepareGround(now){
+ function prepareGround(...args){return measurePerformance("poe-phase-ground-prepare",()=>prepareGroundImpl(...args));}
+ function prepareGroundImpl(now){
   updateTowService(s,origin.id,now);
   for(const id of local().map(t=>t.id)){
    const t=tailById(id),g=record(t)?.groundPreview,service=g?.tugService;
@@ -705,7 +713,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   }
   // Only native airports with an actual local outbound need this read-only
   // approach forecast. It is refreshed deterministically in checkpoint state.
-  if(ctx.data?.source==="x-plane-apt.dat"&&local().some(t=>["Taxi route ready","Taxi-out","Holding point","Line-up","Line-up ready"].includes(record(t)?.groundPreview?.stage)))refreshPatternWindows(s,origin,now);
+  if(ctx.data?.source==="x-plane-apt.dat"&&local().some(t=>["Taxi route ready","Taxi-out","Holding point","Line-up","Line-up ready"].includes(record(t)?.groundPreview?.stage)))measurePerformance("poe-detail-pattern-windows",()=>refreshPatternWindows(s,origin,now));
   // Tower accepts actual stopped holding requests. A same-direction
   // follower may line up behind existing owners only on a verified clear path.
   if(towerEnabled){
@@ -818,7 +826,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   return allowed;
  }
 
- function moveGround(now,{owners,vehicles,active}){
+ function moveGround(...args){return measurePerformance("poe-phase-ground-move",()=>moveGroundImpl(...args));}
+ function moveGroundImpl(now,{owners,vehicles,active}){
   // The inactive branch previously created stationary vehicle projections
   // only to return an empty proposal list. No grants or moves occur here.
   if(!active)return [];
@@ -838,14 +847,14 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   });
   // Forecast restrictions affect only ordinary Ground movement; the
   // existing actual Tower owner list and runway grants are unchanged.
-  const departBefore=active?departureTrafficWindows(vehicles,owners,now):new Set();
-  const exitProtection=active?arrivalExitGroundCorridors(s,origin,ctx.data,vehicles,owners,now,departBefore):[];
+  const departBefore=active?measurePerformance("poe-detail-departure-window",()=>departureTrafficWindows(vehicles,owners,now)):new Set();
+  const exitProtection=active?measurePerformance("poe-detail-exit-protection",()=>arrivalExitGroundCorridors(s,origin,ctx.data,vehicles,owners,now,departBefore)):[];
   // Named junction holds are Ground-only; never add a new stop command
   // inside an already-authorized Tower crossing or line-up.
   const groundVehicles=vehicles.map(v=>{const g=record(tailById(v.id))?.groundPreview;return {...v,junctionHoldEligible:!!g&&["Taxi route ready","Taxi-out","Taxi-in"].includes(g.stage)&&g.crossingContact?.controller!=="Tower"&&!g.crossing};});
-  const opposingProtection=active?opposingArrivalTaxiCorridors(s,origin,ctx.data,groundVehicles,now,departBefore):[];
-  const departureOpposingProtection=opposingDepartureTaxiCorridors(s,origin,ctx.data,groundVehicles);
-  const choices=active?stepLiveGround(groundVehicles,origin,[...corridors,...exitProtection,...opposingProtection,...departureOpposingProtection],ctx.data):[],end=now+LIVE_STEP_MS;
+  const opposingProtection=active?measurePerformance("poe-detail-opposing-arrival",()=>opposingArrivalTaxiCorridors(s,origin,ctx.data,groundVehicles,now,departBefore)):[];
+  const departureOpposingProtection=measurePerformance("poe-detail-opposing-departure",()=>opposingDepartureTaxiCorridors(s,origin,ctx.data,groundVehicles));
+  const choices=active?measurePerformance("poe-detail-ground-step",()=>stepLiveGround(groundVehicles,origin,[...corridors,...exitProtection,...opposingProtection,...departureOpposingProtection],ctx.data)):[],end=now+LIVE_STEP_MS;
   for(const x of choices)if(x.deadlockRecovery==="priority")s.groundRecovery.priority++;
   for(const x of choices){
    if(applyTowGroundChoice(s,x,origin,barriers,end))continue;
@@ -875,7 +884,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const actual=tailById(t.id);record(actual).groundPreview=done;
   paths.delete(t.id);if(done.stage==="Taxi route ready")build(actual,done);
  }
- function finishGround(choices,end){
+ function finishGround(...args){return measurePerformance("poe-phase-ground-finish",()=>finishGroundImpl(...args));}
+ function finishGroundImpl(choices,end){
   for(const x of choices.filter(x=>x.path&&x.complete)){
    if(s.groundTows?.[x.id])continue;
    const t=tailById(x.id),r=record(t),g=r.groundPreview;
@@ -910,7 +920,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    }else{g.stage=g.motion.kind==="runway crossing required"?"Awaiting runway crossing":"Blocked";g.reason=g.motion.kind;if(g.stage==="Awaiting runway crossing"){g.crossingRequestedAt=end;g.towerWait="Awaiting runway crossing clearance";if(towerEnabled)contactCrossingTower(g,end);}}
   }
  }
- function finishTower(owners,end){
+ function finishTower(...args){return measurePerformance("poe-phase-tower-finish",()=>finishTowerImpl(...args));}
+ function finishTowerImpl(owners,end){
   // A Tower roll starts only after actual line-up completion. The
   // granted swept corridor stays reserved through the initial climb.
   for(const id of owners.map(o=>o.id)){
@@ -933,7 +944,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    }
   }
  }
- function recoverGround(choices,vehicles,end){
+ function recoverGround(...args){return measurePerformance("poe-phase-ground-recovery",()=>recoverGroundImpl(...args));}
+ function recoverGroundImpl(choices,vehicles,end){
   // Try a verified forward detour only for actual stationary wait cycles.
   // A route change takes effect at this checkpoint, without moving the pose.
   // Bound attempts per aircraft and unchanged geometry; never reverse a taxi.
@@ -956,8 +968,10 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   }
   return rerouted;
  }
- let quietGround=null;
+ let quietGround=null,ticks=0,activeGroundPasses=0;
+ const movementStart=s.cursor;
  while(s.cursor<target){
+  ticks++;
   const now=s.cursor,end=now+LIVE_STEP_MS;
   let batches;
   // Only reuse a previously observed inactive preparation. The entire
@@ -974,6 +988,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     if(window&&window.until>=now+2*LIVE_STEP_MS)quietGround=window;
    }
   }
+  activeGroundPasses+=batches.filter(b=>b.active).length;
   // Single-airport compatibility: preserve idle fast-forward and old ordering.
   if(scopes.length===1){
    const {owners,vehicles,active}=batches[0];
@@ -1008,6 +1023,9 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
  }
 
  for(const q of scopes)updateTowService(s,q.origin.id,s.cursor);
+ countPerformance("poe-movement-ticks",ticks);
+ countPerformance("poe-movement-simulated-seconds",(s.cursor-movementStart)/LIVE_STEP_MS);
+ countPerformance("poe-ground-active-passes",activeGroundPasses);
  return measurePerformance("poe-history-archive-join",()=>archive.restore(s));
 }
 const EPS=1e-6;
