@@ -14,7 +14,7 @@ import {xpDiagnosticStandCompatibility} from "../src/xplaneFleetContourAudit.js"
 import {xpStagedAircraftSupported} from "../src/xpStagedAircraft.js";
 import {getAircraft} from "../src/aircraft.js";
 import {aircraftCode} from "../src/standCodes.js";
-import {surfaceRunwayAllowed} from "../src/airportSurfacePolicy.js";
+import {surfaceRunwayAllowed,requiredDepartureTow} from "../src/airportSurfacePolicy.js";
 import {normalizeXpSourceIndex,verifyXpSourceBytes} from "../src/xpSourceAcquisition.js";
 import {airportAdmission} from "../src/airportAdmission.js";
 import {distance} from "../src/runwayPlanning.js";
@@ -52,6 +52,7 @@ try{
  assert.ok(details.zones[airport.id]&&details.runways[airport.id]?.some(r=>!r.closed));
  const originalHash=sha(JSON.stringify(pack)),runways=xpDepartureRunways(source),ends=runways.flatMap(r=>[r.le,r.he]);
  report.sourceSha=sourceSha;report.rawSha256=sha(raw);report.inventory={stands:source.stands.length,nodes:Object.keys(pack.graph.nodes).length,edges:pack.graph.edges.length,runwayEnds:ends};report.status="auditing";save();
+ const distinctPrimary=new Set();
  const preferred=code==="MMMX"?{"777-300er":["T1 Gate 26","T2 Gate 67"],"787-9":["T2 Gate 67","T2 Gate 57A"],"a380-800":["T1 Gate 33A","T1 Gate 35A"]}:{};
  const legacy=code==="MMMX"?JSON.parse(fs.readFileSync("test/fixtures/mmmx-legacy-gate67-geometry.json","utf8")).parked:null;
  for(const modelId of models){
@@ -62,22 +63,23 @@ try{
   const trials=xpBaselineDepartureTrials(pack,source,preview,modelId),trialIds=new Set(trials.map(t=>t.standId));
   row.departureTrialStands=trialIds.size;
   const labels=preferred[modelId]??[],explicit=labels.map(label=>eligible.find(x=>x.label===label)).filter(Boolean);
-  const rest=row.compatibleStands.filter(x=>trialIds.has(x.id)&&!explicit.some(e=>e.id===x.id)).sort((a,b)=>a.id.localeCompare(b.id));
+  const rest=row.compatibleStands.filter(x=>trialIds.has(x.id)&&!explicit.some(e=>e.id===x.id)).sort((a,b)=>Number(distinctPrimary.has(a.id))-Number(distinctPrimary.has(b.id))||a.id.localeCompare(b.id));
   // Exact requested gates first; then a bounded sample of distinct real
   // compatible stands with mapped pushback candidates. No full coverage claim.
   const selected=[...explicit,...rest].slice(0,explicit.length+4);
   for(const s of selected){
    const attempt={standId:s.id,label:s.label,sourceCode:s.sourceCode,compatible:s.eligible,departure:[],arrival:[]};row.attempts.push(attempt);
    if(!s.eligible||s.kind!=="gate"){attempt.reason=s.reason??"Not passenger gate";save();continue;}
-   if(!trialIds.has(s.id)){attempt.reason="No mapped pushback trial";save();continue;}
    try{
     const arrival=stageXpArrivalStands(pack,source,preview,modelId,{standIds:[s.id]});
     attempt.arrival=Array.from(new Set((arrival.connections??[]).flatMap(x=>x.connections.map(c=>c.runwayEnd)))).filter(e=>surfaceRunwayAllowed(airport,e,modelId));
     if(!attempt.arrival.length){attempt.reason=arrival.excluded?.[0]?.reason??"No independent arrival route";save();continue;}
+    if(requiredDepartureTow(airport,s,modelId)){attempt.reason="Special towing procedure required; verified release not configured";save();continue;}
+    if(!trialIds.has(s.id)){attempt.reason="No mapped pushback trial";save();continue;}
     const order=(code==="MMMX"?["05R","23L","05L","23R"]:["08L","26R","08R","26L"]).filter(e=>ends.includes(e)&&surfaceRunwayAllowed(airport,e,modelId));
     for(const departure of order){
      const dep=stageXpPoeDeparture(pack,source,preview,{modelId,standId:s.id,runwayEnd:departure,towerTrial:true,departureTrials:trials});
-     attempt.departure.push({runwayEnd:departure,status:dep.status,reason:dep.failures?.[0]?.reason??null});
+     attempt.departure.push({runwayEnd:departure,status:dep.status,reason:dep.status==="ready"?null:dep.failures?.[0]?.reason??null});
      if(dep.status!=="ready")continue;
      // Choose one explicitly tested independent arrival direction; test
      // full candidate consistency using the existing activation validator.
@@ -92,8 +94,11 @@ try{
     }
    }catch(e){attempt.reason=String(e?.message??e);}
    save();
-   if(row.verifiedPairs.length>=1&&explicit.every(x=>row.attempts.some(a=>a.standId===x.id)))break;
+   if(row.verifiedPairs.some(x=>!distinctPrimary.has(x.standId))&&explicit.every(x=>row.attempts.some(a=>a.standId===x.id)))break;
   }
+  const primary=row.verifiedPairs.find(x=>!distinctPrimary.has(x.standId))??null;
+  if(primary)distinctPrimary.add(primary.standId);
+  row.distinctPrimary=primary;
   row.status=row.verifiedPairs.length?"candidate-ready":"blocked";if(!row.verifiedPairs.length)row.reason="No verified pair in bounded search";
   if(legacy&&modelId==="787-9"){
    const gate=eligible.find(x=>x.label==="T2 Gate 67");
@@ -102,7 +107,7 @@ try{
    }
   }
   assert.equal(sha(JSON.stringify(pack)),originalHash,"Source package changed");
-  console.log("XP NETWORK MODEL",JSON.stringify({icao:code,modelId,code:row.code,compatible:row.compatible,departureTrialStands:row.departureTrialStands,status:row.status,reason:row.reason,verifiedPairs:row.verifiedPairs,attempts:row.attempts,legacyGate67:row.legacyGate67}));save();
+  console.log("XP NETWORK MODEL",JSON.stringify({icao:code,modelId,code:row.code,compatible:row.compatible,departureTrialStands:row.departureTrialStands,status:row.status,reason:row.reason,verifiedPairs:row.verifiedPairs,distinctPrimary:row.distinctPrimary,attempts:row.attempts,legacyGate67:row.legacyGate67}));save();
  }
  report.status="audit-complete";report.productionReady=false;save();
  console.log("XP NETWORK SUMMARY",JSON.stringify({icao:code,airportId:airport.id,sourceSha,inventory:report.inventory,models:report.models.map(r=>({modelId:r.modelId,status:r.status,compatible:r.compatible,verifiedPairs:r.verifiedPairs.length,reason:r.reason}))}));

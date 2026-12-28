@@ -21,7 +21,7 @@ export function surfaceRunwayAllowed(airport,end,modelId){
  return !p?.runwayModels.includes(modelId)||p.runwayEnds.includes(end);
 }
 export function requiredDepartureTow(airport,stand,modelId){
- const p=airportSurfacePolicy(airport),label=String(stand?.label||"").trim().toUpperCase().replace(/[-\s]/g,"");
+ const p=airportSurfacePolicy(airport),label=String(stand?.label||"").trim().toUpperCase().replace(/[-\s]/g,"").replace(/^T[12]GATE(?=\d)/,"");
  return !!p?.runwayModels.includes(modelId)&&p.towBeforeSelfTaxi.includes(label);
 }
 // Exact way ID with optional directed endpoint pair, model list and movement

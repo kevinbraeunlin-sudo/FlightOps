@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'scripts/audit-xp-owner-network.mjs'
+      - 'src/xpStagedAircraft.js'
+      - 'src/airportSurfacePolicy.js'
+      - 'test/xpOwnerNetworkPolicy.test.js'
       - '.github/workflows/xp-owner-network.yml'
   workflow_dispatch:
 permissions:
@@ -23,6 +26,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - run: node --test test/xpOwnerNetworkPolicy.test.js test/airportAdmission.test.js test/nativeAirportActivation.test.js
       - run: npm run data:airports
       - run: node scripts/audit-xp-owner-network.mjs ${{ matrix.icao }}
       - uses: actions/upload-artifact@v4
