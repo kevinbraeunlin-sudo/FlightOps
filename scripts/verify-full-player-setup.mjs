@@ -3,6 +3,7 @@
 // read-only; there is no harness API, fixture save or synthetic OOOI injection.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import {chromium} from "playwright";
 import {AIRPORT_ADMISSION_REGISTRY} from "../src/airportAdmissionRegistry.js";
 const START=Date.UTC(2026,11,7),DAY=86400000;
 const entry=icao=>AIRPORT_ADMISSION_REGISTRY.airports.find(a=>a.icao===icao);
@@ -52,7 +53,7 @@ async function downloadJSON(page,button){
  const file=await pending;
  return JSON.parse(fs.readFileSync(await file.path(),"utf8"));
 }
-export async function verifyFullPlayerSetup(browser,url,dir){
+async function verifyFullPlayerSetup(browser,url,dir){
  const context=await browser.newContext({acceptDownloads:true}),page=await context.newPage(),errors=[],requests=[];
  const stages=[],progress={status:"running",stages};
  const save=()=>fs.writeFileSync(dir+"/full-player-setup-summary.json",JSON.stringify(progress,null,2));
@@ -71,6 +72,7 @@ export async function verifyFullPlayerSetup(browser,url,dir){
   await page.getByLabel("Set UTC date and time").fill(new Date(target).toISOString().slice(0,16));
   await button("Set UTC time").click();
   await waitState(page,s=>s?.anchorGame===target&&s.paused===true,"paused player clock "+target);
+  await page.getByText("Saved on this device",{exact:true}).waitFor();
  };
  try{
   await page.goto(new URL("index.html",url).href);
@@ -89,9 +91,9 @@ export async function verifyFullPlayerSetup(browser,url,dir){
   await page.getByRole("button",{name:/^Sandbox Unlimited funds/}).click();
   await page.getByRole("heading",{name:"Game configuration",exact:true}).waitFor();
   await button("Choose homebase →").click();
-  // Configuration opens the actual map; return via its setup navigation to
+  // Configuration opens the actual map; return via its Back to setup control to
   // the normal searchable homebase wizard, not a programmatic draft action.
-  await button("Airline",mapNav()).click({timeout:120000});
+  await button("Back to setup").click({timeout:120000});
   await page.getByRole("heading",{name:"Choose your homebase",exact:true}).waitFor();
   await page.getByLabel("Search airport",{exact:true}).fill("MMMX");
   await page.getByRole("button",{name:/^MMMX · MEX/}).click();
@@ -212,3 +214,9 @@ export async function verifyFullPlayerSetup(browser,url,dir){
  }catch(e){progress.status="failed";progress.error=String(e?.stack||e);progress.packageRequests=requests;progress.pageErrors=errors;save();await page.screenshot({path:dir+"/full-player-setup-failure.png",fullPage:true}).catch(()=>{});throw e;}
  finally{await context.close();}
 }
+
+const browser=await chromium.launch({headless:true});
+try{
+ const evidence=await verifyFullPlayerSetup(browser,"http://127.0.0.1:4173/index.html","xp-activation-candidates");
+ console.log("FULL PLAYER SETUP RESULT",JSON.stringify(evidence));
+}finally{await browser.close();}
