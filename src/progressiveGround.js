@@ -6,6 +6,7 @@ import {liveGroundPath,livePose,liveRunwayLimit,runwayBarriers} from "./liveAirc
 import {buildSmoothGroundPlan,smoothGroundPosition} from "./smoothGroundMotion.js";
 import {airportRunwaySelection,bearing,distance} from "./runwayPlanning.js";
 import {requiredDepartureTow} from "./airportSurfacePolicy.js";
+import {airportPreference} from "./airportPreferences.js";
 import {standTypeCompatibility} from "./gatePlanning.js";
 import {prepareXpPoeGround,completeXpPoePushback,planXpPoeRecovery} from "./xplanePoeGround.js";
 const metres=(a,b)=>distance(a,b)*1852,turn=(a,b)=>Math.abs((a-b+540)%360-180);
@@ -117,6 +118,7 @@ function prepareGroundAtStand(ctx,route,modelId,stand,at,load=null){
  if(data?.source==="x-plane-apt.dat")return prepareXpPoeGround(ctx,route,modelId,stand,at,runwayChoices(ctx,route,modelId,at));
  if(!stand?.position||stand.parkingVersion!==2||!stand.accessPath?.length)return {stage:"Blocked",reason:"No verified mapped stand"};
  const options=[],runways=runwayChoices(ctx,route,modelId,at);
+ const legacyRecovery=legacyGate67RecoveryEligible(data,route,modelId,stand),failedMemo=legacyRecovery?ctx.failedDepartureMemo:null;
  const collect=(best,rank,runway)=>{
 
   for(const probe of variants(best)){
@@ -132,12 +134,14 @@ function prepareGroundAtStand(ctx,route,modelId,stand,at,load=null){
   options.push({rank,runway,node:probe.runwayNodeId,taxiM,effectiveTaxiM,pushbackM:routeMetres(reverse),result:{stage:"Pushback",mode:"pushback",stand,runwayEnd:runway.ident,startedAt:at,endsAt:at+plan.durationMs,reverse,speedKt:g.speedKt,modelId}});
   }
  }
- for(const [rank,runway] of runways.entries())collect(planGroundDeparture(data,ctx.profile,route.origin.id,modelId,stand,runway,null,route.id,[],at,1,false),rank,runway);
- if(!options.length&&legacyGate67RecoveryEligible(data,route,modelId,stand)){
+ for(const [rank,runway] of runways.entries())collect(planGroundDeparture(data,ctx.profile,route.origin.id,modelId,stand,runway,null,route.id,[],at,1,false,failedMemo),rank,runway);
+ if(!options.length&&legacyRecovery){
   const barriers=runwayBarriers(data,route.origin);
   for(const [rank,runway] of runways.entries()){
    const accept=probe=>verifiedDepartureHandoff(data,route.origin,modelId,stand,runway,probe,barriers);
-   collect(planGroundDepartureVerified(data,ctx.profile,route.origin.id,modelId,stand,runway,route.id,accept),rank,runway);
+   const search=()=>planGroundDepartureVerified(data,ctx.profile,route.origin.id,modelId,stand,runway,route.id,accept);
+   const best=failedMemo?failedMemo(data,"verified",[route.origin,modelId,stand,route.id,airportPreference(ctx.profile,route.origin.id)],runway,search):search();
+   collect(best,rank,runway);
   }
  }
  return pickDeparture(options,route,load)??{stage:"Blocked",stand,reason:"No valid mapped pushback or forward exit"};
