@@ -1,0 +1,19 @@
+name: Legacy Gate 67 production planner replay
+on:
+  push:
+    branches: ['qa/legacy-gate67-replay']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Replay exact legacy airport geometry through production planner
+        run: node scripts/replay-legacy-gate67.mjs
