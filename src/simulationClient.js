@@ -40,7 +40,7 @@ function pump(){
  const env=task.environment;
  if(!worker&&!createWorker()){
   // Compatibility only: no promise of smooth rendering without worker support.
-  setTimeout(()=>{if(active!==task)return;try{const start=performance.now(),result=capturePerformance(()=>runSimulationJob(task.job,env)),ms=performance.now()-start;if(task.recordDelta)recordJobPerformance(result.timings);finish(null,result.value,ms,result.counts);}catch(e){finish(e);}},0);return;
+  setTimeout(()=>{if(active!==task)return;try{const start=performance.now(),result=capturePerformance(()=>runSimulationJob(task.job.adaptiveReplay===undefined?task.job:{...task.job,adaptiveReplay:1},env)),ms=performance.now()-start;if(task.recordDelta)recordJobPerformance(result.timings);finish(null,result.value,ms,result.counts);}catch(e){finish(e);}},0);return;
  }
  try{
   let environment=null,delta=null,nativeDelta=null,nextNative=new Map();
