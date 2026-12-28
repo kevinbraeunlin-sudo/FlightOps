@@ -7,7 +7,7 @@ import {trialEnvironmentSignature} from "./savedAirlineTrial.js";
 import {inspectActivationPack} from "./airportActivation.js";
 import {allocateInitialStand} from "./gatePlanning.js";
 import {deliveryStandState} from "./deliveryParking.js";
-import {poeStandAccessShapes,poeStandPairClear} from "./poeAirportLab.js";
+import {poeStandAccessShapes,poeStandPairClear} from "./poeStandOccupancy.js";
 import {liveShape,liveShapesConflict,liveRunwayIntrusion,runwayBarriers} from "./liveAircraftGround.js";
 import {getAircraft} from "./aircraft.js";
 import {flightKey} from "./dispatchConstants.js";
