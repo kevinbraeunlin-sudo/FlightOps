@@ -64,6 +64,8 @@ on:
       - 'src/playerOperations.js'
       - 'scripts/xp-browser-*'
       - 'scripts/verify-xp-browser.mjs'
+      - 'src/WorldMap.tsx'
+      - 'src/OnlineMap.tsx'
       - 'xp-browser-harness.html'
       - '.github/workflows/xp-native-browser.yml'
   workflow_dispatch:
