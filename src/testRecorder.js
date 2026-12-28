@@ -1,4 +1,4 @@
-// Opt-in local test evidence. Never changes the dispatcher or issues clearance.
+// Opt-in local gameplay evidence. Never changes the dispatcher or issues clearance.
 import {flightStatus} from "./dispatcher.js";
 const MIN=60000,MAX_EVENTS=5000,MAX_SAMPLES=3000,MAX_CHARS=1800000;
 const text=v=>String(v??"").slice(0,240);
@@ -8,8 +8,10 @@ const round=v=>Number.isFinite(v)?Math.round(v*10)/10:null;
 const code=a=>a?.icao||a?.ident||a?.iata||null;
 const position=m=>({lat:finite(m.lat),lng:finite(m.lng),heading:round(m.heading),speedKt:round(m.groundSpeedKt),altitudeFt:round(m.altitudeFt),stand:m.standLabel??null,blocker:m.towBlockerRegistration??null,reason:text(m.towHoldReason??m.reason)});
 export const TEST_RECORDER_KEY="flightops-test-recorder-v1";
-export function newTestRecording({wall,gameAt,profileKey,version,engine,fleet=[],routes=[]}){
- return {schema:1,active:true,startedWall:wall,startedGame:gameAt,profileKey,version,engine,
+export const RECORDING_DURATIONS=Object.freeze([0,15,30,60,120]);
+export function newTestRecording({wall,gameAt,profileKey,version,engine,fleet=[],routes=[],durationMinutes=0}){
+ if(!RECORDING_DURATIONS.includes(durationMinutes))throw Error("Invalid recording duration");
+ return {schema:1,active:true,startedWall:wall,startedGame:gameAt,profileKey,version,engine,durationMinutes,deadlineWall:durationMinutes?wall+durationMinutes*MIN:null,
  fleet:fleet.map(a=>({id:a.id,registration:a.registration,modelId:a.modelId})),
  routes:routes.map(r=>({id:r.id,number:r.flightNumber,origin:code(r.origin),destination:code(r.destination),departure:r.departure,days:r.days,enabled:r.enabled})),
  lastWall:null,lastCursor:null,lastObservedAt:null,endedWall:null,counts:{},dropped:{events:0,samples:0},events:[],samples:[],flights:{},markers:{},perf:{},lastError:"",gapCount:0};
@@ -31,18 +33,20 @@ export function stopTestRecording(r,wall,reason="user"){
 }
 function flightRow(f,at,poe){
  const status=poe?f.status??f.phase??"Unknown":flightStatus(f,at);
- return {routeId:f.routeId,number:f.number,scheduled:f.scheduled,aircraftId:f.aircraftId??null,origin:code(f.origin),destination:code(f.destination),status,reason:text(f.reason),departure:finite(f.departure),arrival:finite(f.arrival),actual:poe?{OUT:finite(f.actual?.OUT),OFF:finite(f.actual?.OFF),ON:finite(f.actual?.ON),IN:finite(f.actual?.IN)}:null,departureRunway:f.runwayPlan?.departure?.ident??null,arrivalRunway:f.runwayPlan?.arrival?.ident??null,departureStand:f.gates?.departure?.label??f.departureStand?.label??null,arrivalStand:f.gates?.arrival?.label??f.arrivalStand?.stand?.label??null,mappedOut:poe?null:!!f.groundDeparture,mappedIn:poe?null:!!f.groundArrival&&!f.groundArrival.blocked};
+ return {routeId:f.routeId,number:f.number,scheduled:f.scheduled,aircraftId:f.aircraftId??null,origin:code(f.origin),destination:code(f.destination),status,reason:text(f.reason),departure:finite(f.departure),arrival:finite(f.arrival),actual:poe?{OUT:finite(f.actual?.OUT),OFF:finite(f.actual?.OFF),ON:finite(f.actual?.ON),IN:finite(f.actual?.IN)}:null,departureRunway:f.groundPreview?.tower?.plan?.ident??f.runwayPlan?.departure?.ident??null,arrivalRunway:f.groundPreview?.landing?.plan?.ident??f.runwayPlan?.arrival?.ident??null,departureStand:f.gates?.departure?.label??f.departureStand?.label??null,arrivalStand:f.gates?.arrival?.label??f.arrivalStand?.stand?.label??null,mappedOut:poe?null:!!f.groundDeparture,mappedIn:poe?null:!!f.groundArrival&&!f.groundArrival.blocked};
 }
-export function observeTestRecording(r,view,{wall,cursor,gameAt,profileKey,performance={},visible=true,error="",paused=false}){
+export function recordingDeadlineReached(r,wall){return !!r?.active&&Number.isFinite(r.deadlineWall)&&wall>=r.deadlineWall;}
+export function observeTestRecording(r,view,{wall,cursor,gameAt,profileKey,performance={},visible=true,error="",paused=false,revision=null,simulation=null,source=null,force=false}){
  if(!r?.active)return false;
  if(profileKey!==r.profileKey){stopTestRecording(r,wall,"airline changed");return true;}
+ if(recordingDeadlineReached(r,wall)){stopTestRecording(r,wall,"duration reached");return true;}
  if(!view?.active||!Number.isFinite(cursor))return false;
  const at=Number.isFinite(view.at)?Math.min(view.at,cursor):cursor;
- if(r.lastWall!==null&&wall-r.lastWall<15000&&Math.abs(cursor-r.lastCursor)<MIN&&error===r.observedError)return false;
+ if(!force&&r.lastWall!==null&&wall-r.lastWall<15000&&Math.abs(cursor-r.lastCursor)<MIN&&error===r.observedError&&(!Number.isSafeInteger(revision)||revision===r.lastRevision))return false;
  const wallGap=r.lastWall===null?0:wall-r.lastWall,simGap=r.lastCursor===null?0:cursor-r.lastCursor;
  const gap=wallGap>60000||simGap>2*MIN||simGap<0;
  if(gap){r.gapCount++;event(r,"observation-gap",wall,at,{wallMs:wallGap,simulationMs:simGap,previousCursor:r.lastCursor});}
- r.lastWall=wall;r.lastCursor=cursor;r.lastObservedAt=at;r.observedError=error;
+ r.lastWall=wall;r.lastCursor=cursor;r.lastObservedAt=at;r.observedError=error;r.lastRevision=revision;
  if(error)recorderIssue(r,"application-error",wall,at,error);else r.lastError="";
  for(const f of view.flights??[]){
   if(!Number.isFinite(f.scheduled))continue;
@@ -77,13 +81,13 @@ export function observeTestRecording(r,view,{wall,cursor,gameAt,profileKey,perfo
   if(prolonged&&!alerted)event(r,"prolonged-ground-stop",wall,at,{id,registration:m.registration,number:m.number,route:m.route,phase,observedMs:at-since,...pos});
   if(old?.alerted&&!prolonged&&!gap)event(r,"ground-stop-ended",wall,at,{id,registration:m.registration,phase,...pos});
   r.markers[id]={signature:sig,invalid,stationarySince:since,alerted:prolonged,phase,registration:m.registration,...pos};
-  active.push({id,phase,speedKt:pos.speedKt});
+  active.push({id,registration:m.registration??null,modelId:m.modelId??null,airportId:m.airportId??null,controller:m.controller??null,phase,airborne:!!m.airborne,...pos});
  }
  for(const id of Object.keys(r.markers))if(!byMarker.has(id)){event(r,"active-marker-disappeared",wall,at,{id,previous:r.markers[id]});delete r.markers[id];}
  const missing=(view.tails??[]).filter(t=>t.stand?.position&&!byMarker.has(String(t.id))&&!/not delivered/i.test(t.status??"")).map(t=>({id:t.id,registration:t.aircraft?.registration,status:t.status,stand:t.stand?.label}));
  const msig=JSON.stringify(missing);if(missing.length&&msig!==r.missing)event(r,"expected-marker-missing",wall,at,{aircraft:missing});r.missing=msig;
  for(const [name,p] of Object.entries(performance)){if(!Number.isFinite(p?.max))continue;const prior=r.perf[name]??{max:0,maxP95:0,windows:0};r.perf[name]={max:Math.max(prior.max,p.max),maxP95:Math.max(prior.maxP95,p.p95??0),windows:prior.windows+1};}
- r.samples.push({wall,gameAt,cursor,at,visible,paused,catchingUp:!!view.catchingUp,rewound:!!view.rewound,lagMs:Math.max(0,gameAt-cursor),markers:byMarker.size,active:active.length,airborne:(view.markers??[]).filter(m=>m.airborne).length,phases,duplicateStands:duplicates.length,missingMarkers:missing.length,performance});
+ r.samples.push({wall,gameAt,cursor,at,revision,source,simulation,positions:active,visible,paused,catchingUp:!!view.catchingUp,rewound:!!view.rewound,lagMs:Math.max(0,gameAt-cursor),markers:byMarker.size,active:active.length,airborne:(view.markers??[]).filter(m=>m.airborne).length,phases,duplicateStands:duplicates.length,missingMarkers:missing.length,performance});
  if(r.samples.length>MAX_SAMPLES){r.samples.shift();r.dropped.samples++;}
  return true;
 }
@@ -112,5 +116,5 @@ export function testRecordingReport(r){
  const {flights,markers,lastError,observedError,duplicates,missing,...rest}=r;
  const rows=Object.values(flights).map(({signature,...f})=>f),statusCounts={};
  for(const f of rows)statusCounts[f.status]=(statusCounts[f.status]||0)+1;
- return {...rest,notes:["Local observations, not proof of continuous collision-free movement.","Legacy departure/arrival fields are committed simulated times; POE actual fields are authoritative OOOI events.","Observation gaps cannot establish what occurred between samples.","Missing map-marker data does not prove a graphical rendering failure.","Performance p95 values are rolling-window measurements; perfExact contains cumulative counts, maxima and threshold exceedances from instrumented timings while recording. No frames are measured while the map is not visible."],summary:{distinctFlights:rows.length,statusCounts},flights:rows,activeMarkers:markers};
+ return {...rest,notes:["Local committed gameplay checkpoint observations, not proof of continuous collision-free movement. The recorder does not create simulated traffic or advance time.","Legacy departure/arrival fields are committed simulated times; POE actual fields are authoritative OOOI events.","Observation gaps cannot establish what occurred between samples.","Missing map-marker data does not prove a graphical rendering failure.","Performance p95 values are rolling-window measurements; perfExact contains cumulative counts, maxima and threshold exceedances from instrumented timings while recording. No frames are measured while the map is not visible."],summary:{distinctFlights:rows.length,statusCounts},flights:rows,activeMarkers:markers};
 }
