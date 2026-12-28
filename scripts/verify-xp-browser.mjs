@@ -1,6 +1,7 @@
 import {chromium} from "playwright";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import {verifyPlayerRecorder} from "./verify-player-recorder.mjs";
 const dir="xp-activation-candidates",summary={status:"running",scope:"real native packages, built Chromium Web Workers, Cache Storage and IndexedDB"};
 const save=()=>fs.writeFileSync(dir+"/browser-summary.json",JSON.stringify(summary,null,2));save();
 let browser;
@@ -52,6 +53,7 @@ try{
   summary.version3Upgrade=await v3Page.evaluate(b=>globalThis.flightopsNativeBrowserTest.verifyVersion2Upgrade(b,3),full);
   assert.ok(summary.version3Upgrade.fullCheckpointPreserved&&summary.version3Upgrade.archivedCount>0&&summary.version3Upgrade.missingArchiveRejected&&summary.version3Upgrade.rawRecoveryVerified);
  }finally{await v3Context.close();}
+ summary.playerRecorder=await verifyPlayerRecorder(page,url,full,dir);save();
  assert.deepEqual(errors,[]);
  summary.status="completed";summary.final=end;summary.packageRequestsAfterReload=packageRequests;save();
  console.log("NATIVE BROWSER RESULT",JSON.stringify({status:summary.status,completed:end.completed,worker:end.worker,storage:end.storage,exactRestart:true,archiveParity:end.archiveParity,quietCenterParity:end.quietCenterParity,packageRequestsAfterReload:packageRequests}));
