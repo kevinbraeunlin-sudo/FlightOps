@@ -10,7 +10,7 @@ import {towMotionSnapshot} from "./towMapMotion.js";
 // POE-06: Departure owns the live post-handoff initial climb.
 import {createOwnedLifecycleTransitions,ACTUAL_TURNAROUND} from "./progressiveLifecycle.js";
 import {createRunwayRecordIndex} from "./progressiveRunwayHistory.js";
-import {initMappedProgressiveDayFromOccupancy} from "./progressiveMappedLab.js";
+import {initializeMappedLifecycle} from "./progressiveLifecycleInitialization.js";
 import {prepareProgressiveGround,completeProgressivePushback} from "./progressiveGround.js";
 import {departurePlanRetryEligible,departurePlanWakeAt,DEPARTURE_PLAN_RETRY_MS} from "./departurePlanRetry.js";
 import {liveShapesConflict,liveGroundPath,livePose,liveRunwayLimit,runwayBarriers,liveRunwayIntrusion,stepLiveGround,liveStoppingShapes,liveGroundCanContinue,liveSweep,LIVE_STEP_MS} from "./liveAircraftGround.js";
@@ -45,7 +45,7 @@ import {reserveArrivalStand,groundArrivalReservation,releaseInvalidArrivalStand,
 import {distance} from "./runwayPlanning.js";
 import {createArrivalPlanProbe} from "./progressiveArrivalPlan.js";
 import {STAND_RELEASE_RECHECK_MS,standReleaseArrivalETA} from "./progressiveStandRelease.js";
-import {retireGhostDepartures} from "./poeGhostTraffic.js";
+import {retireGhostDepartures} from "./legacyGhostRetirement.js";
 import {activationDepartureWait} from "./airportActivation.js";
 const clone=x=>JSON.parse(JSON.stringify(x));
 
@@ -108,7 +108,7 @@ export function initLiveProgressiveDay(scenario,initial,from,to){
  return initLiveProgressiveDayFromOccupancy(scenario,initial?.gateState?.occupied||[],from,to);
 }
 export function initLiveProgressiveDayFromOccupancy(scenario,occupied,from,to){
- const s=initMappedProgressiveDayFromOccupancy(scenario,occupied,from,to);s.groundMode="live-outbound";s.turnaroundMode=ACTUAL_TURNAROUND;
+ const s=initializeMappedLifecycle(scenario,occupied,from,to);s.groundMode="live-outbound";s.turnaroundMode=ACTUAL_TURNAROUND;
  return s;
 }
 export function liveLabMarkers(s,scenario){
