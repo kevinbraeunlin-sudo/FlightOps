@@ -126,6 +126,23 @@ try{
   if(primary)distinctPrimary.add(primary.standId);
   row.distinctPrimary=primary;
   row.status=row.verifiedPairs.length?"candidate-ready":"blocked";if(!row.verifiedPairs.length)row.reason="No verified pair in bounded search";
+  if(code==="MMMX"&&modelId==="a380-800"){
+   // Regression from the exact published source, not a synthetic path.
+   // Preserve the working independent Gate33A arrival. Gate35A may be
+   // improved later; do not make its present failure a required outcome.
+   const a=row.attempts.find(x=>x.standId==="xp-stand/33");
+   assert.ok(a,"Exact Gate33A missing");
+   for(const end of ["05R","23L"]){
+    assert.ok(a.arrivalDetails?.connections?.some(x=>x.connections.some(c=>c.runwayEnd===end&&c.crossingPreflight===true)),"Gate33A crossing preflight lost for "+end);
+    assert.ok(a.actualExitHandoffs?.some(x=>x.runway===end&&x.taxiLimit==="runway crossing required"),"Gate33A actual rollout/taxi handoff lost for "+end);
+   }
+   for(const standId of ["xp-stand/33","xp-stand/36"]){
+    const special=stageXpPoeDeparture(pack,source,preview,{modelId,standId,runwayEnd:"05R",towerTrial:true,departureTrials:trials});
+    assert.equal(special.status,"blocked","Unverified special tow was allowed");
+    assert.ok(special.failures.some(x=>x.reason==="Special towing procedure required; verified release not configured"),"Missing explicit special tow blocker");
+   }
+   row.regression={gate33aIndependentArrivals:true,modeledRolloutTaxiHandoffs:true,specialDepartureBlocked:true};
+  }
   if(legacy&&modelId==="787-9"){
    const gate=eligible.find(x=>x.label==="T2 Gate 67");
    if(gate){const m=distance(legacy.position,gate.position)*1852,heading=Math.abs((legacy.heading-gate.heading+540)%360-180);
