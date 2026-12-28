@@ -63,7 +63,7 @@ test("profile edits persist without removing old defaults; invalid permissions r
  assert.throws(()=>validateOperatingRule({...rule,wayIds:[rule.collectionWayId]}));
  assert.throws(()=>changeAirportPreference(p,{type:"removeOperatingConfiguration",airportId:1,flow:"07",confirmed:true}));
 });
-test("collection path is a connected shortest path through ordered taxiways; unrestricted fallback remains",()=>{
+test("legacy collection preferences stay inactive; automatic routing rejects an impossible reversal",()=>{
  const n=Object.fromEntries([1,2,3,4,5,6].map(id=>[id,{lat:48,lon:11+id*.001}]));
  const edge=(from,to,lengthM,wayId,kind="taxiway")=>({from,to,lengthM,wayId,kind,oneway:""});
  const data={features:[{id:"way/1",kind:"runway",nodeIds:[1,6],area:false},{id:"way/2",kind:"taxiway",nodeIds:[1,2],area:false},{id:"way/3",kind:"taxiway",nodeIds:[2,3],area:false},{id:"way/4",kind:"taxiway",nodeIds:[3,4],area:false},{id:"way/5",kind:"taxiway",nodeIds:[1,5,4],area:false},{id:"node/4",kind:"parking_position",nodeIds:[4]}],graph:{nodes:n,positions:[{featureId:"node/4",connectedNodeIds:[4]}],edges:[edge(1,6,100,"way/1","runway"),edge(1,2,100,"way/2"),edge(2,3,100,"way/3"),edge(3,4,100,"way/4"),edge(1,5,50,"way/5"),edge(5,4,50,"way/5")]}};
@@ -71,10 +71,20 @@ test("collection path is a connected shortest path through ordered taxiways; unr
  const options=mergeOperatingTaxiOptions(taxiPreferenceOptions([],req),operatingTaxiOptions(profile,1,"departure",{ident:"07C",operatingFlow:"07"},req.standId,req.modelId));
  const path=o=>computeTaxiRoute(data,{...req,routeMode:o.mode,wayIds:o.wayIds,speedKt:o.speedKt});
  assert.equal(options.length,1);
- assert.deepEqual(path(options[0]).nodes,[4,5,1]);
+ // The original synthetic node 5 lies east of stand 4, so 4→5→1
+ // reverses heading by almost 180 degrees. A shorter distance is not a
+ // physically usable taxi path under the existing 135-degree limit.
+ assert.deepEqual(path(options[0]).nodes,[4,3,2,1]);
+ assert.equal(path(options[0]).smartRouting,true);
  // Explicit historical collector geometry can still be inspected by the router.
  assert.deepEqual(path({mode:"full",wayIds:["way/3","way/2"],speedKt:22.5}).nodes,[4,3,2,1]);
- assert.deepEqual(path(options.at(-1)).nodes,[4,5,1]);
+ assert.deepEqual(path(options.at(-1)).nodes,[4,3,2,1]);
+ // A separate immutable graph with a genuine forward shortcut must still
+ // choose the shorter feasible route; legacy collector remains inactive.
+ const feasible={...data,graph:{...data.graph,nodes:{...n,5:{lat:48.0001,lon:11.0025}}}};
+ const direct=computeTaxiRoute(feasible,{...req,routeMode:options[0].mode,wayIds:options[0].wayIds,speedKt:options[0].speedKt});
+ assert.deepEqual(direct.nodes,[4,5,1]);
+ assert.equal(direct.distanceM,100);
 });
 
 test("configuration display name is free text and renaming preserves flow and taxi rules",()=>{
