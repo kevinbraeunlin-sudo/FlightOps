@@ -69,6 +69,16 @@ on:
       - 'test/testRecorder.test.js'
       - 'test/playerOperations.test.js'
       - 'scripts/verify-player-recorder.mjs'
+      - 'scripts/verify-full-player-setup.mjs'
+      - 'src/AirlineSetup.tsx'
+      - 'src/AircraftCatalog.tsx'
+      - 'src/PurchaseAircraft.tsx'
+      - 'src/AircraftCart.tsx'
+      - 'src/DeliveryStandPicker.tsx'
+      - 'src/SchedulePage.tsx'
+      - 'src/RouteOverview.tsx'
+      - 'src/NetworkPage.tsx'
+      - 'src/PoeOperationsPage.tsx'
       - 'src/clockCore.js'
       - 'src/playerOperations.js'
       - 'scripts/xp-browser-*'
@@ -109,8 +119,6 @@ jobs:
         run: node scripts/benchmark-chunked-archive.mjs
       - run: npm run data:xp-activation
       - run: node scripts/publish-native-activation.mjs
-      - name: Verify actual production entry and worker dependency isolation
-        run: npx vite build --config scripts/player-only-vite.config.mjs
       - run: npx vite build --config scripts/xp-browser-vite.config.mjs
       - name: Run real browser save, restart and player UI recording verification
         shell: bash
@@ -124,6 +132,21 @@ jobs:
             sleep 1
           done
           node scripts/verify-xp-browser.mjs
+      - name: Verify actual production entry and worker dependency isolation
+        run: npx vite build --config scripts/player-only-vite.config.mjs
+      - name: Complete player setup and 24h operations on production-only build
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -f dist/xp-browser-harness.html
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort > xp-activation-candidates/full-player-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4173/index.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/verify-full-player-setup.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
