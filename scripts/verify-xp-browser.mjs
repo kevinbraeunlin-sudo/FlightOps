@@ -13,6 +13,8 @@ try{
  const url="http://127.0.0.1:4173/xp-browser-harness.html";
  await page.goto(url);await page.waitForFunction(()=>!!globalThis.flightopsNativeBrowserTest);
  summary.setup=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.setup());save();
+ summary.adaptiveParity=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.verifyAdaptiveReplay());
+ assert.ok(summary.adaptiveParity.exact&&summary.adaptiveParity.uncommitted&&summary.adaptiveParity.maxSlices>1&&summary.adaptiveParity.completedFlights>0);save();
  const first=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.advanceTo(1440));
  assert.equal(first.completed,4);assert.ok(first.quietCenterParity?.exact&&first.quietCenterParity.skipped>0,"Real-source quiet Center path was not exercised");summary.first=first;
  const backup=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.backup());
@@ -59,5 +61,5 @@ try{
  summary.playerRecorder=await verifyPlayerRecorder(page,url,full,dir);save();
  assert.deepEqual(errors,[]);
  summary.status="completed";summary.final=end;summary.packageRequestsAfterReload=packageRequests;save();
- console.log("NATIVE BROWSER RESULT",JSON.stringify({status:summary.status,completed:end.completed,worker:end.worker,storage:end.storage,exactRestart:true,archiveParity:end.archiveParity,quietCenterParity:end.quietCenterParity,packageRequestsAfterReload:packageRequests,actualTaxiPaths:summary.actualTaxiPaths,actualTaxiPathsAfterRestart:summary.actualTaxiPathsAfterRestart,playerRecorder:summary.playerRecorder}));
+ console.log("NATIVE BROWSER RESULT",JSON.stringify({status:summary.status,completed:end.completed,worker:end.worker,storage:end.storage,exactRestart:true,archiveParity:end.archiveParity,quietCenterParity:end.quietCenterParity,packageRequestsAfterReload:packageRequests,adaptiveParity:summary.adaptiveParity,actualTaxiPaths:summary.actualTaxiPaths,actualTaxiPathsAfterRestart:summary.actualTaxiPathsAfterRestart,playerRecorder:summary.playerRecorder}));
 }catch(e){summary.status="failed";summary.error=String(e?.stack||e);save();console.error(summary.error);process.exitCode=1;}finally{await browser?.close();}
