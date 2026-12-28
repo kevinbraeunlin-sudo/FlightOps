@@ -1,3 +1,4 @@
+import {countPerformance} from "./performanceDiagnostics.js";
 // Versioned stand departure, simulation only. Reverse movement follows mapped two-way taxi edges.
 import {getAircraft} from "./aircraft.js";
 import {surfaceEdgeAllowed} from "./airportSurfacePolicy.js";
@@ -17,7 +18,7 @@ export function compactPushbackEligible(data,modelId){
 }
 export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=null){
  const origin=stand.nodeId,nodes=data.graph.nodes;
- if(!stand.accessPath?.length||routeNodes[0]!==origin||!nodes[routeNodes[1]])return null;
+ if(!stand.accessPath?.length||routeNodes[0]!==origin||!nodes[routeNodes[1]]){countPerformance("push-invalid-start");return null;}
  const nose=bearing(stand.accessPath[0],stand.accessPath[1])+180;
  const required=config.directions.find(d=>d.runwayEnd===runwayEnd)?.side;
  const adj=new Map(),add=(a,b)=>{if(!adj.has(a))adj.set(a,[]);if(!adj.get(a).includes(b))adj.get(a).push(b);};
@@ -39,19 +40,19 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
  if(required&&pushbackSide(nose,out)!==required)return null;
  const forwardNodes=routeNodes.slice(index),forbidden=new Set(routeNodes.filter((_,i)=>i!==index));
  const options=(adj.get(join)||[]).filter(n=>!forbidden.has(n)&&!runwayNodes.has(n)).map(n=>({n,error:turn(bearing(coord(nodes[n]),j),out)})).filter(x=>x.error<=35).sort((a,b)=>a.error-b.error||a.n-b.n);
- for(const {n} of options){
+ countPerformance("push-join-attempt");countPerformance("push-aligned-branch-options",options.length);if(!options.length)countPerformance("push-no-aligned-branch");for(const {n} of options){
   const branch=[j],seen=new Set([join]);let previous=join,current=n,left=alignmentM;
   for(let i=0;i<32;i++){
-   if(seen.has(current)||forbidden.has(current)||runwayNodes.has(current))break;
+   if(seen.has(current)||forbidden.has(current)||runwayNodes.has(current)){countPerformance("push-forbidden-node");break;}
    seen.add(current);const a=coord(nodes[previous]),b=coord(nodes[current]),m=metres(a,b);
    if(m<.05)break;
-   if(m>=left){branch.push(interpolate(a,b,left/m));const result={reverse:[...reversePrefix,...branch.slice(1)],forward:[...branch.slice(1).reverse(),...forwardNodes.map(id=>coord(nodes[id]))],side:pushbackSide(nose,out)};
+   if(m>=left){countPerformance("push-alignment-reached");branch.push(interpolate(a,b,left/m));const result={reverse:[...reversePrefix,...branch.slice(1)],forward:[...branch.slice(1).reverse(),...forwardNodes.map(id=>coord(nodes[id]))],side:pushbackSide(nose,out)};
     // Reject this candidate before returning, allowing the other mapped
     // branch to be tried. Do not mask an invalid physical transition.
-    try{if(config.towGeometry){const r=buildSmoothGroundPlan(result.reverse,22.5,modelId,false,"reverse",1,1,null,true).parts.at(-1),f=buildSmoothGroundPlan(result.forward,22.5,modelId,false,"forward",1,1,null,true).parts[0],end=groundPrimitivePosition(r,r.length),start=groundPrimitivePosition(f,0);if(metres(end,start)>.1||turn(end.heading+180,start.heading)>2)throw Error("Pushback / tow heading mismatch");}else if(modelId)buildStandDeparturePlan(result.forward,22.5,modelId,{mode:"pushback",side:result.side,reverse:result.reverse});else buildSmoothGroundPlan(result.reverse,22.5,null,false,"reverse");return result;}catch{break;}}
+    try{if(config.towGeometry){const r=buildSmoothGroundPlan(result.reverse,22.5,modelId,false,"reverse",1,1,null,true).parts.at(-1),f=buildSmoothGroundPlan(result.forward,22.5,modelId,false,"forward",1,1,null,true).parts[0],end=groundPrimitivePosition(r,r.length),start=groundPrimitivePosition(f,0);if(metres(end,start)>.1||turn(end.heading+180,start.heading)>2)throw Error("Pushback / tow heading mismatch");}else if(modelId)buildStandDeparturePlan(result.forward,22.5,modelId,{mode:"pushback",side:result.side,reverse:result.reverse});else buildSmoothGroundPlan(result.reverse,22.5,null,false,"reverse");return result;}catch(e){countPerformance("push-physical-exception:"+String(e?.message??e));break;}}
    branch.push(b);left-=m;
    const h=bearing(a,b),next=(adj.get(current)||[]).filter(k=>!seen.has(k)&&!forbidden.has(k)&&!runwayNodes.has(k)).map(k=>({k,error:turn(h,bearing(b,coord(nodes[k])))})).filter(x=>x.error<=25).sort((a,b)=>a.error-b.error||a.k-b.k)[0];
-   if(!next)break;previous=current;current=next.k;
+   if(!next){countPerformance("push-no-straight-continuation");break;}previous=current;current=next.k;
   }
  }
  return null;
@@ -62,7 +63,7 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
  for(;index<routeNodes.length-1&&(config.towGeometry||index<=64);index++){
   for(const alignmentM of alignmentTargets){const result=findAt(index,alignmentM);
   if(result)return result;}
-  if(!extended)break;
+  if(!extended){countPerformance("push-not-dead-end");break;}
   const n=routeNodes[index],next=routeNodes[index+1];if(!(adj.get(n)||[]).includes(next)||runwayNodes.has(n)||runwayNodes.has(next))break;
   const from=coord(nodes[n]),to=coord(nodes[next]),last=reversePrefix.length-1;
   if(turn(bearing(reversePrefix[last-1],reversePrefix[last]),bearing(from,to))>100)break;
