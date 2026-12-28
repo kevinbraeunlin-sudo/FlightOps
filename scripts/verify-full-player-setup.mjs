@@ -1,0 +1,214 @@
+// End-to-end acceptance from a blank browser: only normal player controls
+// create or advance the airline. IndexedDB and Cache Storage are observed
+// read-only; there is no harness API, fixture save or synthetic OOOI injection.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import {AIRPORT_ADMISSION_REGISTRY} from "../src/airportAdmissionRegistry.js";
+const START=Date.UTC(2026,11,7),DAY=86400000;
+const entry=icao=>AIRPORT_ADMISSION_REGISTRY.airports.find(a=>a.icao===icao);
+const home=entry("MMMX"),destination=entry("MMMY");
+const nativeCache="flightops-native-activation-v1";
+async function primary(page){
+ return page.evaluate(()=>new Promise((resolve,reject)=>{
+  const req=indexedDB.open("flightops-local");
+  req.onupgradeneeded=()=>req.transaction.abort();
+  req.onerror=()=>reject(req.error);
+  req.onsuccess=()=>{
+   const db=req.result,tx=db.transaction("saves","readonly"),get=tx.objectStore("saves").get("primary");
+   tx.oncomplete=()=>{db.close();resolve(get.result?.state??null);};
+   tx.onabort=()=>{db.close();reject(tx.error);};
+  };
+ }));
+}
+async function waitState(page,predicate,label,timeout=90000){
+ const deadline=Date.now()+timeout;
+ do{
+  const state=await primary(page);
+  if(predicate(state))return state;
+  await page.waitForTimeout(250);
+ }while(Date.now()<deadline);
+ throw Error("Player state did not reach "+label);
+}
+async function nativeCached(page,airport){
+ return page.evaluate(async ({sha,cacheName})=>!!await caches.match(new URL("xplane-preview/activation/"+sha+".json",location.href).href,{cacheName}),{sha:airport.packageSha,cacheName:nativeCache});
+}
+async function waitNative(page,airport){
+ const end=Date.now()+90000;
+ do{if(await nativeCached(page,airport))return;await page.waitForTimeout(250);}while(Date.now()<end);
+ throw Error("Committed airport package not cached: "+airport.icao);
+}
+async function confirmClick(page,button,pattern){
+ const pending=page.waitForEvent("dialog",{timeout:90000});
+ const clicked=button.click({timeout:90000});
+ const dialog=await pending;
+ if(dialog.type()!=="confirm"||!pattern.test(dialog.message())){
+  await dialog.dismiss();await clicked;throw Error("Unexpected confirmation: "+dialog.message());
+ }
+ await dialog.accept();await clicked;
+}
+async function downloadJSON(page,button){
+ const pending=page.waitForEvent("download");
+ await button.click({timeout:90000});
+ const file=await pending;
+ return JSON.parse(fs.readFileSync(await file.path(),"utf8"));
+}
+export async function verifyFullPlayerSetup(browser,url,dir){
+ const context=await browser.newContext({acceptDownloads:true}),page=await context.newPage(),errors=[],requests=[];
+ const stages=[],progress={status:"running",stages};
+ const save=()=>fs.writeFileSync(dir+"/full-player-setup-summary.json",JSON.stringify(progress,null,2));
+ function stage(name,detail={}){stages.push({name,...detail});save();console.log("PLAYER SETUP STAGE",name,JSON.stringify(detail));}
+ page.on("pageerror",e=>errors.push(String(e)));
+ page.on("request",req=>{const path=new URL(req.url()).pathname;if(path.includes("/xplane-preview/activation/"))requests.push(path);});
+ const button=(name,root=page)=>root.getByRole("button",{name,exact:true});
+ const mainNav=()=>page.getByRole("navigation",{name:"Main navigation"});
+ const mapNav=()=>page.getByRole("navigation",{name:"Map navigation"});
+ const setupNav=()=>page.getByRole("navigation",{name:"Setup navigation"});
+ const settings=async(fromMap=false)=>{
+  await button("More",fromMap?mapNav():mainNav()).click({timeout:90000});
+  await button("Settings").click();
+ };
+ const clock=async(target)=>{
+  await page.getByLabel("Set UTC date and time").fill(new Date(target).toISOString().slice(0,16));
+  await button("Set UTC time").click();
+  await waitState(page,s=>s?.anchorGame===target&&s.paused===true,"paused player clock "+target);
+ };
+ try{
+  await page.goto(new URL("index.html",url).href);
+  await page.getByRole("heading",{name:"Select your airline",exact:true}).waitFor({timeout:120000});
+  const blank=await primary(page);assert.ok(blank&&!blank.airlineProfile&&!blank.poeOperations);
+  assert.equal(await nativeCached(page,home),false);assert.equal(await nativeCached(page,destination),false);
+  // Deterministic test date through the publicly available simulation controls.
+  await button("Simulation",setupNav()).click();
+  await button("Enable developer mode").click();
+  await page.getByLabel("Set UTC date and time").waitFor();
+  await clock(START);
+  await button("Airline",setupNav()).click();
+  await page.getByLabel("Search by airline, code or country").fill("AMX");
+  await page.getByRole("group",{name:"Airlines"}).getByRole("button",{name:/AMX ·/}).click();
+  await page.getByRole("heading",{name:"Game difficulty",exact:true}).waitFor();
+  await page.getByRole("button",{name:/^Sandbox Unlimited funds/}).click();
+  await page.getByRole("heading",{name:"Game configuration",exact:true}).waitFor();
+  await button("Choose homebase →").click();
+  // Configuration opens the actual map; return via its setup navigation to
+  // the normal searchable homebase wizard, not a programmatic draft action.
+  await button("Airline",mapNav()).click({timeout:120000});
+  await page.getByRole("heading",{name:"Choose your homebase",exact:true}).waitFor();
+  await page.getByLabel("Search airport",{exact:true}).fill("MMMX");
+  await page.getByRole("button",{name:/^MMMX · MEX/}).click();
+  await button("Review →").click();
+  await page.getByRole("heading",{name:"Review your airline",exact:true}).waitFor();
+  const draft=await waitState(page,s=>s?.airlineDraft?.step==="review","review draft");
+  assert.equal(draft.airlineDraft.homebase.id,home.airportId);
+  assert.equal(await nativeCached(page,home),false);
+  assert.equal(await nativeCached(page,destination),false);
+  assert.equal(requests.length,0,"Draft browsing downloaded operational native package");
+  await button("Create airline →").click();
+  const founded=await waitState(page,s=>s?.poeMode===true&&s.airlineProfile?.homebase?.id===home.airportId,"founded airline");
+  assert.equal(founded.airlineProfile.airlineIcao,"AMX");assert.equal(founded.airlineProfile.difficulty,"sandbox");
+  assert.equal(founded.airlineProfile.fleet.length,0);assert.equal(founded.airlineProfile.routes.length,0);
+  await waitNative(page,home);assert.equal(await nativeCached(page,destination),false);
+  stage("founded",{revision:founded.revision,homebase:home.icao,draftDownloaded:false});
+  // Normal market order and cart checkout with a real admitted stand.
+  await button("Fleet",mainNav()).click();
+  await button("Aircraft market",page.getByRole("navigation",{name:"Fleet workspace"})).click();
+  await page.getByRole("searchbox",{name:"Search aircraft"}).fill("777-300ER");
+  await page.locator("button[data-model-id='777-300er']").click();
+  await page.getByLabel("Livery",{exact:true}).selectOption("");
+  await page.getByRole("button",{name:"Edit registrations manually",exact:true}).click();
+  await page.getByLabel("Registrations (one per line)").fill("XA-TST");
+  await page.locator("summary").filter({hasText:/^Delivery ·/}).click();
+  await button("Choose on map").click({timeout:90000});
+  await page.getByLabel("Available stands",{exact:true}).selectOption("xp-stand/57",{timeout:90000});
+  await page.getByRole("button",{name:/^Add 1 to cart ·/}).click({timeout:90000});
+  await confirmClick(page,page.getByRole("button",{name:/^Purchase all ·/}),/^Purchase all 1 aircraft/);
+  const purchased=await waitState(page,s=>s?.airlineProfile?.fleet?.length===1,"purchased aircraft");
+  assert.equal(purchased.airlineProfile.fleet[0].modelId,"777-300er");
+  assert.equal(purchased.airlineProfile.fleet[0].registration,"XA-TST");
+  assert.equal(await nativeCached(page,destination),false);
+  stage("purchased",{revision:purchased.revision,registration:"XA-TST",modelId:"777-300er"});
+  await button("Flights",mainNav()).click();
+  await button("Routes",page.getByRole("navigation",{name:"Flights workspace"})).click();
+  await button("+ New route").click();
+  await page.getByRole("searchbox",{name:"Destination airport"}).fill("MMMY");
+  await page.getByRole("button",{name:/^MMMY · MTY/}).click();
+  assert.equal(await nativeCached(page,destination),false,"Uncommitted route acquired airport");
+  await button("Open route →").click({timeout:90000});
+  const opened=await waitState(page,s=>s?.airlineProfile?.openedRoutes?.some(x=>x.origin.id===home.airportId&&x.destination.id===destination.airportId),"opened route");
+  await waitNative(page,destination);
+  assert.equal(opened.airlineProfile.routes.length,0);
+  stage("network",{revision:opened.revision,airports:[home.icao,destination.icao],destinationDownloadedAfterOpening:true});
+  async function rotation(label,number,departure,returnNumber,returnDeparture){
+   await button(label).click({timeout:90000});
+   await page.getByLabel("Outbound flight number").fill(number);
+   await page.getByLabel("Outbound off-block").fill(departure);
+   await button("Daily").click();
+   await page.getByText("Change return flight",{exact:true}).click();
+   await page.getByLabel("Return flight number").fill(returnNumber);
+   await page.getByLabel("Return off-block").fill(returnDeparture);
+   await page.getByText("Advanced flight settings",{exact:true}).click();
+   await page.getByLabel("Outbound block minutes").fill("95");
+   await page.getByLabel("Return block minutes").fill("95");
+   await button("Create rotation").click({timeout:90000});
+   await waitState(page,s=>s?.airlineProfile?.routes?.some(x=>x.flightNumber===number)&&s.airlineProfile.routes.some(x=>x.flightNumber===returnNumber),"saved rotation "+number);
+  }
+  await rotation("Manual flight setup","101","05:00","102","09:00");
+  await rotation("+ New flight","103","13:00","104","17:00");
+  const planned=await primary(page);
+  assert.equal(planned.airlineProfile.routes.length,4);
+  for(const [number,departure,from,to] of [["101","05:00",home,destination],["102","09:00",destination,home],["103","13:00",home,destination],["104","17:00",destination,home]]){
+   const route=planned.airlineProfile.routes.find(r=>r.flightNumber===number);
+   assert.ok(route,number);assert.deepEqual([route.origin.id,route.destination.id,route.departure,route.timeBasis,route.blockMinutes],[from.airportId,to.airportId,departure,"utc",95]);
+   assert.deepEqual(route.days,[0,1,2,3,4,5,6]);assert.deepEqual(route.modelIds,["777-300er"]);assert.equal(route.enabled,true);
+  }
+  stage("schedules",{revision:planned.revision,flights:4});
+  await button("Today",page.getByRole("navigation",{name:"Flights workspace"})).click();
+  await confirmClick(page,button("Start operations"),/^Start POE operations/);
+  const started=await waitState(page,s=>s?.poeOperations?.scenario?.nativeSourceMode==="admitted-native-v1","native player operations");
+  assert.equal(started.poeOperations.lifecycle.cursor,START);
+  assert.equal(started.airlineProfile.dispatch,undefined);
+  assert.equal(started.poeOperations.lifecycle.tails.length,1);
+  assert.equal(started.poeOperations.lifecycle.parkedStands?.[started.poeOperations.lifecycle.tails[0].id]?.id??started.poeOperations.lifecycle.initialStands?.[started.poeOperations.lifecycle.tails[0].id]?.id,"xp-stand/57");
+  stage("started",{revision:started.revision,source:started.poeOperations.scenario.nativeSourceMode,cursor:START});
+  await settings();
+  const recorder=page.getByRole("region",{name:"Gameplay recorder"});
+  await recorder.getByLabel("Recording duration").selectOption("0");
+  await button("Start recording",recorder).click();
+  await recorder.getByText("Recording locally",{exact:true}).waitFor();
+  await button("Simulation & diagnostics →").click();
+  await clock(START+DAY);
+  await button("Map",mainNav()).click();
+  await page.locator(".full-map").waitFor({timeout:120000});
+  // No direct simulation calls: normal automatic checkpoint scheduler runs.
+  const final=await waitState(page,s=>s?.poeOperations?.lifecycle?.cursor>=START+DAY,"24h normal automatic sync",240000);
+  assert.equal(final.poeOperations.lifecycle.cursor,START+DAY);
+  await page.waitForFunction(t=>{try{return JSON.parse(localStorage.getItem("flightops-test-recorder-v1")||"null")?.lastCursor>=t;}catch{return false;}},START+DAY,{timeout:65000});
+  await settings(true);
+  await button("Stop recording",recorder).click();
+  await recorder.getByText("Recording stopped",{exact:true}).waitFor();
+  const recording=await downloadJSON(page,button("Download recording (JSON)",recorder));
+  const backup=await downloadJSON(page,button("Download backup"));
+  assert.equal(backup.format,"flightops-save");assert.equal(backup.state.poeOperations.lifecycle.cursor,START+DAY);
+  const runtime=backup.state.poeOperations,rows=Object.values(runtime.lifecycle.records).filter(r=>r.scheduled>=START&&r.scheduled<START+DAY);
+  assert.equal(rows.length,4);
+  for(const row of rows){
+   const a=row.actual;assert.ok([a.OUT,a.OFF,a.ON,a.IN].every(Number.isSafeInteger),"Incomplete actual OOOI: "+row.number);
+   assert.ok(a.OUT<=a.OFF&&a.OFF<=a.ON&&a.ON<=a.IN&&a.IN<=START+DAY);
+   assert.deepEqual([row.arrivalStand?.stand?.id,row.groundPreview?.landing?.plan?.ident],row.destinationId===home.airportId?["xp-stand/57","23L"]:["xp-stand/69","29"]);
+   const observed=recording.flights.find(f=>f.routeId===row.routeId&&f.scheduled===row.scheduled);
+   assert.ok(observed,"Completed duty missing from actual recording");assert.deepEqual(observed.actual,a);
+   assert.ok(row.settlement,"Actual arrival did not settle flight");
+  }
+  assert.equal(runtime.lifecycle.tails[0].airportId,home.airportId);
+  assert.equal(recording.engine,"POE");assert.equal(recording.active,false);assert.equal(recording.lastCursor,START+DAY);
+  assert.ok(recording.samples.some(s=>s.simulation?.mode==="worker"&&s.source==="admitted-native-v1"));
+  assert.ok(requests.some(p=>p.endsWith(home.packageSha+".json")));
+  assert.ok(requests.some(p=>p.endsWith(destination.packageSha+".json")));
+  assert.deepEqual(errors,[]);
+  fs.writeFileSync(dir+"/full-player-setup-backup.json",JSON.stringify(backup));
+  fs.writeFileSync(dir+"/full-player-setup-recording.json",JSON.stringify(recording));
+  stage("completed",{revision:backup.state.revision,completedFlights:rows.length,samples:recording.samples.length,cursor:runtime.lifecycle.cursor});
+  progress.status="completed";progress.packageRequests=requests;save();
+  return {allSetupThroughUI:true,actualAutomaticSync:true,completedFlights:rows.length,source:runtime.scenario.nativeSourceMode,stages:stages.map(s=>s.name),revision:backup.state.revision};
+ }catch(e){progress.status="failed";progress.error=String(e?.stack||e);progress.packageRequests=requests;progress.pageErrors=errors;save();await page.screenshot({path:dir+"/full-player-setup-failure.png",fullPage:true}).catch(()=>{});throw e;}
+ finally{await context.close();}
+}
