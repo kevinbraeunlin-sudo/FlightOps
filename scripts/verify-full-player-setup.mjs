@@ -6,9 +6,9 @@ import fs from "node:fs";
 import {chromium} from "playwright";
 import {AIRPORT_ADMISSION_REGISTRY} from "../src/airportAdmissionRegistry.js";
 import {verifyActualTaxiPaths} from "./verify-actual-taxi-paths.mjs";
-const START=Date.UTC(2026,11,7),DAY=86400000;
+const START=Date.UTC(2026,11,7),DAY=86400000,munich=process.argv.includes("--munich"),END=START+(munich?2:1)*DAY;
 const entry=icao=>AIRPORT_ADMISSION_REGISTRY.airports.find(a=>a.icao===icao);
-const home=entry("MMMX"),destination=entry("MMMY");
+const home=entry("MMMX"),destination=entry(munich?"EDDM":"MMMY");
 const nativeCache="flightops-native-activation-v1";
 async function primary(page){
  return page.evaluate(()=>new Promise((resolve,reject)=>{
@@ -112,56 +112,72 @@ async function verifyFullPlayerSetup(browser,url,dir){
   await waitNative(page,home);assert.equal(await nativeCached(page,destination),false);
   stage("founded",{revision:founded.revision,homebase:home.icao,draftDownloaded:false});
   // Normal market order and cart checkout with a real admitted stand.
-  await button("Fleet",mainNav()).click();
-  await button("Aircraft market",page.getByRole("navigation",{name:"Fleet workspace"})).click();
-  await page.getByRole("searchbox",{name:"Search aircraft"}).fill("777-300ER");
-  await page.locator("button[data-model-id='777-300er']").click();
+  async function purchase(modelId,query,registration,standId,count){
+   await button("Fleet",mainNav()).click();
+   await button("Aircraft market",page.getByRole("navigation",{name:"Fleet workspace"})).click();
+   await page.getByRole("searchbox",{name:"Search aircraft"}).fill(query);
+   await page.locator("button[data-model-id='"+modelId+"']").click();
   await page.getByRole("combobox",{name:"Livery",exact:true}).selectOption("");
   await page.getByRole("button",{name:"Edit registrations manually",exact:true}).click();
-  await page.getByLabel("Registrations (one per line)").fill("XA-TST");
+  await page.getByLabel("Registrations (one per line)").fill(registration);
   await page.locator("summary").filter({hasText:/^Delivery ·/}).click();
   await button("Choose on map").click({timeout:90000});
-  await page.getByRole("combobox",{name:"Available stands",exact:true}).selectOption("xp-stand/57",{timeout:90000});
+  await page.getByRole("combobox",{name:"Available stands",exact:true}).selectOption(standId,{timeout:90000});
   await page.getByRole("button",{name:/^Add 1 to cart ·/}).click({timeout:90000});
   await confirmClick(page,page.getByRole("button",{name:/^Purchase all ·/}),/^Purchase all 1 aircraft/);
-  const purchased=await waitState(page,s=>s?.airlineProfile?.fleet?.length===1,"purchased aircraft");
-  assert.equal(purchased.airlineProfile.fleet[0].modelId,"777-300er");
-  assert.equal(purchased.airlineProfile.fleet[0].registration,"XA-TST");
-  assert.equal(await nativeCached(page,destination),false);
-  stage("purchased",{revision:purchased.revision,registration:"XA-TST",modelId:"777-300er"});
+   const purchased=await waitState(page,s=>s?.airlineProfile?.fleet?.length===count,"purchased "+modelId);
+   assert.equal(purchased.airlineProfile.fleet.at(-1).modelId,modelId);
+   assert.equal(purchased.airlineProfile.fleet.at(-1).registration,registration);
+   assert.equal(await nativeCached(page,destination),false);
+   stage("purchased",{revision:purchased.revision,registration,modelId});
+  }
+  await purchase("777-300er","777-300ER","XA-TST","xp-stand/57",1);
+  if(munich)await purchase("787-9","787-9","XA-TSU","xp-stand/46",2);
   await button("Flights",mainNav()).click();
   await button("Routes",page.getByRole("navigation",{name:"Flights workspace"})).click();
   await button("+ New route").click();
-  await page.getByRole("searchbox",{name:"Destination airport"}).fill("MMMY");
-  await page.getByRole("button",{name:/^MMMY · MTY/}).click();
+  await page.getByRole("searchbox",{name:"Destination airport"}).fill(destination.icao);
+  await page.getByRole("button",{name:munich?/^EDDM · MUC/:/^MMMY · MTY/}).click();
   assert.equal(await nativeCached(page,destination),false,"Uncommitted route acquired airport");
   await button("Open route →").click({timeout:90000});
   const opened=await waitState(page,s=>s?.airlineProfile?.openedRoutes?.some(x=>x.origin.id===home.airportId&&x.destination.id===destination.airportId),"opened route");
   await waitNative(page,destination);
   assert.equal(opened.airlineProfile.routes.length,0);
   stage("network",{revision:opened.revision,airports:[home.icao,destination.icao],destinationDownloadedAfterOpening:true});
-  async function rotation(label,number,departure,returnNumber,returnDeparture){
+  async function rotation(label,number,departure,returnNumber,returnDeparture,modelId="777-300er"){
    await button(label).click({timeout:90000});
    await page.getByLabel("Outbound flight number").fill(number);
    await page.getByLabel("Outbound off-block").fill(departure);
    await button("Daily").click();
+   if(munich){
+    const cards=page.locator(".flight-aircraft-card");
+    assert.equal(await cards.count(),2);
+    for(let i=0;i<await cards.count();i++){
+     const card=cards.nth(i),want=(await card.innerText()).includes(modelId==="777-300er"?"777-300ER":"787-9");
+     if((await card.getAttribute("aria-pressed")==="true")!==want)await card.click();
+    }
+    for(const day of ["Tue","Wed","Thu","Fri","Sat","Sun"]){
+     const b=button(day,page.locator(".schedule-days"));
+     await b.click();
+    }
+   }
    await page.getByText("Change return flight",{exact:true}).click();
    await page.getByLabel("Return flight number").fill(returnNumber);
    await page.getByLabel("Return off-block").fill(returnDeparture);
    await page.getByText("Advanced flight settings",{exact:true}).click();
-   await page.getByLabel("Outbound block minutes").fill("95");
-   await page.getByLabel("Return block minutes").fill("95");
+   await page.getByLabel("Outbound block minutes").fill(munich?"840":"95");
+   await page.getByLabel("Return block minutes").fill(munich?"840":"95");
    await button("Create rotation").click({timeout:90000});
    await waitState(page,s=>s?.airlineProfile?.routes?.some(x=>x.flightNumber===number)&&s.airlineProfile.routes.some(x=>x.flightNumber===returnNumber),"saved rotation "+number);
   }
-  await rotation("Manual flight setup","101","05:00","102","09:00");
-  await rotation("+ New flight","103","13:00","104","17:00");
+  if(munich){await rotation("Manual flight setup","101","10:30","102","05:00","777-300er");await rotation("+ New flight","103","12:30","104","07:00","787-9");}
+  else{await rotation("Manual flight setup","101","05:00","102","09:00");await rotation("+ New flight","103","13:00","104","17:00");}
   const planned=await primary(page);
   assert.equal(planned.airlineProfile.routes.length,4);
-  for(const [number,departure,from,to] of [["101","05:00",home,destination],["102","09:00",destination,home],["103","13:00",home,destination],["104","17:00",destination,home]]){
+  for(const [number,departure,from,to] of (munich?[["101","10:30",home,destination],["102","05:00",destination,home],["103","12:30",home,destination],["104","07:00",destination,home]]:[["101","05:00",home,destination],["102","09:00",destination,home],["103","13:00",home,destination],["104","17:00",destination,home]])){
    const route=planned.airlineProfile.routes.find(r=>r.flightNumber===number);
-   assert.ok(route,number);assert.deepEqual([route.origin.id,route.destination.id,route.departure,route.timeBasis,route.blockMinutes],[from.airportId,to.airportId,departure,"utc",95]);
-   assert.deepEqual(route.days,[0,1,2,3,4,5,6]);assert.deepEqual(route.modelIds,["777-300er"]);assert.equal(route.enabled,true);
+   assert.ok(route,number);assert.deepEqual([route.origin.id,route.destination.id,route.departure,route.timeBasis,route.blockMinutes],[from.airportId,to.airportId,departure,"utc",munich?840:95]);
+   assert.deepEqual(route.days,munich?[from===home?0:1]:[0,1,2,3,4,5,6]);assert.deepEqual(route.modelIds,[munich&&Number(number)>=103?"787-9":"777-300er"]);assert.equal(route.enabled,true);
   }
   stage("schedules",{revision:planned.revision,flights:4});
   await button("Today",page.getByRole("navigation",{name:"Flights workspace"})).click();
@@ -169,7 +185,7 @@ async function verifyFullPlayerSetup(browser,url,dir){
   const started=await waitState(page,s=>s?.poeOperations?.scenario?.nativeSourceMode==="admitted-native-v1","native player operations");
   assert.equal(started.poeOperations.lifecycle.cursor,START);
   assert.equal(started.airlineProfile.dispatch,undefined);
-  assert.equal(started.poeOperations.lifecycle.tails.length,1);
+  assert.equal(started.poeOperations.lifecycle.tails.length,munich?2:1);
   assert.equal(started.poeOperations.lifecycle.parkedStands?.[started.poeOperations.lifecycle.tails[0].id]?.id??started.poeOperations.lifecycle.initialStands?.[started.poeOperations.lifecycle.tails[0].id]?.id,"xp-stand/57");
   stage("started",{revision:started.revision,source:started.poeOperations.scenario.nativeSourceMode,cursor:START});
   await settings();
@@ -178,38 +194,41 @@ async function verifyFullPlayerSetup(browser,url,dir){
   await button("Start recording",recorder).click();
   await recorder.getByText("Recording locally",{exact:true}).waitFor();
   await button("Simulation & diagnostics →").click();
-  await clock(START+DAY);
+  await clock(END);
   await button("Map",mainNav()).click();
   await page.locator(".full-map").waitFor({timeout:120000});
   // No direct simulation calls: normal automatic checkpoint scheduler runs.
-  const final=await waitState(page,s=>s?.poeOperations?.lifecycle?.cursor>=START+DAY,"24h normal automatic sync",240000);
-  assert.equal(final.poeOperations.lifecycle.cursor,START+DAY);
-  await page.waitForFunction(t=>{try{return JSON.parse(localStorage.getItem("flightops-test-recorder-v1")||"null")?.lastCursor>=t;}catch{return false;}},START+DAY,{timeout:65000});
+  const final=await waitState(page,s=>s?.poeOperations?.lifecycle?.cursor>=END,"normal automatic sync",360000);
+  assert.equal(final.poeOperations.lifecycle.cursor,END);
+  await page.waitForFunction(t=>{try{return JSON.parse(localStorage.getItem("flightops-test-recorder-v1")||"null")?.lastCursor>=t;}catch{return false;}},END,{timeout:65000});
   await settings(true);
   await button("Stop recording",recorder).click();
   await recorder.getByText("Recording stopped",{exact:true}).waitFor();
   const recording=await downloadJSON(page,button("Download recording (JSON)",recorder));
   const backup=await downloadJSON(page,button("Download backup"));
-  assert.equal(backup.format,"flightops-save");assert.equal(backup.state.poeOperations.lifecycle.cursor,START+DAY);
-  const runtime=backup.state.poeOperations,rows=Object.values(runtime.lifecycle.records).filter(r=>r.scheduled>=START&&r.scheduled<START+DAY);
+  assert.equal(backup.format,"flightops-save");assert.equal(backup.state.poeOperations.lifecycle.cursor,END);
+  const runtime=backup.state.poeOperations,rows=Object.values(runtime.lifecycle.records).filter(r=>r.scheduled>=START&&r.scheduled<END);
   assert.equal(rows.length,4);
   for(const row of rows){
    const a=row.actual;assert.ok([a.OUT,a.OFF,a.ON,a.IN].every(Number.isSafeInteger),"Incomplete actual OOOI: "+row.number);
-   assert.ok(a.OUT<=a.OFF&&a.OFF<=a.ON&&a.ON<=a.IN&&a.IN<=START+DAY);
-   assert.deepEqual([row.arrivalStand?.stand?.id,row.groundPreview?.landing?.plan?.ident],row.destinationId===home.airportId?["xp-stand/57","23L"]:["xp-stand/69","29"]);
+   assert.ok(a.OUT<=a.OFF&&a.OFF<=a.ON&&a.ON<=a.IN&&a.IN<=END);
+   const modelId=runtime.scenario.profile.fleet.find(a=>a.id===row.aircraftId)?.modelId;
+   const expect=row.destinationId===home.airportId?[modelId==="787-9"?"xp-stand/46":"xp-stand/57","23L"]:munich?[modelId==="787-9"?"xp-stand/115":"xp-stand/102","08L"]:["xp-stand/69","29"];
+   assert.deepEqual([row.arrivalStand?.stand?.id,row.groundPreview?.landing?.plan?.ident],expect);
    const observed=recording.flights.find(f=>f.routeId===row.routeId&&f.scheduled===row.scheduled);
    assert.ok(observed,"Completed duty missing from actual recording");assert.deepEqual(observed.actual,a);
    assert.ok(row.settlement,"Actual arrival did not settle flight");
   }
-  assert.equal(runtime.lifecycle.tails[0].airportId,home.airportId);
+  assert.ok(runtime.lifecycle.tails.every(t=>t.airportId===home.airportId));
+  if(munich)for(const modelId of ["777-300er","787-9"]){const tail=runtime.scenario.profile.fleet.find(a=>a.modelId===modelId),legs=rows.filter(r=>r.aircraftId===tail.id);assert.equal(legs.length,2);assert.ok(legs.some(r=>r.destinationId===home.airportId)&&legs.some(r=>r.destinationId===destination.airportId));}
   progress.actualTaxiPaths=verifyActualTaxiPaths(backup,dir);
-  assert.equal(recording.engine,"POE");assert.equal(recording.active,false);assert.equal(recording.lastCursor,START+DAY);
+  assert.equal(recording.engine,"POE");assert.equal(recording.active,false);assert.equal(recording.lastCursor,END);
   assert.ok(recording.samples.some(s=>s.simulation?.mode==="worker"&&s.source==="admitted-native-v1"));
   const maxRecordedSlices=Math.max(0,...recording.samples.map(s=>s.simulation?.checkpointCounts?.["poe-replay-slices"]??0));
   const checkpointRevisions=final.revision-started.revision-1; // one player clock action; all other revisions are automatic sync
   assert.ok(maxRecordedSlices>1&&maxRecordedSlices<=4,"Player recorder did not observe a committed multi-hour batch");
-  assert.ok(checkpointRevisions>0&&checkpointRevisions<24,"Actual player UI did not reduce 24 hourly checkpoint commits");
-  progress.adaptive={checkpointRevisions,maxRecordedSlices,hourlyReference:24};
+  assert.ok(checkpointRevisions>0&&checkpointRevisions<(munich?48:24),"Actual player UI did not reduce 24 hourly checkpoint commits");
+  progress.adaptive={checkpointRevisions,maxRecordedSlices,hourlyReference:munich?48:24};
   await button("Simulation & diagnostics →").click();
   await page.getByText("Performance diagnostics",{exact:true}).click();
   const performanceReport=await downloadJSON(page,button("Export performance diagnostics"));
@@ -223,6 +242,7 @@ async function verifyFullPlayerSetup(browser,url,dir){
   progress.movementBreakdown=true;
   assert.ok(requests.some(p=>p.endsWith(home.packageSha+".json")));
   assert.ok(requests.some(p=>p.endsWith(destination.packageSha+".json")));
+  if(munich){await page.reload();await page.getByText("Saved on this device",{exact:true}).waitFor({timeout:120000});const reopened=await primary(page);assert.deepEqual(reopened.poeOperations,backup.state.poeOperations);progress.reloadVerified=true;}
   assert.deepEqual(errors,[]);
   fs.writeFileSync(dir+"/full-player-setup-backup.json",JSON.stringify(backup));
   fs.writeFileSync(dir+"/full-player-setup-recording.json",JSON.stringify(recording));

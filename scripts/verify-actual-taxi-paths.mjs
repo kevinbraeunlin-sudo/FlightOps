@@ -20,8 +20,8 @@ export function verifyActualTaxiPaths(backup,dir){
   const item=candidates.get(r.destinationId),t=r.groundPreview?.taxiIn;
   assert.ok(item&&t,"Completed native arrival lacks mapped taxi evidence");
   const {entry,pack,features}=item;
-  assert.equal(r.groundPreview.modelId,"777-300er");
-  assert.ok(entry.combinations.some(c=>c.direction==="arrival"&&c.modelId==="777-300er"&&c.standId===t.stand.id&&c.runwayEnd===t.runwayEnd));
+  const modelId=r.groundPreview.modelId;assert.ok(["777-300er","787-9"].includes(modelId));
+  assert.ok(entry.combinations.some(c=>c.direction==="arrival"&&c.modelId===modelId&&c.standId===t.stand.id&&c.runwayEnd===t.runwayEnd));
   assert.ok(Number.isSafeInteger(t.releaseNodeId)&&t.route?.directedEdges?.length);
   let prev=t.releaseNodeId;const seen=new Set([prev]);
   for(const key of t.route.directedEdges){

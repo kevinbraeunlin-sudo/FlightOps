@@ -1,0 +1,56 @@
+name: Munich Boeing candidate player acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/nativeFleetAdmission.js'
+      - 'src/nativePackageStore.js'
+      - 'src/nativeDispatcherValidation.js'
+      - 'src/airportAdmission.js'
+      - 'scripts/prepare-munich-admission.mjs'
+      - 'scripts/verify-full-player-setup.mjs'
+      - '.github/workflows/xp-munich-player.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  player:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node --test test/nativeFleetAdmission.test.js test/airportAdmission.test.js test/nativeAirportActivation.test.js test/xpOwnerNetworkPolicy.test.js
+      - run: npm run data:airports
+      - run: npm run data:xp-activation
+      - run: node scripts/prepare-xp-activation.mjs --munich
+      - name: Apply exact proposed registry only in isolated CI checkout
+        run: node scripts/prepare-munich-admission.mjs --apply-local
+      - run: node scripts/publish-native-activation.mjs
+      - run: npx vite build --config scripts/player-only-vite.config.mjs
+      - name: Normal two-tail player setup, 48h automatic operation, reload
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -f dist/xp-browser-harness.html
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort > xp-munich-verification/player-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4173/index.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/verify-full-player-setup.mjs --munich
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: munich-candidate-player-evidence
+          path: |
+            xp-munich-verification/
+            xp-activation-candidates/full-player-*
+          if-no-files-found: warn
