@@ -208,6 +208,13 @@ async function verifyFullPlayerSetup(browser,url,dir){
   const backup=await downloadJSON(page,button("Download backup"));
   assert.equal(backup.format,"flightops-save");assert.equal(backup.state.poeOperations.lifecycle.cursor,END);
   const runtime=backup.state.poeOperations,rows=Object.values(runtime.lifecycle.records).filter(r=>r.scheduled>=START&&r.scheduled<END);
+  // Persist the actual exported player evidence before assertions, even when
+  // a flight fails. No state injection or alternative simulation path.
+  fs.writeFileSync(dir+"/full-player-setup-backup.json",JSON.stringify(backup));
+  fs.writeFileSync(dir+"/full-player-setup-recording.json",JSON.stringify(recording));
+  const evidence={cursor:runtime.lifecycle.cursor,weather:runtime.weather,preferences:runtime.scenario.profile.airportPreferences,rows:rows.map(r=>({number:r.number,scheduled:r.scheduled,aircraftId:r.aircraftId,status:r.status,actual:r.actual,reason:r.reason,activationWait:r.activationWait,arrivalStand:r.arrivalStand&&{status:r.arrivalStand.status,reason:r.arrivalStand.reason,stand:r.arrivalStand.stand?.id},preview:r.groundPreview&&{stage:r.groundPreview.stage,reason:r.groundPreview.reason,runwayEnd:r.groundPreview.runwayEnd,arrivalIntent:r.groundPreview.arrivalIntent,approach:r.groundPreview.approach&&{stage:r.groundPreview.approach.stage,runway:r.groundPreview.approach.runway?.ident},landing:r.groundPreview.landing?.plan?.ident,taxiIn:r.groundPreview.taxiIn?.limit?.kind,pose:r.groundPreview.pose}})),tails:runtime.lifecycle.tails.map(t=>({id:t.id,modelId:t.modelId,phase:t.phase,airportId:t.airportId,flightKey:t.flightKey})),parked:Object.fromEntries(Object.entries(runtime.lifecycle.parkedStands??{}).map(([id,s])=>[id,s.id]))};
+  progress.flightEvidence=evidence;save();
+  console.log("PLAYER ACTUAL FLIGHT EVIDENCE",JSON.stringify(evidence));
   assert.equal(rows.length,4);
   for(const row of rows){
    const a=row.actual;assert.ok([a.OUT,a.OFF,a.ON,a.IN].every(Number.isSafeInteger),"Incomplete actual OOOI: "+row.number);
