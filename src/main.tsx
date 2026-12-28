@@ -15,6 +15,7 @@ import {archivedLegacySave,playerAction} from "./playerOperations.js";
 import {refreshFlightEnvironment,flightEnvironment,environmentRevision,dispatchDataRevision,loadDeliveryInfrastructure,ensureLocalFlightEnvironment,prepareRouteAirport} from "./flightEnvironment.js";
 import {dispatchView} from "./dispatcher.js";
 import {requestSimulation,simulationDiagnostics} from "./simulationClient.js";
+import {chooseReplaySlices} from "./adaptiveCheckpoint.js";
 import {getAirline} from "./airlines.js";
 import WorldMap,{type Camera} from "./WorldMap";
 import type {MapPrefs,OSMView} from "./OnlineMap";
@@ -71,6 +72,7 @@ function App(){
  const initialized=useRef(false),pending=useRef(false),file=useRef<HTMLInputElement>(null),airportFile=useRef<HTMLInputElement>(null);
  const latestState=useRef<State|null>(null),syncInFlight=useRef<Promise<void>|null>(null);
  const autoWorking=useRef(false),retryAt=useRef(0),lastAutoStart=useRef(0);
+ const replayObservation=useRef<{revision:number;slices:number;computeMs:number}|null>(null);
  const [simulationInfo,setSimulationInfo]=useState(simulationDiagnostics);
  const startupProfile=useRef<string|null>(null);
  function adopt(n:State){const p=n.airlineProfile,key=startupProfileKey(p);
@@ -152,16 +154,18 @@ function App(){
    recordPerformance("sync-environment-ready",performance.now()-environmentStarted);
    if(pending.current||latestState.current!==current)return;
    const replayWall=Date.now(),environment=flightEnvironment(replayWall,p,poe),dataRevision=dispatchDataRevision();
-   const workerStarted=performance.now();
-   const next=await requestSimulation({type:"action",state:current,action:{type:"syncDispatcher"},wall:replayWall,player:true},environment,{key:"automatic-sync",priority:80,interruptForecast:interruptForecastForSync(active,gameTime(current,replayWall))});
+   const workerStarted=performance.now(),replayTarget=gameTime(current,replayWall);
+   const adaptiveReplay=chooseReplaySlices({lagMs:replayTarget-active.cursor,mode:simulationDiagnostics().mode,revision:current.revision,previous:replayObservation.current});
+   const next=await requestSimulation({type:"action",state:current,action:{type:"syncDispatcher"},wall:replayWall,player:true,adaptiveReplay},environment,{key:"automatic-sync",priority:80,interruptForecast:interruptForecastForSync(active,gameTime(current,replayWall))});
    recordPerformance("simulation-roundtrip",performance.now()-workerStarted);
-   recordPerformance("simulation-compute",simulationDiagnostics().lastMs);
+   const diagnostics=simulationDiagnostics();
+   recordPerformance("simulation-compute",diagnostics.lastMs);
    if(pending.current||latestState.current!==current||dispatchDataRevision()!==dataRevision)return;
    pending.current=true;let release:()=>void=()=>{};
    syncInFlight.current=new Promise<void>(resolve=>{release=resolve;});
-   try{const saved=await commitAutomaticCheckpoint(next,current.revision);adopt(saved);retryAt.current=0;setError(old=>old.startsWith("Dispatcher: ")?"" : old);const cursor=operationsAuthority(saved).cursor;if(Number.isFinite(cursor))recordPerformance("game-lag",Math.max(0,gameTime(saved,Date.now())-cursor));}
+   try{const saved=await commitAutomaticCheckpoint(next,current.revision);adopt(saved);retryAt.current=0;setError(old=>old.startsWith("Dispatcher: ")?"" : old);const cursor=operationsAuthority(saved).cursor;if(Number.isFinite(cursor)){recordPerformance("game-lag",Math.max(0,gameTime(saved,Date.now())-cursor));recordPerformance("checkpoint-simulated-ms",cursor-active.cursor);const slices=diagnostics.lastCheckpointCounts["poe-replay-slices"];replayObservation.current=Number.isSafeInteger(slices)&&Number.isFinite(diagnostics.lastMs)?{revision:saved.revision,slices,computeMs:diagnostics.lastMs}:null;}}
    finally{pending.current=false;syncInFlight.current=null;release();}
-  })().catch(async e=>{retryAt.current=Date.now()+5000;if(latestState.current===current){await refresh();if(latestState.current===current)setError("Dispatcher: "+String(e));}}).finally(()=>{recordPerformance("sync-total",performance.now()-started);autoWorking.current=false;setSimulationInfo(simulationDiagnostics());});
+  })().catch(async e=>{replayObservation.current=null;retryAt.current=Date.now()+5000;if(latestState.current===current){await refresh();if(latestState.current===current)setError("Dispatcher: "+String(e));}}).finally(()=>{recordPerformance("sync-total",performance.now()-started);autoWorking.current=false;setSimulationInfo(simulationDiagnostics());});
  },[wall,s?.revision,weatherRevision,airportInfo]);
  const founded=!!s?.airlineProfile,choosingHub=!founded&&s?.airlineDraft?.step==="homebase",mapOpen=!archived&&(founded||choosingHub)&&tab==="Map";
  useEffect(()=>{if(!mapOpen)return;let frame=0,previous:number|null=null;const tick=(t:number)=>{if(document.visibilityState==="visible"){if(previous!=null)recordPerformance("frame-gap",t-previous);previous=t;}else previous=null;frame=requestAnimationFrame(tick);};frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);},[mapOpen]);
