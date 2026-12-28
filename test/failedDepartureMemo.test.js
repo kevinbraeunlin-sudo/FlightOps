@@ -25,3 +25,9 @@ test("success and exceptions are never cached; failures are bounded",()=>{
  for(let i=0;i<2;i++)assert.throws(()=>memo(data,"verified",inputs,runway,()=>{calls++;throw Error("failure");}),/failure/);
  const reject=()=>{calls++;return null;};memo(data,"base",[2],runway,reject);memo(data,"base",[3],runway,reject);memo(data,"base",[2],runway,reject);assert.equal(calls,7);
 });
+
+test("live non-frozen weather timestamps are not normalized",()=>{
+ const memo=createFailedDepartureMemo(),data={},inputs=[1];let calls=0;
+ for(const observedAt of [1,2])memo(data,"base",inputs,{...runway,wind:{...runway.wind,raw:"METAR",observedAt}},()=>{calls++;return null;});
+ assert.equal(calls,2);
+});
