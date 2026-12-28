@@ -56,5 +56,5 @@ try{
  summary.playerRecorder=await verifyPlayerRecorder(page,url,full,dir);save();
  assert.deepEqual(errors,[]);
  summary.status="completed";summary.final=end;summary.packageRequestsAfterReload=packageRequests;save();
- console.log("NATIVE BROWSER RESULT",JSON.stringify({status:summary.status,completed:end.completed,worker:end.worker,storage:end.storage,exactRestart:true,archiveParity:end.archiveParity,quietCenterParity:end.quietCenterParity,packageRequestsAfterReload:packageRequests}));
+ console.log("NATIVE BROWSER RESULT",JSON.stringify({status:summary.status,completed:end.completed,worker:end.worker,storage:end.storage,exactRestart:true,archiveParity:end.archiveParity,quietCenterParity:end.quietCenterParity,packageRequestsAfterReload:packageRequests,playerRecorder:summary.playerRecorder}));
 }catch(e){summary.status="failed";summary.error=String(e?.stack||e);save();console.error(summary.error);process.exitCode=1;}finally{await browser?.close();}
