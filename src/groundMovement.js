@@ -1,3 +1,4 @@
+import {countPerformance} from "./performanceDiagnostics.js";
 import {mexicoAlternateStands} from "./mmmxStands.js";
 import {stuttgart07Policy,stuttgart07DepartureRunway,stuttgart07PathAllowed} from "./eddsRunwayEntry.js";
 import {eddfPushbackV} from "./eddfFinalStands.js";
@@ -113,7 +114,7 @@ function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,
    candidates.push({rw,node,entry,ahead,remaining});
   }
  }
- candidates.sort((a,b)=>a.ahead-b.ahead||a.node-b.node);
+ countPerformance("trace-runway-entry-candidates",candidates.length);candidates.sort((a,b)=>a.ahead-b.ahead||a.node-b.node);
  let best=null;const alternatives=new Map();
  const runwayEdges=new Set((data.graph.edges||[]).filter(e=>e.kind==="runway").flatMap(e=>[e.from+":"+e.to,e.to+":"+e.from]));
  for(const edge of [...trafficBlocks,...(policy?.blocked||[])])runwayEdges.add(edge);
@@ -143,7 +144,7 @@ function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,
   try{
    const blockedNodeIds=c.rw.nodeIds.filter(n=>n!==c.node);
    const routeRequest={...request,routeMode:option.mode,wayIds:option.wayIds,operatingNetwork:option.operatingNetwork,programmedSegment:option.programmedSegment,speedKt,blockedNodeIds,blockedEdges:entryBlocked};
-   const first=computeTaxiRoute(source,routeRequest);
+   countPerformance("trace-initial-route-attempt");const first=computeTaxiRoute(source,routeRequest);countPerformance("trace-initial-route-found");
    const attempts=[{path:first,blocked:null}];
    // A valid graph path can still lack a physically aligned pushback.
    // Try a bounded number of alternate branches near the stand, preserving
@@ -156,7 +157,7 @@ function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,
     }
    }
    for(const attempt of attempts){try{
-   const path=attempt.path||computeTaxiRoute(source,{...routeRequest,blockedEdges:new Set([...entryBlocked,attempt.blocked])});
+   countPerformance("trace-branch-attempt");const path=attempt.path||computeTaxiRoute(source,{...routeRequest,blockedEdges:new Set([...entryBlocked,attempt.blocked])});countPerformance("trace-branch-path-found");
    if(!stuttgart07PathAllowed(policy,path))continue;
    const points=path.nodes.map(id=>({lat:data.graph.nodes[id].lat,lng:data.graph.nodes[id].lon}));
    let version=3,departure=null;
@@ -165,18 +166,18 @@ function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,
     points.unshift(...release.prefix.slice(0,-1));
     if(turn(release.heading,bearing(points[0],points[1]))>2)continue;
     version=GROUND_VERSION;departure={mode:"rollout"};
-   }else if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2)continue;version=GROUND_VERSION;const configured=standDeparturePreference(profile,airportId,stand.id),config=stand.requiresPushback?{...configured,mode:"pushback"}:stand.driveThrough?{mode:"rollout",directions:[]}:configured;
+   }else if(stand.parkingVersion===2){if(!stand.accessPath?.length||metres(stand.accessPath.at(-1),points[0])>.2){countPerformance("trace-access-mismatch");continue;}version=GROUND_VERSION;const configured=standDeparturePreference(profile,airportId,stand.id),config=stand.requiresPushback?{...configured,mode:"pushback"}:stand.driveThrough?{mode:"rollout",directions:[]}:configured;
     if(config.mode==="rollout"){points.unshift(...stand.accessPath.slice(0,-1));if(turn(stand.heading,bearing(points[0],points[1]))>5)continue;departure={mode:"rollout"};}
-    else{const push=mappedPushback(data,stand,path.nodes,runway.ident,config,modelId);if(!push)continue;departure={mode:"pushback",side:push.side,reverse:push.reverse,tugServiceVersion:1};points.splice(0,points.length,...push.forward);}
+    else{const push=mappedPushback(data,stand,path.nodes,runway.ident,config,modelId);if(!push){countPerformance("trace-mapped-pushback-null");continue;}countPerformance("trace-mapped-pushback-found");departure={mode:"pushback",side:push.side,reverse:push.reverse,tugServiceVersion:1};points.splice(0,points.length,...push.forward);}
    }
    const approachHeading=bearing(points.at(-2),c.entry),runwayHeading=bearing(c.entry,runway.opposite),entryAngle=turn(approachHeading,runwayHeading);
    // No reverse-direction or near U-turn entries. Continue forward on selected runway centerline.
-   if(entryAngle>105)continue;
+   if(entryAngle>105){countPerformance("trace-entry-angle-rejected");continue;}
    const lineUp=offset(c.entry,runwayHeading,Math.min(85,c.remaining*1852*.025)/1852);
    const remaining=distance(lineUp,runway.opposite);
-   if(remaining<c.remaining*.95)continue;
+   if(remaining<c.remaining*.95){countPerformance("trace-remaining-runway-rejected");continue;}
    points.push(lineUp);
-   const plan=buildGroundPlan(points,speedKt,version,modelId,departure,dynamicsVersion);
+   countPerformance("trace-ground-plan-attempt");const plan=buildGroundPlan(points,speedKt,version,modelId,departure,dynamicsVersion);countPerformance("trace-ground-plan-built");
    const compact=departure?.mode==="pushback"&&compactPushbackEligible(data,modelId);
    // Rank by the physical tug + taxi distance, rather than the graph path
    // alone (which misses a reverse reposition and the return to the join).
@@ -185,12 +186,12 @@ function solveGroundDepartureSingle(data,profile,airportId,modelId,stand,runway,
    const fixedRank=option.rank,corridorRank=path.corridorPreserved===false?-1:0;
    const alignedHeading=bearing(lineUp,runway.opposite),components=windComponents(alignedHeading,runway.wind);
    const candidate={score,corridorRank,fixed:option.mode==="full",fixedRank,path,runwayNodeId:c.node,ground:{version,modelId,...(dynamicsVersion?{dynamicsVersion}:{}),standId:stand.id,points,speedKt,durationMs:plan.durationMs,taxiRoute:taxiRouteInfo(path,option,options[0],data),...(departure?{departure}:{})},runway:{...runway,threshold:lineUp,heading:alignedHeading,headwindKt:components?.headwindKt??null,crosswindKt:components?.crosswindKt??null,lengthFt:runway.lengthFt*Math.min(1,remaining/length)}};
-   if(accept&&!accept(candidate))continue;
+   if(accept&&!accept(candidate)){countPerformance("trace-final-handoff-rejected");continue;}countPerformance("trace-candidate-accepted");
    const prior=alternatives.get(c.node);if(!prior||fixedRank>prior.fixedRank||fixedRank===prior.fixedRank&&(corridorRank>prior.corridorRank||corridorRank===prior.corridorRank&&score<prior.score))alternatives.set(c.node,candidate);
    if(!best||fixedRank>best.fixedRank||fixedRank===best.fixedRank&&(corridorRank>best.corridorRank||corridorRank===best.corridorRank&&score<best.score))best=candidate;
    solved=true;if(!compact)break;
-   }catch{}}
-  }catch{}
+   }catch(e){countPerformance("trace-branch-exception:"+String(e?.message??e));}}
+  }catch(e){countPerformance("trace-initial-exception:"+String(e?.message??e));}
   if(solved)solvedRank=option.rank;
   }
  }
