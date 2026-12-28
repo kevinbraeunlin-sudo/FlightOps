@@ -49,6 +49,17 @@ on:
       - 'scripts/benchmark-durable-archive.mjs'
       - 'test/settlementValidationMemo.test.js'
       - 'src/airlinePilot.js'
+      - 'src/poeStandOccupancy.js'
+      - 'src/poeNetworkEdits.js'
+      - 'src/main.tsx'
+      - 'src/TestRecorderPanel.tsx'
+      - 'src/testRecorder.js'
+      - 'src/XpAirportTestPanel.tsx'
+      - 'src/NativeAirportInfrastructure.tsx'
+      - 'src/AirportInfrastructurePage.tsx'
+      - 'test/testRecorder.test.js'
+      - 'test/playerOperations.test.js'
+      - 'scripts/verify-player-recorder.mjs'
       - 'src/clockCore.js'
       - 'src/playerOperations.js'
       - 'scripts/xp-browser-*'
@@ -72,7 +83,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run data:airports
       - name: Verify performance and settlement regressions
-        run: node --test test/airportGeometrySignature.test.js test/nativeWorkerTransport.test.js test/catchupPerformance.test.js test/flightEconomy.test.js test/ownedLifecycleCopy.test.js test/progressiveLifecycle.test.js test/flightHistoryArchive.test.js test/storage.test.js test/durableFlightArchive.test.js test/settlementValidationMemo.test.js test/chunkedFlightArchive.test.js test/passengerDemand.test.js test/quietCenterGround.test.js test/progressiveCenter.test.js
+        run: node --test test/airportGeometrySignature.test.js test/nativeWorkerTransport.test.js test/catchupPerformance.test.js test/flightEconomy.test.js test/ownedLifecycleCopy.test.js test/progressiveLifecycle.test.js test/flightHistoryArchive.test.js test/storage.test.js test/durableFlightArchive.test.js test/settlementValidationMemo.test.js test/chunkedFlightArchive.test.js test/passengerDemand.test.js test/quietCenterGround.test.js test/progressiveCenter.test.js test/testRecorder.test.js test/playerOperations.test.js test/workspaceNavigation.test.js
       - name: Isolated signature benchmark (not a flight test)
         run: node scripts/benchmark-geometry-signature.mjs 5000 100
       - name: Isolated lifecycle copy benchmark (not a flight test)
@@ -86,7 +97,7 @@ jobs:
       - run: npm run data:xp-activation
       - run: node scripts/publish-native-activation.mjs
       - run: npx vite build --config scripts/xp-browser-vite.config.mjs
-      - name: Run real browser save and restart verification
+      - name: Run real browser save, restart and player UI recording verification
         shell: bash
         run: |
           set -euo pipefail
