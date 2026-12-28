@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import {chromium} from "playwright";
 import {AIRPORT_ADMISSION_REGISTRY} from "../src/airportAdmissionRegistry.js";
+import {verifyActualTaxiPaths} from "./verify-actual-taxi-paths.mjs";
 const START=Date.UTC(2026,11,7),DAY=86400000;
 const entry=icao=>AIRPORT_ADMISSION_REGISTRY.airports.find(a=>a.icao===icao);
 const home=entry("MMMX"),destination=entry("MMMY");
@@ -201,6 +202,7 @@ async function verifyFullPlayerSetup(browser,url,dir){
    assert.ok(row.settlement,"Actual arrival did not settle flight");
   }
   assert.equal(runtime.lifecycle.tails[0].airportId,home.airportId);
+  progress.actualTaxiPaths=verifyActualTaxiPaths(backup,dir);
   assert.equal(recording.engine,"POE");assert.equal(recording.active,false);assert.equal(recording.lastCursor,START+DAY);
   assert.ok(recording.samples.some(s=>s.simulation?.mode==="worker"&&s.source==="admitted-native-v1"));
   assert.ok(requests.some(p=>p.endsWith(home.packageSha+".json")));
