@@ -205,6 +205,11 @@ async function verifyFullPlayerSetup(browser,url,dir){
   progress.actualTaxiPaths=verifyActualTaxiPaths(backup,dir);
   assert.equal(recording.engine,"POE");assert.equal(recording.active,false);assert.equal(recording.lastCursor,START+DAY);
   assert.ok(recording.samples.some(s=>s.simulation?.mode==="worker"&&s.source==="admitted-native-v1"));
+  const maxRecordedSlices=Math.max(0,...recording.samples.map(s=>s.simulation?.checkpointCounts?.["poe-replay-slices"]??0));
+  const checkpointRevisions=final.revision-started.revision-1; // one player clock action; all other revisions are automatic sync
+  assert.ok(maxRecordedSlices>1&&maxRecordedSlices<=4,"Player recorder did not observe a committed multi-hour batch");
+  assert.ok(checkpointRevisions>0&&checkpointRevisions<24,"Actual player UI did not reduce 24 hourly checkpoint commits");
+  progress.adaptive={checkpointRevisions,maxRecordedSlices,hourlyReference:24};
   assert.ok(requests.some(p=>p.endsWith(home.packageSha+".json")));
   assert.ok(requests.some(p=>p.endsWith(destination.packageSha+".json")));
   assert.deepEqual(errors,[]);
@@ -212,7 +217,7 @@ async function verifyFullPlayerSetup(browser,url,dir){
   fs.writeFileSync(dir+"/full-player-setup-recording.json",JSON.stringify(recording));
   stage("completed",{revision:backup.state.revision,completedFlights:rows.length,samples:recording.samples.length,cursor:runtime.lifecycle.cursor});
   progress.status="completed";progress.packageRequests=requests;save();
-  return {allSetupThroughUI:true,actualAutomaticSync:true,completedFlights:rows.length,source:runtime.scenario.nativeSourceMode,stages:stages.map(s=>s.name),revision:backup.state.revision};
+  return {allSetupThroughUI:true,actualAutomaticSync:true,completedFlights:rows.length,adaptive:progress.adaptive,source:runtime.scenario.nativeSourceMode,stages:stages.map(s=>s.name),revision:backup.state.revision};
  }catch(e){progress.status="failed";progress.error=String(e?.stack||e);progress.packageRequests=requests;progress.pageErrors=errors;save();await page.screenshot({path:dir+"/full-player-setup-failure.png",fullPage:true}).catch(()=>{});throw e;}
  finally{await context.close();}
 }
