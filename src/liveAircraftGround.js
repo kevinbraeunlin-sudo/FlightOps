@@ -71,6 +71,14 @@ export function liveShape(p,modelId,origin,towAttached=false){
 export function liveSweep(path,from,to,origin,stable=false,towAttached=false){
  return sweep(path,from,to,origin,stable,towAttached,null);
 }
+// A synchronous read-only scan of ONE immutable path and airport origin.
+// Reuse only the existing exact fixed curve bins. Endpoints, partial
+// straight sweeps and every intersection test remain fresh. No state,
+// cross-checkpoint cache, traffic snapshot or saved movement is retained.
+export function createStableSweepScan(path,origin,towAttached=false){
+ const cache=new WeakMap();
+ return (from,to)=>sweep(path,from,to,origin,true,towAttached,cache);
+}
 // Private one-tick cache: only fixed, whole-primitive curve bins have
 // invariant geometry across candidate braking distances. All partial
 // straight sweeps, endpoints and collision tests are freshly evaluated.

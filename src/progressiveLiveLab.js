@@ -228,7 +228,8 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
    const eligible=integrated?airportRunwayCandidates(origin,g?.pose?.heading??0,"arrival",env,ctx.profile,t.modelId):[];
    const runways=runway?eligible.filter(x=>x.ident===runway.ident):eligible;
    const probe=integrated?createArrivalPlanProbe(ctx,t,r,at,barriers,runways):null;
-   r.arrivalStand=reserveArrivalStand(ctx,s,t,r,at,barriers,r.destinationId===origin.id?localVehicles():[],trigger,runway,probe);
+   countPerformance("poe-arrival-stand-attempts");
+   r.arrivalStand=measurePerformance("poe-detail-arrival-stand-plan",()=>reserveArrivalStand(ctx,s,t,r,at,barriers,r.destinationId===origin.id?localVehicles():[],trigger,runway,probe));
   });
  }
  // Commit an inbound runway in the terminal descent, before Approach handoff.
@@ -246,7 +247,11 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   if(approachEnabled){g.approach=beginApproach(g.approachHandoff,route(r).destination,t.modelId,at,ctx.environmentAt(at),ctx.profile,g.arrivalIntent?.runway?.ident);g.stage="Approach "+g.approach.stage.toLowerCase();updateArrivalStand(t,r,at,"Approach entry",g.approach.runway);}
   else updateArrivalStand(t,r,at,"Center handoff");
  }
- function selectRollout(t,r,g,at,traffic){
+ function selectRollout(...args){
+  countPerformance("poe-arrival-rollout-attempts");
+  return measurePerformance("poe-detail-arrival-rollout",()=>selectRolloutImpl(...args));
+ }
+ function selectRolloutImpl(t,r,g,at,traffic){
   const l=g.landing,reserved=r.arrivalStand?.status==="Reserved"?r.arrivalStand.stand:null;
   const old=l.exit,elapsed=old?(at-(old.startedAt??l.touchdownAt))/1000:0;
   // Do not reapply touchdown delay or reset braking on an in-progress plan.
@@ -259,7 +264,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   // Early reservation may still be pending at touchdown. Use the same
   // compatible/free stand pool as Ground for a read-only exit forecast.
   // No reservation or airport admission is created by this lookahead.
-  const pool=arrivalStandPool(ctx,s,t,r,at,barriers,vehicles,l.plan),forecast=[];
+  const pool=measurePerformance("poe-detail-arrival-stand-pool",()=>arrivalStandPool(ctx,s,t,r,at,barriers,vehicles,l.plan)),forecast=[];
   if(pool){
    let remaining=[...pool.remaining];
    for(let i=0;i<8&&remaining.length;i++){
@@ -271,14 +276,19 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   const stand=forecast[0]??null;
   const candidates=mode=>progressiveExitCandidates(ctx.data,origin,barriers,l,g.pose,vehicles,owners,t.id,mode,a,delay,!!stand);
   const gateCache=new Map();
+  // chooseRollout shallow-copies only the selected exit and adds its
+  // start time. Its path, chain and release geometry remain identical.
+  // Cache within this decision only; no claim survives a traffic change.
+  const gateKey=e=>e.path??e;
   const gate=e=>{
-   if(gateCache.has(e))return gateCache.get(e)?.distance??null;
+   const key=gateKey(e);
+   if(gateCache.has(key)){countPerformance("poe-arrival-taxi-lookahead-hits");return gateCache.get(key)?.distance??null;}
    const pose=exitPose(e,e.durationMs,l.plan.fieldFt);
    for(const candidate of forecast){
     const distance=predictedArrivalTaxiDistance(ctx,t,r,e,pose,barriers,candidate);
-    if(Number.isFinite(distance)){gateCache.set(e,{stand:candidate,distance});return distance;}
+    if(Number.isFinite(distance)){gateCache.set(key,{stand:candidate,distance});return distance;}
    }
-   gateCache.set(e,null);return null;
+   gateCache.set(key,null);return null;
   };
   // Once on the runway physical clearance is paramount. Prefer a reachable
   // exit if it meets the current arrival deadline; otherwise retain the
@@ -290,10 +300,9 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
   };
   const attachStand=choice=>{
    if(!choice||!integratedArrivalRequired(r.destinationId))return choice;
-   // chooseRollout clones the exit. Recompute the read-only taxi plan for
-   // the exact selected exit, rather than mislabeling a different stand.
+   // The shallow clone retains the exact candidate path identity.
    gate(choice.exit);
-   const match=gateCache.get(choice.exit);
+   const match=gateCache.get(gateKey(choice.exit));
    if(match){
     choice.decision={...choice.decision,standId:match.stand.id,standLabel:match.stand.label,taxiM:match.distance};
     if(r.arrivalStand?.stand?.id!==match.stand.id)r.arrivalStand=groundArrivalReservation(r,t,match.stand,at);

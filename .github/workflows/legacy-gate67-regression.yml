@@ -23,5 +23,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Verify blocked dated service recovery and daily timetable
         run: node --test test/blockedDepartureExpiry.test.js test/progressiveGround.test.js test/passengerBookings.test.js
+      - name: Verify identical arrival envelopes, clearance, taxi and replay
+        run: node --test test/liveAircraftGround.test.js test/progressiveRunwayExit.test.js test/progressiveTaxiIn.test.js test/progressiveLanding.test.js
       - name: Replay real legacy airport geometry with production planner
         run: node scripts/replay-legacy-gate67.mjs

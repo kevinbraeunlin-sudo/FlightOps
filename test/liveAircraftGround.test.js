@@ -1,6 +1,6 @@
 import test from "node:test";import assert from "node:assert/strict";
 import {offset,distance} from "../src/runwayPlanning.js";
-import {liveGroundPath,livePose,liveShape,liveSweep,liveRunwayLimit,stepLiveGround,GROUND_FOLLOW_GAP_M} from "../src/liveAircraftGround.js";
+import {liveGroundPath,livePose,liveShape,liveSweep,createStableSweepScan,liveRunwayLimit,stepLiveGround,GROUND_FOLLOW_GAP_M} from "../src/liveAircraftGround.js";
 import {footprintsOverlap} from "../src/aircraftFootprints.js";
 const o={lat:48.69,lng:9.22},p=(bearing,m)=>offset(o,bearing,m/1852);
 const path=liveGroundPath([p(270,150),p(90,250)],"a320neo",22.5),moving=(id,s=0)=>({id,modelId:"a320neo",path,s,v:0,end:path.length,pose:livePose(path,s),priority:id});
@@ -357,5 +357,18 @@ test("per-tick stable curve cache exactly matches uncached motion for mixed mode
    assert.ok(!footprintsOverlap(liveShape(a.pose,modelId,o,towAttached),liveShape(b.pose,b.modelId,o)));
   }
   assert.ok(moved>0);
+ }
+});
+
+test("arrival scan reuses only identical curve envelopes, including after nonmonotone queries",()=>{
+ for(const modelId of ["a320neo","787-9","a380-800"]){
+  const road=liveGroundPath([p(270,150),o,p(0,160),p(45,300)],modelId,22.5);
+  assert.ok(road.parts.some(row=>row.p.control));
+  for(const tow of [false,true]){
+   const scan=createStableSweepScan(road,o,tow);
+   const before=JSON.stringify(road);
+   for(const [a,b] of [[0,road.length],[10,road.length],[road.length*.5,road.length],[0,30],[road.length,road.length],[0,road.length]])assert.deepEqual(scan(a,b),liveSweep(road,a,b,o,true,tow));
+   assert.equal(JSON.stringify(road),before);
+  }
  }
 });

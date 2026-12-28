@@ -1,3 +1,4 @@
+import {measurePerformance,countPerformance} from "./performanceDiagnostics.js";
 // POE-06 Ground Taxi-in I: actual mapped release to compatible stand,
 // shared live Ground protection and stable stand allocation. Game only.
 import {bearing,distance} from "./runwayPlanning.js";
@@ -102,7 +103,11 @@ export function previewTaxiInToStand(ctx,modelId,stand,g,barriers){
  const release=releaseNode(ctx.data,g.landing.exit,g.pose);if(release==null)return null;
  try{return planToStand(ctx,{modelId},g,validateStand(stand,{allowXpArrival:xpArrivalStandAdmitted(ctx,stand,modelId)}),ctx.profile.homebase,barriers,release);}catch{return null;}
 }
-export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehicles=[],rollingJoin=false){
+export function prepareProgressiveTaxiIn(...args){
+ countPerformance("poe-arrival-taxi-in-attempts");
+ return measurePerformance("poe-detail-arrival-taxi-in-plan",()=>prepareProgressiveTaxiInImpl(...args));
+}
+function prepareProgressiveTaxiInImpl(ctx,state,tail,record,at,barriers,vehicles=[],rollingJoin=false){
  const origin=ctx.profile.homebase,g=record.groundPreview;
  if(tail.phase!=="Taxi-in"||tail.airportId!==origin.id||g?.landing?.stage!=="Vacated"||!ctx.data?.graph?.nodes)return null;
  const release=releaseNode(ctx.data,g.landing.exit,g.pose);if(release==null)return null;
@@ -128,7 +133,11 @@ export function prepareProgressiveTaxiIn(ctx,state,tail,record,at,barriers,vehic
 // Plan a moving handoff while the aircraft is already physically clear.
 // The virtual endpoint is used solely for route search, never as a new
 // actual pose. The joined path is admitted from the exact current progress.
-export function prepareRollingTaxiIn(ctx,state,tail,record,at,barriers,vehicles=[],owners=[]){
+export function prepareRollingTaxiIn(...args){
+ countPerformance("poe-arrival-rolling-handoff-attempts");
+ return measurePerformance("poe-detail-arrival-rolling-handoff",()=>prepareRollingTaxiInImpl(...args));
+}
+function prepareRollingTaxiInImpl(ctx,state,tail,record,at,barriers,vehicles=[],owners=[]){
  const g=record.groundPreview,l=g?.landing,e=l?.exit,origin=ctx.profile.homebase;
  const fail=reason=>{if(ctx.xpStagingArrival||ctx.xpStagingArrivals||ctx.xpStagingCases)g.rollingTaxiInReason=reason;return null;};
  if(tail.phase!=="Taxi-in"||l?.stage!=="Runway clear"||!e?.path)return null;
@@ -153,7 +162,11 @@ export function prepareRollingTaxiIn(ctx,state,tail,record,at,barriers,vehicles=
 
 // Read-only lookahead from a verified candidate release point. Reuse exactly
 // the same directed taxi-in geometry and preference policy as Ground.
-export function predictedArrivalTaxiPlan(ctx,tail,record,exit,releasePose,barriers,stand=record.arrivalStand?.status==="Reserved"?record.arrivalStand.stand:null){
+export function predictedArrivalTaxiPlan(...args){
+ countPerformance("poe-arrival-taxi-lookahead-attempts");
+ return measurePerformance("poe-detail-arrival-taxi-lookahead",()=>predictedArrivalTaxiPlanImpl(...args));
+}
+function predictedArrivalTaxiPlanImpl(ctx,tail,record,exit,releasePose,barriers,stand=record.arrivalStand?.status==="Reserved"?record.arrivalStand.stand:null){
  if(!stand)return null;
  const g={...record.groundPreview,pose:releasePose,landing:{...record.groundPreview.landing,exit}};
  try{

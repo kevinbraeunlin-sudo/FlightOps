@@ -245,3 +245,24 @@ test("stopped native arrival retains a clear exit and can inspect a later mapped
  assert.ok(blocked.some(e=>e.node===5));assert.ok(blocked.every(e=>e.node!==2));
  assert.deepEqual(probe(),all);
 });
+
+import {createStableSweepScan as arrivalScan,liveRunwayIntrusion as arrivalIntrusion,liveShapesConflict as arrivalConflict} from "../src/liveAircraftGround.js";
+import {exitRemainingShapes as remainingExitShapes} from "../src/progressiveRunwayExit.js";
+import {capturePerformance as captureArrivalPerformance} from "../src/performanceDiagnostics.js";
+test("exit clearance scan has exact uncached envelopes and first clear time",()=>{
+ const replay=captureArrivalPerformance(()=>progressiveExitCandidates(data,o,barriers,landing,pose,[],[],1));
+ assert.ok(replay.value.length);
+ assert.equal(replay.counts["poe-arrival-exit-searches"],1);
+ assert.equal(replay.counts["poe-arrival-exit-candidates"],replay.value.length);
+ assert.ok(Number.isFinite(replay.timings["poe-detail-arrival-exit-plan"]));
+ for(const e of replay.value){
+  const scan=arrivalScan(e.path,o),shapes=barriers.filter(b=>b.key===plan.key||e.crossingKeys?.includes(b.key)).map(b=>b.shape);
+  let first=e.durationMs;
+  for(let ms=Math.ceil(e.brake.seconds)*1000;ms<e.durationMs;ms+=1000){
+   const q=exitPose(e,ms,plan.fieldFt),uncached=remainingExitShapes(e,q,ms,o);
+   assert.deepEqual(remainingExitShapes(e,q,ms,o,scan),uncached);
+   if(first===e.durationMs&&!arrivalIntrusion(q,e.modelId,o,barriers).length&&!arrivalConflict(uncached,shapes))first=ms;
+  }
+  assert.equal(e.clearMs,first);
+ }
+});

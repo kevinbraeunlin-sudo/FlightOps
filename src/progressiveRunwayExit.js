@@ -1,3 +1,4 @@
+import {measurePerformance,countPerformance} from "./performanceDiagnostics.js";
 // POE-06 Landing II: verified local runway exit, no remote ground geometry or gate allocation.
 // Game-only kinematics and conservative continuous swept protection.
 import {bearing,distance,interpolate,offset} from "./runwayPlanning.js";
@@ -6,7 +7,7 @@ import {runwayConnections} from "./taxiRouting.js";
 import {surfaceEdgeAllowed} from "./airportSurfacePolicy.js";
 import {buildSmoothGroundPlan,smoothGroundPosition,groundPrimitivePosition} from "./smoothGroundMotion.js";
 import {landingBrakeProfile,progressiveExitBrakePlan,progressiveBrakeAt} from "./progressiveLandingBrake.js";
-import {liveShape,liveSweep,liveShapesConflict,liveStoppingShapes,liveRunwayIntrusion} from "./liveAircraftGround.js";
+import {liveShape,liveSweep,createStableSweepScan,liveShapesConflict,liveStoppingShapes,liveRunwayIntrusion} from "./liveAircraftGround.js";
 import {straightSweep,footprintCorners} from "./aircraftFootprints.js";
 import {finalCoordinates} from "./progressiveApproach.js";
 import {taxiDynamics} from "./taxiDynamics.js";
@@ -42,7 +43,11 @@ function adjacency(data,modelId){
  }
  for(const v of m.values())v.sort((a,b)=>a.to-b.to);return m;
 }
-export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehicles=[],owners=[],id=null,brakeMode="Normal",initialDecel=0,delay=null,includeHandoffs=false){
+export function progressiveExitCandidates(...args){
+ countPerformance("poe-arrival-exit-searches");
+ return measurePerformance("poe-detail-arrival-exit-plan",()=>progressiveExitCandidatesImpl(...args));
+}
+function progressiveExitCandidatesImpl(data,origin,barriers,landing,pose,vehicles=[],owners=[],id=null,brakeMode="Normal",initialDecel=0,delay=null,includeHandoffs=false){
  const stopped=pose.groundSpeedKt<=1e-6&&landing.stage==="Awaiting runway exit";
  if(!data?.graph?.nodes||!Array.isArray(data.graph.edges)||landing.plan.airportId!==origin.id||pose.airborne||!stopped&&pose.groundSpeedKt<=30)return [];
  const plan=landing.plan,own=barriers.filter(b=>b.key===plan.key),foreign=barriers.filter(b=>b.key!==plan.key);
@@ -185,13 +190,21 @@ export function progressiveExitCandidates(data,origin,barriers,landing,pose,vehi
  }
  // Use the same sampled footprint and remaining swept path as actual
  // runway release, not the time when the aircraft's centre crosses a line.
- for(const e of candidates){
-  e.clearMs=e.durationMs;
-  for(let ms=Math.ceil(e.brake.seconds)*1000;ms<e.durationMs;ms+=1000){
-   const q=exitPose(e,ms,plan.fieldFt),protectedRunways=barriers.filter(b=>b.key===plan.key||e.crossingKeys?.includes(b.key));
-   if(!liveRunwayIntrusion(q,e.modelId,origin,barriers).length&&!liveShapesConflict(exitRemainingShapes(e,q,ms,origin),protectedRunways.map(b=>b.shape))){e.clearMs=ms;break;}
+ countPerformance("poe-arrival-exit-candidates",candidates.length);
+ measurePerformance("poe-detail-arrival-exit-clearance-scan",()=>{
+  for(const e of candidates){
+   e.clearMs=e.durationMs;
+   const protectedShapes=barriers.filter(b=>b.key===plan.key||e.crossingKeys?.includes(b.key)).map(b=>b.shape);
+   const sweepScan=createStableSweepScan(e.path,origin);
+   for(let ms=Math.ceil(e.brake.seconds)*1000;ms<e.durationMs;ms+=1000){
+    const q=exitPose(e,ms,plan.fieldFt);
+    if(!liveRunwayIntrusion(q,e.modelId,origin,barriers).length){
+     countPerformance("poe-arrival-exit-clearance-sweeps");
+     if(!liveShapesConflict(exitRemainingShapes(e,q,ms,origin,sweepScan),protectedShapes)){e.clearMs=ms;break;}
+    }
+   }
   }
- }
+ });
  return candidates.sort((a,b)=>a.clearMs-b.clearMs||a.durationMs-b.durationMs||a.node-b.node);
 }
 export function planProgressiveExit(data,origin,barriers,landing,pose,vehicles=[],owners=[],id=null){
@@ -222,11 +235,12 @@ export function exitPathProgress(e,elapsed){
  const row=e.path.parts.find(x=>x.p.sourcePartIndex===seg.p.sourcePartIndex);
  return row?row.start+seg.from+(seg.to-seg.from)*frac:0;
 }
-export function exitRemainingShapes(e,pose,elapsed,origin){
- if(elapsed<e.brake.seconds*1000)return [straightSweep(liveShape(pose,e.modelId,origin),metres(pose,e.start)),...liveSweep(e.path,0,e.path.length,origin,true)];
+export function exitRemainingShapes(e,pose,elapsed,origin,sweepScan=null){
+ const shapes=(from,to)=>sweepScan?sweepScan(from,to):liveSweep(e.path,from,to,origin,true);
+ if(elapsed<e.brake.seconds*1000)return [straightSweep(liveShape(pose,e.modelId,origin),metres(pose,e.start)),...shapes(0,e.path.length)];
  // Use the very same fixed curve bins as the shared Ground solver.
  // A shrinking reservation must not acquire differently oriented boxes.
- return liveSweep(e.path,exitPathProgress(e,elapsed),e.path.length,origin,true);
+ return shapes(exitPathProgress(e,elapsed),e.path.length);
 }
 // Reuse precisely the verified exit geometry, not a separately rounded
 // taxi route. Ground's ordinary stopping-envelope solver owns this path.
