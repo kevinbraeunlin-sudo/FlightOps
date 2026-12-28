@@ -7,7 +7,9 @@ import {xpContourSurface,xpDiagnosticStandCompatibility} from "./xplaneFleetCont
 import {recoverXpStandAccessCandidates,buildXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
 import {xpSourceNodeIndex} from "./xplaneMandatoryTaxi.js";
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
-import {liveGroundPath,livePose,runwayBarriers,liveRunwayIntrusion} from "./liveAircraftGround.js";
+import {liveGroundPath,livePose,runwayBarriers,liveRunwayIntrusion,liveSweep,liveShapesConflict} from "./liveAircraftGround.js";
+import {surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
+import {verifiedTaxiInLimit} from "./taxiInProtection.js";
 import {bearing,distance} from "./runwayPlanning.js";
 import {validateStand} from "./gatePlanning.js";
 import {xpArrivalCase} from "./xpStagingCases.js";
@@ -25,6 +27,29 @@ export function arrivalHandoffBlockedEdges(data,anchor,heading){
  }
  return [...result];
 }
+// Source-bound special-heavy preflight only. Never broaden existing package
+// combinations or route permissions for other aircraft/airports.
+function heavyCrossingScope(pack,modelId,standId){
+ return pack.code==="MMMX"&&modelId==="a380-800"&&["xp-stand/33","xp-stand/36"].includes(standId)&&pack.xpHeavyChart?.stands.some(s=>s.standId===standId&&s.status==="matched"&&s.modelIds.includes(modelId));
+}
+// Start at the mapped runway connection, NOT an invented release point.
+// This is only a network/geometry probe; live rollout still needs its own
+// braking, exit reservation and verified actual taxi handoff.
+function verifiedCrossingArrival(pack,airport,barriers,rw,route,points,modelId){
+ const full=[...route.nodes.map(n=>coord(pack.graph.nodes[n])),...points.slice(1)];
+ const path=liveGroundPath(full,modelId,22.5),own=barriers.filter(b=>rw.ref.split("/").includes(b.key.split("/")[0])&&rw.ref.split("/").includes(b.key.split("/")[1])),foreign=barriers.filter(b=>!own.includes(b));
+ if(!own.length||!foreign.length)return false;
+ let from=null,seenOwn=false;
+ for(let s=0;s<path.length;s+=1){
+  const shapes=liveSweep(path,s,Math.min(s+1,path.length),airport,true),onOwn=liveShapesConflict(shapes,own.map(b=>b.shape));
+  if(onOwn)seenOwn=true;
+  if(liveShapesConflict(shapes,foreign.map(b=>b.shape))&&from===null)return false;
+  if(seenOwn&&!onOwn){from=s;break;}
+ }
+ if(from===null||from<=0||liveShapesConflict(liveSweep(path,from,path.length,airport,true),own.map(b=>b.shape)))return false;
+ const limit=verifiedTaxiInLimit(path,barriers,airport,from);
+ return !!limit&&limit.kind==="runway crossing required";
+}
 export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200",standIds=null}={}){
  if(pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false||pack.code!==(source.metadata?.icao_id||source.metadata?.icao_code||source.ident)||preview.airportId!==pack.airportId)throw Error("Matched staging source required");
  const model=getAircraft(modelId),code=aircraftCode(model?.wingspanM);
@@ -37,7 +62,7 @@ export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200",sta
  const runwayFeatures=pack.features.filter(f=>f.id.startsWith("xp-runway/")),allRunwayNodes=[...new Set(runwayFeatures.flatMap(f=>f.nodeIds))];
  for(const {s,i} of requested){
   const standId="xp-stand/"+i,first=recoverXpStandAccessCandidates(source,surface,code,"arrival",[i])[0];
-  const failures=[],seen=new Set();let selected=null;
+  const failures=[],seen=new Set(),heavy=heavyCrossingScope(pack,modelId,standId);let selected=null;
   function verify(local){
   const key=JSON.stringify([local.networkSourceNode,local.edgeIndex,local.directedSourceNodes,local.joinFraction]);
   if(seen.has(key))return null;seen.add(key);
@@ -55,11 +80,13 @@ export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200",sta
    const heading=livePose(path,0).heading;
    blockedEdges=arrivalHandoffBlockedEdges(data,anchor,heading);
    for(const rw of runwayFeatures)for(const runwayNodeId of runwayConnections(data,rw.id))for(const runwayEnd of rw.ref.split("/")){
-    try{
-     const route=computeTaxiRoute(data,{standId,modelId,runwayId:rw.id,runwayEnd,runwayNodeId,direction:"arrival",routeMode:"network",wayIds:[],speedKt:22.5,blockedNodeIds:allRunwayNodes.filter(n=>n!==runwayNodeId),blockedEdges});
+    if(heavy&&!surfaceRunwayAllowed(airport,runwayEnd,modelId))continue;
+    for(const allowCrossing of heavy?[false,true]:[false])try{
+     const route=computeTaxiRoute(data,{standId,modelId,runwayId:rw.id,runwayEnd,runwayNodeId,direction:"arrival",routeMode:"network",wayIds:[],speedKt:22.5,blockedNodeIds:(allowCrossing?rw.nodeIds:allRunwayNodes).filter(n=>n!==runwayNodeId),blockedEdges});
      if(route.nodes.length<2||route.nodes[0]!==runwayNodeId||route.nodes.at(-1)!==anchor){rejected.endpoint++;continue;}
      if(turn(bearing(coord(pack.graph.nodes[route.nodes.at(-2)]),coord(pack.graph.nodes[anchor])),heading)>90){rejected.heading++;continue;}
-     connections.push({runwayId:rw.id,runwayEnd,runwayNodeId,nodes:route.nodes,distanceM:route.distanceM});
+     if(allowCrossing&&!verifiedCrossingArrival(pack,airport,barriers,rw,route,points,modelId))throw Error("Unverified physical arrival crossing");
+     connections.push({runwayId:rw.id,runwayEnd,runwayNodeId,nodes:route.nodes,distanceM:route.distanceM,...(allowCrossing?{crossingPreflight:true}:{})});break;
      }catch(e){rejected.routing++;const reason=String(e?.message||e);routeErrors.set(reason,(routeErrors.get(reason)??0)+1);}
    }
    if(!connections.length)throw Error("No directed runway-to-arrival-access route");
@@ -75,7 +102,7 @@ export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200",sta
    }
   }
   if(selected)result.push(selected);
-  else excluded.push({standId,reason:failures[0]?.reason??"Independent arrival path unresolved",attempts:failures});
+  else excluded.push({standId,reason:failures[0]?.reason??"Independent arrival path unresolved",attempts:failures,...(heavy?{localCandidates:seen.size}:{})});
  }
  return {airportId:pack.airportId,icao:pack.code,modelId,status:result.length?"arrival-candidates-ready":"arrival-candidates-blocked",candidates:result,excluded,operational:false,productionReady:false};
 }

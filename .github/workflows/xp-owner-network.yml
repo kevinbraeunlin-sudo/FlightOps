@@ -6,6 +6,10 @@ on:
       - 'scripts/audit-xp-owner-network.mjs'
       - 'src/xpStagedAircraft.js'
       - 'src/airportSurfacePolicy.js'
+      - 'src/xplanePoeArrival.js'
+      - 'src/xplanePoeGround.js'
+      - 'src/taxiInProtection.js'
+      - 'src/progressiveTaxiIn.js'
       - 'test/xpOwnerNetworkPolicy.test.js'
       - '.github/workflows/xp-owner-network.yml'
   workflow_dispatch:

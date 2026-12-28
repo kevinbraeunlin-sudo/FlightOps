@@ -7,7 +7,7 @@ import {distance,bearing,interpolate} from "./runwayPlanning.js";
 import {towerPlan} from "./progressiveTower.js";
 import {verifyXpDepartureCrossings,xpDepartureBlockedRunwayNodes} from "./xpDepartureCrossingPreflight.js";
 import {computeTaxiRoute,runwayConnections} from "./taxiRouting.js";
-import {surfaceEdgeAllowed,surfaceRunwayAllowed} from "./airportSurfacePolicy.js";
+import {surfaceEdgeAllowed,surfaceRunwayAllowed,requiredDepartureTow} from "./airportSurfacePolicy.js";
 import {taxiRouteInfo} from "./groundTraffic.js";
 import {xpDepartureCase} from "./xpStagingCases.js";
 
@@ -70,6 +70,8 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
  // full native preflight, try directed taxi edges through foreign runway
  // connection nodes. No longitudinal runway graph edges or size waiver.
  for(const allowDepartureCrossings of towerTrial?[false,true]:[false])for(const id of choices)for(const trial of departureTrials.filter(a=>a.standId===id)){
+  const rawStand=source.stands[Number(id.split("/")[1])];
+  if(requiredDepartureTow(airport,{label:rawStand?.name},modelId)){failures.push({standId:id,reason:"Special towing procedure required; verified release not configured"});continue;}
   const candidate=buildXpBaselineMovement(data,source,preview,{standId:id,runwayEnd,modelId,departureTrials:[trial],departureOnly:towerTrial,includeDepartureAlternatives:towerTrial,departureWaypointNodeIds,allowDepartureCrossings});
   if(candidate.status!=="baseline-paths-ready"){failures.push({standId:id,reason:"No connected baseline path",details:candidate.failures});continue;}
   const {departure}=candidate,raw=source.stands[Number(id.split("/")[1])];
@@ -122,7 +124,7 @@ function admission(ctx,route,modelId,stand,runways){
  const airTrial=air?.operational===false&&air?.productionReady===false&&air.originId===d?.airportId&&air.destinationId===route.destination?.id&&air.modelId===modelId&&xpStagingRouteSupported(d?.code,target?.code,air?.arrivalTaxi)&&isStaging(target)&&target.airportId===route.destination?.id&&air.destinationFetchedAt===target.fetchedAt&&ctx.mappedAirports?.some(a=>a.id===target.airportId&&a.icao===target.code)&&ctx.departureEnabled===true&&ctx.centerEnabled===true&&ctx.approachEnabled===true;
  const arrivalTrial=airTrial&&air.arrivalTaxi===true&&ctx.taxiInEnabled===true&&arrival?.status==="ready"&&arrival.airportId===target.airportId&&arrival.icao===target.code&&arrival.fetchedAt===target.fetchedAt&&arrival.modelId===modelId&&arrival.operational===false&&arrival.productionReady===false;
  const landingTrial=airTrial&&air.landingAndExit===true&&ctx.landingEnabled===true&&ctx.runwayExitEnabled===true&&(ctx.taxiInEnabled===false&&ctx.earlyStandEnabled===false||arrivalTrial);
- return isStaging(d)&&(ctx.towerEnabled===false||ctx.towerEnabled===true&&p?.towerTrial===true&&(ctx.landingEnabled===false&&(ctx.departureEnabled===false||airTrial&&ctx.earlyStandEnabled===false)||landingTrial))&&p?.status==="ready"&&p.productionReady===false&&p.operational===false&&p.airportId===d.airportId&&p.code===d.code&&p.fetchedAt===d.fetchedAt&&route.origin.id===d.airportId&&modelId===p.modelId&&stand?.id===p.stand.id&&samePose({...stand.position,heading:stand.heading},{...p.stand.position,heading:p.stand.heading})&&runways.some(r=>r.ident===p.runwayEnd)?p:null;
+ return isStaging(d)&&(ctx.towerEnabled===false||ctx.towerEnabled===true&&p?.towerTrial===true&&(ctx.landingEnabled===false&&(ctx.departureEnabled===false||airTrial&&ctx.earlyStandEnabled===false)||landingTrial))&&p?.status==="ready"&&!requiredDepartureTow(d,stand,modelId)&&p.productionReady===false&&p.operational===false&&p.airportId===d.airportId&&p.code===d.code&&p.fetchedAt===d.fetchedAt&&route.origin.id===d.airportId&&modelId===p.modelId&&stand?.id===p.stand.id&&samePose({...stand.position,heading:stand.heading},{...p.stand.position,heading:p.stand.heading})&&runways.some(r=>r.ident===p.runwayEnd)?p:null;
 }
 export function prepareXpPoeGround(ctx,route,modelId,stand,at,runways){
  const p=admission(ctx,route,modelId,stand,runways);

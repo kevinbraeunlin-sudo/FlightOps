@@ -18,6 +18,13 @@ import {surfaceRunwayAllowed,requiredDepartureTow} from "../src/airportSurfacePo
 import {normalizeXpSourceIndex,verifyXpSourceBytes} from "../src/xpSourceAcquisition.js";
 import {airportAdmission} from "../src/airportAdmission.js";
 import {distance} from "../src/runwayPlanning.js";
+import {airportRunwayCandidates,offset} from "../src/runwayPlanning.js";
+import {landingPlan,LANDING_TOUCHDOWN_M} from "../src/progressiveLanding.js";
+import {performanceProfile,casToTas} from "../src/flightPerformance.js";
+import {progressiveExitCandidates,exitPose} from "../src/progressiveRunwayExit.js";
+import {predictedArrivalTaxiPlan} from "../src/progressiveTaxiIn.js";
+import {runwayBarriers} from "../src/liveAircraftGround.js";
+import {validateStand} from "../src/gatePlanning.js";
 const code=process.argv[2];assert.ok(["MMMX","EDDM"].includes(code));
 const models=["777-300er","787-9","a380-800"],dir="xp-network-audit";fs.mkdirSync(dir,{recursive:true});
 const sha=(x)=>createHash("sha256").update(x).digest("hex");
@@ -72,6 +79,25 @@ try{
    if(!s.eligible||s.kind!=="gate"){attempt.reason=s.reason??"Not passenger gate";save();continue;}
    try{
     const arrival=stageXpArrivalStands(pack,source,preview,modelId,{standIds:[s.id]});
+    if(code==="MMMX"&&modelId==="a380-800"){
+     attempt.arrivalDetails={excluded:arrival.excluded,connections:arrival.connections};
+     attempt.actualExitHandoffs=[];
+     const stand=arrival.stands[0],barriers=runwayBarriers(pack,airport);
+     if(stand){
+      const ctx={data:pack,profile:{homebase:airport,fleet:[],airportPreferences:[]},xpStagingArrival:arrival,xpStagingAirTrial:{destinationId:airport.id,destinationFetchedAt:pack.fetchedAt,modelId,arrivalTaxi:true,operational:false,productionReady:false}};
+      const fieldFt=airport.elevationFt;
+      for(const runway of airportRunwayCandidates(airport,0,"arrival",{wall:0,runways:{[airport.id]:runways},winds:{}},null,modelId)){
+       const plan=landingPlan({destinationId:airport.id,runway,fieldFt},modelId,airport,barriers);if(!plan)continue;
+       const pose={...offset(plan.threshold,plan.heading,LANDING_TOUCHDOWN_M/1852),heading:plan.heading,altitudeFt:fieldFt,aglFt:0,airborne:false,groundSpeedKt:casToTas(performanceProfile(modelId).approachIAS,fieldFt)};
+       const landing={plan,modelId,stage:"Landing roll",touchdownAt:0,lastAt:0,routeId:1};
+       const exits=progressiveExitCandidates(pack,airport,barriers,landing,pose,[],[],1);
+       for(const exit of exits){
+        const release=exitPose(exit,exit.durationMs,fieldFt),taxi=predictedArrivalTaxiPlan(ctx,{modelId,id:1},{groundPreview:{landing}},exit,release,barriers,stand);
+        if(taxi)attempt.actualExitHandoffs.push({runway:runway.ident,exit:exit.exitRef,releaseNodeId:exit.releaseNodeId,crossingKeys:exit.crossingKeys,taxiLimit:taxi.limit.kind,distanceM:taxi.distanceM,handoff:taxi.handoff});
+       }
+      }
+     }
+    }
     attempt.arrival=Array.from(new Set((arrival.connections??[]).flatMap(x=>x.connections.map(c=>c.runwayEnd)))).filter(e=>surfaceRunwayAllowed(airport,e,modelId));
     if(!attempt.arrival.length){attempt.reason=arrival.excluded?.[0]?.reason??"No independent arrival route";save();continue;}
     if(requiredDepartureTow(airport,s,modelId)){attempt.reason="Special towing procedure required; verified release not configured";save();continue;}
