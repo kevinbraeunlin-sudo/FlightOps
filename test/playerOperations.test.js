@@ -20,3 +20,9 @@ test("new player founding uses POE and only running POE may synchronize",()=>{
  assert.equal(playerAction({...staged,poeOperations:{}},{type:"syncDispatcher"}).type,"syncDispatcher");
  assert.throws(()=>playerAction(staged,{type:"selectPoeEngine",enabled:false}));
 });
+
+test("test funding cannot be enabled through the player action boundary",()=>{
+ const s={poeMode:true,airlineProfile:{unlimitedTestFunds:true}};
+ assert.throws(()=>playerAction(s,{type:"setUnlimitedTestFunds",enabled:true}),/Test funding/);
+ assert.equal(playerAction(s,{type:"setUnlimitedTestFunds",enabled:false}).enabled,false);
+});
