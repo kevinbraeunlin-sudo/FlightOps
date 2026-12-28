@@ -1,0 +1,27 @@
+name: Gate 67 and blocked daily departure regression
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'test/blockedDepartureExpiry.test.js'
+      - 'test/fixtures/mmmx-legacy-gate67-geometry.json'
+      - 'scripts/replay-legacy-gate67.mjs'
+      - '.github/workflows/legacy-gate67-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Verify blocked dated service recovery and daily timetable
+        run: node --test test/blockedDepartureExpiry.test.js test/progressiveGround.test.js test/passengerBookings.test.js
+      - name: Replay real legacy airport geometry with production planner
+        run: node scripts/replay-legacy-gate67.mjs

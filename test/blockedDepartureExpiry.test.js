@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {expireBlockedDepartureDuties} from "../src/blockedDepartureExpiry.js";
-import {blockedDepartureExpired,departurePlanWakeAt} from "../src/departurePlanRetry.js";
+import {blockedDepartureExpired,blockedDepartureDeadline,departurePlanWakeAt} from "../src/departurePlanRetry.js";
 import {flightKey,DAY} from "../src/dispatchConstants.js";
 // Dated service and actual MMMX Gate 67 stop from the public-geometry replay.
 // These are policy/transition tests, not aircraft movement or airport acceptance.
@@ -35,4 +35,40 @@ test("the normal idle scheduler wakes at the deadline and does not retry the exp
  assert.equal(blockedDepartureExpired(t,r,stand,scheduled+DAY),true);
  assert.equal(departurePlanWakeAt(t,r,stand,scheduled+DAY,1000,true),null);
  assert.equal(departurePlanWakeAt(t,r,stand,scheduled+DAY,1000,false),scheduled+DAY+600000);
+});
+
+import {recoverExpiredDepartures} from "../src/poeOperations.js";
+import {defaultGroundProfile} from "../src/groundTiming.js";
+import {aircraftSeatCapacity,validateFlightDemand} from "../src/passengerDemand.js";
+import {reconcilePassengerBookings,restorePassengerBookings,bookingTotals} from "../src/passengerBookings.js";
+import {restoreLifecycle} from "../src/progressiveLifecycle.js";
+const mexico={id:4731,icao:"MMMX",iata:"MEX",ident:"MMMX",name:"Mexico City",lat:19.435822,lng:-99.07033,elevationFt:7316,type:"large_airport",zone:"America/Mexico_City",country:"MX"};
+const munich={id:2218,icao:"EDDM",iata:"MUC",ident:"EDDM",name:"Munich",lat:48.353802,lng:11.7861,elevationFt:1487,type:"large_airport",zone:"Europe/Berlin",country:"DE"};
+const dailyRoute={id:1,origin:mexico,destination:munich,originAirportId:4731,destinationAirportId:2218,modelIds:["787-9"],days:[0,1,2,3,4,5,6],departure:"10:15",timeBasis:"utc",enabled:true,configuredAt:scheduled-DAY*2,flightNumber:"1",blockMinutes:720,operationsMode:"point"};
+test("daily timetable gets the next dated service, not another attempt of yesterday's service",()=>{
+ const deadline=scheduled+22*3600000;
+ assert.equal(blockedDepartureDeadline(out,dailyRoute),deadline);
+ const s=state(deadline),t=s.tails[0],r=s.records[b];
+ const tomorrow=duty(1,scheduled+DAY,4731,2218),k=flightKey(tomorrow);
+ delete s.records[d];s.records[k]={...tomorrow,actual:{},status:"planned",plannedPredecessorKey:c};
+ t.duties[3]=tomorrow;t.modelId="787-9";t.profile=defaultGroundProfile("787-9");t.onBlockAt=s.records[a].actual.IN;
+ r.groundPreview.departureRetryAt=deadline+600000;
+ assert.equal(departurePlanWakeAt(t,r,stand,deadline-1000,1000,true,dailyRoute),deadline);
+ const a787={id:1,modelId:"787-9",acquiredAt:scheduled-2*DAY,location:mexico},seatsByClass=aircraftSeatCapacity(a787),seats=Object.values(seatsByClass).reduce((x,y)=>x+y,0);
+ for(const x of Object.values(s.records))x.demand={version:1,day:Math.floor(x.scheduled/DAY)*DAY,expectedRequests:300,scenarioRequests:300,seatsByClass,seats,potentialServed:Math.min(300,seats),potentialUnserved:Math.max(0,300-seats)};
+ const profile={homebase:mexico,operationsMode:"point",routes:[dailyRoute],fleet:[a787],groundProfiles:[],blockHistory:[]};
+ const initial=reconcilePassengerBookings({demandVersion:1,scenario:{profile,from:scheduled-2*DAY,to:scheduled+2*DAY,mappedAirports:[mexico,munich]},lifecycle:s});
+ const recovered=recoverExpiredDepartures(initial),next=reconcilePassengerBookings(recovered,initial,{edited:true});
+ assert.equal(next.lifecycle.records[b].status,"cancelled");
+ assert.equal(next.lifecycle.records[k].aircraftId,1);
+ assert.equal(next.lifecycle.tails[0].flightKey,k);
+ assert.equal(next.lifecycle.tails[0].airportId,4731);
+ assert.equal(next.lifecycle.records[b].demand.seats,0);
+ assert.equal(bookingTotals(next.lifecycle.records[b].booking).booked,0);
+ assert.deepEqual(next.bookingCancellations[b].classes,initial.lifecycle.records[b].booking.booked);
+ assert.deepEqual(next.lifecycle.parkedStands,s.parkedStands);
+ for(const record of Object.values(next.lifecycle.records))validateFlightDemand(record.demand,record);
+ const saved=JSON.parse(JSON.stringify(next));assert.deepEqual(restoreLifecycle(saved.lifecycle),saved.lifecycle);
+ assert.deepEqual(restorePassengerBookings(saved,saved),saved);
+ assert.equal(recoverExpiredDepartures(next),next);
 });

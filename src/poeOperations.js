@@ -28,8 +28,8 @@ export function startPoeOperations(profile,environment,at){
 }
 // Re-use the existing rotation planner, keeping dated market demand and
 // published fares. Capacity follows the reassigned tail, even for locked days.
-function recoverExpiredDepartures(runtime){
- const lifecycle=expireBlockedDepartureDuties(runtime.lifecycle);
+export function recoverExpiredDepartures(runtime){
+ const lifecycle=expireBlockedDepartureDuties(runtime.lifecycle,runtime.scenario.profile);
  if(lifecycle===runtime.lifecycle)return runtime;
  const next=repairFutureUnassigned({...runtime,lifecycle});
  const fleet=new Map(runtime.scenario.profile.fleet.map(a=>[a.id,a])),records={...next.lifecycle.records};

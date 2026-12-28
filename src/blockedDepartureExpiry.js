@@ -4,13 +4,13 @@ import {blockedDepartureExpired} from "./departurePlanRetry.js";
 // Private checkpoint transition: preserve physical parking, completed OOOI,
 // and dated market identities; release all unstarted duties on this tail.
 // Future rows return to the existing rotation planner, never teleport a tail.
-export function expireBlockedDepartureDuties(state){
+export function expireBlockedDepartureDuties(state,profile=null){
  if(state?.turnaroundMode!=="actual-on-block-v1")return state;
  let records=state.records,tails=state.tails;
- const at=state.cursor,parked=state.parkedStands??state.initialStands??{};
+ const at=state.cursor,parked=state.parkedStands??state.initialStands??{},routes=new Map((profile?.routes??[]).map(r=>[r.id,r]));
  for(const [i,t] of state.tails.entries()){
   const r=state.records[t.flightKey];
-  if(!blockedDepartureExpired(t,r,parked[t.id],at)||t.airportId!==r.originId||state.groundTows?.[t.id]||t.arrivalServiceKey||state.queue.some(e=>e.tailId===t.id)||t.tasks.some(x=>x.status!=="complete"))continue;
+  if(!blockedDepartureExpired(t,r,parked[t.id],at,routes.get(r?.routeId))||t.airportId!==r.originId||state.groundTows?.[t.id]||t.arrivalServiceKey||state.queue.some(e=>e.tailId===t.id)||t.tasks.some(x=>x.status!=="complete"))continue;
   const suffix=t.duties.slice(t.nextIndex);
   if(!suffix.length||flightKey(suffix[0])!==t.flightKey)continue;
   const keys=suffix.map(flightKey);
@@ -20,8 +20,8 @@ export function expireBlockedDepartureDuties(state){
   if(incomingKey&&records[incomingKey]?.nextFlightKey===t.flightKey){const incoming={...records[incomingKey]};delete incoming.nextFlightKey;records[incomingKey]=incoming;}
   for(const [j,key] of keys.entries()){
    const x={...records[key]},cancel=j===0||x.scheduled<=at;
-   const reason=j===0?"Blocked departure exceeded 24 simulated hours":cancel?"Missed following rotation after blocked departure":"Aircraft released for replanning after blocked departure";
-   for(const field of ["readyAt","turnaround","arrivalStand","groundPreview","flightPlan","activationWait","plannedPredecessorKey","estimatedDeparture","estimatedArrival","estimatedReady","nextFlightKey"])delete x[field];
+   const reason=j===0?"Blocked departure retry window expired":cancel?"Missed following rotation after blocked departure":"Aircraft released for replanning after blocked departure";
+   for(const field of ["readyAt","turnaround","arrivalStand","groundPreview","flightPlan","deliveryDecision","activationWait","plannedPredecessorKey","estimatedDeparture","estimatedArrival","estimatedReady","nextFlightKey"])delete x[field];
    x.aircraftId=null;x.status=cancel?"cancelled":"unassigned";x.reason=reason;
    if(cancel){x.cancelledAt=at;x.cancelledAircraftId=t.id;}
    records[key]=x;
