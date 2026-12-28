@@ -6,7 +6,7 @@ import {departuresBetween} from "./scheduledFlights.js";
 import {getAircraft} from "./aircraft.js";
 import {inspectActivationPack} from "./airportActivation.js";
 import {nativeDispatcherValidation} from "./nativeDispatcherValidation.js";
-import {initialPoeStandOccupancy} from "./poeAirportLab.js";
+import {initialPoeStandOccupancy} from "./poeStandOccupancy.js";
 import {initLiveProgressiveDayFromOccupancy,advanceLiveProgressiveDay,liveLabReport,liveLabMarkers} from "./progressiveLiveLab.js";
 import {LIVE_STEP_MS} from "./liveAircraftGround.js";
 import {MIN,DAY} from "./dispatchConstants.js";
