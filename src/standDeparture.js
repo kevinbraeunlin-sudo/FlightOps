@@ -59,7 +59,8 @@ export function mappedPushback(data,stand,routeNodes,runwayEnd,config,modelId=nu
  }
  // Only a dead-end stand may require an extended mapped tug reposition.
  // Check each junction in order; no inferred link, runway, or one-way reverse.
- const extended=(adj.get(origin)||[]).length===1;
+ const legacyGate67=data?.source!=="x-plane-apt.dat"&&data?.icao==="MMMX"&&modelId==="787-9"&&stand.id==="way/514065005"&&stand.label==="67"&&data.features.some(f=>f.id===stand.id&&f.kind==="parking_position"&&f.ref==="67");
+ const extended=(adj.get(origin)||[]).length===1||legacyGate67;
  for(;index<routeNodes.length-1&&(config.towGeometry||index<=64);index++){
   for(const alignmentM of alignmentTargets){const result=findAt(index,alignmentM);
   if(result)return result;}

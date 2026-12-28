@@ -4,10 +4,10 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {airportGeometrySignature} from "../src/airportGeometrySignature.js";
-import {prepareProgressiveGround,verifiedDepartureHandoff} from "../src/progressiveGround.js";
+import {prepareProgressiveGround,verifiedDepartureHandoff,finishProgressivePushback} from "../src/progressiveGround.js";
 import {planGroundDeparture,planGroundDepartureVerified} from "../src/groundMovement.js";
 import {airportRunwaySelection,bearing} from "../src/runwayPlanning.js";
-import {runwayBarriers} from "../src/liveAircraftGround.js";
+import {runwayBarriers,liveGroundPath,livePose,liveRunwayLimit} from "../src/liveAircraftGround.js";
 import {createFailedDepartureMemo} from "../src/failedDepartureMemo.js";
 import {capturePerformance} from "../src/performanceDiagnostics.js";
 const f=JSON.parse(readFileSync(new URL("../test/fixtures/mmmx-legacy-gate67-geometry.json",import.meta.url),"utf8"));
@@ -40,5 +40,12 @@ for(const runway of selection.runways){
 }
 assert.deepEqual(airportGeometrySignature(origin.id,ground,runways),signature,"geometry unchanged");
 console.log(JSON.stringify({signature,source:ground.source,scope:"production departure planner with equivalent isolated 787-9 gate/runway preferences and no queue",stage:g.stage,reason:g.reason??null,elapsedMs:Math.round(elapsedMs),counts:replay.counts??{},details},null,2));
-assert.equal(g.stage,"Blocked","saved failure not reproduced (planner may have changed)");
-assert.equal(g.reason,"No valid mapped pushback or forward exit");
+assert.equal(g.stage,"Pushback","extended mapped branch must produce a valid pushback");
+const path=liveGroundPath(g.reverse,modelId,g.speedKt,true),first=livePose(path,0),limit=liveRunwayLimit(path,barriers,origin,null,0,true);
+assert.equal(limit.kind,"pushback complete");assert.equal(limit.distance,path.length);
+assert.ok(Math.abs((first.heading-parked.heading+540)%360-180)<=5);
+const done=finishProgressivePushback(ctx,route,modelId,g,g.endsAt,{runways:{},entries:{}});
+console.log(JSON.stringify({releaseStage:done.stage,reason:done.reason??null,reversePoints:g.reverse.length,reverseM:path.length,release:done.release,taxiPoints:done.taxi?.points?.length},null,2));
+assert.equal(done.stage,"Taxi route ready");
+const taxi=liveGroundPath(done.taxi.points,modelId,done.taxi.speedKt),taxiLimit=liveRunwayLimit(taxi,barriers,origin,done.taxi.runwayEnd);
+assert.ok(["holding point","runway crossing required"].includes(taxiLimit.kind));assert.ok(taxiLimit.distance>.1);
