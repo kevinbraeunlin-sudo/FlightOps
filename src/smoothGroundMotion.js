@@ -1,3 +1,4 @@
+import {countPerformance} from "./performanceDiagnostics.js";
 import {holdEntries,normalizeHold} from "./groundHolds.js";
 // Version 2: rounded centerline junctions, simulated not surveyed turn radii.
 import {taxiDynamics} from "./taxiDynamics.js";
@@ -38,7 +39,7 @@ export function buildSmoothGroundPlan(points,speedKt,modelId=null,arrival=false,
  const reverse=departureMode==="reverse",taxiPhase=reverse?"Pushback":arrival?"Taxi-in":"Taxi-out";
  for(let i=1;i<points.length-1;i++){
   const a=points[i-1],b=points[i],c=points[i+1],angle=Math.abs(delta(heading(a,b),heading(b,c))),last=i===points.length-2;
-  if(angle>135)throw Error("Ground route requires a reversal");
+  if(angle>135){countPerformance("reversal-"+departureMode+"-"+Math.round(angle)+"deg-at-"+b.lat.toFixed(7)+","+b.lng.toFixed(7));throw Error("Ground route requires a reversal");}
   if(angle<.5){add(cursor,b,taxiPhase,arrival&&i===1&&arrivalVersion>=2?exitKt:straightKt);cursor=b;continue;}
   const rapid=rapidExit&&arrival&&i===1&&angle<=45;
   const cut=Math.min(rapid?120:last?35:25,lens[i-1]*(rapid ? .65 : .35),lens[i]*(rapid ? .65 : .35)),enter=interpolate(b,a,cut/lens[i-1]),exit=interpolate(b,c,cut/lens[i]);
