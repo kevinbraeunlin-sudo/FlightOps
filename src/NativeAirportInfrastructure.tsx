@@ -27,5 +27,5 @@ export default function NativeAirportInfrastructure({airport,onBack,embedded=fal
  {shapes.map((f:any)=><polyline key={f.id} points={f.pts.map((p:number[])=>p.join(",")).join(" ")} fill={f.area?colors[f.kind]:"none"} fillOpacity=".3" stroke={colors[f.kind]} strokeWidth={unit*(f.kind==="runway"?3:1)}><title>{f.ref||f.name||f.kind}</title></polyline>)}
  {stands.map(s=>{const [x,y]=projectedPoint({lat:s.position.lat,lon:s.position.lng},airport);return <g key={s.id}><circle cx={x} cy={y} r={unit*5} fill="#66d5b3"/><text x={x+unit*7} y={y-unit*5} fill="#fff" fontSize={unit*9}>{s.label}</text></g>;})}
  </svg><small>Native apt.dat geometry · simulation only. Only the listed gate/runway combinations are admitted.</small></>}
- </section><section><details><summary>Test X-Plane airport</summary><XpAirportTestPanel key={airport.id} airport={airport}/></details></section></>;
+ </section><section><details><summary>X-Plane source &amp; configuration</summary><XpAirportTestPanel key={airport.id} airport={airport}/></details></section></>;
 }
