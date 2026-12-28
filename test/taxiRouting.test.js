@@ -141,3 +141,19 @@ test("operating profile follows a branching preferred network instead of visitin
  const arr=computeTaxiRoute(d,{...req,direction:"arrival",wayIds:[...req.wayIds].reverse()});assert.deepEqual(arr.nodes,[1,4,5,6,7,8]);assert.equal(arr.corridorPreserved,true);
  const blocked=computeTaxiRoute(d,{...req,wayIds:["way/2","way/3"],blockedEdges:["6:5","5:6"]});assert.deepEqual(blocked.nodes,[8,7,6,4,1]);assert.equal(blocked.corridorPreserved,false);
 });
+
+test("smart taxi search distinguishes incoming parallel edges whose lengths change the next turn cost",()=>{
+ // Narrow graph-cost invariant, not evidence about an actual airport.
+ // With the same directed endpoints, the longer incoming edge permits a
+ // larger corner radius and lower overall estimated traversal cost.
+ const graph={nodes:{1:{lat:48,lon:11},2:{lat:48,lon:11.0001},3:{lat:48.001,lon:11.0001},6:{lat:48.002,lon:11.0001}},positions:[{featureId:"node/1",connectedNodeIds:[1]}],edges:[e(1,2,5,"way/2","taxiway","yes"),e(1,2,50,"way/3","taxiway","yes"),e(2,3,100,"way/4","taxiway","yes")]};
+ const pack={features:[{id:"node/1",kind:"parking_position",nodeIds:[1]},{id:"way/1",kind:"runway",nodeIds:[3,6],area:false},{id:"way/2",kind:"taxiway",nodeIds:[1,2],area:false},{id:"way/3",kind:"taxiway",nodeIds:[1,2],area:false},{id:"way/4",kind:"taxiway",nodeIds:[2,3],area:false}],graph};
+ const req={direction:"departure",modelId:"a320-200",standId:"node/1",runwayId:"way/1",runwayNodeId:3,routeMode:"network",wayIds:[],speedKt:22.5};
+ const short=computeTaxiRoute(pack,{...req,blockedWayIds:["way/3"]}),long=computeTaxiRoute(pack,{...req,blockedWayIds:["way/2"]});
+ assert.ok(long.routingCost<short.routingCost,"fixture must distinguish incoming turn cost");
+ const chosen=computeTaxiRoute(pack,req);
+ assert.deepEqual(chosen.nodes,[1,2,3]);assert.equal(chosen.edges[0].wayId,"way/3");assert.equal(chosen.routingCost,long.routingCost);
+ // Existing directed-edge and way restrictions must remain authoritative.
+ assert.equal(computeTaxiRoute(pack,{...req,blockedWayIds:["way/3"]}).edges[0].wayId,"way/2");
+ assert.throws(()=>computeTaxiRoute(pack,{...req,blockedEdges:["1:2"]}),/No connected taxi route/);
+});
