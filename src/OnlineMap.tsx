@@ -30,7 +30,7 @@ export default function OnlineMap(props:Props){
  const refreshStands=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshStands.current();},[props.stands]);
  const refreshAircraft=useRef<()=>void>(()=>{});
- useEffect(()=>{refreshAircraft.current();},[props.aircraft,props.groundAircraft,props.motionClock?.at,props.motionClock?.running,props.motionClock?.epoch]);
+ useEffect(()=>{refreshAircraft.current();},[props.aircraft,props.groundAircraft,props.motionClock?.at,props.motionClock?.running,props.motionClock?.airRunning,props.motionClock?.epoch]);
  const refreshMarkers=useRef<()=>void>(()=>{});
  useEffect(()=>{refreshMarkers.current();},[props.airportsVisible,props.selectedId,props.homebaseId,props.networkIds]);
  useEffect(()=>{if(vector.current){try{applyAirportLayers(vector.current,prefs);}catch(e){console.warn("Airport layers",e);}}},[prefs.runways,prefs.taxiways]);
@@ -116,7 +116,7 @@ export default function OnlineMap(props:Props){
     };
     const sampled=new Map<number,any>();
     const sample=(a:any)=>{if(!sampled.has(a.id))sampled.set(a.id,animatedAircraftAt(a,at,latest.current.motionClock,wall));return sampled.get(a.id);};
-    const list=(latest.current.aircraft||[]).filter(a=>a.id===latest.current.followId||a.motionFlight||a.towMotion||inAircraftView(a)).map(sample).filter(a=>a.id===latest.current.followId||aircraftVisibleAtZoom(a,z,detail)&&inAircraftView(a)),keep=new Set(list.map(a=>a.id));
+    const list=(latest.current.aircraft||[]).filter(a=>a.id===latest.current.followId||a.motionFlight||a.towMotion||latest.current.motionClock?.airRunning&&a.airMotion||inAircraftView(a)).map(sample).filter(a=>a.id===latest.current.followId||aircraftVisibleAtZoom(a,z,detail)&&inAircraftView(a)),keep=new Set(list.map(a=>a.id));
     for(const [id,e] of entries)if(!keep.has(id)){e.marker.remove();entries.delete(id);}
     // Separate marker collection, same sampled clock and existing authoritative aircraft poses.
     const tugs=z>=(kind==="vector"?15:16)?groundVehicleMarkers((latest.current.groundAircraft||[]).filter(a=>a.motionFlight||a.towMotion||inPaddedView(a,groundVehicleReachM(a))).map(a=>({...sample(a),tugStandPreview:a.tugStandPreview}))).filter(t=>{const v=getGroundVehicle(t.vehicleId);return !!v&&inPaddedView(t,Math.hypot(v.lengthM,v.widthM)/2);}):[];
@@ -156,7 +156,7 @@ export default function OnlineMap(props:Props){
    }
    function reload(){iconGeneration++;for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);urls.clear();loading.clear();update();}
    refreshAircraft.current=update;m.on("zoom",update);m.on("moveend",update);window.addEventListener("flightops-liveries",reload);update();
-   const animate=(t:number)=>{if(disposed)return;if(latest.current.animate&&(latest.current.motionClock?.running||latest.current.motionClock?.towRunning)&&(hasAnimatedMotion(latest.current.aircraft,latest.current.motionClock)||hasAnimatedMotion(latest.current.groundAircraft,latest.current.motionClock))&&t-lastFrame>=30){lastFrame=t;update();}frame=requestAnimationFrame(animate);};frame=requestAnimationFrame(animate);
+   const animate=(t:number)=>{if(disposed)return;if(latest.current.animate&&(latest.current.motionClock?.running||latest.current.motionClock?.towRunning||latest.current.motionClock?.airRunning)&&(hasAnimatedMotion(latest.current.aircraft,latest.current.motionClock)||hasAnimatedMotion(latest.current.groundAircraft,latest.current.motionClock))&&t-lastFrame>=30){lastFrame=t;update();}frame=requestAnimationFrame(animate);};frame=requestAnimationFrame(animate);
    aircraftCleanup=()=>{cancelAnimationFrame(frame);m.off("zoom",update);m.off("moveend",update);window.removeEventListener("flightops-liveries",reload);for(const e of entries.values())e.marker.remove();for(const e of tugEntries.values())e.marker.remove();for(const url of urls.values())if(url.startsWith("blob:"))URL.revokeObjectURL(url);refreshAircraft.current=()=>{};};
   }
   function installCachedTaxi(m:any){

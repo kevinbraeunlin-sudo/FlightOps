@@ -1,3 +1,4 @@
+import {createAirMotionSampler} from "./airMapMotion.js";
 import {selectedFlightPath} from "./selectedFlightPath.js";
 import {aircraftFollowOffset,offlineFollowCamera,createFollowInteraction} from "./aircraftFollowCamera.js";
 import {flightEnvironment} from "./flightEnvironment.js";
@@ -59,7 +60,7 @@ function OfflineAircraft({aircraft,groundAircraft,motionClock,animate,c,v,onAirc
  const latest=useRef(motionClock);latest.current=motionClock;
  const moving=hasAnimatedMotion(aircraft,motionClock)||hasAnimatedMotion(groundAircraft,motionClock);
  const [wall,setWall]=useState(Date.now);
- useEffect(()=>{if(!animate||!moving)return;let frame=0,last=-Infinity;const step=(t:number)=>{if((latest.current?.running||latest.current?.towRunning)&&t-last>=30){last=t;setWall(Date.now());}frame=requestAnimationFrame(step);};frame=requestAnimationFrame(step);return()=>cancelAnimationFrame(frame);},[animate,moving]);
+ useEffect(()=>{if(!animate||!moving)return;let frame=0,last=-Infinity;const step=(t:number)=>{if((latest.current?.running||latest.current?.towRunning||latest.current?.airRunning)&&t-last>=30){last=t;setWall(Date.now());}frame=requestAnimationFrame(step);};frame=requestAnimationFrame(step);return()=>cancelAnimationFrame(frame);},[animate,moving]);
  const sampleMotion=useRef(createMotionSampler());
  const sampleWall=Math.max(wall,motionClock?.wall??0),at=sampleMotion.current(motionClock,sampleWall);
  const list=aircraft.map(a=>animatedAircraftAt(a,at,motionClock,sampleWall)).filter(a=>a.id===followId||aircraftVisibleAtZoom(a,0));
@@ -69,10 +70,11 @@ function OfflineAircraft({aircraft,groundAircraft,motionClock,animate,c,v,onAirc
 const Button=({icon,label,onClick,disabled=false}:{icon:string;label:string;onClick:()=>void;disabled?:boolean})=><button className="float-icon" disabled={disabled} onClick={onClick} aria-label={label} title={label}><span aria-hidden="true">{icon}</span><small>{label}</small></button>;
 export default function WorldMap({timeRate=1,timeBusy=false,changeRate,togglePause,onCreateRoute,camera,setCamera,onlineView,profile,name,now,paused,prefs,setPrefs,go,visible,jumpRequest,onStartupReady,searchAirport,onAirportDetails,aircraft:realAircraft=[],motionClock,standCatalogs={},cachedTaxiways,cachedRunways,gateState,tails=[],assignStand,towMode=false,choosingHub=false }:{towMode?:boolean;choosingHub?:boolean;timeRate?:number;timeBusy?:boolean;changeRate?:(r:number)=>void;togglePause?:()=>void;standCatalogs?:Record<number,any[]>;cachedTaxiways?:any;cachedRunways?:any;gateState?:any;tails?:any[];assignStand?:(airportId:number,aircraftId:number,standId:string)=>Promise<boolean>;aircraft?:any[];motionClock?:any;onCreateRoute:(a?:Airport,origin?:Airport)=>void;onAirportDetails:(a:Airport)=>void;searchAirport:Airport|null;onStartupReady:()=>void;visible:boolean;jumpRequest:OSMView|null;onlineView:React.MutableRefObject<OSMView>;camera:Camera;setCamera:React.Dispatch<React.SetStateAction<Camera>>;profile:Profile;name:string;now:number;paused:boolean;prefs:MapPrefs;setPrefs:React.Dispatch<React.SetStateAction<MapPrefs>>;go:(id:string)=>void}){
  const aircraft=realAircraft;
- const towSampler=useRef(createTowMotionSampler());
+ const towSampler=useRef(createTowMotionSampler()),airSampler=useRef(createAirMotionSampler());
  // Shared by both icon layers and the following camera, including map switches.
- motionClock={...motionClock,towSampler:towSampler.current};
+ motionClock={...motionClock,airRunning:visible&&motionClock?.airRunning,airSampler:airSampler.current,towSampler:towSampler.current};
  useEffect(()=>{towSampler.current.retain(aircraft);},[aircraft]);
+ useEffect(()=>{airSampler.current.retain(aircraft,motionClock,Date.now());},[aircraft,motionClock?.airRunning,motionClock?.epoch]);
 
  const [detailView,setDetailView]=useState<any>(null);
  const updateDetailView=(v:OSMView)=>{const next=mapInfrastructureView(v);setDetailView(old=>old?.key===next?.key?old:next);};

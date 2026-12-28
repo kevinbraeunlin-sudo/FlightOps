@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/**'
       - 'test/blockedDepartureExpiry.test.js'
+      - 'test/airMapMotion.test.js'
       - 'test/fixtures/mmmx-legacy-gate67-geometry.json'
       - 'scripts/replay-legacy-gate67.mjs'
       - '.github/workflows/legacy-gate67-regression.yml'
@@ -24,6 +25,6 @@ jobs:
       - name: Verify blocked dated service recovery and daily timetable
         run: node --test test/blockedDepartureExpiry.test.js test/progressiveGround.test.js test/passengerBookings.test.js
       - name: Verify identical arrival envelopes, clearance, taxi and replay
-        run: node --test test/liveAircraftGround.test.js test/progressiveRunwayExit.test.js test/progressiveTaxiIn.test.js test/progressiveLanding.test.js
+        run: node --test test/liveAircraftGround.test.js test/progressiveRunwayExit.test.js test/progressiveTaxiIn.test.js test/progressiveLanding.test.js test/airMapMotion.test.js
       - name: Replay real legacy airport geometry with production planner
         run: node scripts/replay-legacy-gate67.mjs

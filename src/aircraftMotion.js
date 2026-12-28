@@ -15,6 +15,7 @@ export function motionTime(clock,wall){
 }
 export function animatedAircraftAt(a,at,clock=null,wall=null){
  if(a.towMotion&&clock?.towSampler)return clock.towSampler(a,clock,wall);
+ if(a.airMotion&&clock?.airSampler)return clock.airSampler(a,clock,wall);
  const f=a.motionFlight;
  if(!f||at===null)return a;
  const t=Math.max(f.departure,Math.min(f.arrival,at));
@@ -36,4 +37,4 @@ export function createMotionSampler(){
 }
 
 // Parked aircraft refresh on snapshot and viewport changes, not every frame.
-export function hasAnimatedMotion(aircraft,clock){return !!aircraft?.some(a=>clock?.towRunning&&a.towMotion||clock?.running&&a.motionFlight);}
+export function hasAnimatedMotion(aircraft,clock){return !!aircraft?.some(a=>clock?.towRunning&&a.towMotion||clock?.airRunning&&a.airMotion||clock?.running&&a.motionFlight);}
