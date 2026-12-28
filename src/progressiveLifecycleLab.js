@@ -1,12 +1,8 @@
 // Test adapter only: fixed movement milestones, no geometry, ATC or collision claims.
 // Same fictional day assignments as the full-day airport lab. Independent of legacy map.
 import {MIN} from "./dispatchConstants.js";
-import {planProgressiveRotations} from "./progressiveRotation.js";
-import {createLifecycle,advanceLifecycle,applyLifecycleEvent} from "./progressiveLifecycle.js";
-export function initProgressiveDay(scenario,from,to){
- const plan=planProgressiveRotations(scenario.profile,null,from,to,{fixedAssignments:scenario.assignments,allowProjectedDelay:scenario.pilotVersion!=null&&!scenario.assignments,strictHub:scenario.pilotVersion!=null&&!scenario.assignments});
- return createLifecycle(scenario.profile,plan,from);
-}
+import {advanceLifecycle,applyLifecycleEvent} from "./progressiveLifecycle.js";
+export {initializeProgressiveLifecycle as initProgressiveDay} from "./progressiveLifecycleInitialization.js";
 function nextMovement(s,t){
  const r=s.records[t.flightKey];if(!r)return null;
  let kind,at,extra={};
