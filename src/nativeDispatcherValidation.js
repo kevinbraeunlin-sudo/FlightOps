@@ -3,6 +3,7 @@
 // acquisition does not create it. All movement remains in the normal POE.
 import {nativeActivationCandidate,NATIVE_ACTIVATION_SCOPE,NATIVE_MUNICH_VERIFICATION_SCOPE,NATIVE_MUNICH_VERIFICATION_SOURCES,matchNativeActivation} from "./nativeAirportActivation.js";
 import {airportAdmission} from "./airportAdmission.js";
+import {nativeFleetStandAssignments} from "./nativeFleetAdmission.js";
 const hash=/^[a-f0-9]{64}$/;
 export function nativeDispatcherValidation(profile,mappedAirports,environment){
  const v=environment?.nativeValidation;
@@ -10,10 +11,10 @@ export function nativeDispatcherValidation(profile,mappedAirports,environment){
  if(v==null){if(native.length)throw Error("Native POE activation requires verified procedure binding");return null;}
  const operational=v.kind==="admitted-native-v1";
  const munich=!operational&&v.kind==="canonical-native-verification"&&native.some(a=>a.icao==="EDDM");
- const scope=munich?NATIVE_MUNICH_VERIFICATION_SCOPE:NATIVE_ACTIVATION_SCOPE;
+ const scope=munich?NATIVE_MUNICH_VERIFICATION_SCOPE:operational?{...NATIVE_ACTIVATION_SCOPE,EDDM:NATIVE_MUNICH_VERIFICATION_SCOPE.EDDM}:NATIVE_ACTIVATION_SCOPE;
  if(!operational&&v.kind!=="canonical-native-verification"||native.length!==mappedAirports.length||native.length!==2||!Array.isArray(v.packages)||v.packages.length!==native.length||new Set(native.map(a=>a.icao)).size!==2||!native.every(a=>Object.hasOwn(scope,a.icao)))throw Error("Invalid native verification scope");
  if(munich&&(!native.every(a=>NATIVE_MUNICH_VERIFICATION_SOURCES[a.icao].airportId===a.id)||!profile.fleet.length||!profile.fleet.every(t=>["777-300er","787-9"].includes(t.modelId))))throw Error("Invalid canonical Munich verification fleet or airport");
- if(operational&&(profile.fleet.length!==1||profile.fleet[0].modelId!=="777-300er"))throw Error("First native rollout permits one Boeing 777-300ER");
+ if(operational)nativeFleetStandAssignments(profile);
  const packages=new Map(),stands={},models=new Map(),cases=[];
  for(const a of native){
   const entries=v.packages.filter(x=>x.candidate?.airportId===a.id),item=entries[0],c=item?.candidate;

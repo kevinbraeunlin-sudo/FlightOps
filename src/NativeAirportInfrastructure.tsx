@@ -19,7 +19,7 @@ export default function NativeAirportInfrastructure({airport,onBack,embedded=fal
  const fit=useMemo(()=>airportGroundMapFit(shapes,1.5),[shapes]),w=fit.size*1.5,unit=fit.size/340;
  return <><section>{!embedded&&<button onClick={onBack}>← Airport information</button>}<h3>X-Plane · operational ground</h3>
  <small>Source-pinned native package. Existing legacy saves use their original geometry.</small>
- {!entry?<p>Operational admission pending. No new ground package requested here.</p>:<><strong>Limited Boeing 777-300ER admission</strong><small>One aircraft, exact gate and runway procedures. Native ground settings are read-only for this rollout.</small>{entry.combinations.map(c=><small key={c.direction}>{c.direction==="departure"?"Departure":"Arrival"} · RWY {c.runwayEnd}</small>)}</>}
+ {!entry?<p>Operational admission pending. No new ground package requested here.</p>:<><strong>Limited native admission</strong><small>Only verified aircraft, gate and runway procedures. Native ground settings are read-only for this rollout.</small>{entry.combinations.map(c=><small key={[c.modelId,c.standId,c.direction,c.runwayEnd].join(":")}>{c.modelId} · {c.direction==="departure"?"Departure":"Arrival"} · RWY {c.runwayEnd}</small>)}</>}
  {status&&<small role="status">{status.message||status.state}</small>}{error&&<p role="alert">{error}</p>}
  {entry&&!item&&status&&<button onClick={()=>retryNetworkAirport(airport.id)}>Retry X-Plane preparation</button>}
  {item&&<><small>Verified package SHA-256: {item.packageSha.slice(0,16)}…</small>{stands.map(s=><strong key={s.id}>{s.label} · {s.standCode?"Code "+s.standCode:"Reviewed stand"}</strong>)}

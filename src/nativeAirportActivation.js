@@ -33,7 +33,7 @@ export function nativeCatalogueAirport(rows,icao){
  if(matches.length!==1||!Number.isSafeInteger(matches[0].id)||matches[0].id<=0||!point(matches[0])||!Number.isFinite(matches[0].elevationFt)||matches[0].scheduled!==true)throw Error("Missing unique scheduled catalogue identity for "+icao);
  return matches[0];
 }
-export function nativeActivationCandidate(airport,sourceSha,pack,procedures,scope=NATIVE_ACTIVATION_SCOPE[airportCode(airport)]){
+export function nativeActivationCandidate(airport,sourceSha,pack,procedures,scope=NATIVE_ACTIVATION_SCOPE[airportCode(airport)]??NATIVE_MUNICH_VERIFICATION_SCOPE[airportCode(airport)]){
  if(!scope?.length||!/^[a-f0-9]{40}$/.test(sourceSha)||pack?.source!=="x-plane-apt.dat"||pack.eligibleForProduction!==false||pack.airportId!==airport.id||pack.code!==airportCode(airport)||pack.lat!==airport.lat||pack.lng!==airport.lng||!Array.isArray(procedures))throw Error("Native activation source/airport mismatch");
  const allowed=[],blocked=[];
  for(const p of scope){

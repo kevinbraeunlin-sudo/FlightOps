@@ -1,6 +1,8 @@
 import {sealVerifiedNativePackage} from "./nativeWorkerTransport.js";
 // Separate native store; never overwrite existing legacy infrastructure.
 import {airportAdmission} from "./airportAdmission.js";
+import {nativeFleetStandAssignments} from "./nativeFleetAdmission.js";
+import {initialPoeStandOccupancy} from "./poeStandOccupancy.js";
 import {matchNativeActivation,nativeActivationCandidate} from "./nativeAirportActivation.js";
 export const NATIVE_OPERATIONAL_KIND="admitted-native-v1";
 const cacheName="flightops-native-activation-v1",items=new Map(),pending=new Map();
@@ -45,8 +47,11 @@ export function usesAdmittedNative(profile,runtime=null){
 export function admittedNativeDelivery(profile,order,action,environment){
  if(environment?.nativeValidation?.kind!==NATIVE_OPERATIONAL_KIND)return null;
  const a=profile.homebase,added=order.fleet.slice(profile.fleet.length),item=environment.nativeValidation.packages.find(p=>p.candidate.airportId===a.id);
- if(profile.dispatch||profile.fleet.length||added.length!==1||!item||!matchNativeActivation(item.candidate,item.packageSha,a,airportAdmission))throw Error("First native rollout permits one aircraft at a verified homebase stand");
- const stand=admittedNativeStands(item).find(s=>airportAdmission.entryFor(a).combinations.some(c=>c.direction==="departure"&&c.standId===s.id&&c.modelId===added[0].modelId));
- if(!stand||action.deliveryStandIds!==undefined&&(action.deliveryStandIds.length!==1||action.deliveryStandIds[0]!==stand.id))throw Error("Delivery requires the admitted aircraft and stand");
- return order; // sole admitted stand allocated by normal POE at start
+ if(profile.dispatch||!added.length||!item||!matchNativeActivation(item.candidate,item.packageSha,a,airportAdmission))throw Error("Native delivery requires verified homebase procedures before operations");
+ const assignments=nativeFleetStandAssignments(order),stands=admittedNativeStands(item);
+ const expected=added.map(t=>assignments.get(t.id));
+ if(action.deliveryStandIds!==undefined&&(!Array.isArray(action.deliveryStandIds)||JSON.stringify(action.deliveryStandIds)!==JSON.stringify(expected)))throw Error("Delivery requires the distinct admitted aircraft stands");
+ const occupied=initialPoeStandOccupancy(order,Math.max(...order.fleet.map(t=>t.acquiredAt)),{[a.id]:stands},[],(airportId,s,modelId)=>airportId===a.id&&order.fleet.some(t=>t.modelId===modelId&&assignments.get(t.id)===s.id));
+ if(occupied.length!==order.fleet.length||occupied.some(o=>assignments.get(o.aircraftId)!==o.stand.id))throw Error("Native delivery stands or access envelopes conflict");
+ return order; // normal POE allocation commits the exact physical parking at start
 }

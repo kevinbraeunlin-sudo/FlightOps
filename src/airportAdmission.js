@@ -13,12 +13,14 @@ export function createAirportAdmission(registry){
   }
   ids.set(entry.airportId,entry);codes.add(entry.icao);
  }
+ if(registry.routePairs!=null&&(!Array.isArray(registry.routePairs)||new Set(registry.routePairs).size!==registry.routePairs.length||registry.routePairs.some(p=>typeof p!=="string"||p.split(":").length!==2||p.split(":")[0]>=p.split(":")[1]||!p.split(":").every(c=>codes.has(c)))))throw Error("Invalid admitted route pairs");
+ const routePairs=registry.routePairs==null?null:new Set(registry.routePairs);
  const entryFor=a=>{const e=ids.get(a?.id);return e?.icao===code(a)?e:null;};
  const isAdmitted=a=>!!entryFor(a);
  const supports=(a,modelId,direction)=>!!entryFor(a)?.combinations.some(p=>p.modelId===modelId&&p.direction===direction);
  const allowsCombination=(a,modelId,standId,runwayEnd,direction)=>!!entryFor(a)?.combinations.some(p=>p.modelId===modelId&&p.standId===standId&&p.runwayEnd===runwayEnd&&p.direction===direction);
  function requireAirport(a){if(!isAdmitted(a))throw Error((code(a)||"Airport")+": operational admission pending");}
- function requireRoute(origin,destination,models=[]){requireAirport(origin);requireAirport(destination);for(const m of models){if(!supports(origin,m,"departure")||!supports(destination,m,"arrival"))throw Error(code(origin)+"–"+code(destination)+": "+m+" not admitted for this direction");}}
+ function requireRoute(origin,destination,models=[]){requireAirport(origin);requireAirport(destination);if(routePairs&&!routePairs.has([code(origin),code(destination)].sort().join(":")))throw Error(code(origin)+"–"+code(destination)+": native route pair not admitted");for(const m of models){if(!supports(origin,m,"departure")||!supports(destination,m,"arrival"))throw Error(code(origin)+"–"+code(destination)+": "+m+" not admitted for this direction");}}
  return {entryFor,isAdmitted,supports,allowsCombination,requireAirport,requireRoute};
 }
 export const airportAdmission=createAirportAdmission(AIRPORT_ADMISSION_REGISTRY);
