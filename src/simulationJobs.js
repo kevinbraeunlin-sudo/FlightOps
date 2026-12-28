@@ -1,4 +1,6 @@
 import {transition,gameTime} from "./clockCore.js";
+import {runBoundedReplay} from "./adaptiveCheckpoint.js";
+import {countPerformance} from "./performanceDiagnostics.js";
 import {replayPriority} from "./dispatchPresentation.js";
 import {operationsAuthority} from "./operationsAuthority.js";
 import {playerAction} from "./playerOperations.js";
@@ -13,6 +15,11 @@ export function runSimulationJob(job,environment=null){
    // Replay actual elapsed departures first. The expensive optional 24-hour
    // assignment projection is refreshed on the next ordinary checkpoint.
    const authority=operationsAuthority(job.state);
+   if(job.adaptiveReplay!==undefined){
+    if(job.player!==true||job.action.type!=="syncDispatcher"||authority.kind!=="poe")throw Error("Adaptive replay requires automatic POE synchronization");
+    const action=playerAction(job.state,job.action);
+    return runBoundedReplay(job.state,gameTime(job.state,job.wall),job.adaptiveReplay,s=>transition(s,action,job.wall,environment),{onSlice:()=>countPerformance("poe-replay-slices")});
+   }
    const replay=job.action.type==="syncDispatcher"&&authority.kind==="legacy"&&replayPriority(authority.cursor,gameTime(job.state,job.wall));
    return transition(job.state,job.player?playerAction(job.state,job.action):job.action,job.wall,replay&&environment?.persistAssignments?{...environment,persistAssignments:false}:environment);
   }
