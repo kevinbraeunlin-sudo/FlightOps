@@ -20,6 +20,7 @@ export async function verifyPlayerRecorder(page,url,backup,dir){
  await page.goto(new URL("index.html",url).href);
  const map=page.locator(".full-map");
  await map.waitFor({state:"visible",timeout:120000});
+ for(const name of ["Ghost traffic","Airport data test","X-Plane preview"])assert.equal(await map.getByRole("button",{name,exact:true}).count(),0,"Removed test control still on player map: "+name);
  async function settings(){
   await page.getByRole("navigation",{name:"Map navigation"}).getByRole("button",{name:"More",exact:true}).click({timeout:120000});
   await page.getByRole("button",{name:"Settings",exact:true}).click();
