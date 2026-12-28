@@ -95,6 +95,8 @@ jobs:
       - run: npm run data:airports
       - name: Verify performance and settlement regressions
         run: node --test test/airportGeometrySignature.test.js test/nativeWorkerTransport.test.js test/catchupPerformance.test.js test/flightEconomy.test.js test/ownedLifecycleCopy.test.js test/progressiveLifecycle.test.js test/flightHistoryArchive.test.js test/storage.test.js test/durableFlightArchive.test.js test/settlementValidationMemo.test.js test/chunkedFlightArchive.test.js test/passengerDemand.test.js test/quietCenterGround.test.js test/progressiveCenter.test.js test/testRecorder.test.js test/playerOperations.test.js test/workspaceNavigation.test.js test/playerRuntimeGuard.test.js
+      - name: Narrow historical ghost adapter compatibility (not player acceptance)
+        run: node --test test/poeGhostTraffic.test.js
       - name: Isolated signature benchmark (not a flight test)
         run: node scripts/benchmark-geometry-signature.mjs 5000 100
       - name: Isolated lifecycle copy benchmark (not a flight test)
