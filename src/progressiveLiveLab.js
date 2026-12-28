@@ -988,7 +988,7 @@ export function advanceLiveProgressiveDay(state,target,rootCtx){
     if(window&&window.until>=now+2*LIVE_STEP_MS)quietGround=window;
    }
   }
-  activeGroundPasses+=batches.filter(b=>b.active).length;
+  for(const b of batches)if(b.active)activeGroundPasses++;
   // Single-airport compatibility: preserve idle fast-forward and old ordering.
   if(scopes.length===1){
    const {owners,vehicles,active}=batches[0];
