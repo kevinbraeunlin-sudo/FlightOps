@@ -26,6 +26,7 @@ on:
       - 'test/airportGeometrySignature.test.js'
       - 'test/catchupPerformance.test.js'
       - 'test/failedDepartureMemo.test.js'
+      - 'test/blockedDepartureExpiry.test.js'
       - 'test/progressiveGround.test.js'
       - 'test/adaptiveCheckpoint.test.js'
       - 'test/flightEconomy.test.js'
@@ -62,7 +63,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run data:airports
       - name: Verify performance and settlement regressions
-        run: node --test test/airportGeometrySignature.test.js test/nativeWorkerTransport.test.js test/catchupPerformance.test.js test/failedDepartureMemo.test.js test/progressiveGround.test.js test/adaptiveCheckpoint.test.js test/flightEconomy.test.js test/ownedLifecycleCopy.test.js test/progressiveLifecycle.test.js test/flightHistoryArchive.test.js test/storage.test.js test/durableFlightArchive.test.js test/settlementValidationMemo.test.js test/chunkedFlightArchive.test.js test/passengerDemand.test.js test/quietCenterGround.test.js test/progressiveCenter.test.js test/testRecorder.test.js test/playerOperations.test.js test/workspaceNavigation.test.js test/playerRuntimeGuard.test.js
+        run: node --test test/airportGeometrySignature.test.js test/nativeWorkerTransport.test.js test/catchupPerformance.test.js test/failedDepartureMemo.test.js test/blockedDepartureExpiry.test.js test/progressiveGround.test.js test/adaptiveCheckpoint.test.js test/flightEconomy.test.js test/ownedLifecycleCopy.test.js test/progressiveLifecycle.test.js test/flightHistoryArchive.test.js test/storage.test.js test/durableFlightArchive.test.js test/settlementValidationMemo.test.js test/chunkedFlightArchive.test.js test/passengerDemand.test.js test/quietCenterGround.test.js test/progressiveCenter.test.js test/testRecorder.test.js test/playerOperations.test.js test/workspaceNavigation.test.js test/playerRuntimeGuard.test.js
       - name: Directed taxi routing and legacy preference invariants (not player acceptance)
         run: node --test test/airportOperatingProfiles.test.js test/taxiRouting.test.js
       - name: Narrow historical ghost adapter compatibility (not player acceptance)

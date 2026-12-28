@@ -1,3 +1,4 @@
+import {expireBlockedDepartureDuties} from "./blockedDepartureExpiry.js";
 import {measurePerformance} from "./performanceDiagnostics.js";
 import {towAvailable,towReservations,activeGroundTows} from "./poeGroundTow.js";
 import {preparePublishedFares,reconcileEconomy,restoreEconomy,operatingNet} from "./flightEconomy.js";
@@ -25,6 +26,21 @@ export function startPoeOperations(profile,environment,at){
  if(runtime.lifecycle.tails.some(t=>!runtime.lifecycle.initialStands[t.id]?.position))throw Error("Every aircraft needs a verified compatible parking position before starting POE");
  return {...reconcileEconomy(reconcilePassengerBookings(preparePublishedFares(attachPassengerDemand(runtime)))),rotationPlanningVersion:2};
 }
+// Re-use the existing rotation planner, keeping dated market demand and
+// published fares. Capacity follows the reassigned tail, even for locked days.
+function recoverExpiredDepartures(runtime){
+ const lifecycle=expireBlockedDepartureDuties(runtime.lifecycle);
+ if(lifecycle===runtime.lifecycle)return runtime;
+ const next=repairFutureUnassigned({...runtime,lifecycle});
+ const fleet=new Map(runtime.scenario.profile.fleet.map(a=>[a.id,a])),records={...next.lifecycle.records};
+ for(const [key,r] of Object.entries(records)){
+  if(r.aircraftId===runtime.lifecycle.records[key]?.aircraftId)continue;
+  const d=r.demand;if(!d)throw Error("Missing dated demand during departure recovery");
+  const seatsByClass=aircraftSeatCapacity(fleet.get(r.aircraftId)),seats=Object.values(seatsByClass).reduce((a,b)=>a+b,0);
+  records[key]={...r,demand:{...d,seatsByClass,seats,potentialServed:Math.min(d.scenarioRequests,seats),potentialUnserved:Math.max(0,d.scenarioRequests-seats)}};
+ }
+ return {...next,lifecycle:{...next.lifecycle,records}};
+}
 export function advancePoeOperations(runtime,environment,at){
  if(runtime.demandVersion!==DEMAND_VERSION)runtime=attachPassengerDemand(runtime);
  if(runtime.bookingVersion!==BOOKING_VERSION)runtime=reconcilePassengerBookings(runtime,null,{migrate:true});
@@ -45,10 +61,16 @@ export function advancePoeOperations(runtime,environment,at){
   }
   runtime={...runtime,rotationPlanningVersion:2};
  }
+ // Also recover an old saved blockage before the first new movement slice.
+ if(at>runtime.lifecycle.cursor){
+  const recovered=recoverExpiredDepartures(runtime);
+  if(recovered!==runtime)runtime=reconcilePassengerBookings(preparePublishedFares(recovered,runtime),runtime,{edited:true});
+ }
  const next=advanceSavedAirlineTrial(runtime,environment,at,{planningLeadMs:POE_PLANNING_LEAD});
  const demand=measurePerformance("poe-demand",()=>next.scenario.to!==runtime.scenario.to?attachPassengerDemand(next,runtime):next);
- const fares=measurePerformance("poe-fares",()=>preparePublishedFares(demand,runtime));
- const booked=measurePerformance("poe-bookings",()=>reconcilePassengerBookings(fares,runtime));
+ const recovered=next.lifecycle.cursor>runtime.lifecycle.cursor?recoverExpiredDepartures(demand):demand;
+ const fares=measurePerformance("poe-fares",()=>preparePublishedFares(recovered,runtime));
+ const booked=measurePerformance("poe-bookings",()=>reconcilePassengerBookings(fares,runtime,{edited:recovered!==demand}));
  return measurePerformance("poe-economy",()=>reconcileEconomy(booked,runtime));
 }
 export function restorePoeOperations(raw,profile,validateProfile){
@@ -69,7 +91,7 @@ export function poeOperationsView(runtime,now){
   const route=r.historicalRoute??routes.get(r.routeId),candidate=liveTailById.get(r.aircraftId),t=candidate?.flightKey===flightKey(r)?candidate:undefined,g=r.groundPreview;
   const prior=r.plannedPredecessorKey?s.records[r.plannedPredecessorKey]:null;
   const expectedDeparture=Math.max(r.scheduled,r.estimatedDeparture??r.scheduled,r.turnaround?.plannedReadyAt??r.scheduled);
-  const phase=r.actual.IN!=null?"Arrived":r.aircraftId==null?"No aircraft":r.status==="blocked"||g?.stage==="Blocked"?"Ground issue":g?.tugService?.stage==="Coupling tug"||g?.tugService?.stage==="Disconnecting tug"?g.tugService.stage:r.actual.OUT!=null?t?.phase??"Active":t?.phase==="Parked"?"Planned":t?.phase??"Planned";
+  const phase=r.actual.IN!=null?"Arrived":r.status==="cancelled"?"Cancelled":r.aircraftId==null?"No aircraft":r.status==="blocked"||g?.stage==="Blocked"?"Ground issue":g?.tugService?.stage==="Coupling tug"||g?.tugService?.stage==="Disconnecting tug"?g.tugService.stage:r.actual.OUT!=null?t?.phase??"Active":t?.phase==="Parked"?"Planned":t?.phase??"Planned";
   return {...r,expectedDeparture,plannedInbound:prior?{number:prior.number,scheduled:prior.scheduled,arrival:prior.actual.IN??prior.estimatedArrival,arrived:prior.actual.IN!=null}:null,passengers:bookingTotals(r.booking),origin:route?.origin,destination:route?.destination,status:phase,phase,reason:r.activationWait??(g?.reason&&g.stage==="Blocked"&&g.stand?.label?g.reason+" · Stand "+g.stand.label+(g.departureSource?" · "+g.departureSource:""):g?.reason)??r.reason??null,registration:fleet.get(r.aircraftId)?.registration??null,modelId:fleet.get(r.aircraftId)?.modelId??null,departure:r.actual.OUT??null,arrival:r.actual.IN??null,scheduledArrival:r.estimatedArrival??null,gate:r.arrivalStand?.stand?.label??r.departureStand?.label??g?.stand?.label??(t&&r.actual.OUT==null?(s.parkedStands??s.initialStands)?.[t.id]?.label:null)??null};
  });
  const byKey=new Map(records.map(r=>[flightKey(r),r])),occupied=[],reservations=towReservations(s);

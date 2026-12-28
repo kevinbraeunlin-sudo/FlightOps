@@ -1,5 +1,7 @@
+import {DAY} from "./dispatchConstants.js";
 import {distance} from "./runwayPlanning.js";
 export const DEPARTURE_PLAN_RETRY_MS=15*60000;
+export const BLOCKED_DEPARTURE_MAX_DELAY_MS=DAY;
 // A failed preflight planning attempt is not a movement. Never restart a
 // pushback or taxi that has already begun, nor move an aircraft to a new stand.
 export function departurePlanRetryEligible(t,r,parked){
@@ -10,9 +12,14 @@ export function departurePlanRetryEligible(t,r,parked){
  const heading=h=>Number.isFinite(h)&&Number.isFinite(b.heading)&&Math.abs((h-b.heading+540)%360-180)<=2;
  return same(a.position)&&heading(a.heading)&&(!g.pose||same(g.pose)&&heading(g.pose.heading)&&g.pose.groundSpeedKt<=.02&&!g.pose.airborne);
 }
-export function departurePlanWakeAt(t,r,parked,now,step){
+export function blockedDepartureExpired(t,r,parked,at){
+ return Number.isSafeInteger(r?.scheduled)&&at>=r.scheduled+BLOCKED_DEPARTURE_MAX_DELAY_MS&&departurePlanRetryEligible(t,r,parked);
+}
+export function departurePlanWakeAt(t,r,parked,now,step,expiry=false){
  if(t?.phase!=="Ready for departure"||!r||!Number.isFinite(r.scheduled))return null;
  if(!r.groundPreview)return Math.max(now+step,r.scheduled);
  if(!departurePlanRetryEligible(t,r,parked))return null;
- return Math.max(now+step,r.scheduled,r.groundPreview.departureRetryAt??now);
+ if(expiry&&blockedDepartureExpired(t,r,parked,now))return null;
+ const wake=Math.max(now+step,r.scheduled,r.groundPreview.departureRetryAt??now);
+ return expiry?Math.min(wake,r.scheduled+BLOCKED_DEPARTURE_MAX_DELAY_MS):wake;
 }
