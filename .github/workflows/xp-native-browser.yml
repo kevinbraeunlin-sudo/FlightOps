@@ -18,6 +18,15 @@ on:
       - 'src/ownedLifecycleCopy.js'
       - 'src/progressiveLifecycle.js'
       - 'src/progressiveLiveLab.js'
+      - 'src/progressiveLifecycleInitialization.js'
+      - 'src/progressiveLifecycleLab.js'
+      - 'src/progressiveMappedLab.js'
+      - 'src/poeGhostTraffic.js'
+      - 'src/legacyGhostRetirement.js'
+      - 'scripts/player-runtime-guard.mjs'
+      - 'scripts/player-only-vite.config.mjs'
+      - 'test/playerRuntimeGuard.test.js'
+      - 'vite.config.js'
       - 'src/quietCenterGround.js'
       - 'test/quietCenterGround.test.js'
       - 'test/progressiveCenter.test.js'
@@ -85,7 +94,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run data:airports
       - name: Verify performance and settlement regressions
-        run: node --test test/airportGeometrySignature.test.js test/nativeWorkerTransport.test.js test/catchupPerformance.test.js test/flightEconomy.test.js test/ownedLifecycleCopy.test.js test/progressiveLifecycle.test.js test/flightHistoryArchive.test.js test/storage.test.js test/durableFlightArchive.test.js test/settlementValidationMemo.test.js test/chunkedFlightArchive.test.js test/passengerDemand.test.js test/quietCenterGround.test.js test/progressiveCenter.test.js test/testRecorder.test.js test/playerOperations.test.js test/workspaceNavigation.test.js
+        run: node --test test/airportGeometrySignature.test.js test/nativeWorkerTransport.test.js test/catchupPerformance.test.js test/flightEconomy.test.js test/ownedLifecycleCopy.test.js test/progressiveLifecycle.test.js test/flightHistoryArchive.test.js test/storage.test.js test/durableFlightArchive.test.js test/settlementValidationMemo.test.js test/chunkedFlightArchive.test.js test/passengerDemand.test.js test/quietCenterGround.test.js test/progressiveCenter.test.js test/testRecorder.test.js test/playerOperations.test.js test/workspaceNavigation.test.js test/playerRuntimeGuard.test.js
       - name: Isolated signature benchmark (not a flight test)
         run: node scripts/benchmark-geometry-signature.mjs 5000 100
       - name: Isolated lifecycle copy benchmark (not a flight test)
@@ -98,6 +107,8 @@ jobs:
         run: node scripts/benchmark-chunked-archive.mjs
       - run: npm run data:xp-activation
       - run: node scripts/publish-native-activation.mjs
+      - name: Verify actual production entry and worker dependency isolation
+        run: npx vite build --config scripts/player-only-vite.config.mjs
       - run: npx vite build --config scripts/xp-browser-vite.config.mjs
       - name: Run real browser save, restart and player UI recording verification
         shell: bash
