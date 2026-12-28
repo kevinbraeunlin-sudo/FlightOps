@@ -210,6 +210,17 @@ async function verifyFullPlayerSetup(browser,url,dir){
   assert.ok(maxRecordedSlices>1&&maxRecordedSlices<=4,"Player recorder did not observe a committed multi-hour batch");
   assert.ok(checkpointRevisions>0&&checkpointRevisions<24,"Actual player UI did not reduce 24 hourly checkpoint commits");
   progress.adaptive={checkpointRevisions,maxRecordedSlices,hourlyReference:24};
+  await button("Simulation & diagnostics →").click();
+  await page.getByText("Performance diagnostics",{exact:true}).click();
+  const performanceReport=await downloadJSON(page,button("Export performance diagnostics"));
+  assert.equal(performanceReport.movementBreakdown,1);
+  assert.ok(performanceReport.simulation.lastCheckpointCounts["poe-movement-ticks"]>0);
+  assert.ok(performanceReport.simulation.lastCheckpointCounts["poe-movement-simulated-seconds"]>=performanceReport.simulation.lastCheckpointCounts["poe-movement-ticks"]);
+  for(const phase of ["ground-prepare","ground-move","center-control","departure","center","approach","landing","tower-finish","ground-recovery"]){
+   const t=performanceReport.timings["poe-phase-"+phase];assert.ok(t?.samples>0&&Number.isFinite(t.last), "Missing actual movement phase "+phase);
+  }
+  fs.writeFileSync(dir+"/full-player-performance.json",JSON.stringify(performanceReport,null,2));
+  progress.movementBreakdown=true;
   assert.ok(requests.some(p=>p.endsWith(home.packageSha+".json")));
   assert.ok(requests.some(p=>p.endsWith(destination.packageSha+".json")));
   assert.deepEqual(errors,[]);
