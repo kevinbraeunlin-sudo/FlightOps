@@ -2,6 +2,7 @@ import {chromium} from "playwright";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {verifyPlayerRecorder} from "./verify-player-recorder.mjs";
+import {verifyActualTaxiPaths} from "./verify-actual-taxi-paths.mjs";
 const dir="xp-activation-candidates",summary={status:"running",scope:"real native packages, built Chromium Web Workers, Cache Storage and IndexedDB"};
 const save=()=>fs.writeFileSync(dir+"/browser-summary.json",JSON.stringify(summary,null,2));save();
 let browser;
@@ -15,6 +16,7 @@ try{
  const first=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.advanceTo(1440));
  assert.equal(first.completed,4);assert.ok(first.quietCenterParity?.exact&&first.quietCenterParity.skipped>0,"Real-source quiet Center path was not exercised");summary.first=first;
  const backup=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.backup());
+ summary.actualTaxiPaths=verifyActualTaxiPaths(backup,dir);
  fs.writeFileSync(dir+"/browser-checkpoint.json",JSON.stringify(backup));save();
  // Require restart to load both actual airport packages from local Cache
  // Storage and not make any package HTTP requests.
@@ -34,6 +36,7 @@ try{
  summary.durableArchive=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.verifyDurableArchive());
  assert.ok(summary.durableArchive.archivedCount>0&&summary.durableArchive.unchangedGeneration&&summary.durableArchive.abortVerified&&summary.durableArchive.staleRejected&&summary.durableArchive.backupAndUndo);
  const full=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.backup());
+ summary.actualTaxiPathsAfterRestart=verifyActualTaxiPaths(full,dir);
  await page.reload();await page.waitForFunction(()=>!!globalThis.flightopsNativeBrowserTest);
  summary.durableRestart=await page.evaluate(()=>globalThis.flightopsNativeBrowserTest.resume());
  assert.equal(summary.durableRestart.digest,end.digest);
@@ -56,5 +59,5 @@ try{
  summary.playerRecorder=await verifyPlayerRecorder(page,url,full,dir);save();
  assert.deepEqual(errors,[]);
  summary.status="completed";summary.final=end;summary.packageRequestsAfterReload=packageRequests;save();
- console.log("NATIVE BROWSER RESULT",JSON.stringify({status:summary.status,completed:end.completed,worker:end.worker,storage:end.storage,exactRestart:true,archiveParity:end.archiveParity,quietCenterParity:end.quietCenterParity,packageRequestsAfterReload:packageRequests,playerRecorder:summary.playerRecorder}));
+ console.log("NATIVE BROWSER RESULT",JSON.stringify({status:summary.status,completed:end.completed,worker:end.worker,storage:end.storage,exactRestart:true,archiveParity:end.archiveParity,quietCenterParity:end.quietCenterParity,packageRequestsAfterReload:packageRequests,actualTaxiPaths:summary.actualTaxiPaths,actualTaxiPathsAfterRestart:summary.actualTaxiPathsAfterRestart,playerRecorder:summary.playerRecorder}));
 }catch(e){summary.status="failed";summary.error=String(e?.stack||e);save();console.error(summary.error);process.exitCode=1;}finally{await browser?.close();}
