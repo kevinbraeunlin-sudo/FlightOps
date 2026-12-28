@@ -12,7 +12,9 @@ import {towVehicle} from "./poeGroundTow.js";
 import {departureTugWaiting} from "./departureTugService.js";
 import {flightKey} from "./dispatchConstants.js";
 import {finalTrafficGap,ghostHandoffWait} from "./progressiveApproachControl.js";
-export const GHOST_BOUNDARY_NM=10,GHOST_ARRIVAL_BOUNDARY_NM=12,GHOST_LIMIT=200;
+import {GHOST_BOUNDARY_NM} from "./legacyGhostRetirement.js";
+export {GHOST_BOUNDARY_NM,retireGhostDepartures} from "./legacyGhostRetirement.js";
+export const GHOST_ARRIVAL_BOUNDARY_NM=12,GHOST_LIMIT=200;
 const copy=x=>JSON.parse(JSON.stringify(x));
 export function queueGhostWave(state,command){
  const {direction,carrier,modelId,count,intervalSeconds,airportId=null}=command,model=getAircraft(modelId);
@@ -100,14 +102,4 @@ export function processGhostQueue(state,scenario,environment){
   if(reason){q.at=s.cursor+30000;q.attempts++;q.reason=reason;if(q.attempts<20)s.ghostQueue.push(q);else s.ghostLog.push({type:"spawn rejected",at:s.cursor,commandId:q.id,reason});}
  }
  s.ghostQueue.sort((a,b)=>a.at-b.at||a.id-b.id);return s;
-}
-export function retireGhostDepartures(s){
- for(const t of [...s.tails]){
-  const r=s.records[t.flightKey],g=r?.groundPreview,z=g?.tower;
-  if(r?.ghost?.direction!=="departure"||t.phase!=="Airborne"||z?.stage!=="Handoff"||!g.pose?.airborne||!z.plan.runwayEndPoint||distance(z.plan.runwayEndPoint,g.pose)<GHOST_BOUNDARY_NM)continue;
-  s.ghostArchive??=[];s.ghostArchive.push({...r,retiredAt:s.cursor,retirement:"10 NM departure boundary",lastPose:{...g.pose}});
-  s.ghostLog??=[];s.ghostLog.push({type:"despawn",id:t.id,at:s.cursor,direction:"departure",boundaryNm:GHOST_BOUNDARY_NM});
-  s.tails=s.tails.filter(x=>x.id!==t.id);delete s.records[t.flightKey];delete s.initialStands[t.id];if(s.parkedStands)delete s.parkedStands[t.id];
- }
- return s;
 }
