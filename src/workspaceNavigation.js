@@ -2,7 +2,7 @@
 export const PRIMARY_NAV=Object.freeze([{id:"Map",icon:"◉",label:"Map"},{id:"Flights",icon:"⇄",label:"Flights"},{id:"Fleet",icon:"✈",label:"Fleet"},{id:"More",icon:"☰",label:"More"}]);
 export const FLIGHT_TABS=Object.freeze([{id:"Flights",label:"Today"},{id:"Routes",label:"Routes"},{id:"Network",label:"Airports"}]);
 export const FLEET_TABS=Object.freeze([{id:"Fleet",label:"My fleet"},{id:"Market",label:"Aircraft market"},{id:"Aircraft types",label:"Aircraft types"}]);
-export const SETUP_TABS=Object.freeze([{id:"Airline",icon:"✈",label:"Airline"},{id:"Overview",icon:"▦",label:"Overview"},{id:"Developer",icon:"⌘",label:"Developer"},{id:"Settings",icon:"⚙",label:"Settings"}]);
+export const SETUP_TABS=Object.freeze([{id:"Airline",icon:"✈",label:"Airline"},{id:"Overview",icon:"▦",label:"Overview"},{id:"Developer",icon:"⌘",label:"Simulation"},{id:"Settings",icon:"⚙",label:"Settings"}]);
 const setupPages=SETUP_TABS.map(t=>t.id);
 export const MORE_GROUPS=Object.freeze([
  {title:"Airline",ids:["Finance","Airline","Homebase"],collapsed:false},
@@ -32,7 +32,7 @@ export function workspaceTabs(id){
  return FLIGHT_TABS.some(t=>t.id===page)?FLIGHT_TABS:FLEET_TABS.some(t=>t.id===page)?FLEET_TABS:[];
 }
 export function pageTitle(id){
- return ({More:"Airline management",Airport:"Airport details",Search:"Airport search",Flights:"Flight operations",Routes:"Routes",Schedule:"Weekly schedule",Market:"Aircraft market",Fleet:"Fleet",Network:"Airports"})[canonicalPage(id)]??canonicalPage(id);
+ return ({More:"Airline management",Developer:"Simulation & diagnostics",Airport:"Airport details",Search:"Airport search",Flights:"Flight operations",Routes:"Routes",Schedule:"Weekly schedule",Market:"Aircraft market",Fleet:"Fleet",Network:"Airports"})[canonicalPage(id)]??canonicalPage(id);
 }
 export function airportReturnPage(source,{founded=false,choosingHub=false}={}){
  const page=canonicalPage(source);
