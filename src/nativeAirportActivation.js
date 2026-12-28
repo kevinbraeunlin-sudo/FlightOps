@@ -11,6 +11,19 @@ export const NATIVE_ACTIVATION_SCOPE=Object.freeze({
   Object.freeze({modelId:"a320-200",standId:"xp-stand/10",label:"F11",departure:"11",arrival:"29"})
  ])
 });
+// Exact next integration slice, never included in the published activation
+// registry or its package digests until operational acceptance.
+export const NATIVE_MUNICH_VERIFICATION_SCOPE=Object.freeze({
+ MMMX:Object.freeze(NATIVE_ACTIVATION_SCOPE.MMMX.slice(0,2)),
+ EDDM:Object.freeze([
+  Object.freeze({modelId:"777-300er",standId:"xp-stand/102",label:"Terminal 2 224X",departure:"08L",arrival:"08L"}),
+  Object.freeze({modelId:"787-9",standId:"xp-stand/115",label:"Apron 2 Satellite 250",departure:"08L",arrival:"08L"})
+ ])
+});
+export const NATIVE_MUNICH_VERIFICATION_SOURCES=Object.freeze({
+ MMMX:Object.freeze({airportId:4731,sourceSha:"9432ed6df74ff9c82b62c0c666503f4f485a3104"}),
+ EDDM:Object.freeze({airportId:2218,sourceSha:"51c2cf2e61bf02ece70d603e4f0cf3872a8ae984"})
+});
 const airportCode=a=>String(a?.icao||a?.ident||a?.gps||"").toUpperCase();
 const point=p=>Number.isFinite(p?.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p?.lng)&&Math.abs(p.lng)<=180;
 const near=(a,b)=>point(a)&&point(b)&&Math.hypot((a.lat-b.lat)*111195,(a.lng-b.lng)*111195*Math.cos(a.lat*Math.PI/180))<=.1;
