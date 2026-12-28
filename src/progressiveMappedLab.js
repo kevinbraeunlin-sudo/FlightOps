@@ -1,14 +1,9 @@
 import {advanceLifecycle,applyLifecycleEvent} from "./progressiveLifecycle.js";
-import {initProgressiveDay} from "./progressiveLifecycleLab.js";
+import {initializeMappedLifecycle as initMappedProgressiveDayFromOccupancy} from "./progressiveLifecycleInitialization.js";
+export {initMappedProgressiveDayFromOccupancy};
 import {prepareProgressiveGround,finishProgressivePushback} from "./progressiveGround.js";
 export function initMappedProgressiveDay(scenario,initial,from,to){
  return initMappedProgressiveDayFromOccupancy(scenario,initial?.gateState?.occupied||[],from,to);
-}
-export function initMappedProgressiveDayFromOccupancy(scenario,occupied,from,to){
- const s=initProgressiveDay(scenario,from,to);
- s.groundMode="mapped-outbound-preview";
- s.initialStands=Object.fromEntries(occupied.filter(o=>(scenario.mappedAirports??[scenario.profile.homebase]).some(a=>a.id===o.airportId)).map(o=>[o.aircraftId,o.stand]));
- return s;
 }
 export function advanceMappedProgressiveDay(state,target,ctx){
  if(target<state.cursor)throw Error("Cannot rewind mapped lifecycle");
