@@ -198,4 +198,33 @@ async function verifyVersion2Upgrade(backup,version=2){
  check(rejected&&recovery.format==="flightops-storage-recovery"&&same(recovery.primary,stored.primary)&&Object.keys(recovery.archiveEntries).length===Object.keys(remaining).length&&Object.entries(remaining).every(([key,c])=>same(recovery.archiveEntries[key],c))&&same(recovery.undo,stored.undo),"Damaged archive was silently accepted or raw recovery incomplete");
  return {fullCheckpointPreserved:true,archivedCount:stored.primary.flightArchive.archivedKeys.length,missingArchiveRejected:true,rawRecoveryVerified:true};
 }
-globalThis.flightopsNativeBrowserTest={setup,advanceTo,resume,backup:exportSave,verifyDurableArchive,verifyVersion2Upgrade};
+// Differential replay from the same real admitted saved airline. The only
+// new code exercised is the production adaptive worker job. Neither result
+// is committed here; the ordinary player UI test separately commits batches.
+async function verifyAdaptiveReplay(){
+ const base=state,wall=Date.now(),environment=flightEnvironment(wall,base.airlineProfile,base.poeOperations);
+ const request=(s,action,adaptiveReplay,key)=>requestSimulation({type:"action",state:s,action,wall,player:true,...(adaptiveReplay===undefined?{}:{adaptiveReplay})},environment,{key,priority:100});
+ const advancedClock=await request(base,{type:"advance",minutes:480},undefined,"adaptive-clock");
+ const target=gameTime(advancedClock,wall);
+ let adaptive=advancedClock,reference=advancedClock,batches=0,slices=0,maxSlices=0,adaptiveMs=0,referenceMs=0;
+ while(adaptive.poeOperations.lifecycle.cursor<target){
+  const before=adaptive,action={type:"syncDispatcher"};
+  adaptive=await request(before,action,4,"adaptive-parity");
+  const d=simulationDiagnostics(),count=d.lastJobCounts["poe-replay-slices"];
+  check(Number.isSafeInteger(count)&&count>=1&&count<=4,"Invalid adaptive work count");
+  adaptiveMs+=d.lastMs;batches++;slices+=count;maxSlices=Math.max(maxSlices,count);
+  check(adaptive.revision===before.revision+1,"Adaptive job must publish exactly one new revision");
+  for(let i=0;i<count;i++){
+   reference=await request(reference,action,undefined,"adaptive-hour-reference");
+   referenceMs+=simulationDiagnostics().lastMs;
+  }
+  reference={...reference,revision:adaptive.revision};
+  check(same(adaptive,reference),"Adaptive batch changed authoritative state versus hourly reference");
+ }
+ check(slices===8&&maxSlices>1&&batches<slices,"Adaptive multi-hour path not exercised");
+ const rows=Object.values(adaptive.poeOperations.lifecycle.records).filter(r=>r.actual?.IN!=null);
+ check(rows.length>0&&rows.some(r=>r.actual.OUT>=base.poeOperations.lifecycle.cursor),"Real native completed movement not exercised");
+ check(same(await loadState(),base),"Uncommitted adaptive replay changed persisted state");
+ return {exact:true,uncommitted:true,from:base.poeOperations.lifecycle.cursor,to:target,referenceSlices:slices,adaptiveBatches:batches,maxSlices,completedFlights:rows.length,referenceComputeMs:referenceMs,adaptiveComputeMs:adaptiveMs};
+}
+globalThis.flightopsNativeBrowserTest={setup,advanceTo,resume,backup:exportSave,verifyDurableArchive,verifyVersion2Upgrade,verifyAdaptiveReplay};
