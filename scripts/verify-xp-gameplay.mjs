@@ -50,8 +50,10 @@ try{
   config(home,"05","05R","23L");config(dest,"08","08L","08L");
   const leg=(origin,destination,departure,flightNumber,modelId,day)=>({origin,destination,departure,flightNumber,days:[day],timeBasis:"utc",modelIds:[modelId],blockMinutes:840,enabled:true,motionMode:"performance"});
   for(const [i,id] of models.entries()){
-   const time=i===0?"05:00":"08:00";
-   const action={type:"saveSchedule",route:leg(home,dest,time,String(101+i*2),id,0),returnRoute:leg(dest,home,time,String(102+i*2),id,1)};
+   // A 14-hour published block plus normal turnaround must fall on the
+   // next calendar day for the paired return, per the actual schedule editor.
+   const outboundTime=i===0?"10:30":"12:30",returnTime=i===0?"05:00":"07:00";
+   const action={type:"saveSchedule",route:leg(home,dest,outboundTime,String(101+i*2),id,0),returnRoute:leg(dest,home,returnTime,String(102+i*2),id,1)};
    // EDDM is intentionally NOT admitted yet. Exercise the exact underlying
    // production save transition in this external acceptance runner only.
    // Assert that the public action still refuses this not-yet-admitted route.
