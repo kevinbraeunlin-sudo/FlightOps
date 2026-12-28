@@ -56,12 +56,14 @@ export function buildGroundPlan(points,speedKt,version=1,modelId=null,departure=
  return {segments,durationMs,distanceM:raw.reduce((n,l)=>n+l.m,0)};
 }
 const departureCache=createGroundPlanCache();
-export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride=null,routeId=null,traffic=null,start=null,dynamicsVersion=0,dynamicRouting=false){
+export function planGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride=null,routeId=null,traffic=null,start=null,dynamicsVersion=0,dynamicRouting=false,failedMemo=null){
  if(!data||!stand||!runway)return null;
  // A previously parked aircraft can still hold the old spur-tip snapshot.
  // Resolve only the access path; do not move or rotate its parking pose.
  stand=munichD3Access(data,stand);
- const base=departureCache.get(data,[airportId,modelId,stand,runway,requestOverride,routeId,dynamicsVersion,airportPreference(profile,airportId)],()=>solveGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,[],dynamicsVersion));
+ const preference=airportPreference(profile,airportId);
+ const compute=()=>departureCache.get(data,[airportId,modelId,stand,runway,requestOverride,routeId,dynamicsVersion,preference],()=>solveGroundDeparture(data,profile,airportId,modelId,stand,runway,requestOverride,routeId,[],dynamicsVersion));
+ const base=failedMemo?failedMemo(data,"base",[airportId,modelId,stand,requestOverride,routeId,dynamicsVersion,preference],runway,compute):compute();
  if(requestOverride)return base;
  let chosen=selectDepartureVariant(base,traffic,start,[airportId,modelId,stand.id,routeId,start].join(":"));
  if(dynamicRouting){const before=chosen;chosen=dynamicTaxiAlternative(chosen,traffic,start,blocked=>solveGroundDeparture(data,profile,airportId,modelId,stand,runway,null,routeId,blocked,dynamicsVersion),x=>x?.ground);if(!chosen||chosen!==before)return chosen;}
