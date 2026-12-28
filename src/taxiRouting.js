@@ -131,7 +131,10 @@ function solveTaxiRoute(data,route,strictCorridor,runwayCorridor=null,arrivalRel
  if(waypointMode&&route.modelId&&!smart)throw Error("Taxi waypoint aircraft turn profile unavailable");
  if(mandatorySection&&!smart)throw Error("Mandatory taxi aircraft turn profile unavailable");
  const runwayNodes=smart?new Set(data.features.filter(f=>f.kind==="runway"&&!f.area).flatMap(f=>f.nodeIds||[])):null;
- const key=(node,i,previous)=>node+":"+i+(smart?":"+(previous?.from??"start"):""),dist=new Map(),prev=new Map(),heap=[];
+ // The turn cost uses both incoming heading and incoming edge length.
+ // Parallel directed edges with the same endpoints can have different lengths;
+ // merging those states would prune a potentially cheaper feasible continuation.
+ const key=(node,i,previous)=>node+":"+i+(smart?previous?":"+previous.from+":"+previous.lengthM:":start":""),dist=new Map(),prev=new Map(),heap=[];
  for(const node of starts){if(blockedNodes.has(node)||fixed&&fixedNodes.has(node)&&node!==fixed[0].from)continue;if(waypointMode&&waypoints.indexOf(node)>0)continue;const i=waypointMode&&node===waypoints[0]?1:0,k=key(node,i,null);dist.set(k,0);heapPush(heap,{node,i,cost:0,k,incoming:null});}
  let end=null,visited=0;
  while(heap.length){const cur=heapPop(heap);if(cur.cost!==dist.get(cur.k))continue;
