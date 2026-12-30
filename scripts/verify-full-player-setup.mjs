@@ -249,7 +249,32 @@ async function verifyFullPlayerSetup(browser,url,dir){
   progress.movementBreakdown=true;
   assert.ok(requests.some(p=>p.endsWith(home.packageSha+".json")));
   assert.ok(requests.some(p=>p.endsWith(destination.packageSha+".json")));
-  if(munich){await page.reload();await page.getByText("Saved on this device",{exact:true}).waitFor({timeout:120000});const reopened=await primary(page);assert.deepEqual(reopened.poeOperations,backup.state.poeOperations);progress.reloadVerified=true;}
+  if(munich){
+   const requestsBeforeReload=requests.length;
+   await page.reload();
+   // A founded airline opens the world map on startup. The transient
+   // "Saved on this device" notice belongs to manual actions, not loadState.
+   await page.locator(".full-map").waitFor({timeout:120000});
+   await mapNav().waitFor({timeout:120000});
+   await settings(true);
+   await page.getByText("Storage & recovery",{exact:true}).click();
+   await page.getByText("Save revision "+backup.state.revision+" · Local storage ready",{exact:true}).waitFor({timeout:120000});
+   // The normal backup export reconstructs archived records as well as the
+   // active checkpoint. Comparing the physical primary alone can omit history.
+   const reopened=await downloadJSON(page,button("Download backup"));
+   fs.writeFileSync(dir+"/full-player-setup-reloaded-backup.json",JSON.stringify(reopened));
+   assert.equal(reopened.format,"flightops-save");
+   assert.equal(reopened.state.revision,backup.state.revision);
+   assert.equal(reopened.state.paused,true);
+   assert.equal(reopened.state.anchorGame,END);
+   assert.deepEqual(reopened.state.poeOperations,backup.state.poeOperations);
+   assert.deepEqual(reopened.state.airlineProfile,backup.state.airlineProfile);
+   assert.equal(await nativeCached(page,home),true);
+   assert.equal(await nativeCached(page,destination),true);
+   assert.equal(requests.length,requestsBeforeReload,"Reload unexpectedly fetched native packages again");
+   progress.reloadVerified=true;
+   save();
+  }
   assert.deepEqual(errors,[]);
   fs.writeFileSync(dir+"/full-player-setup-backup.json",JSON.stringify(backup));
   fs.writeFileSync(dir+"/full-player-setup-recording.json",JSON.stringify(recording));
