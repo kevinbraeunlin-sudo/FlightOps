@@ -169,13 +169,30 @@ export function runwayBarriers(data,origin){
  })];
 }
 export function liveRunwayLimit(path,barriers,origin,selected,from=0,towAttached=false){
- const shapes=barriers.map(b=>b.shape),own=physicalRunway(selected);
- if(!shapes.length)return {distance:0,kind:"unknown runway geometry"};
+ const own=physicalRunway(selected);
+ if(!barriers.length)return {distance:0,kind:"unknown runway geometry"};
  if(!Number.isFinite(from)||from<0||from>path.length)return {distance:0,kind:"unknown runway geometry"};
- if(hit([liveShape(livePose(path,from),path.modelId,origin,towAttached)],shapes))return {distance:from,kind:"already inside runway protection"};
+ // All barrier shapes are constant for this synchronous geometry scan. Reuse
+ // their exact broad-phase radii, and compute each newly swept box radius once.
+ // The same protectedFootprintsOverlap test and 2m intervals are retained;
+ // no clearance, cached movement, or approximated barrier is introduced.
+ const protectedBarriers=barriers.map(b=>({key:b.key,shape:b.shape,radius:radius(b.shape)}));
+ const initial=liveShape(livePose(path,from),path.modelId,origin,towAttached),initialRadius=radius(initial);
+ if(protectedBarriers.some(b=>intersects(initial,b.shape,initialRadius,b.radius)))return {distance:from,kind:"already inside runway protection"};
  // Inspect successive swept portions. Never cross any runway without Tower.
  // 2m resolution, stop at last fully clear interval boundary.
- for(let a=from;a<path.length-EPS;a+=2){const b=Math.min(path.length,a+2),s=liveSweep(path,a,b,origin,false,towAttached);const touching=barriers.filter(r=>hit(s,[r.shape]));if(touching.length)return {distance:a,kind:!path.reverse&&own&&touching.every(r=>r.key===own)?"holding point":"runway crossing required"};}
+ for(let a=from;a<path.length-EPS;a+=2){
+  const b=Math.min(path.length,a+2),s=liveSweep(path,a,b,origin,false,towAttached);
+  let touchingOwn=false;
+  for(const shape of s){
+   const sweptRadius=radius(shape);
+   for(const barrier of protectedBarriers)if(intersects(shape,barrier.shape,sweptRadius,barrier.radius)){
+    if(path.reverse||!own||barrier.key!==own)return {distance:a,kind:"runway crossing required"};
+    touchingOwn=true;
+   }
+  }
+  if(touchingOwn)return {distance:a,kind:"holding point"};
+ }
  return {distance:path.length,kind:path.reverse?"pushback complete":"runway entry not verified"};
 }
 const stopping=(v,brake)=>v*v/(2*brake);
