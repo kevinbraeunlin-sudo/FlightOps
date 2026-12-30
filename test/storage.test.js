@@ -61,3 +61,41 @@ test("new saves initialize both keys, missing separated undo is not silently dis
  await assert.rejects(runSaveTransaction(broken.begin(),"saves",c=>c,()=>initial),/Invalid local undo history/);
  assert.deepEqual(broken.writes,[]);
 });
+
+import {commitAutomaticCheckpoint,checkpointStorageMode} from "../src/checkpointStorageClient.js";
+import {checkpointStorageDiagnostics,storageClockStamp} from "../src/checkpointStorageTiming.js";
+// Transport-only invariant: no simulated flights or claims about IndexedDB.
+// Actual durable commits are exercised by the existing player browser run.
+test("automatic storage timing observes the existing worker reply and never retries a submitted rejection",async()=>{
+ const original=globalThis.Worker,posts=[],instances=[];
+ class TransportWorker{
+  constructor(){instances.push(this);queueMicrotask(()=>this.onmessage({data:{ready:true,supported:true,readySent:storageClockStamp()}}));}
+  postMessage(message){
+   posts.push(message);
+   queueMicrotask(()=>{
+    const received=storageClockStamp();
+    const data=posts.length===1?{id:message.id,ok:true,state:message.state,ms:0,received,replyStarted:storageClockStamp()}:{id:message.id,ok:false,error:"Save changed in another tab"};
+    this.onmessage({data});
+   });
+  }
+  terminate(){}
+ }
+ globalThis.Worker=TransportWorker;
+ try{
+  const state={...createState(t),revision:8};
+  assert.equal(await commitAutomaticCheckpoint(state,7),state);
+  const success=checkpointStorageDiagnostics().last;
+  assert.equal(success.expectedRevision,7);assert.equal(success.committedRevision,8);
+  assert.equal(success.coldStart,true);assert.equal(success.mode,"worker");
+  assert.equal(success.outcome,"committed");assert.ok(Number.isFinite(success.readyMs));
+  assert.ok(Number.isFinite(success.workerConstructMs));assert.equal(success.workerMs,0);
+  assert.ok(Number.isFinite(success.requestPostMs));assert.ok(success.totalMs>=success.workerMs);
+  await assert.rejects(commitAutomaticCheckpoint({...state,revision:9},8),/Save changed in another tab/);
+  const failure=checkpointStorageDiagnostics().last;
+  assert.equal(failure.outcome,"failed");assert.equal(failure.expectedRevision,8);
+  assert.equal(failure.coldStart,false);assert.equal(failure.mode,"worker");
+  assert.equal(failure.committedRevision,undefined);assert.equal(failure.workerMs,undefined);
+  assert.equal(checkpointStorageMode(),"worker");
+  assert.equal(instances.length,1);assert.deepEqual(posts.map(p=>[p.type,p.revision]),[["commit",7],["commit",8]]);
+ }finally{if(original===undefined)delete globalThis.Worker;else globalThis.Worker=original;}
+});

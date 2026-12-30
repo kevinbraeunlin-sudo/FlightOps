@@ -246,6 +246,25 @@ async function verifyFullPlayerSetup(browser,url,dir){
    const t=performanceReport.timings["poe-phase-"+phase];assert.ok(t?.samples>0&&Number.isFinite(t.last), "Missing actual movement phase "+phase);
   }
   fs.writeFileSync(dir+"/full-player-performance.json",JSON.stringify(performanceReport,null,2));
+  // Real automatic player commits, not a harness or fixture write. The
+  // paired snapshot must be from the same attempt, not unrelated percentiles.
+  const storage=performanceReport.storageCheckpoints;
+  assert.equal(storage.schema,1);
+  assert.equal(storage.committed,checkpointRevisions);
+  assert.ok(storage.attempts>=storage.committed);
+  assert.equal(storage.last.outcome,"committed");
+  assert.equal(storage.last.committedRevision,final.revision);
+  assert.equal(storage.last.expectedRevision+1,storage.last.committedRevision);
+  assert.equal(storage.last.mode,"worker");
+  for(const name of ["totalMs","readyMs","requestPostMs","workerMs"]){
+   assert.ok(Number.isFinite(storage.last[name])&&storage.last[name]>=0,"Missing paired storage phase "+name);
+  }
+  // Cross-context timestamps may be unavailable or quantized in a browser;
+  // never infer a negative transfer delay.
+  for(const name of ["requestTransitMs","replyTransitMs"])if(name in storage.last)assert.ok(Number.isFinite(storage.last[name])&&storage.last[name]>=0);
+  assert.ok(storage.slowest.totalMs>=storage.last.totalMs);
+  assert.ok(performanceReport.timings["storage-cold-ready-wait"]?.samples>=1);
+  progress.storageCheckpoints=storage;
   progress.movementBreakdown=true;
   assert.ok(requests.some(p=>p.endsWith(home.packageSha+".json")));
   assert.ok(requests.some(p=>p.endsWith(destination.packageSha+".json")));
