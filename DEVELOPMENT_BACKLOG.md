@@ -2954,3 +2954,8 @@ Six screenshots extend earlier fleet/route requirements; detailed [fifth-batch r
 - UX-REF-26 — airframe age/usage profile and evidence-based fleet renewal, separate actual counters from modeled design margins (extends UX-REF-19).
 
 Proposals only, no engine/UI changes or test/release claims. Existing CORE/BASE priorities, dynamic dispatch and actual OOOI remain unchanged.
+
+
+## FlightOps consolidated development sequence (owner-approved prioritization, 2026-12-31)
+
+All 46 owner screenshots / UX-REF-01–26 are consolidated by dependency, benefit and risk in [docs/FLIGHTOPS_DEVELOPMENT_ROADMAP.md](docs/FLIGHTOPS_DEVELOPMENT_ROADMAP.md), including exact 26-ID phase mapping, repo/CI evidence and explicit P0/next-work queue. Reviewed main e63ffeb01bdd1de7a41eb70412e920f9f2a08890. CORE/BASE/XP/PERF stabilization remains first; next check corrected Munich normal-player candidate/reload run 52851931714 (queued at review), then scoped admission/legacy migration, real mixed operation and measured device catch-up. Post-baseline: simple gameplay UI → authoritative history/finance/route planning/procedures → fleet/maintenance/contracts → crew/advisors → markets/events → optional multi-hub/endgame. No runtime, test, source admission or release change; detailed legacy requirements/evidence retained. Read the roadmap together with CORE_OPTIMIZATION.md and AGENTS.md; current runtime and owner acceptance remain independent.
