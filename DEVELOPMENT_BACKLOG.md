@@ -2943,3 +2943,14 @@ Design-only continuation, reviewed main 2199d0beefcd0f170bd19e5b7ab86602c441fd95
 - UX-REF-23 — map display layers and financial route coloring, owner-confirmed route network default OFF (LIVING-09, PERF-010).
 
 All proposed; no implementation, tests, new admission, release or reordered core stabilization. Do not copy reference art, UI or numbers.
+
+
+## Airline Architect reference review (owner screenshots, fifth batch, 2026-12-31)
+
+Six screenshots extend earlier fleet/route requirements; detailed [fifth-batch review](docs/AIRLINE_ARCHITECT_REFERENCE_REVIEW.md#fifth-batch--per-flight-loss-analysis-and-fleet-age-profile-2026-12-31), reviewed main 0a99107ec2e11375da88bf767ec854a3c1a87d04.
+
+- UX-REF-24 — explain individual settled flight gains/losses with actual dated evidence and cost breakdown (extends UX-REF-20).
+- UX-REF-25 — fleet composition, installed capacity, cross-filtered operating state and historical utilisation analysis (extends UX-REF-18).
+- UX-REF-26 — airframe age/usage profile and evidence-based fleet renewal, separate actual counters from modeled design margins (extends UX-REF-19).
+
+Proposals only, no engine/UI changes or test/release claims. Existing CORE/BASE priorities, dynamic dispatch and actual OOOI remain unchanged.
