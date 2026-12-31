@@ -422,7 +422,12 @@ test("MMMX first functional A320 slice joins independent stand paths to native t
  assert.ok(result.departure.network.headingChangeDeg<=90&&result.arrival.network.headingChangeDeg<=90);
  assert.ok(result.blockers.includes("native-controller-acceptance"));
  assert.equal(JSON.stringify(pack.graph),graphBefore);assert.equal(JSON.stringify(source),before);
- assert.throws(()=>buildXpBaselineMovement(pack,source,preview,{modelId:"747-8"}));
+ // The 747-8 now has its own diagnostic profiles. Being able to build a
+ // staged path must not confer controller acceptance or production admission.
+ const heavy=buildXpBaselineMovement(pack,source,preview,{modelId:"747-8"});
+ assert.equal(heavy.modelId,"747-8");assert.equal(heavy.operational,false);
+ assert.equal(heavy.productionReady,false);
+ assert.throws(()=>buildXpBaselineMovement(pack,source,preview,{modelId:"not-a-model"}),/Unsupported baseline movement model/);
  console.log("MMMX first functional slice",JSON.stringify({stand:result.standId,model:result.modelId,runway:result.runwayEnd,departureNodes:result.departure.network.path.nodes,arrivalNodes:result.arrival.network.path.nodes,blockers:result.blockers}));
 });
 

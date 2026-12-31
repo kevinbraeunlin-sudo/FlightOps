@@ -1,6 +1,10 @@
 // Offline, airport-scoped stand capacity for simulation only.
 export const CODE_LIMITS=Object.freeze({A:15,B:24,C:36,D:52,E:65,F:80});
 export function aircraftCode(span){return Number.isFinite(span)&&span>0?Object.keys(CODE_LIMITS).find(c=>span<CODE_LIMITS[c])||null:null;}
+// A–F is an upper capacity bound, not an exact aircraft-to-stand match.
+export function standCodeAccepts(standCode,modelCode){
+ return Object.hasOwn(CODE_LIMITS,standCode)&&Object.hasOwn(CODE_LIMITS,modelCode)&&CODE_LIMITS[modelCode]<=CODE_LIMITS[standCode];
+}
 export function normalizeStandRef(ref){const s=String(ref||"").toUpperCase().replace(/\s+/g,"");const m=s.match(/^([A-Z]*)(\d+)([A-Z]*)$/);return m?m[1]+Number(m[2])+m[3]:null;}
 export function standCapacity(airport,ref,span,entry=null){
  const ident=String(airport||"").toUpperCase(),key=normalizeStandRef(ref);

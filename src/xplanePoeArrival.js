@@ -2,7 +2,7 @@
 // native routing only; no movement authority, stand reservation or arrival clearance.
 import {getAircraft} from "./aircraft.js";
 import {xpStagedAircraftSupported} from "./xpStagedAircraft.js";
-import {aircraftCode,CODE_LIMITS} from "./standCodes.js";
+import {aircraftCode,CODE_LIMITS,standCodeAccepts} from "./standCodes.js";
 import {xpContourSurface,xpDiagnosticStandCompatibility} from "./xplaneFleetContourAudit.js";
 import {recoverXpStandAccessCandidates,buildXpStandAccessCandidates} from "./xplaneStandAccessTrial.js";
 import {xpSourceNodeIndex} from "./xplaneMandatoryTaxi.js";
@@ -55,7 +55,7 @@ export function stageXpArrivalAccess(pack,source,preview,{modelId="a320-200",sta
  const model=getAircraft(modelId),code=aircraftCode(model?.wingspanM);
  if(!xpStagedAircraftSupported(modelId)||!code)throw Error("Unsupported staged arrival model");
  const airport={id:pack.airportId,icao:pack.code,lat:pack.lat,lng:pack.lng},surface=xpContourSurface(preview,airport),index=xpSourceNodeIndex(pack),barriers=runwayBarriers(pack,airport);
- const stands=source.stands.map((s,i)=>({s,i})).filter(({s,i})=>s.kind==="gate"&&Object.hasOwn(CODE_LIMITS,s.maxCode)&&CODE_LIMITS[s.maxCode]>=CODE_LIMITS[code]&&(modelId==="a320-200"||xpDiagnosticStandCompatibility(pack,source,model,i).eligible));
+ const stands=source.stands.map((s,i)=>({s,i})).filter(({s,i})=>s.kind==="gate"&&standCodeAccepts(s.maxCode,code)&&(modelId==="a320-200"||xpDiagnosticStandCompatibility(pack,source,model,i).eligible));
  if(standIds!==null&&(!Array.isArray(standIds)||!standIds.length||new Set(standIds).size!==standIds.length||standIds.some(id=>!/^xp-stand\/\d+$/.test(id))))throw Error("Invalid exact arrival stand scope");
  const requested=standIds===null?stands:stands.filter(({i})=>standIds.includes("xp-stand/"+i));
  const result=[],excluded=(standIds??[]).filter(id=>!requested.some(({i})=>id==="xp-stand/"+i)).map(standId=>({standId,reason:"Stand not compatible with native arrival scope"}));

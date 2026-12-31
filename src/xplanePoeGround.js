@@ -112,7 +112,11 @@ export function stageXpPoeDeparture(data,source,preview,{standId=null,runwayEnd=
 // Explicit staged route scopes only; no production permission is conferred.
 export function xpStagingRouteSupported(origin,destination,arrivalTaxi){
  return origin==="MMMX"&&destination==="MMMY"||origin==="MMMY"&&destination==="MMMX"&&arrivalTaxi===true||
- arrivalTaxi===true&&(origin==="MMMX"&&destination==="EDDM"||origin==="EDDM"&&destination==="MMMX");
+ arrivalTaxi===true&&(origin==="MMMX"&&destination==="EDDM"||origin==="EDDM"&&destination==="MMMX"||
+  // Additional isolated, canonical-airport endurance routes. This only
+  // enables staged validation; admission still requires matched packs,
+  // procedure, model, stand, controller and explicit isolated scope.
+  origin==="EIDW"&&["EGPH","EDDM"].includes(destination)||destination==="EIDW"&&["EGPH","EDDM"].includes(origin));
 }
 function admission(ctx,route,modelId,stand,runways){
  const d=ctx.data,selected=xpDepartureCase(ctx,route,modelId,stand);

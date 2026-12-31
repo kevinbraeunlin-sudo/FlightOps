@@ -1,7 +1,7 @@
 import {eddfPushbackV} from "./eddfFinalStands.js";
 import {parkingSpurIndex,mappedParkingSpur,munichD3Access} from "./standLeadIn.js";
 import {compareStandLottery,linkedDepartureStands} from "./standAssignment.js";
-import {standCapacity,CODE_LIMITS,aircraftCode,applyStandCodeOverrides} from "./standCodes.js";
+import {standCapacity,CODE_LIMITS,aircraftCode,standCodeAccepts,applyStandCodeOverrides} from "./standCodes.js";
 import {mexicoStandCapacity} from "./mmmxStands.js";
 import {sceneryStandCapacity} from "./standReference.js";
 import {bearing} from "./runwayPlanning.js";
@@ -117,7 +117,7 @@ export function suitable(s,model,allowUnknown=false){
 export function standCapacitySuitable(s,model,allowUnknown=false){
  const span=model?.wingspanM;
  // Unknown stand capacity is explicitly provisional; do not assume it fits an A380.
- if(s.standCode&&(!Number.isFinite(span)||span>=CODE_LIMITS[s.standCode]))return false;
+ if(s.standCode&&!standCodeAccepts(s.standCode,aircraftCode(span)))return false;
  if(s.maxWingspanM==null){if(s.standCode)return true; return allowUnknown||!["D","E","F"].includes(aircraftCode(span))&&model?.icao!=="A388"&&model?.icao!=="B748";}
  return Number.isFinite(span)&&span<=s.maxWingspanM;
 }

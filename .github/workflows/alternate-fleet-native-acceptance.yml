@@ -1,0 +1,74 @@
+name: Alternate compatible-airport native fleet acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/alternate-fleet-native-acceptance.yml'
+      - 'scripts/verify-airbus-native.mjs'
+      - 'src/xpEnduranceScenario.js'
+      - 'src/standCodes.js'
+      - 'src/gatePlanning.js'
+      - 'src/xplanePoe*.js'
+      - 'src/xplaneFleetContourAudit.js'
+      - 'test/standCapacityMax.test.js'
+      - 'public/xplane-preview/index.json'
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run data:airports
+      - run: node --test test/standCapacityMax.test.js test/fullFleetNativeAcceptance.test.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alternate-airport-catalogue
+          path: src/generated/airports.json
+          if-no-files-found: error
+  aircraft:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - {model: dash-8-100, destination: EGPH, block: 85}
+          - {model: dash-8-200, destination: EGPH, block: 85}
+          - {model: dash-8-300, destination: EGPH, block: 85}
+          - {model: dash-8-q400, destination: EGPH, block: 85}
+          - {model: a380-800, destination: EDDM, block: 150}
+          - {model: 747-8, destination: EDDM, block: 150}
+    name: ${{ matrix.model }} · EIDW–${{ matrix.destination }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: alternate-airport-catalogue
+          path: src/generated
+      - name: Native lifecycle on an independently mapped compatible pair
+        env:
+          MODEL_ID: ${{ matrix.model }}
+          FLIGHTOPS_HOME_ICAO: EIDW
+          FLIGHTOPS_DEST_ICAO: ${{ matrix.destination }}
+          FLIGHTOPS_BLOCK_MINUTES: ${{ matrix.block }}
+        run: timeout --signal=TERM 50m node scripts/verify-airbus-native.mjs "$MODEL_ID" --catalogue --alternate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alternate-fleet-model-${{ matrix.model }}
+          path: alternate-fleet-results/${{ matrix.model }}
+          if-no-files-found: warn
+          retention-days: 30

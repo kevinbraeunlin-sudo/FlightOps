@@ -3,6 +3,20 @@
   "source": "FlightGear WS3 (X-Plane-derived apt.dat)",
   "airports": [
     {
+      "icao": "EDDM",
+      "path": "EDDM.dat",
+      "gitBlobSha": "51c2cf2e61bf02ece70d603e4f0cf3872a8ae984",
+      "format": 1200,
+      "status": "staged"
+    },
+    {
+      "icao": "EGPH",
+      "path": "EGPH.dat",
+      "gitBlobSha": "1d231f956f54a3050081e3f899b3ada31b5df4f9",
+      "format": 1200,
+      "status": "staged"
+    },
+    {
       "icao": "EIDW",
       "path": "EIDW.dat",
       "gitBlobSha": "8809556b0b850823a4e00dbac1b82a10f68ec2ec",

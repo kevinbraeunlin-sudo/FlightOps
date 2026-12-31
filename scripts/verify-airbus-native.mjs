@@ -3,13 +3,14 @@ import fs from "node:fs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {NEW_NATIVE_IDS,getAircraft} from "../src/aircraft.js";
-const id=process.argv[2],catalogueTrial=process.argv.includes("--catalogue"),dir=catalogueTrial?"full-fleet-results/"+id:"airbus-native-results",sha=x=>createHash("sha256").update(x).digest("hex");
+const id=process.argv[2],catalogueTrial=process.argv.includes("--catalogue"),alternateTrial=process.argv.includes("--alternate"),dir=alternateTrial?"alternate-fleet-results/"+id:catalogueTrial?"full-fleet-results/"+id:"airbus-native-results",sha=x=>createHash("sha256").update(x).digest("hex");
 fs.mkdirSync(dir,{recursive:true});
 const result={modelId:id,revision:process.env.GITHUB_SHA??null,scope:"isolated test-only purchase and MMMX/MMMY native operations; no production admission",status:"preparing",purchase:{status:"not-run"},preflight:null,simulatedMinutes:0,expectedLegs:8,completed:0,replayVerified:false,productionReady:false,legs:[]};
 const save=()=>fs.writeFileSync(dir+"/summary.json",JSON.stringify(result,null,2));
 save();
 try{
  const model=getAircraft(id);
+ assert.ok(!alternateTrial||catalogueTrial,"Alternate route requires catalogue trial");
  let canonical=null;
  if(catalogueTrial){
   assert.ok(model,"Unknown catalogue model");
@@ -24,7 +25,7 @@ try{
   const {unpackAirport}=await import("../src/airportData.js");
   const {nativeCatalogueAirport}=await import("../src/nativeAirportActivation.js");
   const airports=JSON.parse(fs.readFileSync("src/generated/airports.json","utf8")).airports.map(unpackAirport);
-  canonical={home:nativeCatalogueAirport(airports,"MMMX"),destination:nativeCatalogueAirport(airports,process.env.FLIGHTOPS_DEST_ICAO??"MMMY")};
+  canonical={home:nativeCatalogueAirport(airports,alternateTrial?process.env.FLIGHTOPS_HOME_ICAO:"MMMX"),destination:nativeCatalogueAirport(airports,process.env.FLIGHTOPS_DEST_ICAO??"MMMY")};
   result.airports=[canonical.home,canonical.destination].map(a=>({id:a.id,icao:a.icao}));save();
  }
  const activeTrial=process.argv.includes("--boeing-active"),candidateTrial=activeTrial||process.argv.includes("--boeing-candidate");
@@ -62,10 +63,11 @@ try{
  assert.equal(initial.fleet.length,0);assert.equal(initial.balance,quote.total+1000000);
  result.purchase={status:"passed",quote:quote.total,seats:model.maxPassengers,registration:restored[0].registration,saveRestore:true,negativeChecks:true,delivery:"not-yet-validated"};save();
  const destinationCode=process.env.FLIGHTOPS_DEST_ICAO??"MMMY";
- assert.ok(["MMMY","EDDM"].includes(destinationCode),"Unsupported test destination");
- const homeFile="public/xplane-preview/MMMX.dat",homeRaw=fs.readFileSync(homeFile,"utf8");
+ assert.ok(alternateTrial||["MMMY","EDDM"].includes(destinationCode),"Unsupported test destination");
+ const homeFile=alternateTrial?"public/xplane-preview/"+canonical.home.icao+".dat":"public/xplane-preview/MMMX.dat",homeRaw=fs.readFileSync(homeFile,"utf8");
  let destFile="public/xplane-preview/MMMY/MMMY.dat",destRaw,sourceEvidence={};
- if(destinationCode==="EDDM"){
+ if(alternateTrial){destFile="public/xplane-preview/"+canonical.destination.icao+".dat";destRaw=fs.readFileSync(destFile,"utf8");}
+ else if(destinationCode==="EDDM"){
   // Use the same immutable archive revision published by Pages, verify the
   // index and the exact Git blob before the staged adapter sees any data.
   const {normalizeXpSourceIndex,verifyXpSourceBytes}=await import("../src/xpSourceAcquisition.js");
@@ -93,18 +95,18 @@ try{
   const sourceProof=[];
   for(const [i,a] of [canonical.home,canonical.destination].entries()){
    const e=index.get(a.icao);
-   if(i===1&&destinationCode==="EDDM"){assert.ok(sourceEvidence.gitBlobSha);sourceProof.push(sourceEvidence.gitBlobSha);continue;}
+   if(!alternateTrial&&i===1&&destinationCode==="EDDM"){assert.ok(sourceEvidence.gitBlobSha);sourceProof.push(sourceEvidence.gitBlobSha);continue;}
    assert.ok(e,"Missing local source index for "+a.icao);
    const v=await verifyXpSourceBytes(Buffer.from(raw[i],"utf8"),e,a);sourceProof.push(v.gitBlobSha);
   }
   result.sourceProof=sourceProof;
  }
- result.source=[{icao:"MMMX",file:homeFile,sha256:sha(homeRaw)},{icao:destinationCode,file:destFile,sha256:sha(destRaw),...sourceEvidence}];
- result.scope+=" · "+destinationCode+" · exact source and stand evidence";
+ result.source=[{icao:canonical?.home.icao??"MMMX",file:homeFile,sha256:sha(homeRaw)},{icao:destinationCode,file:destFile,sha256:sha(destRaw),...sourceEvidence}];
+ result.scope+=" · "+(canonical?.home.icao??"MMMX")+"–"+destinationCode+" · exact source and stand evidence";
  const homeStandRank=Number(process.env.FLIGHTOPS_HOME_STAND_RANK??0),destStandRank=Number(process.env.FLIGHTOPS_DEST_STAND_RANK??0);
  const homeStandId=process.env.FLIGHTOPS_HOME_STAND_ID??null;
  result.standSelection={homeStandRank,destStandRank,homeStandId,destinationCode};result.scenery="x-plane-apt.dat";save();
- const lab=createXpEnduranceScenario(...raw,{modelId:id,homeStandRank,destStandRank,homeStandId,destinationCode,catalogueAirports:canonical,purchase:(p,departureStand,arrivalStand)=>{
+ const lab=createXpEnduranceScenario(...raw,{modelId:id,homeStandRank,destStandRank,homeStandId,destinationCode,catalogueAirports:canonical,alternateBlockMinutes:alternateTrial?Number(process.env.FLIGHTOPS_BLOCK_MINUTES):null,purchase:(p,departureStand,arrivalStand)=>{
   const purchasedAtStand=buy({...initial,homebase:p.homebase},departureStand.id);
   const compatibility=standTypeCompatibility({...p,fleet:purchasedAtStand.fleet},p.homebase.id,id,arrivalStand,false);
   assert.ok(compatibility.ok,"Delivery stand incompatible: "+compatibility.reason);
@@ -115,7 +117,7 @@ try{
  const {scenario,ctx}=lab,packHashes=Object.fromEntries(Object.entries(ctx.groundByAirport).map(([k,p])=>[k,sha(JSON.stringify(p))]));
  result.source.forEach((s,i)=>s.stagedPackageSha256=packHashes[i===0?base.id:(canonical?.destination.id??43)]);
  let state=lab.initial,checkpoint=null,prior=new Map();const keys=["OUT","OFF","ON","IN"],finite=Number.isFinite,rowsOf=s=>Object.values(s.records).sort((a,b)=>a.scheduled-b.scheduled);
- assert.equal(rowsOf(state).length,result.expectedLegs);assert.ok(rowsOf(state).every(r=>r.aircraftId===1),"All dated legs must use the same tail");
+ assert.equal(rowsOf(state).length,result.expectedLegs);assert.ok(rowsOf(state).every(r=>r.aircraftId===1),"All dated legs must use the same tail: "+JSON.stringify(rowsOf(state).map(r=>({number:r.number,scheduled:r.scheduled,aircraftId:r.aircraftId,status:r.status,reason:r.activationWait}))));
  const trace=dir+"/samples.jsonl";fs.writeFileSync(trace,"");
  result.status="running";save();
  for(let m=5;m<=2880;m+=5){
