@@ -25,3 +25,24 @@ test('verified source is available to late preview observers before audit comple
  const requester=createXpSourceRequester({baseURL:'https://example.test/',fetcher:async url=>{if(String(url).endsWith('index.json'))return new Response(JSON.stringify(fixtureRaw));downloads++;return new Response(bytes);},validate:async()=>{entered();await gate;return {status:'audited',productionReady:false};}});
  const a=requester.request(airport,()=>{},s=>first.push(s.gitBlobSha));await ready;const b=requester.request(airport,()=>{},s=>second.push(s.gitBlobSha));assert.deepEqual(first,[index.get('MMMY').gitBlobSha]);assert.deepEqual(second,first);release();await Promise.all([a,b]);assert.equal(downloads,1);
 });
+
+test("Selected Dublin hub gets verified real source bytes independently of operational admission",async()=>{
+ const entry=index.get("EIDW");assert.ok(entry);
+ const dublin={id:2533,icao:"EIDW",lat:53.428713,lng:-6.262121,type:"large_airport"};
+ const data=new Uint8Array(fs.readFileSync("public/xplane-preview/"+entry.path));
+ const source=await verifyXpSourceBytes(data,entry,dublin);
+ assert.deepEqual({runways:source.summary.runways,stands:source.summary.stands,edges:source.summary.edges},{runways:3,stands:193,edges:377});
+ assert.equal(source.eligibleForProduction,false);
+ const {airportAdmission}=await import("../src/airportAdmission.js");
+ assert.equal(airportAdmission.isAdmitted(dublin),false);
+ let saved=null,downloads=0,audits=0;
+ const requester=createXpSourceRequester({baseURL:"https://example.test/",fetcher:async url=>{
+  if(String(url).endsWith("index.json"))return new Response(JSON.stringify({...raw,airports:[entry]}));
+  downloads++;assert.ok(String(url).endsWith(entry.path));return new Response(data);
+ },read:async()=>saved,write:async s=>{saved=s;return true;},validate:async()=>{audits++;throw Error("Setup preview must not initiate an operational audit");}});
+ const result=await requester.request(dublin,()=>{},()=>{},{audit:false});
+ assert.equal(result.status,"staged");assert.equal(result.summary.stands,source.summary.stands);
+ assert.equal(result.eligibleForProduction,false);assert.equal(result.validation,undefined);
+ await requester.request(dublin,()=>{},()=>{},{audit:false});
+ assert.equal(downloads,1);assert.equal(audits,0);
+});

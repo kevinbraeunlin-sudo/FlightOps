@@ -81,12 +81,14 @@ async function verifyFullPlayerSetup(browser,url,dir){
   await page.getByRole("heading",{name:"Select your airline",exact:true}).waitFor({timeout:120000});
   const blank=await primary(page);assert.ok(blank&&!blank.airlineProfile&&!blank.poeOperations);
   assert.equal(await nativeCached(page,home),false);assert.equal(await nativeCached(page,destination),false);
-  // Deterministic test date through the publicly available simulation controls.
-  await button("Simulation",setupNav()).click();
+  // Setup has no gameplay dock. The explicit recovery/settings entry retains access to the clock.
+  assert.equal(await setupNav().count(),0);assert.equal(await mainNav().count(),0);
+  await button("Save & restore").click();
+  await button("Simulation & diagnostics →").click();
   await button("Enable developer mode").click();
   await page.getByLabel("Set UTC date and time").waitFor();
   await clock(START);
-  await button("Airline",setupNav()).click();
+  await button("← Airline setup").click();
   await page.getByLabel("Search by airline, code or country").fill("AMX");
   await page.getByRole("group",{name:"Airlines"}).getByRole("button",{name:/AMX ·/}).click();
   await page.getByRole("heading",{name:"Game difficulty",exact:true}).waitFor();
@@ -97,21 +99,41 @@ async function verifyFullPlayerSetup(browser,url,dir){
   // the normal searchable homebase wizard, not a programmatic draft action.
   await button("Back to setup").click({timeout:120000});
   await page.getByRole("heading",{name:"Choose your homebase",exact:true}).waitFor();
+  await page.getByLabel("Search airport",{exact:true}).fill("EIDW");
+  await page.getByRole("button",{name:/^EIDW · DUB/}).waitFor();
+  assert.equal(requests.length,0,"Unselected hub browsing fetched an operational package");assert.equal(sourceRequests.length,0,"Unselected hub browsing fetched source bytes");
+  await page.getByRole("button",{name:/^EIDW · DUB/}).click();
+  await page.getByText("Source downloaded and verified",{exact:true}).waitFor({timeout:90000});
+  assert.equal(await button("Establish hub →").isEnabled(),false,"Unadmitted source cannot authorize a hub");
+  assert.equal(requests.length,0);assert.ok(sourceRequests.some(p=>/\/EIDW(?:\/EIDW)?\.dat$/.test(p)));
+  assert.equal(await setupNav().count(),0);assert.equal(await mainNav().count(),0);
+  assert.equal((await primary(page)).airlineDraft.step,"homebase");
+  stage("dub-source-verified",{admitted:false,sourceRequests:[...sourceRequests]});
+  await button("← Back").click();
   await page.getByLabel("Search airport",{exact:true}).fill("MMMX");
   await page.getByRole("button",{name:/^MMMX · MEX/}).click();
-  await button("Review →").click();
+  await page.getByRole("heading",{name:"Airport details",exact:true}).waitFor();
+  assert.equal(await setupNav().count(),0);assert.equal(await mainNav().count(),0);
+  await page.getByText("Verified native package ready",{exact:true}).waitFor({timeout:90000});
+  await waitNative(page,home);
+  await page.waitForFunction(()=>document.querySelector('[aria-label="X-Plane hub preparation"]')?.textContent?.includes("mapped source stands"),{},{timeout:90000});
+  assert.ok(sourceRequests.some(p=>/\/MMMX(?:\/MMMX)?\.dat$/.test(p)));
+  await button("Establish hub →").click();
   await page.getByRole("heading",{name:"Review your airline",exact:true}).waitFor();
   const draft=await waitState(page,s=>s?.airlineDraft?.step==="review","review draft");
   assert.equal(draft.airlineDraft.homebase.id,home.airportId);
-  assert.equal(await nativeCached(page,home),false);
+  assert.equal(await nativeCached(page,home),true);
   assert.equal(await nativeCached(page,destination),false);
-  assert.equal(requests.length,0,"Draft browsing downloaded operational native package");assert.equal(sourceRequests.length,0,"Draft browsing downloaded X-Plane source");
+  assert.equal(await setupNav().count(),0);assert.equal(await mainNav().count(),0);
+  assert.ok(requests.length>=1&&requests.every(p=>p.endsWith(home.packageSha+".json")),"Only the selected hub package may be fetched before founding");
+  assert.ok(sourceRequests.length>=1&&sourceRequests.every(p=>/\/(MMMX|EIDW)(?:\/\1)?\.dat$/.test(p)),"Only explicitly selected hub sources may be fetched before founding");
   await button("Create airline →").click();
   const founded=await waitState(page,s=>s?.poeMode===true&&s.airlineProfile?.homebase?.id===home.airportId,"founded airline");
   assert.equal(founded.airlineProfile.airlineIcao,"AMX");assert.equal(founded.airlineProfile.difficulty,"sandbox");
   assert.equal(founded.airlineProfile.fleet.length,0);assert.equal(founded.airlineProfile.routes.length,0);
   await waitNative(page,home);assert.equal(await nativeCached(page,destination),false);
-  stage("founded",{revision:founded.revision,homebase:home.icao,draftDownloaded:false});
+  await mainNav().waitFor();
+  stage("founded",{revision:founded.revision,homebase:home.icao,draftDownloaded:true,setupNavigationHidden:true});
   // Normal market order and cart checkout with a real admitted stand.
   async function purchase(modelId,query,registration,standId,count){
    await button("Fleet",mainNav()).click();

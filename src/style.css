@@ -375,3 +375,10 @@ nav.floating-dock button{flex:1;min-width:0;margin:0}
 
 /* Source-only stand labels never look like assignable parking positions. */
 .stand-map-pin[data-source=xplane-source]{color:#b6c1ca!important;border-color:#8293a1!important;background:#263743!important}.stand-map-pin[data-source=legacy]{color:#ffc795!important;border-color:#c78257!important}
+
+/* Setup uses wizard navigation only; no fixed gameplay dock or reserved dock space. */
+.setup-shell>div:not(.persistent-map)>main{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.setup-shell .setup-action{position:static;bottom:auto}
+.airport-detail-identity{display:grid;gap:4px}
+.hub-preparation{display:grid;gap:6px;padding:12px;margin:12px 0;border:1px solid #425770;border-radius:10px}
+.hub-preparation [role="status"]{display:grid;gap:4px}

@@ -6,14 +6,14 @@ import {readCachedXpMap,subscribeXpMap} from "./xpSourceAcquisition.js";
 import {cachedNativePackage} from "./nativePackageStore.js";
 import {airportAdmission} from "./airportAdmission.js";
 import {chooseXpMap,combineXpMaps,xpMapFromNativePackage} from "./xpMapGeometry.js";
-export function useMapLocalInfrastructure(view:any,visible:boolean,profile:any){
- const networkKey=networkAirportIds(profile?.homebase,profile?.routes,profile?.openedRoutes).sort((a,b)=>a-b).join(",");
+export function useMapLocalInfrastructure(view:any,visible:boolean,profile:any,setupHubId:number|null=null){
+ const networkKey=networkAirportIds(profile?.homebase,profile?.routes,profile?.openedRoutes,setupHubId).sort((a,b)=>a-b).join(",");
  const [packs,setPacks]=useState<any[]>([]),[revision,setRevision]=useState(0);
  useEffect(()=>{if(!visible)return;const refresh=()=>setRevision(v=>v+1),off=subscribeXpMap(refresh),offNetwork=subscribeNetworkStatus(id=>{if(networkStatus(id)?.state==="ready")refresh();});return()=>{off();offNetwork();};},[visible]);
  useEffect(()=>{
   let live=true;
   if(!visible||!view||!networkKey){setPacks(old=>old.length?[]:old);return;}
-  // Read only committed network airports and verified local bytes. Camera motion
+  // Read only explicitly selected founding hub / committed network airports and verified local bytes. Camera motion
   // never requests a source, invokes audit/dispatch or activates an airport.
   const timer=window.setTimeout(async()=>{
    try{

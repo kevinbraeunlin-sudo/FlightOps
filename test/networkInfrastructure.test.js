@@ -20,3 +20,16 @@ test("network preparation always requests X-Plane; existing legacy data is not a
  assert.deepEqual(calls,[airport]);assert.deepEqual(messages,["Validating MMMX"]);assert.equal(result,staged);
  assert.equal(airport.legacyCache.source,"OSM");
 });
+
+test("Only an explicitly selected founding candidate or persisted review hub joins the acquisition queue",async()=>{
+ const {setupHubAirportId}=await import("../src/networkInfrastructure.js");
+ assert.equal(setupHubAirportId(null,2218),null);
+ assert.equal(setupHubAirportId({step:"settings"},2218),null);
+ assert.equal(setupHubAirportId({step:"homebase"},null),null);
+ assert.equal(setupHubAirportId({step:"homebase"},2218),2218);
+ assert.deepEqual(networkAirportIds(null,[],[],2218),[2218]);
+ assert.deepEqual(networkAirportIds(null,[],[],4731),[4731]);
+ assert.equal(setupHubAirportId({step:"review",homebase:{id:4731}},2218),4731);
+ assert.deepEqual(networkAirportIds(null,[],[],4731),networkAirportIds({id:4731}));
+ assert.deepEqual(networkAirportIds({id:4731},[],[{origin:{id:4731},destination:{id:4732}}]),[4731,4732]);
+});
