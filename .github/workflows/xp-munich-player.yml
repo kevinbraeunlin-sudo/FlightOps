@@ -54,4 +54,5 @@ jobs:
           path: |
             xp-munich-verification/
             xp-activation-candidates/full-player-*
+            xp-activation-candidates/player-map-start*
           if-no-files-found: warn

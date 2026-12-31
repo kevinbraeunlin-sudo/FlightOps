@@ -274,7 +274,7 @@ async function verifyFullPlayerSetup(browser,url,dir){
   assert.ok(storage.slowest.totalMs>=storage.last.totalMs);
   assert.ok(performanceReport.timings["storage-cold-ready-wait"]?.samples>=1);
   progress.storageCheckpoints=storage;
-  try{const profile=await profileDone;progress.mapStartProfile={status:profile.status,stopReason:profile.stopReason};}catch(e){progress.mapStartProfile={status:"unavailable",error:String(e)};}
+  try{const profile=await profileDone;progress.mapStartProfile=profile;}catch(e){progress.mapStartProfile={status:"unavailable",error:String(e)};}
   progress.movementBreakdown=true;
   assert.ok(requests.some(p=>p.endsWith(home.packageSha+".json")));
   assert.ok(requests.some(p=>p.endsWith(destination.packageSha+".json")));
