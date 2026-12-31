@@ -3,15 +3,32 @@ import fs from "node:fs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {NEW_NATIVE_IDS,getAircraft} from "../src/aircraft.js";
-const id=process.argv[2],dir="airbus-native-results",sha=x=>createHash("sha256").update(x).digest("hex");
+const id=process.argv[2],catalogueTrial=process.argv.includes("--catalogue"),dir=catalogueTrial?"full-fleet-results/"+id:"airbus-native-results",sha=x=>createHash("sha256").update(x).digest("hex");
 fs.mkdirSync(dir,{recursive:true});
 const result={modelId:id,revision:process.env.GITHUB_SHA??null,scope:"isolated test-only purchase and MMMX/MMMY native operations; no production admission",status:"preparing",purchase:{status:"not-run"},preflight:null,simulatedMinutes:0,expectedLegs:8,completed:0,replayVerified:false,productionReady:false,legs:[]};
 const save=()=>fs.writeFileSync(dir+"/summary.json",JSON.stringify(result,null,2));
 save();
 try{
  const model=getAircraft(id);
+ let canonical=null;
+ if(catalogueTrial){
+  assert.ok(model,"Unknown catalogue model");
+  const {xpStagedAircraftReadiness}=await import("../src/xpStagedAircraft.js");
+  result.scope="Full catalogue isolated 48h; real X-Plane source, canonical airport identities, native controller; no production admission";
+  result.maker=model.maker;result.role=model.role;result.marketEligible=model.marketEligible;
+  result.readiness=xpStagedAircraftReadiness(id);
+  if(!result.readiness.supported||!model.marketEligible){
+   result.status="blocked";result.reason=[...result.readiness.missing,...(!model.marketEligible?["not-market-eligible"]:[])].join(", ");save();
+   console.error("FLEET MODEL BLOCKED",id,result.reason);process.exit(1);
+  }
+  const {unpackAirport}=await import("../src/airportData.js");
+  const {nativeCatalogueAirport}=await import("../src/nativeAirportActivation.js");
+  const airports=JSON.parse(fs.readFileSync("src/generated/airports.json","utf8")).airports.map(unpackAirport);
+  canonical={home:nativeCatalogueAirport(airports,"MMMX"),destination:nativeCatalogueAirport(airports,process.env.FLIGHTOPS_DEST_ICAO??"MMMY")};
+  result.airports=[canonical.home,canonical.destination].map(a=>({id:a.id,icao:a.icao}));save();
+ }
  const activeTrial=process.argv.includes("--boeing-active"),candidateTrial=activeTrial||process.argv.includes("--boeing-candidate");
- assert.ok(model?.marketEligible&&model.gamePriceUsd===model.proposedGamePriceUsd&&(candidateTrial?(activeTrial?model.boeingProfileActive===true:model.boeingCandidateTrial===true):NEW_NATIVE_IDS.includes(id)&&model.provisionalMarketRelease),"Released provisional model or explicit isolated candidate required");
+ assert.ok(catalogueTrial?model.marketEligible:model?.marketEligible&&model.gamePriceUsd===model.proposedGamePriceUsd&&(candidateTrial?(activeTrial?model.boeingProfileActive===true:model.boeingCandidateTrial===true):NEW_NATIVE_IDS.includes(id)&&model.provisionalMarketRelease),"Released provisional model or explicit isolated candidate required");
  if(candidateTrial)result.scope=activeTrial?"Released Boeing calibration, isolated mapped fixture; no airport admission":"Isolated Boeing candidate overlay; no airport admission";
  const {purchaseAircraftCart,cartAction,validateFleet,validateFleetBalance}=await import("../src/fleet.js");
  const {defaultCabin}=await import("../src/cabin.js"),{defaultOptions,orderQuote}=await import("../src/aircraftOrder.js");
@@ -33,7 +50,7 @@ try{
  const {standTypeCompatibility}=await import("../src/gatePlanning.js");
  const {createXpEnduranceScenario}=await import("../src/xpEnduranceScenario.js");
  const {advanceLiveProgressiveDay,liveLabReport,liveLabMarkers}=await import("../src/progressiveLiveLab.js");
- const start=Date.UTC(2026,11,7),MIN=60000,base={id:42,icao:"MMMX",ident:"MMMX",iata:"MEX",name:"Mexico City",lat:19.436,lng:-99.072,zone:"UTC",type:"large_airport"};
+ const start=Date.UTC(2026,11,7),MIN=60000,base=canonical?.home??{id:42,icao:"MMMX",ident:"MMMX",iata:"MEX",name:"Mexico City",lat:19.436,lng:-99.072,zone:"UTC",type:"large_airport"};
  const cabin=defaultCabin(model),options=defaultOptions(id),quote=orderQuote(model,cabin,options);
  const initial={airlineIcao:"TST",homebase:base,fleet:[],airlineCabins:[],startingCapital:quote.total+1000000,balance:quote.total+1000000,operatingNetUsd:0,createdAt:start,airportPreferences:[],groundProfiles:[],blockHistory:[]};
  const buy=(p,standId)=>purchaseAircraftCart(p,cartAction([{modelId:id,registrations:["XA-TST"],deliveryStandIds:[standId],liveryId:null,cabin,options,maxTaxiSpeedKt:22}]),start);
@@ -68,12 +85,26 @@ try{
   destRaw=source.raw;sourceEvidence={gitBlobSha:source.gitBlobSha,archiveSha256:index.sourceSha256,format:source.format};
  }else destRaw=fs.readFileSync(destFile,"utf8");
  const raw=[homeRaw,destRaw];
+ if(catalogueTrial){
+  // Verify exact source bytes against the checked-in source index and real
+  // catalogue identity before exercising the shared controller.
+  const {normalizeXpSourceIndex,verifyXpSourceBytes}=await import("../src/xpSourceAcquisition.js");
+  const index=normalizeXpSourceIndex(JSON.parse(fs.readFileSync("public/xplane-preview/index.json","utf8")));
+  const sourceProof=[];
+  for(const [i,a] of [canonical.home,canonical.destination].entries()){
+   const e=index.get(a.icao);
+   if(i===1&&destinationCode==="EDDM"){assert.ok(sourceEvidence.gitBlobSha);sourceProof.push(sourceEvidence.gitBlobSha);continue;}
+   assert.ok(e,"Missing local source index for "+a.icao);
+   const v=await verifyXpSourceBytes(Buffer.from(raw[i],"utf8"),e,a);sourceProof.push(v.gitBlobSha);
+  }
+  result.sourceProof=sourceProof;
+ }
  result.source=[{icao:"MMMX",file:homeFile,sha256:sha(homeRaw)},{icao:destinationCode,file:destFile,sha256:sha(destRaw),...sourceEvidence}];
  result.scope+=" · "+destinationCode+" · exact source and stand evidence";
  const homeStandRank=Number(process.env.FLIGHTOPS_HOME_STAND_RANK??0),destStandRank=Number(process.env.FLIGHTOPS_DEST_STAND_RANK??0);
  const homeStandId=process.env.FLIGHTOPS_HOME_STAND_ID??null;
  result.standSelection={homeStandRank,destStandRank,homeStandId,destinationCode};result.scenery="x-plane-apt.dat";save();
- const lab=createXpEnduranceScenario(...raw,{modelId:id,homeStandRank,destStandRank,homeStandId,destinationCode,purchase:(p,departureStand,arrivalStand)=>{
+ const lab=createXpEnduranceScenario(...raw,{modelId:id,homeStandRank,destStandRank,homeStandId,destinationCode,catalogueAirports:canonical,purchase:(p,departureStand,arrivalStand)=>{
   const purchasedAtStand=buy({...initial,homebase:p.homebase},departureStand.id);
   const compatibility=standTypeCompatibility({...p,fleet:purchasedAtStand.fleet},p.homebase.id,id,arrivalStand,false);
   assert.ok(compatibility.ok,"Delivery stand incompatible: "+compatibility.reason);
@@ -82,7 +113,7 @@ try{
  }});
  result.preflight=lab.preflight;result.expectedLegs=lab.expectedLegs;if(homeStandId!==null)assert.equal(lab.homeStandId,homeStandId,"Exact requested stand was substituted");
  const {scenario,ctx}=lab,packHashes=Object.fromEntries(Object.entries(ctx.groundByAirport).map(([k,p])=>[k,sha(JSON.stringify(p))]));
- result.source.forEach((s,i)=>s.stagedPackageSha256=packHashes[i===0?42:43]);
+ result.source.forEach((s,i)=>s.stagedPackageSha256=packHashes[i===0?base.id:(canonical?.destination.id??43)]);
  let state=lab.initial,checkpoint=null,prior=new Map();const keys=["OUT","OFF","ON","IN"],finite=Number.isFinite,rowsOf=s=>Object.values(s.records).sort((a,b)=>a.scheduled-b.scheduled);
  assert.equal(rowsOf(state).length,result.expectedLegs);assert.ok(rowsOf(state).every(r=>r.aircraftId===1),"All dated legs must use the same tail");
  const trace=dir+"/samples.jsonl";fs.writeFileSync(trace,"");
@@ -100,11 +131,11 @@ try{
   }
   if(m===1440){checkpoint=JSON.parse(JSON.stringify(state));fs.writeFileSync(dir+"/checkpoint-24h.json",JSON.stringify(checkpoint));}
   if(m===1500){let restored=checkpoint;for(let n=1445;n<=1500;n+=5)restored=advanceLiveProgressiveDay(restored,start+n*MIN,ctx);assert.deepEqual(restored,state,"24h checkpoint replay diverged");result.replayVerified=true;}
-  if(m===5||m%60===0){save();console.log("AIRBUS NATIVE",JSON.stringify({id,...sample}));}
+  if(m===5||m%60===0){save();console.log(catalogueTrial?"FULL FLEET NATIVE":"AIRBUS NATIVE",JSON.stringify({id,...sample}));}
  }
  assert.equal(result.completed,result.expectedLegs,"Not all expected legs completed");assert.ok(result.replayVerified);
- assert.equal(state.tails[0].airportId,42);assert.equal(state.parkedStands?.[1]?.id,lab.homeStandId);
+ assert.equal(state.tails[0].airportId,base.id);assert.equal(state.parkedStands?.[1]?.id,lab.homeStandId);
  for(const [i,r] of rowsOf(state).entries()){const g=r.groundPreview;assert.equal(r.arrivalStand?.stand?.id,i%2?lab.homeStandId:lab.destStandId);assert.ok(g?.landing?.vacatedAt>r.actual.ON&&g.landing.vacatedAt<r.actual.IN);assert.equal(g.taxiIn?.maxTaxiSpeedKt,22);assert.equal(g.landing.performanceVersion,7,"New flight did not retain performance revision through landing");if(i)assert.equal(r.turnaround?.onBlockAt,rowsOf(state)[i-1].actual.IN);}
  for(const [k,p] of Object.entries(ctx.groundByAirport))assert.equal(sha(JSON.stringify(p)),packHashes[k]);
- result.status="completed";save();console.log("AIRBUS NATIVE RESULT",JSON.stringify(result));
-}catch(e){result.status="failed";result.error=String(e?.stack??e);if(e?.preflight)result.preflight=e.preflight;save();console.error("AIRBUS NATIVE FAILURE",JSON.stringify(result));process.exitCode=1;}
+ result.status="completed";save();console.log(catalogueTrial?"FULL FLEET NATIVE RESULT":"AIRBUS NATIVE RESULT",JSON.stringify(result));
+}catch(e){result.status="failed";result.error=String(e?.stack??e);if(e?.preflight)result.preflight=e.preflight;save();console.error(catalogueTrial?"FULL FLEET NATIVE FAILURE":"AIRBUS NATIVE FAILURE",JSON.stringify(result));process.exitCode=1;}

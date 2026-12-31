@@ -3,6 +3,13 @@
   "source": "FlightGear WS3 (X-Plane-derived apt.dat)",
   "airports": [
     {
+      "icao": "EIDW",
+      "path": "EIDW.dat",
+      "gitBlobSha": "8809556b0b850823a4e00dbac1b82a10f68ec2ec",
+      "format": 1200,
+      "status": "staged"
+    },
+    {
       "icao": "MMMX",
       "path": "MMMX.dat",
       "gitBlobSha": "9432ed6df74ff9c82b62c0c666503f4f485a3104",

@@ -1,0 +1,116 @@
+name: Full FlightOps catalogue native 48h acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/full-fleet-native-acceptance.yml'
+      - 'scripts/full-fleet-catalogue.mjs'
+      - 'scripts/audit-full-fleet-source.mjs'
+      - 'scripts/verify-airbus-native.mjs'
+      - 'src/xpStagedAircraft.js'
+      - 'src/aircraft.js'
+      - 'src/*Profiles.js'
+      - 'src/taxiDynamics.js'
+      - 'src/xpEnduranceScenario.js'
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      matrix: ${{ steps.models.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run data:airports
+      - id: models
+        run: node scripts/full-fleet-catalogue.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-fleet-plan
+          path: full-fleet-plan.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-fleet-airport-catalogue
+          path: src/generated/airports.json
+          if-no-files-found: error
+  source-inventory:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: full-fleet-airport-catalogue
+          path: src/generated
+      - run: node --test test/fullFleetNativeAcceptance.test.js test/xpSourceAcquisition.test.js
+      - run: node scripts/audit-full-fleet-source.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-fleet-source-inventory
+          path: full-fleet-source-audit.json
+          if-no-files-found: error
+  aircraft:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        model: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.model }} · native 48h
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: full-fleet-airport-catalogue
+          path: src/generated
+      - name: Native lifecycle using the actual source and catalogue
+        env:
+          MODEL_ID: ${{ matrix.model }}
+        run: timeout --signal=TERM 50m node scripts/verify-airbus-native.mjs "$MODEL_ID" --catalogue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-fleet-model-${{ matrix.model }}
+          path: full-fleet-results/${{ matrix.model }}
+          if-no-files-found: warn
+          retention-days: 30
+  report:
+    needs: [plan, aircraft]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: full-fleet-model-*
+          path: full-fleet-results
+      - name: Account for every catalogue ID and require actual completed OOOI and replay
+        run: node scripts/full-fleet-catalogue.mjs --report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-fleet-summary
+          path: full-fleet-results/fleet-summary.json
+          if-no-files-found: warn
