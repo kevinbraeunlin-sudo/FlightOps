@@ -47,7 +47,11 @@ async function pump(){
   if(!details){attempted.add(id);update(id,"error","Airport not found in current catalog");return;}
   const a=details.airport;
   if(airportAdmission.isAdmitted(a)){
-   try{update(id,"downloading","Loading admitted X-Plane package");await readNativePackage(a,{download:true});if(token!==generation||!desired.includes(id))return;waiting.delete(id);attempted.add(id);update(id,"ready","Verified native X-Plane package ready");}
+   try{update(id,"downloading","Loading admitted X-Plane package");await readNativePackage(a,{download:true});if(token!==generation||!desired.includes(id))return;waiting.delete(id);attempted.add(id);update(id,"ready","Verified native X-Plane package ready");
+    // The full published source also supplies pavement and markings absent from
+    // the operational package. A display failure must not revoke native readiness.
+    try{await requestXpSource(a,undefined,undefined,{audit:false});}catch{}
+   }
    catch(e){if(token!==generation||!desired.includes(id))return;attempted.add(id);waiting.set(id,a);lastIndexCheck=Date.now();update(id,"error",String(e?.message||e));}
    return;
   }

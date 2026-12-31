@@ -33,6 +33,8 @@ jobs:
       - name: Apply exact proposed registry only in isolated CI checkout
         run: node scripts/prepare-munich-admission.mjs --apply-local
       - run: node scripts/publish-native-activation.mjs
+      - name: Verify published X-Plane map geometry and local source policy
+        run: node --test test/xpMapGeometry.test.js test/mapReliability.test.js test/osmMap.test.js test/mapLocalInfrastructure.test.js test/xpSourceAcquisition.test.js test/networkInfrastructure.test.js
       - run: npx vite build --config scripts/player-only-vite.config.mjs
       - name: Normal two-tail player setup, 48h automatic operation, reload
         shell: bash

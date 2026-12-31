@@ -56,12 +56,12 @@ async function downloadJSON(page,button){
  return JSON.parse(fs.readFileSync(await file.path(),"utf8"));
 }
 async function verifyFullPlayerSetup(browser,url,dir){
- const context=await browser.newContext({acceptDownloads:true}),page=await context.newPage(),errors=[],requests=[];
+ const context=await browser.newContext({acceptDownloads:true}),page=await context.newPage(),errors=[],requests=[],sourceRequests=[];
  const stages=[],progress={status:"running",stages};let mapProfileTrace;
  const save=()=>fs.writeFileSync(dir+"/full-player-setup-summary.json",JSON.stringify(progress,null,2));
  function stage(name,detail={}){stages.push({name,...detail});save();console.log("PLAYER SETUP STAGE",name,JSON.stringify(detail));}
  page.on("pageerror",e=>errors.push(String(e)));
- page.on("request",req=>{const path=new URL(req.url()).pathname;if(path.includes("/xplane-preview/activation/"))requests.push(path);});
+ page.on("request",req=>{const path=new URL(req.url()).pathname;if(path.includes("/xplane-preview/activation/"))requests.push(path);if(path.includes("/xplane-preview/")&&path.endsWith(".dat"))sourceRequests.push(path);});
  const button=(name,root=page)=>root.getByRole("button",{name,exact:true});
  const mainNav=()=>page.getByRole("navigation",{name:"Main navigation"});
  const mapNav=()=>page.getByRole("navigation",{name:"Map navigation"});
@@ -105,7 +105,7 @@ async function verifyFullPlayerSetup(browser,url,dir){
   assert.equal(draft.airlineDraft.homebase.id,home.airportId);
   assert.equal(await nativeCached(page,home),false);
   assert.equal(await nativeCached(page,destination),false);
-  assert.equal(requests.length,0,"Draft browsing downloaded operational native package");
+  assert.equal(requests.length,0,"Draft browsing downloaded operational native package");assert.equal(sourceRequests.length,0,"Draft browsing downloaded X-Plane source");
   await button("Create airline →").click();
   const founded=await waitState(page,s=>s?.poeMode===true&&s.airlineProfile?.homebase?.id===home.airportId,"founded airline");
   assert.equal(founded.airlineProfile.airlineIcao,"AMX");assert.equal(founded.airlineProfile.difficulty,"sandbox");
@@ -276,6 +276,21 @@ async function verifyFullPlayerSetup(browser,url,dir){
   progress.storageCheckpoints=storage;
   try{const profile=await profileDone;progress.mapStartProfile=profile;}catch(e){progress.mapStartProfile={status:"unavailable",error:String(e)};}
   progress.movementBreakdown=true;
+  // Normal player actions on the production map, after the measured sync.
+  await button("Map",mainNav()).click();await button("Hub").click();
+  const onlineMap=page.locator(".map-visible .flightops-map-host");
+  if(await onlineMap.waitFor({state:"visible",timeout:45000}).then(()=>true,()=>false)){
+   await page.locator(".map-visible .airport-map-pin.homebase").click({timeout:60000});
+   await button("Zoom to airport").click();
+   await page.waitForFunction(()=>{const e=document.querySelector(".map-visible .flightops-map-host");return Number(e?.getAttribute("data-xplane-runways"))===2&&Number(e?.getAttribute("data-xplane-taxiways"))>2000&&Number(e?.getAttribute("data-xplane-pavement"))>0;},{},{timeout:90000});
+   progress.xplaneMap=await onlineMap.evaluate(e=>({status:"source-layers-loaded",runways:Number(e.dataset.xplaneRunways),taxiwaysAndMarkings:Number(e.dataset.xplaneTaxiways),pavement:Number(e.dataset.xplanePavement)}));
+   await button("Layers").click();const runway=page.getByLabel("X-Plane runways"),taxi=page.getByLabel("X-Plane taxiways & pavement");
+   await runway.uncheck();await taxi.uncheck();await page.waitForFunction(()=>{const e=document.querySelector(".map-visible .flightops-map-host");return e?.dataset.xplaneRunwaysVisible==="false"&&e.dataset.xplaneTaxiwaysVisible==="false";});
+   await runway.check();await taxi.check();await page.waitForFunction(()=>{const e=document.querySelector(".map-visible .flightops-map-host");return e?.dataset.xplaneRunwaysVisible==="true"&&e.dataset.xplaneTaxiwaysVisible==="true";});
+   await button("Close layers").click();await page.screenshot({path:dir+"/full-player-setup-xplane-map.png"});progress.xplaneMap.layerToggles=true;
+  }else progress.xplaneMap={status:"unverified",reason:"Online provider unavailable; offline map is overview only"};
+  progress.xplaneMap.sourceRequests=sourceRequests;save();
+  await settings(true);
   assert.ok(requests.some(p=>p.endsWith(home.packageSha+".json")));
   assert.ok(requests.some(p=>p.endsWith(destination.packageSha+".json")));
   if(munich){

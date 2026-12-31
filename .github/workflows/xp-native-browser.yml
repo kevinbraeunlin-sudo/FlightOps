@@ -82,6 +82,8 @@ jobs:
         run: node scripts/benchmark-chunked-archive.mjs
       - run: npm run data:xp-activation
       - run: node scripts/publish-native-activation.mjs
+      - name: Verify published X-Plane map geometry and local source policy
+        run: node --test test/xpMapGeometry.test.js test/mapReliability.test.js test/osmMap.test.js test/mapLocalInfrastructure.test.js test/xpSourceAcquisition.test.js test/networkInfrastructure.test.js
       - run: npx vite build --config scripts/xp-browser-vite.config.mjs
       - name: Run real browser save, restart and player UI recording verification
         shell: bash

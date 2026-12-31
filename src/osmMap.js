@@ -11,13 +11,13 @@ export const MAP_STYLES=Object.freeze({dark:OSM_STYLE,light:"https://tiles.openf
 export const RASTER_TILES="https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 export function fallbackMode(mode,connected){return !connected?"offline":mode==="vector"?"raster":"offline";}
 export function mapIsUsable(width,height,canvasWidth,canvasHeight,featureCount){return width>1&&height>1&&canvasWidth>1&&canvasHeight>1&&featureCount>0;}
-// Only FlightOps cached centerlines are displayed; the Taxiways switch controls that overlay.
+// Airport surfaces are FlightOps X-Plane overlays, not provider aeroways.
+// Hide the provider's source layer in either vector style, irrespective of toggles.
 export function applyAirportLayers(map,prefs){
  const changed=[];
  for(const layer of map.getStyle()?.layers||[]){
-  const id=layer.id;if(!id.startsWith("aeroway"))continue;
-  if(id.includes("taxiway")||id.includes("taxilane")){map.setLayoutProperty(id,"visibility","none");changed.push(id);}
-  else if(id.includes("runway")){map.setLayoutProperty(id,"visibility",prefs.runways?"visible":"none");changed.push(id);}
+  if(!layer.id.startsWith("aeroway")&&layer["source-layer"]!=="aeroway")continue;
+  map.setLayoutProperty(layer.id,"visibility","none");changed.push(layer.id);
  }
  return changed;
 }

@@ -372,3 +372,6 @@ nav.floating-dock button{flex:1;min-width:0;margin:0}
 .floating-clock:has(.catchup-progress)>.float-pill{pointer-events:auto}.floating-clock .catchup-progress{margin:0;width:100%;box-sizing:border-box}
 @media(max-height:500px){.floating-clock:has(.catchup-progress){top:calc(52px + env(safe-area-inset-top))}}
 .full-map-shell:has(.catchup-progress) .map-app-error{top:calc(190px + env(safe-area-inset-top))}
+
+/* Source-only stand labels never look like assignable parking positions. */
+.stand-map-pin[data-source=xplane-source]{color:#b6c1ca!important;border-color:#8293a1!important;background:#263743!important}.stand-map-pin[data-source=legacy]{color:#ffc795!important;border-color:#c78257!important}
