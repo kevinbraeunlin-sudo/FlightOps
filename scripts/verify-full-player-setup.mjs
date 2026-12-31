@@ -6,6 +6,7 @@ import fs from "node:fs";
 import {chromium} from "playwright";
 import {AIRPORT_ADMISSION_REGISTRY} from "../src/airportAdmissionRegistry.js";
 import {verifyActualTaxiPaths} from "./verify-actual-taxi-paths.mjs";
+import {beginPlayerMapProfile} from "./profile-player-map-start.mjs";
 const START=Date.UTC(2026,11,7),DAY=86400000,munich=process.argv.includes("--munich"),END=START+(munich?2:1)*DAY;
 const entry=icao=>AIRPORT_ADMISSION_REGISTRY.airports.find(a=>a.icao===icao);
 const home=entry("MMMX"),destination=entry(munich?"EDDM":"MMMY");
@@ -56,7 +57,7 @@ async function downloadJSON(page,button){
 }
 async function verifyFullPlayerSetup(browser,url,dir){
  const context=await browser.newContext({acceptDownloads:true}),page=await context.newPage(),errors=[],requests=[];
- const stages=[],progress={status:"running",stages};
+ const stages=[],progress={status:"running",stages};let mapProfileTrace;
  const save=()=>fs.writeFileSync(dir+"/full-player-setup-summary.json",JSON.stringify(progress,null,2));
  function stage(name,detail={}){stages.push({name,...detail});save();console.log("PLAYER SETUP STAGE",name,JSON.stringify(detail));}
  page.on("pageerror",e=>errors.push(String(e)));
@@ -194,9 +195,17 @@ async function verifyFullPlayerSetup(browser,url,dir){
   await button("Start recording",recorder).click();
   await recorder.getByText("Recording locally",{exact:true}).waitFor();
   await button("Simulation & diagnostics →").click();
+  mapProfileTrace=await beginPlayerMapProfile(page,dir);
   await clock(END);
+  await mapProfileTrace.mark("clock-saved");
   await button("Map",mainNav()).click();
   await page.locator(".full-map").waitFor({timeout:120000});
+  await mapProfileTrace.mark("map-visible");
+  // The recorder observes adopted player state, not just an IndexedDB write.
+  // Stop profiling as soon as the first automatic checkpoint is adopted, or
+  // at the bounded wall-time limit; continue the normal acceptance unchanged.
+  const profileDone=page.waitForFunction(revision=>{try{return JSON.parse(localStorage.getItem("flightops-test-recorder-v1")||"null")?.lastRevision>=revision;}catch{return false;}},started.revision+2,{timeout:45000}).then(async()=>{await mapProfileTrace.mark("first-checkpoint-observed");return mapProfileTrace.stop("first-checkpoint-observed");},()=>mapProfileTrace.stop("first-checkpoint-observation-timeout"));
+  profileDone.catch(e=>console.warn("Map profile:",String(e)));
   // No direct simulation calls: normal automatic checkpoint scheduler runs.
   const final=await waitState(page,s=>s?.poeOperations?.lifecycle?.cursor>=END,"normal automatic sync",360000);
   assert.equal(final.poeOperations.lifecycle.cursor,END);
@@ -265,6 +274,7 @@ async function verifyFullPlayerSetup(browser,url,dir){
   assert.ok(storage.slowest.totalMs>=storage.last.totalMs);
   assert.ok(performanceReport.timings["storage-cold-ready-wait"]?.samples>=1);
   progress.storageCheckpoints=storage;
+  try{const profile=await profileDone;progress.mapStartProfile={status:profile.status,stopReason:profile.stopReason};}catch(e){progress.mapStartProfile={status:"unavailable",error:String(e)};}
   progress.movementBreakdown=true;
   assert.ok(requests.some(p=>p.endsWith(home.packageSha+".json")));
   assert.ok(requests.some(p=>p.endsWith(destination.packageSha+".json")));
@@ -301,7 +311,7 @@ async function verifyFullPlayerSetup(browser,url,dir){
   progress.status="completed";progress.packageRequests=requests;save();
   return {allSetupThroughUI:true,actualAutomaticSync:true,completedFlights:rows.length,adaptive:progress.adaptive,source:runtime.scenario.nativeSourceMode,stages:stages.map(s=>s.name),revision:backup.state.revision};
  }catch(e){progress.status="failed";progress.error=String(e?.stack||e);progress.packageRequests=requests;progress.pageErrors=errors;save();await page.screenshot({path:dir+"/full-player-setup-failure.png",fullPage:true}).catch(()=>{});throw e;}
- finally{await context.close();}
+ finally{if(mapProfileTrace)await mapProfileTrace.stop("player-run-finished").catch(e=>console.warn("Map profile:",String(e)));await context.close();}
 }
 
 const browser=await chromium.launch({headless:true});

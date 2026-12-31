@@ -9,6 +9,7 @@ on:
       - 'src/airportAdmission.js'
       - 'scripts/prepare-munich-admission.mjs'
       - 'scripts/verify-full-player-setup.mjs'
+      - 'scripts/profile-player-map-start.mjs'
       - '.github/workflows/xp-munich-player.yml'
   workflow_dispatch:
 permissions:
